@@ -1,0 +1,164 @@
+# Template: run.sh substitutes @TOKEN@ (lowercase ERC-20 address) and @PROJECT@ and writes
+# target/run/nlh.toml. Secrets (payroof token, webhook secret, payout key, admin token) come from env.
+[server]
+bind = "0.0.0.0:8080"
+request_timeout_secs = 15
+requests_per_minute = 1000000
+signups_per_minute = 100000
+max_inflight = 1024
+
+[database]
+path = "/data/nlh.sqlite"
+
+[accounts]
+max_accounts = 100000
+
+[games]
+max_tables = 1000
+max_tournaments = 200
+turn_timeout_secs = 6        # short so that "connection drops" resolve quickly
+hand_delay_ms = 300
+max_missed_turns = 2
+tick_ms = 100
+
+# Cash-table rake: 5% of the pot, at most 3 big blinds per hand, none when a hand ends before the
+# flop. Presets override it below; user-created tables always use these values.
+[rake]
+bps = 500
+cap_big_blinds = 3
+no_flop_no_drop = true
+
+# House fee of API-created tournaments: floor(entry_fee * fee_bps / 10000) on top of the entry fee.
+[tournaments]
+fee_bps = 500
+
+# Push API. Short ticket TTL and few subscriptions so that the fuzzer can hit both limits.
+[websocket]
+enabled = true
+max_connections = 1000
+max_subscriptions = 6
+ping_interval_secs = 20
+max_missed_pongs = 2
+ticket_ttl_secs = 5
+max_message_bytes = 4096
+
+[chain]
+id = 31337
+rpc_url = "http://anvil:8545"
+confirmations = 2
+
+[payroof]
+origin = "http://payroof:8080"
+project = "@PROJECT@"
+timeout_secs = 10
+webhook_tolerance_secs = 300
+
+[payout]
+enabled = true
+poll_interval_ms = 500
+max_fee_per_gas_gwei = 500
+priority_fee_gwei = 1
+native_gas_limit = 21000
+erc20_gas_limit = 100000
+max_pending = 16
+
+[[assets]]
+id = "play"
+kind = "play"
+symbol = "PLAY"
+starting_balance = 10000
+
+[[assets]]
+id = "eth"
+kind = "native"
+symbol = "ETH"
+decimals = 18
+unit = "1000000000000"       # 1 chip = 1e12 wei
+min_withdrawal = 1000
+max_withdrawal = 100000000
+withdrawal_fee = 10
+
+[[assets]]
+id = "tusd"
+kind = "erc20"
+symbol = "TUSD"
+contract = "@TOKEN@"
+decimals = 6
+unit = "10000"               # 1 chip = 0.01 TUSD
+min_withdrawal = 100
+max_withdrawal = 10000000
+withdrawal_fee = 0
+
+[[lobby.cash]]
+name = "ETH 1/2"
+asset = "eth"
+seats = 6
+small_blind = 1
+big_blind = 2
+min_buy_in = 40
+max_buy_in = 200
+min_open = 1
+rake_bps = 300               # preset override (the default is 500)
+rake_cap_big_blinds = 2
+
+[[lobby.cash]]
+name = "TUSD 5/10"
+asset = "tusd"
+seats = 9
+small_blind = 5
+big_blind = 10
+min_buy_in = 200
+max_buy_in = 1000
+min_open = 1
+rake_bps = 500
+rake_cap_big_blinds = 3
+
+[[lobby.cash]]
+name = "PLAY 10/20"
+asset = "play"
+seats = 6
+small_blind = 10
+big_blind = 20
+min_buy_in = 400
+max_buy_in = 2000
+min_open = 2
+rake_bps = 0                 # play money without rake (play tournament fees are still booked)
+
+[[lobby.tournaments]]
+name = "PLAY Turbo 18"
+asset = "play"
+entry_fee = 100
+fee = 10
+min_entrants = 2
+max_entrants = 18
+starting_stack = 1500
+level_secs = 20
+blinds = [[10,20],[15,30],[25,50],[50,100],[75,150],[100,200],[200,400],[400,800]]
+payouts_bps = [5000, 3000, 2000]
+start = "full"
+
+[[lobby.tournaments]]
+name = "PLAY SNG 4"
+asset = "play"
+entry_fee = 50
+fee = 5
+min_entrants = 2
+max_entrants = 4
+starting_stack = 1000
+level_secs = 20
+blinds = [[10,20],[25,50],[50,100],[100,200],[200,400]]
+payouts_bps = [6500, 3500]
+start = "full"
+
+[[lobby.tournaments]]
+name = "ETH SNG 3"
+asset = "eth"
+entry_fee = 400
+fee = 40
+min_entrants = 2
+max_entrants = 3
+starting_stack = 1000
+level_secs = 20
+blinds = [[10,20],[25,50],[50,100],[100,200],[200,400]]
+payouts_bps = [10000]
+start = "full"

@@ -1,0 +1,223 @@
+# Configuration
+
+nlh reads one TOML file. Every key has a default, unknown keys are rejected (also inside `[[assets]]` and `[[lobby.*]]`), and validation reports **every** problem together with the offending key, for example `assets[1].unit: must be a positive integer`.
+
+The repository ships [`nlh.example.toml`](https://github.com/NLH-rs/NLH/blob/main/nlh.example.toml), a complete file with every key at its default (the `eth`, `usdt` and lobby entries are examples). With no file at all, nlh runs with built-in defaults: one `play` asset, no chain, no lobby.
+
+## Command line
+
+```text
+nlh [--config FILE] [serve]
+nlh [--config FILE] check-config
+nlh healthcheck [URL]
+```
+
+| Command | Meaning |
+|---|---|
+| `nlh` / `nlh serve` | Run the server (the default). |
+| `nlh check-config` | Load the config **and** the secrets from the environment, validate both, print a summary and exit. Exit code 0 when valid, 1 otherwise. |
+| `nlh healthcheck [URL]` | Plain-HTTP probe, exit 0 only on a `200` answer. The default URL probes the address the server is bound to: the IP of `NLH_BIND` and its port, except that a wildcard bind (`0.0.0.0`, `[::]`) is probed through `127.0.0.1`. Without a usable `NLH_BIND` it is `http://127.0.0.1:8080/healthz`. This is the container `HEALTHCHECK`; the image has no `curl`. |
+| `--config FILE`, `-c FILE` | Config path; global flag, valid before or after the subcommand. |
+| `--help`, `--version` | As usual. |
+
+`check-config` prints a line such as:
+
+```text
+configuration OK: 3 asset(s), 2 cash preset(s), 1 tournament template(s), payout worker on, admin API off
+```
+
+The config file is the first that applies of: `--config FILE`, `$NLH_CONFIG`, `./nlh.toml` if it exists, otherwise the built-in defaults.
+
+## Environment
+
+| Variable | Meaning |
+|---|---|
+| `NLH_CONFIG` | Config path (used when `--config` is absent). |
+| `NLH_BIND` | Overrides `server.bind`. It is the only setting that can be overridden from the environment; the image sets it to `0.0.0.0:8080`. |
+| `RUST_LOG` | Log filter, default `info` (for example `RUST_LOG=nlh=debug`). |
+
+## Secrets
+
+Secrets are never read from the TOML file. Each one comes from the variable `NAME`, or from the file named by `NAME_FILE` (Docker and Kubernetes secrets). Set one of the two, not both: that is an error. Surrounding whitespace is trimmed and an empty value is an error. Secrets are validated at startup and never logged.
+
+| Variable | Required | Format and purpose |
+|---|---|---|
+| `NLH_ADMIN_TOKEN` | no | Any string. Enables `/v1/admin/*`; without it those routes answer `404 admin_disabled`. |
+| `NLH_PAYROOF_TOKEN` | with an on-chain asset | Payroof API bearer token (needs the `references` permission). |
+| `NLH_PAYROOF_WEBHOOK_SECRET` | with an on-chain asset | `whsec_` followed by base64url of exactly 32 bytes. |
+| `NLH_PAYOUT_PRIVATE_KEY` | no | Hot wallet key, `0x` + 64 hex digits. Without it (or without `[chain]`, or with `payout.enabled = false`) the payout worker is off: withdrawals are accepted and held `pending`, but nothing is paid. |
+
+```sh
+docker run … -e NLH_PAYROOF_TOKEN_FILE=/run/secrets/payroof_token …
+```
+
+## `[server]`
+
+| Key | Default | Description |
+|---|---|---|
+| `bind` | `"127.0.0.1:8080"` | Listen address; must be a socket address (IP literal and port, no hostnames). Overridden by `NLH_BIND`. |
+| `request_timeout_secs` | `15` | Per-request timeout (`408 timeout`); also the grace period for draining requests on shutdown. Must be greater than 0. |
+| `max_body_bytes` | `65536` | Maximum request body (`413 payload_too_large`). Must be greater than 0. |
+| `max_inflight` | `512` | Maximum concurrently handled requests; beyond it `503 overloaded`. Must be greater than 0. |
+| `requests_per_minute` | `6000` | Request budget per peer IP per minute (`429 rate_limited`). Must be greater than 0. |
+| `signups_per_minute` | `60` | Account creation budget per peer IP per minute. Must be greater than 0. |
+| `log_format` | `"text"` | `"text"` or `"json"`. |
+| `cors_origins` | `[]` | Browser origins allowed to call the API cross-origin, such as `["https://play.example.com"]` (exact `scheme://host[:port]`, no path). `["*"]` allows any origin; that is safe because tokens travel in the `Authorization` header, never in cookies. Empty disables CORS, which suits a front end served from the same origin. |
+
+The limits use the TCP peer address (IPv6 per /64), never forwarding headers. Behind a reverse proxy the peer is the proxy, so raise these values and rate limit per client in the proxy; see [Deployment](./deployment#reverse-proxy-and-tls). `GET /healthz` is exempt from all limits.
+
+## `[database]`
+
+| Key | Default | Description |
+|---|---|---|
+| `path` | `"nlh.sqlite"` | SQLite file (WAL, `synchronous=FULL`, foreign keys on). Relative paths are relative to the working directory, which is `/data` in the image. Must not be empty. |
+| `busy_timeout_ms` | `5000` | SQLite busy timeout. Must be greater than 0. |
+
+## `[accounts]`
+
+| Key | Default | Description |
+|---|---|---|
+| `max_accounts` | `100000` | Sign-up cap (`503 capacity` beyond it). Must be greater than 0. |
+| `max_name_bytes` | `32` | Maximum display name length in bytes, `1..=256`. |
+
+## `[games]`
+
+| Key | Default | Description |
+|---|---|---|
+| `max_tables` | `1000` | User-created plus lobby cash tables. |
+| `max_tournaments` | `200` | Tournaments that are registering or running. |
+| `turn_timeout_secs` | `30` | Time to act before the server checks (if legal) or folds. |
+| `hand_delay_ms` | `1500` | Pause between hands at cash tables and at each tournament table. |
+| `max_missed_turns` | `2` | Consecutive timeouts before a cash seat is removed after the hand. Tournaments never remove players. |
+| `tick_ms` | `250` | Background driver period. |
+| `idle_table_secs` | `600` | Empty user-created tables, and surplus empty lobby tables, are removed after this long. |
+| `finished_retention_secs` | `3600` | Finished or cancelled tournaments stay visible this long, then are closed. |
+| `max_games_per_account` | `5` | Tables plus active tournaments one account may own at a time. |
+
+All of these must be greater than 0.
+
+## `[rake]`
+
+House revenue from cash games; see [Revenue](./revenue#cash-game-rake) for the exact math. Tournaments take no rake.
+
+| Key | Default | Description |
+|---|---|---|
+| `bps` | `500` | Share of the pot in basis points (500 = 5%). `0` disables the rake; at most `10000`. |
+| `cap_big_blinds` | `3` | Most chips taken from one hand, in big blinds (the cap is this times the table's big blind). `0` means no cap. `cap_big_blinds * big_blind` must fit `i64`. |
+| `no_flop_no_drop` | `true` | Hands that end before the flop is dealt are not raked. |
+
+These values apply to every table created through `POST /v1/tables` (clients cannot change them) and to lobby presets that do not override them with `rake_bps` / `rake_cap_big_blinds`.
+
+## `[tournaments]`
+
+| Key | Default | Description |
+|---|---|---|
+| `fee_bps` | `1000` | House fee of tournaments created through the API: `fee = floor(entry_fee * fee_bps / 10000)`, charged on top of the entry fee ("100+10" for 10%). At most `10000`. Lobby templates ignore it and set their own `fee`. |
+
+## `[websocket]`
+
+Push updates over `GET /v1/ws`; see the [WebSocket reference](../reference/websocket). All numbers must be greater than 0.
+
+| Key | Default | Description |
+|---|---|---|
+| `enabled` | `true` | `false` removes `GET /v1/ws` and `POST /v1/ws/ticket`. |
+| `max_connections` | `1000` | Simultaneous connections; further upgrades get `503 capacity`. It also caps the number of unredeemed tickets. |
+| `max_subscriptions` | `32` | Topics per connection (`too_many_subscriptions`). |
+| `ping_interval_secs` | `20` | Seconds between server pings. Any client frame counts as a sign of life. |
+| `max_missed_pongs` | `2` | Pings that may go unanswered; the next silent interval closes the connection with `4000`. A client that cannot take a write within `ping_interval_secs * (max_missed_pongs + 1)` is closed with `4001`. |
+| `ticket_ttl_secs` | `30` | A ticket from `POST /v1/ws/ticket` is single-use and valid this long. |
+| `max_message_bytes` | `4096` | Largest client frame; bigger ones close the connection with `1009`. |
+
+Each connection may also send at most `server.requests_per_minute` operations per minute.
+
+## `[chain]`
+
+Required (with `[payroof]`) when any `native` or `erc20` asset is configured. If the section is present, missing keys take the defaults below, so set `id` and `rpc_url` explicitly.
+
+| Key | Default | Description |
+|---|---|---|
+| `id` | `31337` | EIP-155 chain id. Payroof asset ids are `eip155:<id>/…`. |
+| `rpc_url` | `"http://127.0.0.1:8545"` | JSON-RPC endpoint (`http://` or `https://`) used by the payout worker, `/readyz` and the admin treasury report. |
+| `confirmations` | `2` | Blocks, counting the one that contains the transaction, before a payout is final. Must be greater than 0. |
+| `rpc_timeout_secs` | `10` | Timeout of RPC calls. Must be greater than 0. |
+
+## `[payroof]`
+
+Required when any `native` or `erc20` asset is configured.
+
+| Key | Default | Description |
+|---|---|---|
+| `origin` | `"https://api.payroof.top"` | Payroof API origin, `http(s)://`, **no trailing slash**. |
+| `project` | `"my-poker"` | Payroof project name; non-empty, only `[A-Za-z0-9._~-]`. Webhooks of other projects are ignored. |
+| `timeout_secs` | `10` | Timeout of Payroof calls. Must be greater than 0. |
+| `webhook_tolerance_secs` | `300` | Allowed difference in seconds between now and the `payroof-timestamp` header. Must be greater than 0. |
+
+## `[payout]`
+
+The hot wallet worker. It runs only when `enabled` is true, `[chain]` exists and `NLH_PAYOUT_PRIVATE_KEY` is set.
+
+| Key | Default | Description |
+|---|---|---|
+| `enabled` | `true` | Run the worker (when a key is present). |
+| `poll_interval_ms` | `2000` | Worker loop period. Must be greater than 0. |
+| `max_fee_per_gas_gwei` | `500` | Fee cap; withdrawals wait while the network is pricier. Must be greater than 0. |
+| `priority_fee_gwei` | `1` | EIP-1559 tip; must not exceed `max_fee_per_gas_gwei`. |
+| `native_gas_limit` | `21000` | Gas limit of native transfers; at least 21000. |
+| `erc20_gas_limit` | `100000` | Gas limit of token transfers; at least 21000. |
+| `max_pending` | `16` | Signed-or-broadcast but unconfirmed transactions at once. Must be greater than 0. |
+
+## `[[assets]]`
+
+Zero entries mean one built-in asset, `{ id = "play", kind = "play", symbol = "PLAY", starting_balance = 10000 }`. Once you write any `[[assets]]`, that list replaces the built-in one entirely (include a `play` entry if you want one). At least one asset is required.
+
+| Key | Applies to | Default | Description |
+|---|---|---|---|
+| `id` | all | required | `[a-z0-9-]{1,16}`, unique. Used in every API path and body. |
+| `kind` | all | required | `"play"` (virtual chips), `"native"` (the chain coin, Payroof `eip155:<chain.id>/slip44:60`; at most one) or `"erc20"`. |
+| `symbol` | all | required | Display symbol, 1 to 12 printable characters. |
+| `starting_balance` | `play` | `0` | Chips credited once at account creation; at most `i64::MAX`. Rejected for on-chain kinds. |
+| `decimals` | `native`, `erc20` | required | Token decimals, at most 36. Informational for clients. Rejected for `play`. |
+| `unit` | `native`, `erc20` | required | Base units per chip, a positive integer (TOML integer or decimal string, up to 128 bits). `max_withdrawal * unit` must fit in 128 bits. Rejected for `play`. |
+| `contract` | `erc20` | required | Token address, lowercase or valid EIP-55; stored lowercase; unique among assets. Rejected for `native` and `play`. |
+| `min_withdrawal` | `native`, `erc20` | `1` | Smallest withdrawal in chips; at least 1 and at most `max_withdrawal`. |
+| `max_withdrawal` | `native`, `erc20` | `i64::MAX / 4` | Largest withdrawal in chips. |
+| `withdrawal_fee` | `native`, `erc20` | `0` | Chips the house keeps per withdrawal, charged on top of the amount and booked as [revenue](./revenue#withdrawal-fees) when the withdrawal is confirmed (refunded if it fails or is cancelled). `max_withdrawal + withdrawal_fee` must not exceed `i64::MAX`. |
+
+With `unit = "1000000000000"` (1e12 wei) one ETH chip is 0.000001 ETH. See [Payments](./payments#units-chips-and-dust).
+
+## `[[lobby.cash]]`
+
+Cash tables the server keeps open; they are also the targets of [quick-seat](./games#random-quick-seat). The sum of all `min_open` must not exceed `games.max_tables`.
+
+| Key | Default | Description |
+|---|---|---|
+| `name` | required | Unique, non-empty. Used as the table name and as the quick-seat `preset`. |
+| `asset` | required | Must exist in `[[assets]]`. |
+| `seats` | required | `2..=9`. |
+| `small_blind` | required | Greater than 0. |
+| `big_blind` | required | Greater than `small_blind`. |
+| `min_buy_in` | required | At least `big_blind`, at most `max_buy_in`. |
+| `max_buy_in` | required | `max_buy_in * seats` must fit `i64`. |
+| `min_open` | `1` | Always keep at least this many tables of the preset with a free seat. |
+| `rake_bps` | `[rake].bps` | Optional. This preset's rake in basis points instead of `[rake].bps`; at most `10000`. |
+| `rake_cap_big_blinds` | `[rake].cap_big_blinds` | Optional. This preset's cap in big blinds instead of `[rake].cap_big_blinds`; `0` means no cap. |
+
+## `[[lobby.tournaments]]`
+
+Recurring sit and go or multi-table templates; a new one opens whenever none of the template is registering. The number of templates must not exceed `games.max_tournaments`.
+
+| Key | Default | Description |
+|---|---|---|
+| `name` | required | Unique, non-empty. |
+| `asset` | required | Must exist in `[[assets]]`. |
+| `entry_fee` | required | Chips per entrant; all of it goes to the prize pool. May be 0. `entry_fee * max_entrants` must fit `i64`. |
+| `fee` | `0` | House fee in chips, charged on top of `entry_fee` ("100+10"). Refunded on unregister or cancel, becomes [revenue](./revenue#tournament-fees) when the tournament starts. `(entry_fee + fee) * max_entrants` must fit `i64`. |
+| `min_entrants` | required | At least 2 and at most `max_entrants`. Lobby tournaments start only when full, so it does not change when they start. |
+| `max_entrants` | required | At most 10000. More than 9 makes the tournament multi-table. |
+| `starting_stack` | required | Tournament chips per entrant (greater than 0); `starting_stack * max_entrants` must fit `i64`. |
+| `level_secs` | required | Seconds per blind level, greater than 0. |
+| `blinds` | required | Non-empty list of `[small, big]` pairs with `0 < small < big`; `big` strictly increasing and `small` not decreasing from level to level. The last level repeats. |
+| `payouts_bps` | required | Prize shares in basis points, first place first. Every share greater than 0, sum exactly 10000, at most `max_entrants` places. |
+| `start` | `"full"` | Start rule; the only value is `"full"` (start when `max_entrants` have registered). |
+
+Lobby tournaments have no owner, so nobody can start them early and they start only when full: `min_entrants` only matters for tournaments created through the API, where the owner may start once `min_entrants` have registered. See [Games](./games#tournaments).

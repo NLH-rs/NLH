@@ -1,0 +1,154 @@
+# nlh.toml -- every key with its default (unless noted). Unknown keys are rejected.
+#
+# Secrets are NEVER read from this file. Provide them via environment variables
+# or, for Docker secrets, via NAME_FILE pointing to a file (set one, not both):
+#   NLH_ADMIN_TOKEN             optional; enables /v1/admin/*
+#   NLH_PAYROOF_TOKEN           Payroof API bearer token (needed with on-chain assets)
+#   NLH_PAYROOF_WEBHOOK_SECRET  "whsec_" + base64url of 32 bytes (needed with on-chain assets)
+#   NLH_PAYOUT_PRIVATE_KEY      hot wallet key, 0x + 64 hex (without it payouts are disabled)
+# Other environment: NLH_CONFIG (config path), NLH_BIND (overrides server.bind) and
+# RUST_LOG (log filter, default "info").
+
+[server]
+bind = "127.0.0.1:8080"        # listen address
+request_timeout_secs = 15      # per-request timeout
+max_body_bytes = 65536         # maximum request body
+max_inflight = 512             # maximum concurrently handled requests
+requests_per_minute = 6000     # per peer IP
+signups_per_minute = 60        # per peer IP
+log_format = "text"            # "text" | "json"
+cors_origins = []              # browser origins allowed cross-origin, e.g. ["https://play.example.com"]; ["*"] = any
+
+[database]
+path = "nlh.sqlite"           # SQLite file; WAL, synchronous=FULL, foreign_keys=ON
+busy_timeout_ms = 5000
+
+[accounts]
+max_accounts = 100000
+max_name_bytes = 32            # 1..=256
+
+[games]
+max_tables = 1000              # user-created + lobby cash tables
+max_tournaments = 200
+turn_timeout_secs = 30
+hand_delay_ms = 1500           # pause between hands at cash tables / MTT tables
+max_missed_turns = 2           # consecutive timeouts before a cash seat is removed after the hand
+tick_ms = 250                  # background driver period
+idle_table_secs = 600          # empty user-created / surplus lobby tables are removed after this long
+finished_retention_secs = 3600 # finished or cancelled tournaments stay visible this long, then are closed
+max_games_per_account = 5      # tables + active tournaments one account may own at a time
+
+# House revenue from cash games. The rake is floor(pot * bps / 10000), limited to
+# cap_big_blinds big blinds (0 = no cap), and is taken from the pots at settlement,
+# starting with the main pot, so winners receive pot - rake. Tournaments take no rake.
+# User-created tables (POST /v1/tables) always use these values; lobby presets may
+# override bps and the cap with rake_bps / rake_cap_big_blinds.
+[rake]
+bps = 500                      # 500 = 5%; 0 disables the rake; at most 10000
+cap_big_blinds = 3             # most chips taken per hand, in big blinds; 0 = no cap
+no_flop_no_drop = true         # hands that end before the flop are not raked
+
+# House fee of tournaments created through the API. It is charged on top of the entry
+# fee ("100+10"), refunded on unregister/cancel and becomes house revenue when the
+# tournament starts. Lobby templates set their own `fee`.
+[tournaments]
+fee_bps = 1000                 # fee = floor(entry_fee * fee_bps / 10000); 1000 = 10%; at most 10000
+
+# Push updates over WebSocket: GET /v1/ws (Authorization header or ?ticket= from
+# POST /v1/ws/ticket). Commands (join, act, ...) stay on HTTP.
+[websocket]
+enabled = true                 # false removes /v1/ws and /v1/ws/ticket
+max_connections = 1000         # further upgrades get 503; also caps unredeemed tickets
+max_subscriptions = 32         # topics per connection
+ping_interval_secs = 20        # server pings; any client frame counts as a sign of life
+max_missed_pongs = 2           # pings that may go unanswered; the next silent interval closes the connection (4000)
+ticket_ttl_secs = 30           # a ticket is single-use and valid this long
+max_message_bytes = 4096       # largest client frame; bigger ones close with 1009
+
+# [chain] and [payroof] are REQUIRED when any native/erc20 asset is configured.
+[chain]
+id = 31337                     # EIP-155 chain id
+rpc_url = "http://127.0.0.1:8545"
+confirmations = 2              # blocks (including the one with the tx) before a payout is final
+rpc_timeout_secs = 10
+
+[payroof]
+origin = "https://api.payroof.top"   # no trailing slash
+project = "my-poker"
+timeout_secs = 10
+webhook_tolerance_secs = 300   # allowed |now - payroof-timestamp|
+
+[payout]                       # hot wallet worker; needs NLH_PAYOUT_PRIVATE_KEY
+enabled = true
+poll_interval_ms = 2000
+max_fee_per_gas_gwei = 500     # cap; withdrawals wait if the network is pricier
+priority_fee_gwei = 1
+native_gas_limit = 21000
+erc20_gas_limit = 100000
+max_pending = 16               # broadcast-but-unconfirmed txs at once
+
+# Assets. When no [[assets]] is given, a single "play" asset is used.
+[[assets]]
+id = "play"                    # [a-z0-9-]{1,16}, unique
+kind = "play"                  # "play" (virtual chips) | "native" | "erc20"
+symbol = "PLAY"                # 1..=12 characters
+starting_balance = 10000       # chips credited once at account creation (play only)
+
+[[assets]]
+id = "eth"
+kind = "native"                # Payroof asset eip155:<chain.id>/slip44:60; at most one
+symbol = "ETH"
+decimals = 18                  # required for native/erc20
+unit = "1000000000000"         # base units per chip (string or integer): 1e12 wei = 0.000001 ETH
+min_withdrawal = 1000          # chips (default 1)
+max_withdrawal = 100000000     # chips (default i64::MAX / 4)
+withdrawal_fee = 10            # chips kept by the house to cover gas (default 0)
+
+[[assets]]
+id = "usdt"
+kind = "erc20"
+symbol = "USDT"
+contract = "0xdAC17F958D2ee523a2206206994597C13D831ec7"  # stored lowercase; required for erc20
+decimals = 6
+unit = "10000"                 # 1 chip = 0.01 USDT
+min_withdrawal = 100
+max_withdrawal = 10000000
+withdrawal_fee = 0
+
+# Cash tables the server keeps open; quick-seat targets.
+[[lobby.cash]]
+name = "ETH 1/2"               # unique
+asset = "eth"                  # must exist in [[assets]]
+seats = 6                      # 2..=9
+small_blind = 1
+big_blind = 2                  # > small_blind
+min_buy_in = 40                # >= big_blind, <= max_buy_in
+max_buy_in = 200
+min_open = 1                   # always keep >= this many tables with a free seat (default 1)
+rake_bps = 300                 # optional: this preset's rake instead of [rake].bps
+rake_cap_big_blinds = 2        # optional: this preset's cap instead of [rake].cap_big_blinds (0 = no cap)
+
+[[lobby.cash]]
+name = "PLAY 5/10"
+asset = "play"
+seats = 9
+small_blind = 5
+big_blind = 10
+min_buy_in = 400
+max_buy_in = 2000
+
+# Recurring sit&go / MTT templates; a new one opens whenever none is registering.
+# Lobby tournaments have no owner, so they start only when full (start = "full").
+[[lobby.tournaments]]
+name = "PLAY Turbo 18"         # unique
+asset = "play"
+entry_fee = 100                # chips; all of it goes to the prize pool
+fee = 10                       # chips charged on top ("100+10"); house revenue once the tournament starts (default 0)
+min_entrants = 2               # >= 2 and <= max_entrants. Lobby tournaments start only when full, so this does not
+                               # change when they start; only owner-created tournaments (API) can start earlier
+max_entrants = 18              # > 9 => multi-table
+starting_stack = 1500
+level_secs = 120
+blinds = [[10,20],[15,30],[25,50],[50,100],[75,150],[100,200]]  # [small, big]; big strictly increasing; last level repeats
+payouts_bps = [5000, 3000, 2000]   # basis points, first place first, sum 10000, places <= max_entrants
+start = "full"                 # "full" (the only rule): start when max_entrants are registered

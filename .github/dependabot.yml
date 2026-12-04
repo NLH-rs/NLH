@@ -1,0 +1,18 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directories: [/, /e2e]
+    schedule: { interval: weekly }
+    groups:
+      cargo: { patterns: ['*'] }
+  - package-ecosystem: npm
+    directory: /docs
+    schedule: { interval: weekly }
+    groups:
+      docs: { patterns: ['*'] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }

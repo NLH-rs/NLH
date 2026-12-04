@@ -1,0 +1,4 @@
+/target/
+/.env
+/nlh.toml
+/*.sqlite*

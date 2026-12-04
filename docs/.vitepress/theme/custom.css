@@ -1,0 +1,46 @@
+:root {
+  --nlh-felt: #0b6b3a;
+  --nlh-gold: #e5b84b;
+  --vp-c-brand-1: #0b6b3a;
+  --vp-c-brand-2: #0f8147;
+  --vp-c-brand-3: #0b6b3a;
+  --vp-c-brand-soft: rgba(11, 107, 58, 0.14);
+  --vp-button-brand-bg: #0b6b3a;
+  --vp-button-brand-hover-bg: #0f8147;
+  --vp-button-brand-active-bg: #095a31;
+  --vp-button-brand-text: #fff;
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(120deg, #0b6b3a 20%, #b8860b 90%);
+  --vp-home-hero-image-background-image: radial-gradient(circle, rgba(11,107,58,.35) 30%, rgba(229,184,75,.25) 70%);
+  --vp-home-hero-image-filter: blur(48px);
+}
+.dark {
+  --vp-c-brand-1: #e5b84b;
+  --vp-c-brand-2: #f0c968;
+  --vp-c-brand-3: #c99a2e;
+  --vp-c-brand-soft: rgba(229, 184, 75, 0.16);
+  --vp-button-brand-bg: #0f8147;
+  --vp-button-brand-hover-bg: #129a55;
+  --vp-button-brand-active-bg: #0b6b3a;
+  --vp-home-hero-name-background: linear-gradient(120deg, #3ddc84 10%, #e5b84b 90%);
+}
+
+.hero-visual { width: min(360px, 80vw); height: auto; }
+.hero-visual .card { fill: #fff; stroke: #cfd6d2; }
+.hero-visual .felt { fill: #0b6b3a; }
+.hero-visual .ink-red { fill: #c62828; }
+.hero-visual .ink-black { fill: #14201a; }
+
+.home-extra { max-width: 1152px; margin: 0 auto; padding: 48px 24px; }
+.home-extra h2 { border: 0; margin: 0 0 8px; font-size: 1.6rem; letter-spacing: -0.01em; }
+.home-extra p.lead { color: var(--vp-c-text-2); margin: 0 0 20px; }
+.home-extra .arch { width: 100%; height: auto; }
+.arch .box { fill: var(--vp-c-bg-soft); stroke: var(--vp-c-brand-1); stroke-width: 2; }
+.arch .box-nlh { fill: var(--vp-c-brand-soft); }
+.arch text { fill: var(--vp-c-text-1); font-family: var(--vp-font-family-base); font-size: 15px; }
+.arch .sub { fill: var(--vp-c-text-2); font-size: 12px; }
+.arch .line { stroke: var(--vp-c-text-2); stroke-width: 2; fill: none; }
+.arch .dash { stroke-dasharray: 6 5; }
+.arch .head { fill: var(--vp-c-text-2); }
+.arch .lbl { font-size: 12px; fill: var(--vp-c-text-2); }
+@media (max-width: 640px) { .home-extra { padding: 32px 16px; } }

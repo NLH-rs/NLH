@@ -1,0 +1,1728 @@
+//! Server configuration (`nlh.toml`) and secrets.
+//!
+//! The schema is documented key by key in `nlh.example.toml`. Parsing is strict
+//! (`deny_unknown_fields` everywhere); [`Config::validate`] performs semantic and
+//! cross-section checks and reports every problem with the offending key, e.g.
+//! `assets[1].unit: must be a positive integer`.
+//!
+//! Secrets never live in the file: [`Secrets::load`] reads them from the
+//! environment (`NAME`) or from a file named by `NAME_FILE` (Docker secrets).
+
+use std::{
+    collections::HashSet,
+    fmt, fs,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+};
+
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+
+use crate::{
+    chain::address,
+    payroof::WebhookKey,
+    poker::{
+        RuleError,
+        engine::{BASIS_POINTS, Rake},
+        tournament::check_blind_schedule,
+    },
+};
+
+/// Largest table size supported by the poker engine.
+pub const MAX_SEATS: u8 = 9;
+/// Largest value stored in a SQLite `INTEGER` column; every chip amount obeys it.
+pub const MAX_CHIPS: u64 = i64::MAX as u64;
+/// Upper bound for tournament entrants.
+pub const MAX_ENTRANTS_LIMIT: u32 = 10_000;
+/// Default config file name used when no path is given and the file exists.
+pub const DEFAULT_CONFIG_FILE: &str = "nlh.toml";
+
+/// Environment variable naming the config file.
+pub const ENV_CONFIG: &str = "NLH_CONFIG";
+/// Environment variable overriding `server.bind`.
+pub const ENV_BIND: &str = "NLH_BIND";
+/// Secret: bearer token enabling `/v1/admin`.
+pub const ENV_ADMIN_TOKEN: &str = "NLH_ADMIN_TOKEN";
+/// Secret: Payroof API token.
+pub const ENV_PAYROOF_TOKEN: &str = "NLH_PAYROOF_TOKEN";
+/// Secret: Payroof webhook signing secret (`whsec_...`).
+pub const ENV_PAYROOF_WEBHOOK_SECRET: &str = "NLH_PAYROOF_WEBHOOK_SECRET";
+/// Secret: hot wallet private key (0x hex).
+pub const ENV_PAYOUT_PRIVATE_KEY: &str = "NLH_PAYOUT_PRIVATE_KEY";
+
+/// One validation problem, naming the offending key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigError {
+    /// Dotted key path such as `assets[1].unit`.
+    pub key: String,
+    /// Human readable problem description.
+    pub message: String,
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.key, self.message)
+    }
+}
+
+/// All problems found by [`Config::validate`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigErrors(pub Vec<ConfigError>);
+
+impl fmt::Display for ConfigErrors {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, e) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str("; ")?;
+            }
+            write!(f, "{e}")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for ConfigErrors {}
+
+/// Failure while loading configuration or secrets.
+#[derive(Debug, thiserror::Error)]
+pub enum LoadError {
+    /// The file could not be read.
+    #[error("cannot read config {path}: {source}")]
+    Read {
+        /// File path.
+        path: PathBuf,
+        /// Underlying error.
+        source: std::io::Error,
+    },
+    /// TOML syntax or schema error (unknown key, wrong type, ...).
+    #[error("invalid config: {0}")]
+    Parse(String),
+    /// Semantic validation failed.
+    #[error("invalid config: {0}")]
+    Invalid(#[from] ConfigErrors),
+    /// A secret is missing, ambiguous or malformed.
+    #[error("secret {name}: {message}")]
+    Secret {
+        /// Environment variable name.
+        name: &'static str,
+        /// Problem description (never contains the secret).
+        message: String,
+    },
+}
+
+/// Log output format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LogFormat {
+    /// Human readable lines.
+    #[default]
+    Text,
+    /// One JSON object per line.
+    Json,
+}
+
+/// `[server]` section.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ServerConfig {
+    /// Listen address.
+    pub bind: String,
+    /// Per-request timeout.
+    pub request_timeout_secs: u64,
+    /// Maximum request body.
+    pub max_body_bytes: usize,
+    /// Maximum concurrently handled requests.
+    pub max_inflight: usize,
+    /// Per peer IP request budget.
+    pub requests_per_minute: u32,
+    /// Per peer IP sign-up budget.
+    pub signups_per_minute: u32,
+    /// `text` or `json` logs.
+    pub log_format: LogFormat,
+    /// Browser origins allowed to call the API cross-origin (CORS), such as
+    /// `https://play.example.com`; `["*"]` allows any origin. Empty disables
+    /// CORS, which is right when the front end is served from the same origin.
+    /// Credentials travel in the `Authorization` header, never in cookies, so
+    /// a wildcard does not expose sessions to other sites.
+    pub cors_origins: Vec<String>,
+}
+
+impl Default for ServerConfig {
+    fn default() -> Self {
+        Self {
+            bind: "127.0.0.1:8080".into(),
+            request_timeout_secs: 15,
+            max_body_bytes: 65536,
+            max_inflight: 512,
+            requests_per_minute: 6000,
+            signups_per_minute: 60,
+            log_format: LogFormat::Text,
+            cors_origins: Vec::new(),
+        }
+    }
+}
+
+/// `[database]` section.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DatabaseConfig {
+    /// SQLite file path (`:memory:` is allowed for tests).
+    pub path: String,
+    /// SQLite busy timeout.
+    pub busy_timeout_ms: u64,
+}
+
+impl Default for DatabaseConfig {
+    fn default() -> Self {
+        Self {
+            path: "nlh.sqlite".into(),
+            busy_timeout_ms: 5000,
+        }
+    }
+}
+
+/// `[accounts]` section.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AccountsConfig {
+    /// Hard cap on registered accounts.
+    pub max_accounts: u64,
+    /// Maximum account name length in bytes.
+    pub max_name_bytes: usize,
+}
+
+impl Default for AccountsConfig {
+    fn default() -> Self {
+        Self {
+            max_accounts: 100_000,
+            max_name_bytes: 32,
+        }
+    }
+}
+
+/// `[games]` section.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GamesConfig {
+    /// Maximum cash tables (user created and lobby).
+    pub max_tables: usize,
+    /// Maximum tournaments.
+    pub max_tournaments: usize,
+    /// Seconds a player has to act.
+    pub turn_timeout_secs: u64,
+    /// Pause between hands.
+    pub hand_delay_ms: u64,
+    /// Consecutive timeouts before a cash seat is removed.
+    pub max_missed_turns: u32,
+    /// Background driver period.
+    pub tick_ms: u64,
+    /// Seconds an empty user-created or surplus lobby table lingers before it is removed.
+    pub idle_table_secs: u64,
+    /// Seconds a finished or cancelled tournament stays visible before it is closed.
+    pub finished_retention_secs: u64,
+    /// Most tables plus active tournaments one account may own at a time.
+    pub max_games_per_account: usize,
+}
+
+impl Default for GamesConfig {
+    fn default() -> Self {
+        Self {
+            max_tables: 1000,
+            max_tournaments: 200,
+            turn_timeout_secs: 30,
+            hand_delay_ms: 1500,
+            max_missed_turns: 2,
+            tick_ms: 250,
+            idle_table_secs: 600,
+            finished_retention_secs: 3600,
+            max_games_per_account: 5,
+        }
+    }
+}
+
+/// `[rake]` section: the house policy for cash games. Lobby presets may
+/// override `bps` and the cap; user-created tables always get these values.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RakeConfig {
+    /// Share of the pot taken, in basis points (500 = 5%); 0 disables the rake.
+    pub bps: u16,
+    /// Most the house takes from one hand, in big blinds (cap = this times the
+    /// table's big blind); 0 means no cap.
+    pub cap_big_blinds: u64,
+    /// Take nothing from hands that end before the flop.
+    pub no_flop_no_drop: bool,
+}
+
+impl Default for RakeConfig {
+    fn default() -> Self {
+        Self {
+            bps: 500,
+            cap_big_blinds: 3,
+            no_flop_no_drop: true,
+        }
+    }
+}
+
+impl RakeConfig {
+    /// The engine policy for a table with `big_blind`; `bps` and
+    /// `cap_big_blinds` replace the defaults when given (lobby presets).
+    pub fn policy(
+        &self,
+        big_blind: u64,
+        bps: Option<u16>,
+        cap_big_blinds: Option<u64>,
+    ) -> Result<Rake, RuleError> {
+        let cap = cap_big_blinds
+            .unwrap_or(self.cap_big_blinds)
+            .checked_mul(big_blind)
+            .ok_or(RuleError::InvalidConfig(
+                "rake cap (cap_big_blinds * big_blind) must fit i64",
+            ))?;
+        let rake = Rake {
+            bps: bps.unwrap_or(self.bps),
+            cap,
+            no_flop_no_drop: self.no_flop_no_drop,
+        };
+        rake.validate()?;
+        Ok(rake)
+    }
+}
+
+/// `[tournaments]` section: house policy for tournaments created through the
+/// API (lobby templates state their own `fee`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TournamentsConfig {
+    /// House fee as basis points of the entry fee (1000 = "100+10"); the fee is
+    /// rounded down and charged on top of the entry fee.
+    pub fee_bps: u32,
+}
+
+impl Default for TournamentsConfig {
+    fn default() -> Self {
+        Self { fee_bps: 1000 }
+    }
+}
+
+impl TournamentsConfig {
+    /// House fee for an API-created tournament: `floor(entry_fee * fee_bps / 10000)`.
+    pub fn fee_for(&self, entry_fee: u64) -> u64 {
+        let fee = u128::from(entry_fee) * u128::from(self.fee_bps) / u128::from(BASIS_POINTS);
+        // fee_bps is validated to be at most 10000, so the fee never exceeds the entry fee.
+        u64::try_from(fee).unwrap_or(u64::MAX)
+    }
+}
+
+/// `[websocket]` section.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WebsocketConfig {
+    /// Serve `GET /v1/ws` and `POST /v1/ws/ticket`.
+    pub enabled: bool,
+    /// Most simultaneous WebSocket connections; further upgrades get 503. It
+    /// also bounds the number of unredeemed tickets.
+    pub max_connections: usize,
+    /// Most topics one connection may subscribe to.
+    pub max_subscriptions: usize,
+    /// Seconds between server pings.
+    pub ping_interval_secs: u64,
+    /// Pings in a row that may go unanswered before the connection is closed.
+    pub max_missed_pongs: u32,
+    /// Seconds a ticket from `POST /v1/ws/ticket` stays valid.
+    pub ticket_ttl_secs: u64,
+    /// Largest accepted client message in bytes.
+    pub max_message_bytes: usize,
+}
+
+impl Default for WebsocketConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_connections: 1000,
+            max_subscriptions: 32,
+            ping_interval_secs: 20,
+            max_missed_pongs: 2,
+            ticket_ttl_secs: 30,
+            max_message_bytes: 4096,
+        }
+    }
+}
+
+/// `[chain]` section.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ChainConfig {
+    /// EIP-155 chain id.
+    pub id: u64,
+    /// JSON-RPC endpoint.
+    pub rpc_url: String,
+    /// Confirmations (blocks including the one containing the tx) before payout is final.
+    pub confirmations: u64,
+    /// Timeout for RPC calls.
+    pub rpc_timeout_secs: u64,
+}
+
+impl Default for ChainConfig {
+    fn default() -> Self {
+        Self {
+            id: 31337,
+            rpc_url: "http://127.0.0.1:8545".into(),
+            confirmations: 2,
+            rpc_timeout_secs: 10,
+        }
+    }
+}
+
+impl ChainConfig {
+    /// CAIP-2 identifier, `eip155:<id>`.
+    pub fn caip2(&self) -> String {
+        format!("eip155:{}", self.id)
+    }
+}
+
+/// `[payroof]` section.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PayroofConfig {
+    /// API origin, no trailing slash.
+    pub origin: String,
+    /// Payroof project name.
+    pub project: String,
+    /// HTTP timeout.
+    pub timeout_secs: u64,
+    /// Allowed clock skew for webhook timestamps.
+    pub webhook_tolerance_secs: u64,
+}
+
+impl Default for PayroofConfig {
+    fn default() -> Self {
+        Self {
+            origin: "https://api.payroof.top".into(),
+            project: "my-poker".into(),
+            timeout_secs: 10,
+            webhook_tolerance_secs: 300,
+        }
+    }
+}
+
+/// `[payout]` section (hot wallet worker).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PayoutConfig {
+    /// Run the worker when a key is present.
+    pub enabled: bool,
+    /// Worker poll period.
+    pub poll_interval_ms: u64,
+    /// Fee cap in gwei; payouts wait when the network is pricier.
+    pub max_fee_per_gas_gwei: u64,
+    /// Priority fee in gwei.
+    pub priority_fee_gwei: u64,
+    /// Gas limit of a native transfer.
+    pub native_gas_limit: u64,
+    /// Gas limit of an ERC-20 transfer.
+    pub erc20_gas_limit: u64,
+    /// Broadcast-but-unconfirmed transactions allowed at once.
+    pub max_pending: u32,
+}
+
+impl Default for PayoutConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            poll_interval_ms: 2000,
+            max_fee_per_gas_gwei: 500,
+            priority_fee_gwei: 1,
+            native_gas_limit: 21_000,
+            erc20_gas_limit: 100_000,
+            max_pending: 16,
+        }
+    }
+}
+
+/// Asset kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AssetKind {
+    /// Virtual chips, no chain.
+    Play,
+    /// Chain native coin (`slip44:60`).
+    Native,
+    /// ERC-20 token.
+    Erc20,
+}
+
+impl AssetKind {
+    /// Lowercase name as used in the config and the API.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Play => "play",
+            Self::Native => "native",
+            Self::Erc20 => "erc20",
+        }
+    }
+}
+
+/// `unit` may be written as a TOML integer or a decimal string (u128 range).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum UnitValue {
+    /// TOML integer.
+    Int(u64),
+    /// Decimal string.
+    Str(String),
+}
+
+impl UnitValue {
+    /// Parses to a positive u128, or `None`.
+    pub fn parse(&self) -> Option<u128> {
+        let v = match self {
+            Self::Int(n) => Some(u128::from(*n)),
+            Self::Str(s) if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) => {
+                s.parse::<u128>().ok()
+            }
+            Self::Str(_) => None,
+        };
+        v.filter(|v| *v > 0)
+    }
+}
+
+/// One `[[assets]]` entry.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssetConfig {
+    /// `[a-z0-9-]{1,16}`, unique.
+    pub id: String,
+    /// Asset kind.
+    pub kind: AssetKind,
+    /// Display symbol.
+    pub symbol: String,
+    /// Token decimals (native/erc20, informational for clients).
+    #[serde(default)]
+    pub decimals: Option<u8>,
+    /// Base units per chip (native/erc20).
+    #[serde(default)]
+    pub unit: Option<UnitValue>,
+    /// ERC-20 contract address.
+    #[serde(default)]
+    pub contract: Option<String>,
+    /// Chips credited once at account creation (play only).
+    #[serde(default)]
+    pub starting_balance: u64,
+    /// Minimum chips per withdrawal.
+    #[serde(default = "default_min_withdrawal")]
+    pub min_withdrawal: u64,
+    /// Maximum chips per withdrawal.
+    #[serde(default = "default_max_withdrawal")]
+    pub max_withdrawal: u64,
+    /// Chips kept by the house per withdrawal.
+    #[serde(default)]
+    pub withdrawal_fee: u64,
+}
+
+fn default_min_withdrawal() -> u64 {
+    1
+}
+fn default_max_withdrawal() -> u64 {
+    MAX_CHIPS / 4
+}
+
+impl AssetConfig {
+    /// Base units per chip; `0` for play assets or an invalid value.
+    pub fn unit_value(&self) -> u128 {
+        self.unit.as_ref().and_then(UnitValue::parse).unwrap_or(0)
+    }
+
+    /// Whether the asset lives on chain (can be deposited and withdrawn).
+    pub fn is_onchain(&self) -> bool {
+        matches!(self.kind, AssetKind::Native | AssetKind::Erc20)
+    }
+
+    /// Lowercase `0x` contract address for ERC-20 assets.
+    pub fn contract_address(&self) -> Option<alloy_primitives::Address> {
+        self.contract
+            .as_deref()
+            .and_then(|c| address::parse_address(c).ok())
+    }
+
+    /// Payroof/CAIP-19 asset identifier on the given chain.
+    pub fn caip19(&self, chain_id: u64) -> Option<String> {
+        match self.kind {
+            AssetKind::Play => None,
+            AssetKind::Native => Some(format!("eip155:{chain_id}/slip44:60")),
+            AssetKind::Erc20 => self
+                .contract_address()
+                .map(|a| format!("eip155:{chain_id}/erc20:{}", address::to_lower_hex(&a))),
+        }
+    }
+}
+
+/// `start` mode of a tournament template.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StartMode {
+    /// Start when `max_entrants` are registered.
+    #[default]
+    Full,
+}
+
+/// One `[[lobby.cash]]` preset.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CashPreset {
+    /// Unique display name.
+    pub name: String,
+    /// Asset id.
+    pub asset: String,
+    /// Seats per table.
+    pub seats: u8,
+    /// Small blind in chips.
+    pub small_blind: u64,
+    /// Big blind in chips.
+    pub big_blind: u64,
+    /// Minimum buy-in.
+    pub min_buy_in: u64,
+    /// Maximum buy-in.
+    pub max_buy_in: u64,
+    /// Keep at least this many tables with a free seat.
+    #[serde(default = "default_min_open")]
+    pub min_open: u32,
+    /// Rake in basis points for this preset instead of `rake.bps`.
+    #[serde(default)]
+    pub rake_bps: Option<u16>,
+    /// Rake cap in big blinds for this preset instead of `rake.cap_big_blinds`
+    /// (0 = no cap).
+    #[serde(default)]
+    pub rake_cap_big_blinds: Option<u64>,
+}
+
+fn default_min_open() -> u32 {
+    1
+}
+
+/// One `[[lobby.tournaments]]` template.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TournamentTemplate {
+    /// Unique display name.
+    pub name: String,
+    /// Asset id.
+    pub asset: String,
+    /// Entry fee in chips (the whole fee goes to the prize pool).
+    pub entry_fee: u64,
+    /// House fee in chips, charged on top of `entry_fee` ("100+10"); it
+    /// becomes house revenue when the tournament starts.
+    #[serde(default)]
+    pub fee: u64,
+    /// Fewest entrants the tournament needs (at least 2, at most
+    /// `max_entrants`). Lobby tournaments have no owner and start only when
+    /// full, so it does not change when they start; it is the lower bound that
+    /// the engine configuration is validated against.
+    pub min_entrants: u32,
+    /// Maximum entrants; above 9 the tournament is multi-table.
+    pub max_entrants: u32,
+    /// Starting stack in chips.
+    pub starting_stack: u64,
+    /// Seconds per blind level.
+    pub level_secs: u64,
+    /// `[small, big]` pairs, one per level.
+    pub blinds: Vec<[u64; 2]>,
+    /// Prize shares in basis points, first place first; must sum to 10000.
+    pub payouts_bps: Vec<u32>,
+    /// Start rule.
+    #[serde(default)]
+    pub start: StartMode,
+}
+
+/// `[lobby]` section.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LobbyConfig {
+    /// Cash table presets.
+    pub cash: Vec<CashPreset>,
+    /// Recurring tournament templates.
+    pub tournaments: Vec<TournamentTemplate>,
+}
+
+fn default_assets() -> Vec<AssetConfig> {
+    vec![AssetConfig {
+        id: "play".into(),
+        kind: AssetKind::Play,
+        symbol: "PLAY".into(),
+        decimals: None,
+        unit: None,
+        contract: None,
+        starting_balance: 10_000,
+        min_withdrawal: default_min_withdrawal(),
+        max_withdrawal: default_max_withdrawal(),
+        withdrawal_fee: 0,
+    }]
+}
+
+/// Whole `nlh.toml`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    /// `[server]`.
+    pub server: ServerConfig,
+    /// `[database]`.
+    pub database: DatabaseConfig,
+    /// `[accounts]`.
+    pub accounts: AccountsConfig,
+    /// `[games]`.
+    pub games: GamesConfig,
+    /// `[rake]`.
+    pub rake: RakeConfig,
+    /// `[tournaments]`.
+    pub tournaments: TournamentsConfig,
+    /// `[websocket]`.
+    pub websocket: WebsocketConfig,
+    /// `[chain]`, required with native/erc20 assets.
+    pub chain: Option<ChainConfig>,
+    /// `[payroof]`, required with native/erc20 assets.
+    pub payroof: Option<PayroofConfig>,
+    /// `[payout]`.
+    pub payout: PayoutConfig,
+    /// `[[assets]]`; defaults to a single `play` asset when absent.
+    #[serde(default = "default_assets")]
+    pub assets: Vec<AssetConfig>,
+    /// `[lobby]`.
+    pub lobby: LobbyConfig,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            server: ServerConfig::default(),
+            database: DatabaseConfig::default(),
+            accounts: AccountsConfig::default(),
+            games: GamesConfig::default(),
+            rake: RakeConfig::default(),
+            tournaments: TournamentsConfig::default(),
+            websocket: WebsocketConfig::default(),
+            chain: None,
+            payroof: None,
+            payout: PayoutConfig::default(),
+            assets: default_assets(),
+            lobby: LobbyConfig::default(),
+        }
+    }
+}
+
+struct Errs(Vec<ConfigError>);
+
+impl Errs {
+    fn push(&mut self, key: impl Into<String>, message: impl Into<String>) {
+        self.0.push(ConfigError {
+            key: key.into(),
+            message: message.into(),
+        });
+    }
+    /// Requires `value >= 1` (key names the field).
+    fn positive(&mut self, key: &str, value: u64) {
+        if value == 0 {
+            self.push(key, "must be greater than 0");
+        }
+    }
+    fn chips(&mut self, key: &str, value: u64) {
+        if value > MAX_CHIPS {
+            self.push(key, format!("must not exceed {MAX_CHIPS}"));
+        }
+    }
+}
+
+fn valid_asset_id(id: &str) -> bool {
+    (1..=16).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn valid_http_url(s: &str) -> bool {
+    (s.starts_with("http://") || s.starts_with("https://"))
+        && s.len() > 8
+        && !s.contains(char::is_whitespace)
+}
+
+impl Config {
+    /// Parses TOML (strict) and normalizes contract addresses to lowercase.
+    /// Does not validate; call [`Config::validate`].
+    pub fn from_toml_str(text: &str) -> Result<Self, LoadError> {
+        let mut cfg: Self = toml::from_str(text).map_err(|e| LoadError::Parse(e.to_string()))?;
+        cfg.normalize();
+        Ok(cfg)
+    }
+
+    fn normalize(&mut self) {
+        for a in &mut self.assets {
+            if let Some(c) = a.contract.as_mut()
+                && let Ok(addr) = address::parse_address(c)
+            {
+                *c = address::to_lower_hex(&addr);
+            }
+        }
+    }
+
+    /// Resolves and loads the configuration.
+    ///
+    /// Precedence for the file: `cli_path`, env `NLH_CONFIG`, `nlh.toml` if it
+    /// exists, else built-in defaults. `NLH_BIND` overrides `server.bind`.
+    /// The result is validated.
+    pub fn load(
+        cli_path: Option<&Path>,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Self, LoadError> {
+        let path = cli_path
+            .map(Path::to_path_buf)
+            .or_else(|| env(ENV_CONFIG).filter(|s| !s.is_empty()).map(PathBuf::from))
+            .or_else(|| {
+                let p = PathBuf::from(DEFAULT_CONFIG_FILE);
+                p.exists().then_some(p)
+            });
+        let mut cfg = match path {
+            Some(p) => {
+                let text = fs::read_to_string(&p).map_err(|source| LoadError::Read {
+                    path: p.clone(),
+                    source,
+                })?;
+                Self::from_toml_str(&text)?
+            }
+            None => Self::default(),
+        };
+        if let Some(bind) = env(ENV_BIND).filter(|s| !s.is_empty()) {
+            cfg.server.bind = bind;
+        }
+        cfg.validate()?;
+        Ok(cfg)
+    }
+
+    /// Looks an asset up by id.
+    pub fn asset(&self, id: &str) -> Option<&AssetConfig> {
+        self.assets.iter().find(|a| a.id == id)
+    }
+
+    /// Whether any native/erc20 asset is configured.
+    pub fn has_onchain_assets(&self) -> bool {
+        self.assets.iter().any(AssetConfig::is_onchain)
+    }
+
+    /// Checks every key and cross-section constraint; collects all problems.
+    pub fn validate(&self) -> Result<(), ConfigErrors> {
+        let mut e = Errs(Vec::new());
+        self.validate_sections(&mut e);
+        self.validate_assets(&mut e);
+        self.validate_lobby(&mut e);
+        if e.0.is_empty() {
+            Ok(())
+        } else {
+            Err(ConfigErrors(e.0))
+        }
+    }
+
+    fn validate_sections(&self, e: &mut Errs) {
+        let s = &self.server;
+        if s.bind.parse::<SocketAddr>().is_err() {
+            e.push(
+                "server.bind",
+                "must be a socket address such as 127.0.0.1:8080",
+            );
+        }
+        e.positive("server.request_timeout_secs", s.request_timeout_secs);
+        e.positive("server.max_body_bytes", s.max_body_bytes as u64);
+        e.positive("server.max_inflight", s.max_inflight as u64);
+        e.positive("server.requests_per_minute", s.requests_per_minute.into());
+        e.positive("server.signups_per_minute", s.signups_per_minute.into());
+        validate_cors_origins(&s.cors_origins, e);
+        if self.database.path.trim().is_empty() {
+            e.push("database.path", "must not be empty");
+        }
+        e.positive("database.busy_timeout_ms", self.database.busy_timeout_ms);
+        e.positive("accounts.max_accounts", self.accounts.max_accounts);
+        if !(1..=256).contains(&self.accounts.max_name_bytes) {
+            e.push("accounts.max_name_bytes", "must be between 1 and 256");
+        }
+        let g = &self.games;
+        e.positive("games.max_tables", g.max_tables as u64);
+        e.positive("games.max_tournaments", g.max_tournaments as u64);
+        e.positive("games.turn_timeout_secs", g.turn_timeout_secs);
+        e.positive("games.max_missed_turns", g.max_missed_turns.into());
+        e.positive("games.tick_ms", g.tick_ms);
+        e.positive("games.idle_table_secs", g.idle_table_secs);
+        e.positive("games.finished_retention_secs", g.finished_retention_secs);
+        e.positive(
+            "games.max_games_per_account",
+            g.max_games_per_account as u64,
+        );
+
+        if u64::from(self.rake.bps) > BASIS_POINTS {
+            e.push("rake.bps", "must be at most 10000");
+        }
+        if u64::from(self.tournaments.fee_bps) > BASIS_POINTS {
+            e.push("tournaments.fee_bps", "must be at most 10000");
+        }
+        let w = &self.websocket;
+        e.positive("websocket.max_connections", w.max_connections as u64);
+        e.positive("websocket.max_subscriptions", w.max_subscriptions as u64);
+        e.positive("websocket.ping_interval_secs", w.ping_interval_secs);
+        e.positive("websocket.max_missed_pongs", w.max_missed_pongs.into());
+        e.positive("websocket.ticket_ttl_secs", w.ticket_ttl_secs);
+        e.positive("websocket.max_message_bytes", w.max_message_bytes as u64);
+
+        if let Some(c) = &self.chain {
+            e.positive("chain.id", c.id);
+            if !valid_http_url(&c.rpc_url) {
+                e.push("chain.rpc_url", "must be an http:// or https:// URL");
+            }
+            e.positive("chain.confirmations", c.confirmations);
+            e.positive("chain.rpc_timeout_secs", c.rpc_timeout_secs);
+        }
+        if let Some(p) = &self.payroof {
+            if !valid_http_url(&p.origin) || p.origin.ends_with('/') {
+                e.push(
+                    "payroof.origin",
+                    "must be an http(s) URL without trailing slash",
+                );
+            }
+            let ok = !p.project.is_empty()
+                && p.project
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b));
+            if !ok || p.project == "." || p.project == ".." {
+                e.push(
+                    "payroof.project",
+                    "must be non-empty and contain only [A-Za-z0-9._~-]",
+                );
+            }
+            e.positive("payroof.timeout_secs", p.timeout_secs);
+            e.positive("payroof.webhook_tolerance_secs", p.webhook_tolerance_secs);
+        }
+        let p = &self.payout;
+        e.positive("payout.poll_interval_ms", p.poll_interval_ms);
+        e.positive("payout.max_fee_per_gas_gwei", p.max_fee_per_gas_gwei);
+        if p.priority_fee_gwei > p.max_fee_per_gas_gwei {
+            e.push(
+                "payout.priority_fee_gwei",
+                "must not exceed max_fee_per_gas_gwei",
+            );
+        }
+        if p.native_gas_limit < 21_000 {
+            e.push("payout.native_gas_limit", "must be at least 21000");
+        }
+        if p.erc20_gas_limit < 21_000 {
+            e.push("payout.erc20_gas_limit", "must be at least 21000");
+        }
+        e.positive("payout.max_pending", p.max_pending.into());
+    }
+
+    fn validate_assets(&self, e: &mut Errs) {
+        if self.assets.is_empty() {
+            e.push("assets", "at least one asset is required");
+        }
+        let mut ids = HashSet::new();
+        let mut contracts = HashSet::new();
+        let mut natives = 0;
+        for (i, a) in self.assets.iter().enumerate() {
+            let k = |f: &str| format!("assets[{i}].{f}");
+            if !valid_asset_id(&a.id) {
+                e.push(k("id"), "must match [a-z0-9-]{1,16}");
+            } else if !ids.insert(a.id.as_str()) {
+                e.push(k("id"), format!("duplicate asset id \"{}\"", a.id));
+            }
+            if a.symbol.is_empty() || a.symbol.len() > 12 || a.symbol.chars().any(char::is_control)
+            {
+                e.push(k("symbol"), "must be 1 to 12 printable characters");
+            }
+            match a.kind {
+                AssetKind::Play => {
+                    e.chips(&k("starting_balance"), a.starting_balance);
+                    for (set, field) in [
+                        (a.unit.is_some(), "unit"),
+                        (a.contract.is_some(), "contract"),
+                        (a.decimals.is_some(), "decimals"),
+                    ] {
+                        if set {
+                            e.push(k(field), "not allowed for kind \"play\"");
+                        }
+                    }
+                }
+                AssetKind::Native | AssetKind::Erc20 => {
+                    if a.starting_balance != 0 {
+                        e.push(k("starting_balance"), "only allowed for kind \"play\"");
+                    }
+                    let unit = match &a.unit {
+                        None => {
+                            e.push(k("unit"), "is required (base units per chip)");
+                            0
+                        }
+                        Some(u) => u.parse().unwrap_or_else(|| {
+                            e.push(k("unit"), "must be a positive integer");
+                            0
+                        }),
+                    };
+                    match a.decimals {
+                        None => e.push(k("decimals"), "is required"),
+                        Some(d) if d > 36 => e.push(k("decimals"), "must be at most 36"),
+                        Some(_) => {}
+                    }
+                    if a.min_withdrawal == 0 {
+                        e.push(k("min_withdrawal"), "must be greater than 0");
+                    }
+                    e.chips(&k("max_withdrawal"), a.max_withdrawal);
+                    if a.min_withdrawal > a.max_withdrawal {
+                        e.push(k("min_withdrawal"), "must not exceed max_withdrawal");
+                    }
+                    e.chips(&k("withdrawal_fee"), a.withdrawal_fee);
+                    if a.max_withdrawal
+                        .checked_add(a.withdrawal_fee)
+                        .is_none_or(|t| t > MAX_CHIPS)
+                    {
+                        e.push(
+                            k("withdrawal_fee"),
+                            "max_withdrawal + withdrawal_fee must not exceed i64::MAX",
+                        );
+                    }
+                    if unit > 0 && u128::from(a.max_withdrawal).checked_mul(unit).is_none() {
+                        e.push(k("unit"), "max_withdrawal * unit overflows 128 bits");
+                    }
+                    if a.kind == AssetKind::Native {
+                        natives += 1;
+                        if natives > 1 {
+                            e.push(k("kind"), "only one native asset is allowed");
+                        }
+                        if a.contract.is_some() {
+                            e.push(k("contract"), "not allowed for kind \"native\"");
+                        }
+                    } else {
+                        match a.contract.as_deref().map(address::parse_address) {
+                            None => e.push(k("contract"), "is required for kind \"erc20\""),
+                            Some(Err(err)) => e.push(k("contract"), err.to_string()),
+                            Some(Ok(addr)) => {
+                                if !contracts.insert(addr) {
+                                    e.push(k("contract"), "duplicate contract address");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if self.has_onchain_assets() {
+            if self.chain.is_none() {
+                e.push(
+                    "chain",
+                    "section is required when a native or erc20 asset is configured",
+                );
+            }
+            if self.payroof.is_none() {
+                e.push(
+                    "payroof",
+                    "section is required when a native or erc20 asset is configured",
+                );
+            }
+        }
+    }
+
+    fn validate_lobby(&self, e: &mut Errs) {
+        let mut names = HashSet::new();
+        for (i, c) in self.lobby.cash.iter().enumerate() {
+            let before = e.0.len();
+            let k = |f: &str| format!("lobby.cash[{i}].{f}");
+            if c.name.trim().is_empty() {
+                e.push(k("name"), "must not be empty");
+            } else if !names.insert(c.name.as_str()) {
+                e.push(k("name"), "duplicate name");
+            }
+            if self.asset(&c.asset).is_none() {
+                e.push(k("asset"), format!("unknown asset \"{}\"", c.asset));
+            }
+            if !(2..=MAX_SEATS).contains(&c.seats) {
+                e.push(k("seats"), format!("must be between 2 and {MAX_SEATS}"));
+            }
+            e.positive(&k("small_blind"), c.small_blind);
+            if c.big_blind <= c.small_blind {
+                e.push(k("big_blind"), "must be greater than small_blind");
+            }
+            e.chips(&k("big_blind"), c.big_blind);
+            if c.min_buy_in < c.big_blind {
+                e.push(k("min_buy_in"), "must be at least big_blind");
+            }
+            if c.min_buy_in > c.max_buy_in {
+                e.push(k("min_buy_in"), "must not exceed max_buy_in");
+            }
+            e.chips(&k("max_buy_in"), c.max_buy_in);
+            if let Some(bps) = c.rake_bps
+                && u64::from(bps) > BASIS_POINTS
+            {
+                e.push(k("rake_bps"), "must be at most 10000");
+            }
+            if e.0.len() == before
+                && let Err(err) = crate::games::cash_config(c, &self.rake)
+            {
+                e.push(format!("lobby.cash[{i}]"), err.to_string());
+            }
+        }
+        let open: u64 = self.lobby.cash.iter().map(|c| u64::from(c.min_open)).sum();
+        if open > self.games.max_tables as u64 {
+            e.push(
+                "lobby.cash",
+                "the sum of min_open must not exceed games.max_tables",
+            );
+        }
+        if self.lobby.tournaments.len() > self.games.max_tournaments {
+            e.push(
+                "lobby.tournaments",
+                "the number of templates must not exceed games.max_tournaments",
+            );
+        }
+        let mut names = HashSet::new();
+        for (i, t) in self.lobby.tournaments.iter().enumerate() {
+            let before = e.0.len();
+            let k = |f: &str| format!("lobby.tournaments[{i}].{f}");
+            if t.name.trim().is_empty() {
+                e.push(k("name"), "must not be empty");
+            } else if !names.insert(t.name.as_str()) {
+                e.push(k("name"), "duplicate name");
+            }
+            if self.asset(&t.asset).is_none() {
+                e.push(k("asset"), format!("unknown asset \"{}\"", t.asset));
+            }
+            if t.min_entrants < 2 {
+                e.push(k("min_entrants"), "must be at least 2");
+            }
+            if t.min_entrants > t.max_entrants {
+                e.push(k("min_entrants"), "must not exceed max_entrants");
+            }
+            if t.max_entrants > MAX_ENTRANTS_LIMIT {
+                e.push(
+                    k("max_entrants"),
+                    format!("must not exceed {MAX_ENTRANTS_LIMIT}"),
+                );
+            }
+            e.positive(&k("starting_stack"), t.starting_stack);
+            e.chips(&k("starting_stack"), t.starting_stack);
+            e.positive(&k("level_secs"), t.level_secs);
+            let pool = u128::from(t.entry_fee) * u128::from(t.max_entrants);
+            if pool > u128::from(MAX_CHIPS) {
+                e.push(
+                    k("entry_fee"),
+                    "entry_fee * max_entrants must not exceed i64::MAX",
+                );
+            }
+            let buy_ins =
+                (u128::from(t.entry_fee) + u128::from(t.fee)) * u128::from(t.max_entrants);
+            if buy_ins > u128::from(MAX_CHIPS) {
+                e.push(
+                    k("fee"),
+                    "(entry_fee + fee) * max_entrants must not exceed i64::MAX",
+                );
+            }
+            let stacks = u128::from(t.starting_stack) * u128::from(t.max_entrants);
+            if stacks > u128::from(MAX_CHIPS) {
+                e.push(
+                    k("starting_stack"),
+                    "starting_stack * max_entrants must not exceed i64::MAX",
+                );
+            }
+            // One validator for templates and API-created tournaments.
+            if t.blinds.is_empty() {
+                e.push(k("blinds"), "must contain at least one level");
+            } else if let Err((level, reason)) = check_blind_schedule(&t.blinds) {
+                e.push(format!("lobby.tournaments[{i}].blinds[{level}]"), reason);
+            }
+            if t.payouts_bps.is_empty() {
+                e.push(k("payouts_bps"), "must contain at least one place");
+            }
+            if t.payouts_bps.contains(&0) {
+                e.push(k("payouts_bps"), "every share must be greater than 0");
+            }
+            let sum: u64 = t.payouts_bps.iter().map(|b| u64::from(*b)).sum();
+            if sum != 10_000 {
+                e.push(k("payouts_bps"), format!("must sum to 10000 (got {sum})"));
+            }
+            if t.payouts_bps.len() as u64 > u64::from(t.max_entrants) {
+                e.push(
+                    k("payouts_bps"),
+                    "must not have more places than max_entrants",
+                );
+            }
+            if e.0.len() == before
+                && let Err(err) = crate::games::tournament_config(t)
+            {
+                e.push(format!("lobby.tournaments[{i}]"), err.to_string());
+            }
+        }
+    }
+}
+
+/// A secret string. `Debug` is redacted and there is no `Display`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(String);
+
+impl Secret {
+    /// Wraps a value.
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    /// The raw value; handle with care and never log it.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+
+    /// Constant-time (digest based) comparison with a candidate.
+    pub fn matches(&self, candidate: &str) -> bool {
+        let a = Sha256::digest(self.0.as_bytes());
+        let b = Sha256::digest(candidate.as_bytes());
+        a.iter()
+            .zip(b.iter())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret(<redacted>)")
+    }
+}
+
+/// All secrets loaded from the environment; each is optional.
+#[derive(Debug, Clone, Default)]
+pub struct Secrets {
+    /// `NLH_ADMIN_TOKEN`.
+    pub admin_token: Option<Secret>,
+    /// `NLH_PAYROOF_TOKEN`.
+    pub payroof_token: Option<Secret>,
+    /// `NLH_PAYROOF_WEBHOOK_SECRET` (validated `whsec_...`).
+    pub payroof_webhook_secret: Option<Secret>,
+    /// `NLH_PAYOUT_PRIVATE_KEY` (validated 0x hex).
+    pub payout_private_key: Option<Secret>,
+}
+
+/// Reads one secret: `name` directly or the file named by `name_FILE`.
+/// Setting both is an error; surrounding whitespace is trimmed; empty is an error.
+pub fn read_secret(
+    name: &'static str,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Option<Secret>, LoadError> {
+    let err = |message: String| LoadError::Secret { name, message };
+    let direct = env(name);
+    let file = env(&format!("{name}_FILE"));
+    let raw = match (direct, file) {
+        (None, None) => return Ok(None),
+        (Some(_), Some(_)) => {
+            return Err(err(format!("set either {name} or {name}_FILE, not both")));
+        }
+        (Some(v), None) => v,
+        (None, Some(path)) => fs::read_to_string(&path)
+            .map_err(|e| err(format!("cannot read {name}_FILE ({path}): {}", e.kind())))?,
+    };
+    let v = raw.trim();
+    if v.is_empty() {
+        return Err(err("is empty".into()));
+    }
+    Ok(Some(Secret::new(v)))
+}
+
+impl Secrets {
+    /// Loads and format-checks all secrets.
+    pub fn load(env: &dyn Fn(&str) -> Option<String>) -> Result<Self, LoadError> {
+        let webhook = read_secret(ENV_PAYROOF_WEBHOOK_SECRET, env)?;
+        if let Some(w) = &webhook {
+            WebhookKey::parse(w).map_err(|e| LoadError::Secret {
+                name: ENV_PAYROOF_WEBHOOK_SECRET,
+                message: e.to_string(),
+            })?;
+        }
+        let key = read_secret(ENV_PAYOUT_PRIVATE_KEY, env)?;
+        if let Some(k) = &key {
+            crate::chain::tx::parse_private_key(k.expose()).map_err(|e| LoadError::Secret {
+                name: ENV_PAYOUT_PRIVATE_KEY,
+                message: e.to_string(),
+            })?;
+        }
+        Ok(Self {
+            admin_token: read_secret(ENV_ADMIN_TOKEN, env)?,
+            payroof_token: read_secret(ENV_PAYROOF_TOKEN, env)?,
+            payroof_webhook_secret: webhook,
+            payout_private_key: key,
+        })
+    }
+
+    /// Cross-checks secrets against the configuration: with on-chain assets the
+    /// Payroof token and webhook secret are mandatory. A missing payout key only
+    /// disables the payout worker (see [`Secrets::payout_active`]).
+    pub fn check(&self, cfg: &Config) -> Result<(), ConfigErrors> {
+        let mut e = Errs(Vec::new());
+        if cfg.has_onchain_assets() {
+            if self.payroof_token.is_none() {
+                e.push(
+                    ENV_PAYROOF_TOKEN,
+                    "is required when a native or erc20 asset is configured",
+                );
+            }
+            if self.payroof_webhook_secret.is_none() {
+                e.push(
+                    ENV_PAYROOF_WEBHOOK_SECRET,
+                    "is required when a native or erc20 asset is configured",
+                );
+            }
+        }
+        if e.0.is_empty() {
+            Ok(())
+        } else {
+            Err(ConfigErrors(e.0))
+        }
+    }
+
+    /// Whether the payout worker should run.
+    pub fn payout_active(&self, cfg: &Config) -> bool {
+        cfg.payout.enabled && cfg.chain.is_some() && self.payout_private_key.is_some()
+    }
+}
+
+/// Checks `server.cors_origins`: either exactly `["*"]` or distinct
+/// serialized origins (`scheme://host[:port]`, no path, lowercase host) as
+/// browsers send them in the `Origin` header.
+fn validate_cors_origins(origins: &[String], e: &mut Errs) {
+    if origins.iter().any(|o| o == "*") {
+        if origins.len() != 1 {
+            e.push("server.cors_origins", "\"*\" must be the only entry");
+        }
+        return;
+    }
+    for (i, origin) in origins.iter().enumerate() {
+        let key = format!("server.cors_origins[{i}]");
+        let valid = origin
+            .split_once("://")
+            .filter(|(scheme, _)| matches!(*scheme, "http" | "https"))
+            .is_some_and(|(_, authority)| {
+                !authority.is_empty()
+                    && !authority.ends_with(':')
+                    && authority.bytes().all(|b| {
+                        b.is_ascii_lowercase()
+                            || b.is_ascii_digit()
+                            || matches!(b, b'.' | b'-' | b':' | b'[' | b']')
+                    })
+            });
+        if !valid {
+            e.push(
+                &key,
+                "must be an origin such as https://play.example.com (no path or trailing slash)",
+            );
+        } else if origins[..i].contains(origin) {
+            e.push(&key, "duplicate origin");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EXAMPLE: &str = include_str!("../nlh.example.toml");
+    const KEY: &str = "0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318";
+
+    fn example() -> Config {
+        Config::from_toml_str(EXAMPLE).expect("example parses")
+    }
+
+    fn keys(cfg: &Config) -> Vec<String> {
+        cfg.validate()
+            .err()
+            .map(|e| e.0.into_iter().map(|c| format!("{c}")).collect())
+            .unwrap_or_default()
+    }
+
+    fn has(cfg: &Config, needle: &str) -> bool {
+        keys(cfg).iter().any(|k| k.contains(needle))
+    }
+
+    #[test]
+    fn example_parses_and_validates() {
+        let cfg = example();
+        cfg.validate().expect("example is valid");
+        let kinds: Vec<_> = cfg.assets.iter().map(|a| a.kind).collect();
+        assert!(kinds.contains(&AssetKind::Play));
+        assert!(kinds.contains(&AssetKind::Native));
+        assert!(kinds.contains(&AssetKind::Erc20));
+        assert!(!cfg.lobby.cash.is_empty() && !cfg.lobby.tournaments.is_empty());
+        assert!(cfg.chain.is_some() && cfg.payroof.is_some());
+    }
+
+    #[test]
+    fn lobby_is_validated_against_the_engine_and_capacity() {
+        let mut cfg = example();
+        cfg.lobby.cash[0].big_blind = cfg.lobby.cash[0].small_blind;
+        assert!(has(&cfg, "lobby.cash[0].big_blind"), "{:?}", keys(&cfg));
+
+        let mut cfg = example();
+        cfg.lobby.cash[0].max_buy_in = MAX_CHIPS;
+        assert!(has(&cfg, "lobby.cash[0]: "), "{:?}", keys(&cfg));
+
+        let mut cfg = example();
+        cfg.lobby.cash[0].min_open = u32::try_from(cfg.games.max_tables).unwrap_or(0) + 1;
+        assert!(has(&cfg, "lobby.cash: the sum of min_open"));
+
+        let mut cfg = example();
+        cfg.lobby.tournaments[0].blinds = vec![[10, 10]];
+        assert!(has(&cfg, "lobby.tournaments[0]"), "{:?}", keys(&cfg));
+
+        let mut cfg = example();
+        cfg.games.idle_table_secs = 0;
+        cfg.games.finished_retention_secs = 0;
+        cfg.games.max_games_per_account = 0;
+        for key in [
+            "games.idle_table_secs",
+            "games.finished_retention_secs",
+            "games.max_games_per_account",
+        ] {
+            assert!(has(&cfg, key), "{key}");
+        }
+    }
+
+    #[test]
+    fn example_documents_every_key() {
+        // Every key of the default (fully populated) serialization must appear
+        // in the example file, commented or not.
+        for key in [
+            "bind",
+            "request_timeout_secs",
+            "max_body_bytes",
+            "max_inflight",
+            "requests_per_minute",
+            "signups_per_minute",
+            "log_format",
+            "path",
+            "busy_timeout_ms",
+            "max_accounts",
+            "max_name_bytes",
+            "max_tables",
+            "max_tournaments",
+            "turn_timeout_secs",
+            "hand_delay_ms",
+            "max_missed_turns",
+            "tick_ms",
+            "idle_table_secs",
+            "finished_retention_secs",
+            "max_games_per_account",
+            "rpc_url",
+            "confirmations",
+            "rpc_timeout_secs",
+            "origin",
+            "project",
+            "timeout_secs",
+            "webhook_tolerance_secs",
+            "enabled",
+            "poll_interval_ms",
+            "max_fee_per_gas_gwei",
+            "priority_fee_gwei",
+            "native_gas_limit",
+            "erc20_gas_limit",
+            "max_pending",
+            "starting_balance",
+            "symbol",
+            "decimals",
+            "unit",
+            "contract",
+            "min_withdrawal",
+            "max_withdrawal",
+            "withdrawal_fee",
+            "small_blind",
+            "big_blind",
+            "min_buy_in",
+            "max_buy_in",
+            "min_open",
+            "seats",
+            "entry_fee",
+            "min_entrants",
+            "max_entrants",
+            "starting_stack",
+            "level_secs",
+            "blinds",
+            "payouts_bps",
+            "start",
+            "bps",
+            "cap_big_blinds",
+            "no_flop_no_drop",
+            "rake_bps",
+            "rake_cap_big_blinds",
+            "fee_bps",
+            "fee",
+            "max_connections",
+            "max_subscriptions",
+            "ping_interval_secs",
+            "max_missed_pongs",
+            "ticket_ttl_secs",
+            "max_message_bytes",
+        ] {
+            assert!(EXAMPLE.contains(key), "example misses {key}");
+        }
+    }
+
+    #[test]
+    fn revenue_and_websocket_sections_are_validated() {
+        let cfg = example();
+        assert_eq!(cfg.rake, RakeConfig::default());
+        assert_eq!(cfg.tournaments, TournamentsConfig::default());
+        assert_eq!(cfg.websocket, WebsocketConfig::default());
+
+        let mut cfg = example();
+        cfg.rake.bps = 10_001;
+        cfg.tournaments.fee_bps = 10_001;
+        cfg.lobby.cash[0].rake_bps = Some(10_001);
+        for key in ["rake.bps", "tournaments.fee_bps", "lobby.cash[0].rake_bps"] {
+            assert!(has(&cfg, key), "{key}: {:?}", keys(&cfg));
+        }
+
+        let mut cfg = example();
+        cfg.lobby.cash[0].rake_cap_big_blinds = Some(u64::MAX);
+        assert!(has(&cfg, "lobby.cash[0]"), "{:?}", keys(&cfg));
+
+        let mut cfg = example();
+        cfg.websocket.max_connections = 0;
+        cfg.websocket.max_subscriptions = 0;
+        cfg.websocket.ping_interval_secs = 0;
+        cfg.websocket.max_missed_pongs = 0;
+        cfg.websocket.ticket_ttl_secs = 0;
+        cfg.websocket.max_message_bytes = 0;
+        for key in [
+            "websocket.max_connections",
+            "websocket.max_subscriptions",
+            "websocket.ping_interval_secs",
+            "websocket.max_missed_pongs",
+            "websocket.ticket_ttl_secs",
+            "websocket.max_message_bytes",
+        ] {
+            assert!(has(&cfg, key), "{key}");
+        }
+
+        let mut cfg = example();
+        cfg.lobby.tournaments[0].fee = MAX_CHIPS;
+        assert!(has(&cfg, "lobby.tournaments[0].fee"), "{:?}", keys(&cfg));
+    }
+
+    #[test]
+    fn rake_policy_applies_defaults_and_overrides() {
+        let rake = RakeConfig {
+            bps: 500,
+            cap_big_blinds: 3,
+            no_flop_no_drop: true,
+        };
+        let default = rake.policy(10, None, None).expect("policy");
+        assert_eq!(
+            (default.bps, default.cap, default.no_flop_no_drop),
+            (500, 30, true)
+        );
+        let custom = rake.policy(10, Some(250), Some(0)).expect("policy");
+        assert_eq!((custom.bps, custom.cap), (250, 0), "0 means uncapped");
+        assert!(rake.policy(u64::MAX, None, None).is_err(), "cap overflows");
+        assert!(rake.policy(10, Some(10_001), None).is_err());
+    }
+
+    #[test]
+    fn the_tournament_fee_is_a_rounded_down_share_of_the_entry_fee() {
+        let t = TournamentsConfig { fee_bps: 1_000 };
+        assert_eq!(
+            (t.fee_for(100), t.fee_for(55), t.fee_for(9), t.fee_for(0)),
+            (10, 5, 0, 0)
+        );
+        assert_eq!(t.fee_for(u64::MAX), u64::MAX / 10);
+        assert_eq!(TournamentsConfig { fee_bps: 0 }.fee_for(100), 0);
+        assert_eq!(TournamentsConfig { fee_bps: 10_000 }.fee_for(77), 77);
+    }
+
+    #[test]
+    fn blind_schedules_of_templates_use_the_engine_validator() {
+        for blinds in [
+            vec![[10, 20], [10, 20]],
+            vec![[10, 20], [5, 40]],
+            vec![[10, 10]],
+            vec![[0, 10]],
+        ] {
+            let mut cfg = example();
+            cfg.lobby.tournaments[0].blinds = blinds.clone();
+            assert!(
+                has(&cfg, "lobby.tournaments[0].blinds["),
+                "{blinds:?}: {:?}",
+                keys(&cfg)
+            );
+        }
+        let mut cfg = example();
+        cfg.lobby.tournaments[0].blinds = vec![];
+        assert!(has(&cfg, "lobby.tournaments[0].blinds"), "{:?}", keys(&cfg));
+    }
+
+    #[test]
+    fn defaults_are_valid() {
+        Config::default().validate().expect("default config valid");
+        assert_eq!(Config::from_toml_str("").expect("empty"), Config::default());
+    }
+
+    #[test]
+    fn unknown_keys_rejected() {
+        assert!(Config::from_toml_str("[server]\nbogus = 1").is_err());
+        assert!(Config::from_toml_str("bogus = 1").is_err());
+        assert!(
+            Config::from_toml_str("[[assets]]\nid=\"a\"\nkind=\"play\"\nsymbol=\"A\"\nx=1")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn errors_name_the_key() {
+        let mut cfg = example();
+        let i = cfg
+            .assets
+            .iter()
+            .position(|a| a.kind == AssetKind::Native)
+            .expect("native");
+        cfg.assets[i].unit = Some(UnitValue::Str("0".into()));
+        assert!(keys(&cfg).contains(&format!("assets[{i}].unit: must be a positive integer")));
+        cfg.assets[i].unit = Some(UnitValue::Str("1e12".into()));
+        assert!(has(&cfg, &format!("assets[{i}].unit")));
+    }
+
+    #[test]
+    fn unit_accepts_int_and_big_string() {
+        let cfg = Config::from_toml_str(
+            "chain={}\npayroof={}\n[[assets]]\nid=\"eth\"\nkind=\"native\"\nsymbol=\"ETH\"\ndecimals=18\nunit=\"1000000000000\"\n\
+             [[assets]]\nid=\"b\"\nkind=\"native\"\nsymbol=\"B\"\ndecimals=0\nunit=5\n",
+        )
+        .expect("parse");
+        assert_eq!(cfg.assets[0].unit_value(), 1_000_000_000_000);
+        assert_eq!(cfg.assets[1].unit_value(), 5);
+        assert!(has(&cfg, "only one native asset"));
+    }
+
+    #[test]
+    fn onchain_assets_need_chain_and_payroof() {
+        let mut cfg = example();
+        cfg.chain = None;
+        cfg.payroof = None;
+        assert!(has(&cfg, "chain: section is required"));
+        assert!(has(&cfg, "payroof: section is required"));
+    }
+
+    #[test]
+    fn asset_rules() {
+        let mut cfg = example();
+        cfg.assets[0].id = "Bad_Id".into();
+        assert!(has(&cfg, "assets[0].id"));
+        let mut cfg = example();
+        let dup = cfg.assets[0].clone();
+        cfg.assets.push(dup);
+        assert!(has(&cfg, "duplicate asset id"));
+        let mut cfg = example();
+        let u = cfg
+            .assets
+            .iter()
+            .position(|a| a.kind == AssetKind::Erc20)
+            .expect("erc20");
+        cfg.assets[u].contract = Some("0x123".into());
+        assert!(has(&cfg, &format!("assets[{u}].contract")));
+        cfg.assets[u].min_withdrawal = cfg.assets[u].max_withdrawal + 1;
+        assert!(has(
+            &cfg,
+            &format!("assets[{u}].min_withdrawal: must not exceed")
+        ));
+    }
+
+    #[test]
+    fn contracts_are_lowercased() {
+        let cfg = example();
+        let a = cfg
+            .assets
+            .iter()
+            .find(|a| a.kind == AssetKind::Erc20)
+            .expect("erc20");
+        let c = a.contract.as_deref().expect("contract");
+        assert_eq!(c, c.to_lowercase());
+        assert!(a.caip19(31337).expect("caip").contains("/erc20:0x"));
+    }
+
+    #[test]
+    fn lobby_rules() {
+        let mut cfg = example();
+        cfg.lobby.cash[0].asset = "nope".into();
+        assert!(has(&cfg, "lobby.cash[0].asset: unknown asset"));
+        let mut cfg = example();
+        cfg.lobby.cash[0].min_buy_in = cfg.lobby.cash[0].max_buy_in + 1;
+        assert!(has(&cfg, "lobby.cash[0].min_buy_in"));
+        let mut cfg = example();
+        cfg.lobby.tournaments[0].payouts_bps = vec![5000, 4000];
+        assert!(has(&cfg, "payouts_bps: must sum to 10000"));
+        let mut cfg = example();
+        cfg.lobby.tournaments[0].blinds = vec![[10, 20], [10, 20]];
+        assert!(has(&cfg, "lobby.tournaments[0].blinds[1]"));
+        let mut cfg = example();
+        cfg.lobby.tournaments[0].min_entrants = cfg.lobby.tournaments[0].max_entrants + 1;
+        assert!(has(&cfg, "min_entrants"));
+    }
+
+    #[test]
+    fn load_applies_env_bind_and_file() {
+        let dir = tempfile::tempdir().expect("dir");
+        let p = dir.path().join("c.toml");
+        fs::write(&p, "[server]\nbind = \"127.0.0.1:9\"\n").expect("write");
+        let env = |k: &str| (k == ENV_BIND).then(|| "0.0.0.0:80".to_string());
+        let cfg = Config::load(Some(&p), &env).expect("load");
+        assert_eq!(cfg.server.bind, "0.0.0.0:80");
+        let bad = |k: &str| (k == ENV_BIND).then(|| "nonsense".to_string());
+        let err = Config::load(Some(&p), &bad).expect_err("invalid");
+        assert!(err.to_string().contains("server.bind"));
+    }
+
+    #[test]
+    fn secret_debug_is_redacted() {
+        let s = Secret::new("hunter2");
+        assert!(!format!("{s:?}").contains("hunter2"));
+        assert!(s.matches("hunter2") && !s.matches("hunter3"));
+        let all = Secrets {
+            admin_token: Some(s),
+            ..Secrets::default()
+        };
+        assert!(!format!("{all:?}").contains("hunter2"));
+    }
+
+    #[test]
+    fn secrets_from_env_and_file() {
+        let dir = tempfile::tempdir().expect("dir");
+        let f = dir.path().join("key");
+        fs::write(&f, format!("{KEY}\n")).expect("write");
+        let fpath = f.to_string_lossy().to_string();
+        let whsec = format!("whsec_{}", "A".repeat(43));
+        let env = |k: &str| match k {
+            "NLH_PAYOUT_PRIVATE_KEY_FILE" => Some(fpath.clone()),
+            "NLH_PAYROOF_WEBHOOK_SECRET" => Some(whsec.clone()),
+            "NLH_ADMIN_TOKEN" => Some("  tok \n".into()),
+            _ => None,
+        };
+        let s = Secrets::load(&env).expect("load");
+        assert_eq!(s.payout_private_key.as_ref().map(Secret::expose), Some(KEY));
+        assert_eq!(s.admin_token.as_ref().map(Secret::expose), Some("tok"));
+        assert!(s.payroof_token.is_none());
+        let cfg = example();
+        let errs = s.check(&cfg).expect_err("token missing");
+        assert!(errs.to_string().contains("NLH_PAYROOF_TOKEN"));
+        assert!(s.payout_active(&cfg));
+    }
+
+    #[test]
+    fn secret_errors() {
+        let both = |k: &str| {
+            matches!(k, "NLH_ADMIN_TOKEN" | "NLH_ADMIN_TOKEN_FILE").then(|| "x".to_string())
+        };
+        assert!(Secrets::load(&both).is_err());
+        let empty = |k: &str| (k == "NLH_ADMIN_TOKEN").then(|| "  ".to_string());
+        assert!(Secrets::load(&empty).is_err());
+        let badhook =
+            |k: &str| (k == "NLH_PAYROOF_WEBHOOK_SECRET").then(|| "whsec_short".to_string());
+        let e = Secrets::load(&badhook).expect_err("bad webhook secret");
+        assert!(!e.to_string().contains("whsec_short"));
+        let badkey = |k: &str| (k == "NLH_PAYOUT_PRIVATE_KEY").then(|| "0x12".to_string());
+        assert!(Secrets::load(&badkey).is_err());
+        let missing = |k: &str| (k == "NLH_ADMIN_TOKEN_FILE").then(|| "/nonexistent/x".to_string());
+        assert!(Secrets::load(&missing).is_err());
+    }
+}

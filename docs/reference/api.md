@@ -1,0 +1,414 @@
+# HTTP API
+
+JSON in, JSON out. Examples assume `BASE=http://localhost:8080` and `TOKEN=nlh_…`. Every response carries `cache-control: no-store`. Timestamps are Unix milliseconds. Ids of accounts, tables and tournaments are UUIDs, except tournament tables, which are small integers.
+
+## Money in JSON
+
+One rule decides how an amount is written:
+
+* **Chip amounts are JSON numbers**: balances, stacks, pots, buy-ins, fees, withdrawal `chips`. They are integers that never exceed `i64::MAX`.
+* **Base-unit amounts are decimal strings**: `unit`, deposit and withdrawal `amount`, `dust`, hot wallet `base_units`. Base units (wei) can exceed what a JSON number holds exactly.
+* **Aggregates are decimal strings too** (admin treasury and revenue sums), because they are `u128` sums. Counts (`open_withdrawals`, `rejected_deposits`, withdrawal counts per status) are numbers.
+
+## Authentication
+
+Send `Authorization: Bearer nlh_<43 base64url characters>`. A token is issued once by `POST /v1/accounts` and replaced by `POST /v1/me/token`; the server stores only its SHA-256. Admin routes use the `NLH_ADMIN_TOKEN` instead.
+
+* Routes marked **user** need a valid token.
+* Routes marked **optional** (table and tournament views) work without one, as a spectator; a header that is present must be valid. Hole cards are only ever shown to their owner (and at showdown).
+* `GET /v1/ws` accepts the token as a header or, for browsers, a single-use `?ticket=` (see the [WebSocket API](./websocket)).
+* A missing or invalid token gives `401 unauthorized` with `WWW-Authenticate: Bearer`.
+
+## Errors
+
+Every error has the same shape:
+
+```json
+{ "error": "stale_revision", "message": "stale revision: the game is at revision 8, the request used 7" }
+```
+
+Match on the HTTP status and on `error` (a stable snake_case code), never on `message`. Client mistakes never produce 5xx; a 5xx carries the generic code `internal` and no detail.
+
+| Status | Codes | Meaning |
+|---|---|---|
+| 400 | `malformed_json`, `invalid_path`, `invalid_query`, `malformed_event` | The request cannot be parsed (bad JSON, bad UUID, unknown or mistyped query parameter, bad webhook body). |
+| 401 | `unauthorized`, `bad_signature` | Missing or invalid token; webhook signature, timestamp or id check failed. |
+| 403 | `forbidden` | Authenticated but not allowed (not the owner). |
+| 404 | `not_found`, `unknown_table`, `admin_disabled` | Unknown route or resource; unknown tournament table; admin API disabled; deposits or webhooks disabled (no on-chain assets). |
+| 405 | `method_not_allowed` | Known route, wrong method. |
+| 408 | `timeout` | The request exceeded `server.request_timeout_secs`. |
+| 409 | `stale_revision`, `conflict`, rule conflicts (below) | The request conflicts with the current state. |
+| 413 | `payload_too_large` | Body larger than `server.max_body_bytes`. |
+| 415 | `unsupported_media_type` | Body is not `application/json`. |
+| 422 | `invalid_body` (also for a field a client may not set, such as `rake` or `fee`), `invalid_request`, `insufficient_funds`, `amount_too_large`, rule violations (below) | Well-formed but unacceptable: missing, unknown or mistyped field, out-of-range value, not enough chips, illegal action. |
+| 429 | `rate_limited` | Per-IP budget exhausted; see the `retry-after` header (seconds). |
+| 502 | `upstream_error` | Payroof answered with something unusable (deposit address allocation). |
+| 503 | `capacity`, `busy`, `overloaded`, `not_ready`, `upstream_unavailable` | A configured limit is reached (accounts, tables, tournaments, games per account), the database is busy, too many requests in flight, `/readyz` failing, or Payroof unreachable. `busy`, `overloaded` and `upstream_unavailable` carry `retry-after: 1`. |
+
+Rule codes. Conflicts with the state of the game (409): `hand_finished`, `not_your_turn`, `no_hand`, `hand_in_progress`, `not_enough_players`, `already_seated`, `not_seated`, `seat_unavailable`, `table_full`, `player_leaving`, `wrong_phase`, `already_registered`, `not_registered`, `tournament_full`, `too_few_entrants`, `not_at_table`. Rejected values (422): `invalid_config`, `invalid_hand`, `cannot_check`, `nothing_to_call`, `raise_not_above_bet`, `bet_exceeds_stack`, `betting_closed`, `raise_below_minimum`, `buy_in_out_of_range`, `rebuy_out_of_range`, `chip_overflow`. `unknown_table` is 404.
+
+Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent with `content-type: application/json`; endpoints without a body (`leave`, `register`, ...) need none.
+
+## Endpoint summary
+
+| Method and path | Auth | Description |
+|---|---|---|
+| `GET /healthz` | none | Liveness; exempt from rate limits. |
+| `GET /readyz` | none | Database (and chain RPC, when `[chain]` exists) reachable. |
+| `GET /v1/assets` | none | Configured assets and limits. |
+| `GET /v1/ws` | none, user | WebSocket push of tables, tournaments, lobby and account; see [WebSocket API](./websocket). |
+| `POST /v1/ws/ticket` | user | Single-use ticket for browser WebSockets. |
+| `POST /v1/accounts` | none | Create an account. Rate limited by `signups_per_minute`. |
+| `GET /v1/me` | user | Profile and balances. |
+| `POST /v1/me/token` | user | Rotate the token. |
+| `PUT /v1/me/payout` | user | Payout address and auto-withdraw. |
+| `GET /v1/deposit-address` | user | The account's deposit address. |
+| `GET /v1/deposits` | user | Credited deposits. |
+| `POST /v1/withdrawals` | user | Request a withdrawal. |
+| `GET /v1/withdrawals` | user | List withdrawals. |
+| `GET /v1/withdrawals/{id}` | user | One withdrawal. |
+| `DELETE /v1/withdrawals/{id}` | user | Cancel a pending withdrawal. |
+| `POST /v1/payroof/webhook` | signature | Payroof deliveries. |
+| `GET /v1/tables` | none | Cash table lobby. |
+| `POST /v1/tables` | user | Open a table you own. |
+| `POST /v1/tables/seat` | user | Random quick-seat. |
+| `GET /v1/tables/{id}` | optional | Table view. |
+| `DELETE /v1/tables/{id}` | user, owner | Delete an empty table. |
+| `POST /v1/tables/{id}/join`, `/rebuy`, `/leave`, `/actions` | user | Play. |
+| `GET /v1/tournaments` | none | Tournament lobby. |
+| `POST /v1/tournaments` | user | Open a tournament you own. |
+| `GET /v1/tournaments/{id}` | optional | Tournament overview. |
+| `POST /v1/tournaments/{id}/register`, `/unregister` | user | Enter or leave before the start. |
+| `POST /v1/tournaments/{id}/start`, `/cancel` | user, owner | Start early or cancel. |
+| `GET /v1/tournaments/{id}/tables/{table}` | optional | One tournament table. |
+| `POST /v1/tournaments/{id}/tables/{table}/actions` | user | Act at a tournament table. |
+| `GET /v1/admin/treasury` | admin | Accounting, revenue, rejected deposits, withdrawals and hot wallet. |
+| `GET /v1/admin/revenue` | admin | House revenue per asset and kind, optionally per asset or since a time. |
+| `GET /v1/admin/deposits` | admin | Deposit receipts of all accounts by status (default `rejected`). |
+| `GET /v1/admin/withdrawals` | admin | All withdrawals, optionally by status. |
+
+List endpoints take `?limit=` (default 50, clamped to 1..=200); the game lists also take `?asset=<id>`. Unknown query parameters are `400 invalid_query`.
+
+## Service
+
+```sh
+curl -s $BASE/healthz     # {"status":"ok"}
+curl -s $BASE/readyz      # {"status":"ready"}   or 503 {"error":"not_ready",...}
+curl -s $BASE/v1/assets
+```
+
+`/v1/assets` returns an array. On-chain assets show `decimals`, `unit` (a decimal string, base units per chip), `contract` (ERC-20), `chain_id` and the withdrawal limits; play assets show `starting_balance`:
+
+```json
+[
+  { "id": "play", "kind": "play", "symbol": "PLAY", "decimals": null, "unit": null,
+    "contract": null, "chain_id": null, "starting_balance": 10000,
+    "min_withdrawal": null, "max_withdrawal": null, "withdrawal_fee": null },
+  { "id": "eth", "kind": "native", "symbol": "ETH", "decimals": 18, "unit": "1000000000000",
+    "contract": null, "chain_id": 31337,
+    "min_withdrawal": 1000, "max_withdrawal": 100000000, "withdrawal_fee": 10 }
+]
+```
+
+(For play assets `starting_balance` is present and the withdrawal fields are `null`; for on-chain assets `starting_balance` is omitted.)
+
+## Accounts
+
+```sh
+curl -s -X POST $BASE/v1/accounts -H 'content-type: application/json' -d '{"name":"alice"}'
+```
+
+`201`:
+
+```json
+{ "id": "6f1c0f0e-5d0e-4b43-9d6a-2c1d5a4b7e10", "name": "alice", "token": "nlh_…" }
+```
+
+The name is trimmed and must be 1 to `accounts.max_name_bytes` bytes without control characters (`422 invalid_request`). Each play asset's `starting_balance` is credited. `503 capacity` when `accounts.max_accounts` is reached.
+
+```sh
+curl -s $BASE/v1/me -H "authorization: Bearer $TOKEN"
+```
+
+```json
+{ "id": "6f1c0f0e-…", "name": "alice", "balances": { "play": 10000, "eth": 0 },
+  "payout_address": null, "auto_withdraw": false, "created_at": 1767225600000 }
+```
+
+`balances` has one entry per configured asset, in chips; chips sitting at a table or in a tournament are not included.
+
+`POST /v1/me/token` returns `{"token":"nlh_…"}`; the old token stops working at once.
+
+```sh
+curl -s -X PUT $BASE/v1/me/payout -H "authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{"address":"0x70997970c51812dc3a010c7d01b50e0d17dc79c8","auto_withdraw":true}'
+```
+
+Replaces both settings and returns the account (`id`, `name`, `payout_address`, `auto_withdraw`, `created_at`). `address` is lowercase or valid EIP-55 (mixed case with a wrong checksum is rejected), stored lowercase, may be `null` (the default) to clear it; the zero address is refused. `auto_withdraw` defaults to `false` and needs an address. All problems are `422 invalid_request`.
+
+## Payments
+
+See [Payments](../guide/payments) for semantics.
+
+```sh
+curl -s $BASE/v1/deposit-address -H "authorization: Bearer $TOKEN"
+```
+
+```json
+{ "chain": "eip155:31337", "chain_id": 31337,
+  "address": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+  "reference": "acct-6f1c0f0e-5d0e-4b43-9d6a-2c1d5a4b7e10", "assets": ["eth", "usdt"] }
+```
+
+Idempotent; the address is allocated at Payroof on the first call. `404 not_found` when no on-chain asset is configured. `502 upstream_error` or `503 upstream_unavailable` when Payroof fails.
+
+```sh
+curl -s "$BASE/v1/deposits?limit=20" -H "authorization: Bearer $TOKEN"
+```
+
+```json
+[{ "transfer": "trf_…", "account": "6f1c0f0e-…", "asset": "eth",
+   "amount": "1500000000000123", "chips": 1500, "dust": "123",
+   "tx": "0x…", "block": 12345, "block_hash": "0x…", "created_at": 1767225600000 }]
+```
+
+Newest first. `amount` and `dust` are base-unit strings; `chips` is what was credited (0 when the deposit was below one chip). Each receipt also has `status` (`credited`, or `rejected` when nothing could be credited) and `reason` (`null` unless rejected, for example `"crediting would overflow the account balance"` or `"amount exceeds the supported chip range"`). A rejected receipt has `chips: 0`: the transfer happened on chain but no chips were credited, and the operator sees it under `GET /v1/admin/deposits`.
+
+```sh
+curl -s -X POST $BASE/v1/withdrawals -H "authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{"asset":"eth","chips":5000,"address":"0x70997970c51812dc3a010c7d01b50e0d17dc79c8"}'
+```
+
+`address` is optional and defaults to the saved payout address. `201`:
+
+```json
+{ "id": "0b5c…", "account": "6f1c0f0e-…", "asset": "eth", "chips": 5000, "fee": 10,
+  "amount": "5000000000000000", "address": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+  "status": "pending", "nonce": null, "tx_hash": null, "error": null, "block": null,
+  "created_at": 1767225600000, "updated_at": 1767225600000 }
+```
+
+`chips + fee` are held from the balance. `fee` is chips (the asset's `withdrawal_fee`); it becomes house revenue only when the withdrawal is `confirmed`, and is refunded with the chips on `failed` and `cancelled`. `amount` is `chips * unit` in base units (a string). `status` is one of `pending`, `signed`, `broadcast`, `confirmed`, `failed`, `cancelled`. Errors: `422 invalid_request` (unknown or non-withdrawable asset such as `play`, `chips` outside `min_withdrawal..=max_withdrawal`, bad or missing address), `422 insufficient_funds`, `422 amount_too_large`.
+
+`GET /v1/withdrawals` lists yours (newest first), `GET /v1/withdrawals/{id}` returns one (`404 not_found` for other accounts' ids). `DELETE /v1/withdrawals/{id}` cancels a `pending` withdrawal, refunds the hold and returns it as `cancelled`; any other status is `409 conflict`.
+
+`POST /v1/payroof/webhook` is called by Payroof only. It reads the raw body and checks the headers `payroof-id`, `payroof-timestamp` and `payroof-signature`. Answers: `204` when handled or deliberately ignored (events other than `confirmed`, unknown project, chain, asset, reference or address, duplicates, and deposits that cannot be credited because they would overflow the supported chip range or the account balance: those are recorded as `rejected` receipts, so a retry could never succeed), `401 bad_signature` for a missing header, stale timestamp, bad signature or id mismatch, `400 malformed_event`, `413`, `404 not_found` when payments are not configured, and `503` on database trouble so Payroof retries. It is subject to the per-IP rate limits like everything else.
+
+## Cash tables
+
+```sh
+curl -s "$BASE/v1/tables?asset=play&limit=20"
+```
+
+Public lobby, lobby preset tables first, then oldest first:
+
+```json
+[{ "id": "9d2e…", "name": "PLAY 5/10", "asset": "play", "owner": null, "lobby": "PLAY 5/10",
+   "revision": 12, "seats": 9, "small_blind": 5, "big_blind": 10,
+   "min_buy_in": 400, "max_buy_in": 2000, "occupied": 3, "free": 6, "hand_live": true }]
+```
+
+`owner` is the creating account (null for lobby tables); `lobby` is the preset name. `rake` is the table's house rake policy, `{"bps":500,"cap":30,"no_flop_no_drop":true}` (`cap` in chips, `0` = no cap); see [Revenue](../guide/revenue).
+
+Create (`201`, returns the table view):
+
+```sh
+curl -s -X POST $BASE/v1/tables -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"name":"Friends","asset":"play","seats":6,"small_blind":1,"big_blind":2,"min_buy_in":40,"max_buy_in":200}'
+```
+
+All seven fields are required; the rake is not one of them. It is always the server default from `[rake]`, and a `rake` or `rake_bps` field is `422 invalid_body`. Rules: `2 <= seats <= 9`, `0 < small_blind < big_blind`, `big_blind <= min_buy_in <= max_buy_in`. The name is trimmed (1 to `accounts.max_name_bytes` bytes). `503 capacity` when `games.max_tables` or `games.max_games_per_account` is reached. `DELETE /v1/tables/{id}` removes an empty table you own (`204`; `403 forbidden` for others, `409 conflict` when someone is seated).
+
+Quick-seat, `POST /v1/tables/seat`, returns the view of the table you were seated at:
+
+```json
+{ "preset": "PLAY 5/10", "buy_in": 800 }
+```
+
+```json
+{ "asset": "play", "big_blind": 10, "buy_in": 800 }
+```
+
+Give exactly one of `preset` or `asset`; `big_blind` is only allowed with `asset`. `buy_in` is required. Errors: `422 invalid_request` (both or neither, `big_blind` with `preset`, unknown asset), `404 not_found` (unknown preset, or nothing matches), `422 buy_in_out_of_range`, `409 already_seated`, `422 insufficient_funds`. See [Games](../guide/games#random-quick-seat).
+
+Join, top up and leave (each returns the table view):
+
+```sh
+curl -s -X POST $BASE/v1/tables/$T/join  -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' -d '{"buy_in":100,"seat":2}'
+curl -s -X POST $BASE/v1/tables/$T/rebuy -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' -d '{"chips":50}'
+curl -s -X POST $BASE/v1/tables/$T/leave -H "authorization: Bearer $TOKEN"
+```
+
+`seat` is optional (random free seat). Errors: `422 buy_in_out_of_range`, `409 already_seated`, `409 seat_unavailable`, `409 table_full`, `422 rebuy_out_of_range` (the amount must be positive and the new stack within the buy-in range), `409 player_leaving`, `409 not_seated`, `422 insufficient_funds`.
+
+### Table view
+
+`GET /v1/tables/{id}`, and every table endpoint, return:
+
+```json
+{
+  "id": "9d2e…", "name": "PLAY 5/10", "asset": "play", "owner": null, "lobby": "PLAY 5/10",
+  "revision": 13,
+  "names": { "6f1c0f0e-…": "alice", "2a77…": "bob" },
+  "table": {
+    "config": { "seats": 9, "small_blind": 5, "big_blind": 10, "min_buy_in": 400, "max_buy_in": 2000,
+                "rake": { "bps": 500, "cap": 30, "no_flop_no_drop": true } },
+    "seats": [
+      { "player": "6f1c0f0e-…", "stack": 790, "missed_turns": 0, "leaving": false, "in_hand": true },
+      null,
+      { "player": "2a77…", "stack": 1990, "missed_turns": 0, "leaving": false, "in_hand": true }
+    ],
+    "you": 0, "button": 2, "hand_number": 4, "hand_live": true,
+    "turn_started_at": 1767225601234, "hand_ended_at": 1767225590000,
+    "hand": {
+      "button": 2, "small_blind_seat": 0, "big_blind_seat": 2, "small_blind": 5, "big_blind": 10,
+      "street": "flop", "actor": 0, "board": [3, 17, 40],
+      "players": [
+        { "seat": 0, "occupied": true, "stack": 790, "folded": false, "all_in": false,
+          "street_bet": 0, "committed": 10, "hole_cards": [12, 25] },
+        { "seat": 1, "occupied": false, "stack": 0, "folded": false, "all_in": false,
+          "street_bet": 0, "committed": 0, "hole_cards": null }
+      ],
+      "pot": 20, "current_bet": 0,
+      "legal": { "can_fold": true, "can_check": true, "can_call": false, "to_call": 0,
+                 "min_raise_to": 10, "max_raise_to": 790, "all_in_to": 790 },
+      "finished": false, "showdown": false, "payouts": [0, 0, 0], "rake": 0, "pots": [], "returns": []
+    }
+  }
+}
+```
+
+* `revision` changes with every state change of the table (joins, actions, timeouts, deals); send it back with an action.
+* `seats` has one entry per seat, `null` when empty; `you` is your seat index (or `null`); `stack` counts chips behind, including chips not yet in the live hand.
+* `hand` is the latest hand, live or finished (kept until the next deal). `actor` is the seat to act, `legal` describes what that seat may do; `min_raise_to`/`max_raise_to` bound a full raise as a total street wager and `all_in_to` also covers short calls and raises.
+* Cards are integers `0..51`: `card / 13` is the suit and `card % 13` the rank, `0` = deuce, `12` = ace. `hole_cards` is `null` for everyone but you, except at showdown where every live hand is revealed.
+* After the hand: `payouts` (winnings per seat, after the rake and excluding uncalled returns), `rake` (chips the house took from the hand), `pots` (`amount` awarded after the rake, `rake` taken from that pot, `eligible`, `winners`) and `returns` (`street`, `seat`, `amount`) describe the result. The rake is taken main pot first. `turn_started_at` is `null` between hands.
+
+### Actions
+
+```sh
+curl -s -X POST $BASE/v1/tables/$T/actions -H "authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{"revision":13,"action":{"type":"raise","to":40}}'
+```
+
+| `action` JSON | Meaning |
+|---|---|
+| `{"type":"fold"}` | Fold. |
+| `{"type":"check"}` | Check; only when nothing is owed. |
+| `{"type":"call"}` | Match the current wager (a short stack calls for less and is all-in). |
+| `{"type":"all_in"}` | Wager the whole stack, when that is a legal call or raise. |
+| `{"type":"raise","to":N}` | Make your total wager on this street `N` chips. There is no separate `bet`: an opening bet is a raise from zero. |
+
+The response is the new table view. A stale `revision` is `409 stale_revision`: fetch the view and retry. Illegal actions are `422` (`cannot_check`, `nothing_to_call`, `raise_not_above_bet`, `bet_exceeds_stack`, `raise_below_minimum`, `betting_closed`) or `409 not_your_turn` / `no_hand`.
+
+## Tournaments
+
+```sh
+curl -s -X POST $BASE/v1/tournaments -H "authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' -d '{
+    "name":"Sunday","asset":"play","entry_fee":100,"min_entrants":2,"max_entrants":18,
+    "starting_stack":1500,"level_secs":120,
+    "blinds":[[10,20],[15,30],[25,50]],"payouts_bps":[5000,3000,2000]}'
+```
+
+All nine fields are required (`entry_fee` may be 0). The house `fee` is not one of them: the server sets `fee = floor(entry_fee * fee_bps / 10000)` from `[tournaments]`, and a `fee` field is `422 invalid_body`. The same rules as the lobby templates apply (see [Configuration](../guide/configuration#lobby-tournaments)), `max_entrants` at most 10000, with one difference: here a level only needs `0 < small < big` and the validation of increasing levels is not applied. Returns `201` with the overview. `503 capacity` at `games.max_tournaments` or `games.max_games_per_account`.
+
+`GET /v1/tournaments` lists (lobby templates first, then oldest first):
+
+```json
+[{ "id": "c0de…", "name": "PLAY Turbo 18", "asset": "play", "owner": null, "lobby": "PLAY Turbo 18",
+   "revision": 3, "phase": "registering", "entrants": 4, "min_entrants": 2, "max_entrants": 18,
+   "entry_fee": 100, "fee": 10, "starting_stack": 1500, "prize_pool": 400, "started_at": null,
+   "alive": 0, "tables": 0 }]
+```
+
+`phase` is `registering`, `running`, `finished` or `cancelled`.
+
+`GET /v1/tournaments/{id}` (and every lifecycle endpoint) returns the overview:
+
+```json
+{ "id": "c0de…", "name": "Sunday", "asset": "play", "owner": "6f1c0f0e-…", "lobby": null,
+  "revision": 9, "names": { "6f1c0f0e-…": "alice" },
+  "tournament": {
+    "phase": "running",
+    "config": { "entry_fee": 100, "fee": 10, "min_entrants": 2, "max_entrants": 18, "starting_stack": 1500,
+                "level_secs": 120, "blinds": [[10,20],[15,30],[25,50]], "payouts_bps": [5000,3000,2000] },
+    "entrants": [ { "player": "6f1c0f0e-…", "stack": 1500, "table": 0, "place": null } ],
+    "alive": 18,
+    "standings": [ { "player": "2a77…", "place": 18, "prize": 0 } ],
+    "started_at": 1767225600000,
+    "blind_level": { "level": 1, "small_blind": 10, "big_blind": 20 },
+    "next_level_at": 1767225720000,
+    "prize_pool": 1800,
+    "tables": [ { "id": 0, "players": 9, "hand_number": 2, "hand_live": true } ],
+    "your_table": 0 } }
+```
+
+`blind_level` and `next_level_at` are `null` unless running (`next_level_at` also on the last level). `standings` lists eliminated players, best place first (all of them once finished, with their `prize`). `entrants[].table` is `null` before the start and once a player is eliminated; `place` is `null` until then.
+
+Lifecycle (all return the overview):
+
+| Endpoint | Who | Effect and errors |
+|---|---|---|
+| `POST …/register` | user | Pays `entry_fee + fee` (the fee is held in escrow outside the prize pool); starts the tournament at once when it becomes full. `409 already_registered`, `409 tournament_full`, `409 wrong_phase`, `422 insufficient_funds`. |
+| `POST …/unregister` | user | Refunds `entry_fee + fee` before the start. `409 not_registered`, `409 wrong_phase`. |
+| `POST …/start` | owner | Starts early with at least `min_entrants` (`409 too_few_entrants`); `403 forbidden` for others and for lobby tournaments (no owner; they start only when full). The fees become revenue now. |
+| `POST …/cancel` | owner | Cancels before the start and refunds everyone, fees included. |
+
+Tables and actions:
+
+* `GET /v1/tournaments/{id}/tables/{table}` returns `{ "tournament", "revision", "names", "table" }`. `table` has `id`, `seats` (entries `{player, stack, in_hand}` or `null`; always 9 slots), `you`, `button`, `hand_number`, `hand_live`, `turn_started_at`, `hand_ended_at` and `hand` (the same hand object as above). The `revision` here belongs to this table alone and changes only when something visible at it changes, so play at other tables never makes it stale. `404 unknown_table` for a table that does not exist.
+* `POST /v1/tournaments/{id}/tables/{table}/actions` takes the same body as cash tables (`revision` is the table's own) and returns the tournament overview. Errors as for cash actions, plus `409 not_at_table`.
+
+## Admin
+
+`NLH_ADMIN_TOKEN` must be set (otherwise `404 admin_disabled`); a wrong token is `401`. See [Revenue](../guide/revenue) for what the numbers mean.
+
+```sh
+curl -s $BASE/v1/admin/treasury -H "authorization: Bearer $NLH_ADMIN_TOKEN"
+```
+
+```json
+{ "invariant_ok": true,
+  "assets": [ { "asset": "eth", "deposited": "120000", "granted": "0", "withdrawn": "5000",
+                "balances": "90000", "escrow": "24980", "holds": "0",
+                "revenue": { "rake": "10", "tournament_fee": "0", "withdrawal_fee": "10", "total": "20" },
+                "open_withdrawals": 0, "dust": "123",
+                "rejected_deposits": 1, "rejected_base_units": "2000000000000000000000",
+                "invariant_ok": true } ],
+  "withdrawals": { "pending": 0, "signed": 0, "broadcast": 0, "confirmed": 1, "failed": 0, "cancelled": 0 },
+  "games": { "tables": 4, "tournaments": 1 },
+  "hot_wallet": { "address": "0x…", "balances": { "eth": { "base_units": "9000000000000000000",
+                  "chips": "9000000", "error": null } } } }
+```
+
+Every sum is a decimal string (see [Money in JSON](#money-in-json)); `open_withdrawals`, `rejected_deposits` and the withdrawal and game counts are numbers.
+
+* `withdrawn` is the chips of **confirmed** withdrawals that were sent on chain, without their fees; the fees are in `revenue.withdrawal_fee`.
+* `revenue` is the lifetime house revenue by kind with its `total`.
+* `rejected_deposits` and `rejected_base_units` count deposits that were received on chain but could not be credited (see below). That value is held by the house and is not part of the chip invariant.
+* `dust` is the sum of deposit remainders in base units.
+* `invariant_ok` is true when, for every asset, `deposited + granted == balances + escrow + holds + withdrawn + revenue.total` and the balances match the journal.
+* `hot_wallet` is `null` without a payout key; each balance carries `error` instead of numbers when the RPC fails. `games` counts what is in memory.
+
+```sh
+curl -s "$BASE/v1/admin/revenue?asset=eth&since=1767225600000" -H "authorization: Bearer $NLH_ADMIN_TOKEN"
+```
+
+```json
+{ "since": 1767225600000,
+  "assets": [ { "asset": "eth", "rake": "6", "tournament_fee": "0", "withdrawal_fee": "1", "total": "7" } ] }
+```
+
+`GET /v1/admin/revenue` returns house revenue per asset and kind, in chips as decimal strings. `asset` restricts it to one configured asset (otherwise `422 invalid_request`); `since` (Unix ms) counts only bookings made at or after that time; without `asset`, every configured asset appears, with zeros when it earned nothing. Only `asset` and `since` are accepted.
+
+```sh
+curl -s "$BASE/v1/admin/deposits?status=rejected&limit=50" -H "authorization: Bearer $NLH_ADMIN_TOKEN"
+```
+
+`GET /v1/admin/deposits?status=` lists the deposit receipts of all accounts, newest first, in the same shape as `GET /v1/deposits`. `status` is `credited` or `rejected` (the default, since rejected deposits are the ones that need attention); anything else is `422 invalid_request`. A deposit is rejected when crediting it would overflow the supported chip range or the account's balance: the transfer is recorded (with its `reason`), nothing is credited, the webhook is answered `204` and a redelivery is a duplicate, so the operator can resolve it manually.
+
+`GET /v1/admin/withdrawals?status=pending&limit=100` lists everyone's withdrawals, newest first (the same objects as above). `status` is one of the six statuses; an unknown value is `422 invalid_request`.

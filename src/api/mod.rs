@@ -1,0 +1,200 @@
+//! The HTTP API (axum 0.8). [`router`] assembles every endpoint.
+//!
+//! JSON in, JSON out; every error is `{"error": "<snake_code>", "message":
+//! "..."}` (see [`ApiError`]). Authentication is `Authorization: Bearer
+//! nlh_...` for players and the `NLH_ADMIN_TOKEN` for `/v1/admin`.
+//!
+//! | Method and path | Auth | Purpose |
+//! |---|---|---|
+//! | `GET /healthz` | none | liveness |
+//! | `GET /readyz` | none | database (and chain RPC) reachable |
+//! | `GET /v1/assets` | none | configured assets and limits |
+//! | `POST /v1/accounts` | none | sign up |
+//! | `GET /v1/me`, `POST /v1/me/token`, `PUT /v1/me/payout` | player | account |
+//! | `GET /v1/deposit-address`, `GET /v1/deposits` | player | deposits |
+//! | `POST/GET /v1/withdrawals`, `GET/DELETE /v1/withdrawals/{id}` | player | withdrawals |
+//! | `POST /v1/payroof/webhook` | signature | Payroof deliveries |
+//! | `GET/POST /v1/tables`, `POST /v1/tables/seat`, `GET/DELETE /v1/tables/{id}`, `.../join`, `.../rebuy`, `.../leave`, `.../actions` | mixed | cash games |
+//! | `GET/POST /v1/tournaments`, `GET /v1/tournaments/{id}`, `.../register`, `.../unregister`, `.../start`, `.../cancel`, `.../tables/{table}`, `.../tables/{table}/actions` | mixed | tournaments |
+//! | `GET /v1/ws`, `POST /v1/ws/ticket` | token, ticket or none | WebSocket push |
+//! | `GET /v1/admin/treasury`, `/revenue`, `/withdrawals`, `/deposits` | admin | operations |
+//!
+//! Status codes: 400 malformed request, 401 authentication, 403 forbidden,
+//! 404 unknown resource, 405 method not allowed, 408 request timeout, 409 state
+//! conflict or stale revision, 413/415/422 body problems, 429 rate limited, 502
+//! the deposit provider (Payroof) answered unusably, 503 capacity or temporary
+//! unavailability (including an unreachable provider or a busy database). 5xx is
+//! never returned for a client mistake, except that 502/503 report trouble
+//! behind the server.
+//!
+//! # Money in JSON
+//! Chip amounts that fit the ledger (`u64`, at most `i64::MAX`) are JSON
+//! numbers. Base-unit amounts (`u128`: deposit and withdrawal `amount`, `dust`,
+//! asset `unit`) and every aggregate that sums many accounts (the admin
+//! treasury and revenue totals, which are `u128`) are decimal strings.
+//!
+//! # WebSocket
+//! `GET /v1/ws` upgrades to a push channel (see [`ws`]); `POST /v1/ws/ticket`
+//! mints the single-use ticket browsers pass as `?ticket=`. Commands stay on
+//! HTTP: one idempotent, revision-checked write path.
+
+mod accounts;
+mod admin;
+mod auth;
+mod error;
+mod guard;
+mod money;
+mod state;
+mod tables;
+mod tournaments;
+pub mod ws;
+
+use std::time::Duration;
+
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, State},
+    middleware,
+    routing::{get, post, put},
+};
+use serde_json::{Value, json};
+
+pub use error::ApiError;
+pub use guard::Guard;
+pub use state::{AppState, StartupError};
+
+use crate::chain::ChainRpc;
+
+/// Builds the full router, including admission control, body limit and
+/// security headers. Serve it with
+/// `into_make_service_with_connect_info::<SocketAddr>()` so the per-peer
+/// limits see the client address.
+pub fn router(state: AppState) -> Router {
+    let server = &state.config().server;
+    let guard = Guard::new(server);
+    let body_limit = server.max_body_bytes;
+    let websocket = state.config().websocket.enabled;
+    let cors = cors_layer(&server.cors_origins);
+    let app = Router::new()
+        .route("/healthz", get(healthz))
+        .route("/readyz", get(readyz))
+        .route("/v1/assets", get(accounts::assets))
+        .route("/v1/accounts", post(accounts::create_account))
+        .route("/v1/me", get(accounts::me))
+        .route("/v1/me/token", post(accounts::rotate_token))
+        .route("/v1/me/payout", put(accounts::set_payout))
+        .route("/v1/deposit-address", get(money::deposit_address))
+        .route("/v1/deposits", get(money::deposits))
+        .route(
+            "/v1/withdrawals",
+            get(money::withdrawals).post(money::request_withdrawal),
+        )
+        .route(
+            "/v1/withdrawals/{id}",
+            get(money::withdrawal).delete(money::cancel_withdrawal),
+        )
+        .route("/v1/payroof/webhook", post(money::webhook))
+        .route("/v1/tables", get(tables::list).post(tables::create))
+        .route("/v1/tables/seat", post(tables::quick_seat))
+        .route("/v1/tables/{id}", get(tables::get).delete(tables::delete))
+        .route("/v1/tables/{id}/join", post(tables::join))
+        .route("/v1/tables/{id}/rebuy", post(tables::rebuy))
+        .route("/v1/tables/{id}/leave", post(tables::leave))
+        .route("/v1/tables/{id}/actions", post(tables::act))
+        .route(
+            "/v1/tournaments",
+            get(tournaments::list).post(tournaments::create),
+        )
+        .route("/v1/tournaments/{id}", get(tournaments::get))
+        .route("/v1/tournaments/{id}/register", post(tournaments::register))
+        .route(
+            "/v1/tournaments/{id}/unregister",
+            post(tournaments::unregister),
+        )
+        .route("/v1/tournaments/{id}/start", post(tournaments::start))
+        .route("/v1/tournaments/{id}/cancel", post(tournaments::cancel))
+        .route(
+            "/v1/tournaments/{id}/tables/{table}",
+            get(tournaments::table),
+        )
+        .route(
+            "/v1/tournaments/{id}/tables/{table}/actions",
+            post(tournaments::act),
+        )
+        .route("/v1/admin/treasury", get(admin::treasury))
+        .route("/v1/admin/withdrawals", get(admin::withdrawals))
+        .route("/v1/admin/revenue", get(admin::revenue))
+        .route("/v1/admin/deposits", get(admin::deposits));
+    let app = if websocket {
+        app.route("/v1/ws", get(ws::upgrade))
+            .route("/v1/ws/ticket", post(ws::ticket))
+    } else {
+        app
+    };
+    app.fallback(error::fallback)
+        .method_not_allowed_fallback(error::method_not_allowed)
+        .layer(DefaultBodyLimit::max(body_limit))
+        .layer(middleware::from_fn_with_state(guard, guard::admit))
+        .layer(middleware::map_response(guard::security_headers))
+        // Outermost, so preflight requests are answered before admission and
+        // every response, including errors, carries the CORS headers.
+        .layer(cors)
+        .with_state(state)
+}
+
+/// Builds the CORS policy from validated `server.cors_origins`; an empty list
+/// yields a layer that adds no headers, so browsers keep same-origin rules.
+fn cors_layer(origins: &[String]) -> tower_http::cors::CorsLayer {
+    use axum::http::{HeaderValue, Method, header};
+    use tower_http::cors::{AllowOrigin, CorsLayer};
+
+    let allow_origin = if origins.iter().any(|origin| origin == "*") {
+        AllowOrigin::any()
+    } else {
+        AllowOrigin::list(
+            origins
+                .iter()
+                .filter_map(|origin| HeaderValue::from_str(origin).ok()),
+        )
+    };
+    if origins.is_empty() {
+        return CorsLayer::new();
+    }
+    CorsLayer::new()
+        .allow_origin(allow_origin)
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+        .expose_headers([header::RETRY_AFTER])
+        .max_age(std::time::Duration::from_secs(600))
+}
+
+/// `GET /healthz`: the process is up. No dependencies are checked.
+async fn healthz() -> Json<Value> {
+    Json(json!({"status": "ok"}))
+}
+
+/// `GET /readyz`: the database answers and, when a chain is configured, the
+/// RPC node answers within `chain.rpc_timeout_secs`. 503 otherwise.
+async fn readyz(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let not_ready = |what: &str, detail: String| {
+        tracing::warn!(%what, %detail, "readiness check failed");
+        ApiError::new(
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            "not_ready",
+            format!("{what} is not reachable"),
+        )
+    };
+    state
+        .blocking(|s| s.store().ping().map_err(ApiError::from))
+        .await
+        .map_err(|e| not_ready("database", e.to_string()))?;
+    if let (Some(rpc), Some(chain)) = (state.rpc(), state.config().chain.as_ref()) {
+        let wait = Duration::from_secs(chain.rpc_timeout_secs);
+        match tokio::time::timeout(wait, rpc.chain_id()).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => return Err(not_ready("chain rpc", e.to_string())),
+            Err(_) => return Err(not_ready("chain rpc", "timeout".into())),
+        }
+    }
+    Ok(Json(json!({"status": "ready"})))
+}

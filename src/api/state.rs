@@ -1,0 +1,221 @@
+//! Shared application state.
+
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, PoisonError},
+};
+
+use alloy_primitives::Address;
+
+use super::{error::ApiError, ws::WsShared};
+use crate::{
+    chain::{HttpRpc, tx::parse_private_key},
+    clock::Clock,
+    config::{Config, ConfigErrors, Secret, Secrets},
+    games::{GameError, Games},
+    payroof::{PayroofClient, PayroofError, WebhookKey, WebhookVerifier},
+    store::{Store, StoreError},
+};
+
+/// Why the application could not be assembled.
+#[derive(Debug, thiserror::Error)]
+pub enum StartupError {
+    /// Configuration or secrets are invalid.
+    #[error("{0}")]
+    Config(#[from] ConfigErrors),
+    /// The database could not be opened or used.
+    #[error("{0}")]
+    Store(#[from] StoreError),
+    /// Stored games could not be restored.
+    #[error("cannot restore games: {0}")]
+    Games(#[from] GameError),
+    /// The Payroof client could not be built.
+    #[error("{0}")]
+    Payroof(#[from] PayroofError),
+    /// The chain RPC client could not be built.
+    #[error("{0}")]
+    Http(String),
+    /// A secret has an unusable value.
+    #[error("{0}")]
+    Secret(String),
+}
+
+struct Inner {
+    cfg: Arc<Config>,
+    store: Store,
+    games: Arc<Games>,
+    clock: Clock,
+    admin: Option<Secret>,
+    payroof: Option<PayroofClient>,
+    webhook: Option<WebhookVerifier>,
+    rpc: Option<HttpRpc>,
+    hot_wallet: Option<Address>,
+    allocations: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    ws: Arc<WsShared>,
+}
+
+/// Everything a request handler needs; cheap to clone.
+///
+/// Blocking work (SQLite, game mutations) must go through
+/// [`AppState::blocking`], never run directly on the async runtime.
+#[derive(Clone)]
+pub struct AppState(Arc<Inner>);
+
+impl std::fmt::Debug for AppState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AppState")
+    }
+}
+
+impl AppState {
+    /// Validates the configuration against the secrets, restores the games
+    /// from `store` and builds the outbound clients.
+    pub fn new(
+        cfg: Config,
+        secrets: &Secrets,
+        store: Store,
+        clock: Clock,
+    ) -> Result<Self, StartupError> {
+        cfg.validate()?;
+        secrets.check(&cfg)?;
+        let cfg = Arc::new(cfg);
+        let games = Arc::new(Games::load(store.clone(), Arc::clone(&cfg), clock.now())?);
+        let (mut payroof, mut webhook) = (None, None);
+        if let (Some(p), Some(c), true) = (&cfg.payroof, &cfg.chain, cfg.has_onchain_assets()) {
+            if let Some(token) = &secrets.payroof_token {
+                payroof = Some(PayroofClient::new(p, c, token)?);
+            }
+            if let Some(secret) = &secrets.payroof_webhook_secret {
+                let key = WebhookKey::parse(secret)
+                    .map_err(|e| StartupError::Secret(format!("webhook secret: {e}")))?;
+                webhook = Some(WebhookVerifier::new(key, p.webhook_tolerance_secs));
+            }
+        }
+        let rpc = cfg
+            .chain
+            .as_ref()
+            .map(|c| {
+                HttpRpc::new(
+                    &c.rpc_url,
+                    std::time::Duration::from_secs(c.rpc_timeout_secs),
+                )
+                .map_err(|e| StartupError::Http(e.to_string()))
+            })
+            .transpose()?;
+        let hot_wallet = secrets
+            .payout_private_key
+            .as_ref()
+            .map(|k| {
+                parse_private_key(k.expose())
+                    .map(|s| s.address())
+                    .map_err(|e| StartupError::Secret(format!("payout key: {e}")))
+            })
+            .transpose()?;
+        let ws = Arc::new(WsShared::new(&cfg.websocket));
+        Ok(Self(Arc::new(Inner {
+            cfg,
+            store,
+            games,
+            clock,
+            admin: secrets.admin_token.clone(),
+            payroof,
+            webhook,
+            rpc,
+            hot_wallet,
+            allocations: Mutex::new(HashMap::new()),
+            ws,
+        })))
+    }
+
+    /// The validated configuration.
+    pub fn config(&self) -> &Config {
+        &self.0.cfg
+    }
+
+    /// The database handle.
+    pub fn store(&self) -> &Store {
+        &self.0.store
+    }
+
+    /// The game runtime (drive it with [`Games::tick`] in tests).
+    pub fn games(&self) -> &Arc<Games> {
+        &self.0.games
+    }
+
+    /// The time source.
+    pub fn clock(&self) -> &Clock {
+        &self.0.clock
+    }
+
+    pub(super) fn admin_secret(&self) -> Option<&Secret> {
+        self.0.admin.as_ref()
+    }
+
+    pub(super) fn payroof(&self) -> Option<&PayroofClient> {
+        self.0.payroof.as_ref()
+    }
+
+    pub(super) fn webhook(&self) -> Option<&WebhookVerifier> {
+        self.0.webhook.as_ref()
+    }
+
+    pub(super) fn rpc(&self) -> Option<&HttpRpc> {
+        self.0.rpc.as_ref()
+    }
+
+    pub(super) fn hot_wallet(&self) -> Option<Address> {
+        self.0.hot_wallet
+    }
+
+    pub(super) fn ws(&self) -> &Arc<WsShared> {
+        &self.0.ws
+    }
+
+    /// Tells every WebSocket connection to close (code 1001, going away).
+    /// Called when the server shuts down; new upgrades are refused.
+    pub fn close_websockets(&self) {
+        self.0.ws.close_all();
+    }
+
+    /// Waits until all WebSocket connections are gone, at most `grace`.
+    /// Returns whether they all closed.
+    pub async fn drain_websockets(&self, grace: std::time::Duration) -> bool {
+        self.0.ws.drain(grace).await
+    }
+
+    /// Runs `f` on the blocking pool so SQLite never stalls the async runtime.
+    pub async fn blocking<T, F>(&self, f: F) -> Result<T, ApiError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&AppState) -> Result<T, ApiError> + Send + 'static,
+    {
+        let this = self.clone();
+        match tokio::task::spawn_blocking(move || f(&this)).await {
+            Ok(result) => result,
+            Err(e) => Err(ApiError::internal(format!("blocking task failed: {e}"))),
+        }
+    }
+
+    /// The lock serializing deposit-address allocation for one account, so
+    /// concurrent first requests make a single upstream call.
+    pub(super) fn allocation_lock(&self, account: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut map = self
+            .0
+            .allocations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(map.entry(account.to_owned()).or_default())
+    }
+
+    /// Drops the lock entry once nobody else waits on it.
+    pub(super) fn release_allocation_lock(&self, account: &str) {
+        let mut map = self
+            .0
+            .allocations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if map.get(account).is_some_and(|l| Arc::strong_count(l) <= 1) {
+            map.remove(account);
+        }
+    }
+}

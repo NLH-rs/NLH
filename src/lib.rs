@@ -1,0 +1,39 @@
+//! nlh: a compact no-limit Texas Hold'em server with crypto bankrolls.
+//!
+//! * [`poker`]: pure game rules (hands, cash tables, tournaments).
+//! * [`config`]: `nlh.toml` schema, validation and secrets.
+//! * [`store`]: SQLite ledger, accounts, deposits, withdrawals, game snapshots.
+//! * [`payroof`]: deposit address allocation and webhook verification.
+//! * [`chain`]: EVM JSON-RPC client, addresses and transaction signing.
+//! * [`payout`]: the hot wallet payout worker.
+//! * [`games`]: the in-memory game registry, driver and lobby.
+//! * [`notify`]: change notifications feeding the WebSocket API.
+//! * [`api`]: the HTTP and WebSocket API; [`app`] and [`cli`] assemble the process.
+//! * [`clock`]: the injectable wall clock.
+#![forbid(unsafe_code)]
+
+pub mod api;
+pub mod app;
+pub mod chain;
+pub mod cli;
+pub mod clock;
+pub mod config;
+pub mod games;
+pub mod healthcheck;
+mod http;
+pub mod notify;
+pub mod payout;
+pub mod payroof;
+pub mod poker;
+pub mod store;
+#[cfg(test)]
+mod testutil;
+
+pub use clock::Clock;
+
+/// Current wall clock as Unix milliseconds (0 if the clock is before the epoch).
+pub fn unix_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}

@@ -1,0 +1,1090 @@
+//! The registry and every player-facing operation. See the [module
+//! documentation](super) for the commit rule all of them follow.
+
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+};
+
+use uuid::Uuid;
+
+use super::{
+    GameError,
+    model::{
+        ActionRequest, CashDoc, CashDocRef, CashEntry, CreateTable, CreateTournament, Meta,
+        QuickSeat, TableDetail, TableInfo, TournamentDetail, TournamentDoc, TournamentDocRef,
+        TournamentEntry, TournamentInfo, TournamentTableDetail,
+    },
+};
+use crate::{
+    config::{AssetConfig, CashPreset, Config, MAX_ENTRANTS_LIMIT},
+    notify::Topic,
+    poker::{
+        RuleError, TableTiming,
+        cash::{CashOut, CashTable},
+        rng,
+        tournament::{Payout, Tournament},
+    },
+    store::{RevenueKind, Store, StoreError},
+};
+
+/// Snapshot kind of cash tables.
+pub(super) const KIND_TABLE: &str = "table";
+/// Snapshot kind of tournaments.
+pub(super) const KIND_TOURNAMENT: &str = "tournament";
+
+/// Every game in memory.
+#[derive(Default)]
+pub(super) struct Registry {
+    pub cash: BTreeMap<Uuid, CashEntry>,
+    pub tournaments: BTreeMap<Uuid, TournamentEntry>,
+}
+
+/// A ledger movement between a player's balance and a game's escrow.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Move {
+    /// Balance to escrow (buy-in, rebuy, entry fee).
+    Debit(Uuid, u64),
+    /// Escrow to balance without auto-withdraw (refund of an entry fee).
+    Refund(Uuid, u64),
+    /// Escrow to balance, queueing an auto-withdrawal if enabled (cash-out, prize).
+    CashOut(Uuid, u64),
+    /// Escrow to house revenue (rake, tournament fees).
+    Revenue(RevenueKind, u64),
+}
+
+impl Move {
+    fn order(&self) -> u8 {
+        match self {
+            Self::Debit(..) => 0,
+            Self::Refund(..) | Self::CashOut(..) | Self::Revenue(..) => 1,
+        }
+    }
+
+    /// The house's share of what a cash table just did: the growth of its
+    /// rake counter since `before`.
+    pub(super) fn rake(before: u64, table: &CashTable) -> Option<Move> {
+        let taken = table.rake_taken().saturating_sub(before);
+        (taken > 0).then_some(Move::Revenue(RevenueKind::Rake, taken))
+    }
+
+    /// The house's share of what a tournament just did: the fees moved out of
+    /// escrow since `before` (at the start).
+    pub(super) fn fees(before: u64, tournament: &Tournament) -> Option<Move> {
+        let taken = tournament.fees_collected().saturating_sub(before);
+        (taken > 0).then_some(Move::Revenue(RevenueKind::TournamentFee, taken))
+    }
+
+    pub(super) fn cash_outs(outs: Vec<CashOut>) -> impl Iterator<Item = Move> {
+        outs.into_iter().map(|o| Move::CashOut(o.player, o.chips))
+    }
+
+    pub(super) fn prizes(payouts: Vec<Payout>) -> impl Iterator<Item = Move> {
+        payouts
+            .into_iter()
+            .map(|p| Move::CashOut(p.player, p.chips))
+    }
+
+    pub(super) fn refunds(payouts: Vec<Payout>) -> impl Iterator<Item = Move> {
+        payouts.into_iter().map(|p| Move::Refund(p.player, p.chips))
+    }
+}
+
+/// A prepared change: the new state of one game (or its removal) plus the
+/// ledger movements that must be committed with it.
+pub(super) enum Staged {
+    Cash(Box<CashEntry>, Vec<Move>),
+    Tournament(Box<TournamentEntry>, Vec<Move>),
+    CloseCash(Uuid),
+    CloseTournament(Uuid),
+}
+
+/// The game runtime. Create it with [`Games::load`].
+pub struct Games {
+    pub(super) store: Store,
+    pub(super) cfg: Arc<Config>,
+    pub(super) timing: TableTiming,
+    pub(super) reg: Mutex<Registry>,
+}
+
+impl std::fmt::Debug for Games {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Games")
+    }
+}
+
+fn to_json<T: serde::Serialize>(value: &T) -> Result<String, GameError> {
+    serde_json::to_string(value).map_err(|e| GameError::Internal(format!("serialize: {e}")))
+}
+
+fn next_revision(current: u64) -> Result<u64, GameError> {
+    current
+        .checked_add(1)
+        .ok_or_else(|| GameError::Internal("revision overflow".into()))
+}
+
+impl Games {
+    /// Restores every game from its snapshot and verifies that each game's
+    /// escrow equals the chips it holds (refusing to start otherwise). `now`
+    /// starts the idle clock of empty tables.
+    pub fn load(store: Store, cfg: Arc<Config>, now: u64) -> Result<Self, GameError> {
+        let timing = timing_of(&cfg)?;
+        let snapshots = store.with_read(|tx| tx.load_snapshots(None))?;
+        let mut reg = Registry::default();
+        for snap in snapshots {
+            let id: Uuid = snap.id.parse().map_err(|_| {
+                GameError::Internal(format!("snapshot id {:?} is not a uuid", snap.id))
+            })?;
+            let bad = |e: serde_json::Error| {
+                GameError::Internal(format!("snapshot {} is unreadable: {e}", snap.id))
+            };
+            match snap.kind.as_str() {
+                KIND_TABLE => {
+                    let doc: CashDoc = serde_json::from_str(&snap.json).map_err(bad)?;
+                    let mut entry = CashEntry {
+                        id,
+                        meta: doc.meta,
+                        table: doc.table,
+                        revision: snap.revision,
+                        empty_since: None,
+                    };
+                    entry.settle(now);
+                    reg.cash.insert(id, entry);
+                }
+                KIND_TOURNAMENT => {
+                    let doc: TournamentDoc = serde_json::from_str(&snap.json).map_err(bad)?;
+                    reg.tournaments.insert(
+                        id,
+                        TournamentEntry {
+                            id,
+                            meta: doc.meta,
+                            tournament: doc.tournament,
+                            revision: snap.revision,
+                        },
+                    );
+                }
+                other => {
+                    return Err(GameError::Internal(format!(
+                        "snapshot {} has unknown kind {other:?}",
+                        snap.id
+                    )));
+                }
+            }
+        }
+        let games = Self {
+            store,
+            cfg,
+            timing,
+            reg: Mutex::new(reg),
+        };
+        games.verify_loaded()?;
+        Ok(games)
+    }
+
+    fn verify_loaded(&self) -> Result<(), GameError> {
+        let reg = self.lock();
+        for e in reg.cash.values() {
+            self.asset(&e.meta.asset).map_err(|_| {
+                GameError::Internal(format!(
+                    "table {} uses unconfigured asset {:?}",
+                    e.id, e.meta.asset
+                ))
+            })?;
+        }
+        for e in reg.tournaments.values() {
+            self.asset(&e.meta.asset).map_err(|_| {
+                GameError::Internal(format!(
+                    "tournament {} uses unconfigured asset {:?}",
+                    e.id, e.meta.asset
+                ))
+            })?;
+        }
+        self.store.with_read(|tx| {
+            for e in reg.cash.values() {
+                tx.check_escrow(&e.id.to_string(), e.table.chips_in_play())?;
+            }
+            for e in reg.tournaments.values() {
+                tx.check_escrow(&e.id.to_string(), e.tournament.chips_in_escrow())?;
+            }
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    /// Pacing used by the driver.
+    pub fn timing(&self) -> &TableTiming {
+        &self.timing
+    }
+
+    pub(super) fn lock(&self) -> MutexGuard<'_, Registry> {
+        // Mutations work on clones, so a panic never leaves a half-applied game.
+        self.reg.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn asset(&self, id: &str) -> Result<&AssetConfig, GameError> {
+        self.cfg
+            .asset(id)
+            .ok_or_else(|| GameError::Invalid(format!("unknown asset {id:?}")))
+    }
+
+    /// `(cash tables, tournaments)` currently in memory.
+    pub fn counts(&self) -> (usize, usize) {
+        let reg = self.lock();
+        (reg.cash.len(), reg.tournaments.len())
+    }
+
+    // ---- commit machinery -------------------------------------------------
+
+    /// Commits `items` in one database transaction (ledger movements,
+    /// snapshots, escrow checks, closings). Does not touch the registry.
+    pub(super) fn commit(&self, items: &[Staged], now: u64) -> Result<(), GameError> {
+        struct Prepared<'a> {
+            item: &'a Staged,
+            json: String,
+            asset: Option<&'a AssetConfig>,
+        }
+        let mut prepared = Vec::with_capacity(items.len());
+        for item in items {
+            let (json, asset) = match item {
+                Staged::Cash(e, _) => (
+                    to_json(&CashDocRef {
+                        meta: &e.meta,
+                        table: &e.table,
+                    })?,
+                    Some(self.asset(&e.meta.asset)?),
+                ),
+                Staged::Tournament(e, _) => (
+                    to_json(&TournamentDocRef {
+                        meta: &e.meta,
+                        tournament: &e.tournament,
+                    })?,
+                    Some(self.asset(&e.meta.asset)?),
+                ),
+                Staged::CloseCash(_) | Staged::CloseTournament(_) => (String::new(), None),
+            };
+            prepared.push(Prepared { item, json, asset });
+        }
+        self.store.with_tx(|tx| {
+            for p in &prepared {
+                match (p.item, p.asset) {
+                    (Staged::Cash(e, moves), Some(asset)) => write_game(
+                        tx,
+                        &e.id.to_string(),
+                        KIND_TABLE,
+                        &p.json,
+                        e.revision,
+                        asset,
+                        moves,
+                        e.table.chips_in_play(),
+                        now,
+                    )?,
+                    (Staged::Tournament(e, moves), Some(asset)) => write_game(
+                        tx,
+                        &e.id.to_string(),
+                        KIND_TOURNAMENT,
+                        &p.json,
+                        e.revision,
+                        asset,
+                        moves,
+                        e.tournament.chips_in_escrow(),
+                        now,
+                    )?,
+                    (Staged::CloseCash(id) | Staged::CloseTournament(id), _) => {
+                        tx.close_game(&id.to_string())?;
+                    }
+                    _ => return Err(StoreError::Invariant("staged game without asset".into())),
+                }
+            }
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    /// Makes committed changes visible: swaps them into the registry and
+    /// tells the WebSocket listeners which topics changed. Notification only
+    /// marks dirty sets (see [`crate::notify`]), so it never blocks.
+    pub(super) fn publish(&self, reg: &mut Registry, items: Vec<Staged>) {
+        let hub = self.store.hub();
+        for item in items {
+            match item {
+                Staged::Cash(e, _) => {
+                    hub.publish(&Topic::Table(e.id));
+                    reg.cash.insert(e.id, *e);
+                }
+                Staged::Tournament(e, _) => {
+                    hub.publish(&Topic::Tournament(e.id));
+                    for table in e.tournament.tables() {
+                        hub.publish(&Topic::TournamentTable(e.id, table.id));
+                    }
+                    reg.tournaments.insert(e.id, *e);
+                }
+                Staged::CloseCash(id) => {
+                    hub.publish(&Topic::Table(id));
+                    reg.cash.remove(&id);
+                }
+                Staged::CloseTournament(id) => {
+                    hub.publish(&Topic::Tournament(id));
+                    if let Some(e) = reg.tournaments.remove(&id) {
+                        for table in e.tournament.tables() {
+                            hub.publish(&Topic::TournamentTable(id, table.id));
+                        }
+                    }
+                }
+            }
+        }
+        // Every game change can alter the lobby lists.
+        hub.publish(&Topic::Lobby);
+    }
+
+    /// Commit, then publish; on error the registry is untouched.
+    fn apply(&self, reg: &mut Registry, item: Staged, now: u64) -> Result<(), GameError> {
+        let items = vec![item];
+        self.commit(&items, now)?;
+        self.publish(reg, items);
+        Ok(())
+    }
+
+    fn mutate_cash<R>(
+        &self,
+        reg: &mut Registry,
+        id: Uuid,
+        now: u64,
+        f: impl FnOnce(&mut CashEntry, &mut Vec<Move>) -> Result<(), GameError>,
+        out: impl FnOnce(&CashEntry) -> R,
+    ) -> Result<R, GameError> {
+        let mut entry = reg
+            .cash
+            .get(&id)
+            .ok_or(GameError::NotFound("table"))?
+            .clone();
+        let mut moves = Vec::new();
+        let rake_before = entry.table.rake_taken();
+        f(&mut entry, &mut moves)?;
+        moves.extend(Move::rake(rake_before, &entry.table));
+        entry.revision = next_revision(entry.revision)?;
+        entry.settle(now);
+        let result = out(&entry);
+        self.apply(reg, Staged::Cash(Box::new(entry), moves), now)?;
+        Ok(result)
+    }
+
+    fn mutate_tournament<R>(
+        &self,
+        reg: &mut Registry,
+        id: Uuid,
+        now: u64,
+        f: impl FnOnce(&mut TournamentEntry, &mut Vec<Move>) -> Result<(), GameError>,
+        out: impl FnOnce(&TournamentEntry) -> R,
+    ) -> Result<R, GameError> {
+        let mut entry = reg
+            .tournaments
+            .get(&id)
+            .ok_or(GameError::NotFound("tournament"))?
+            .clone();
+        let mut moves = Vec::new();
+        let fees_before = entry.tournament.fees_collected();
+        f(&mut entry, &mut moves)?;
+        moves.extend(Move::fees(fees_before, &entry.tournament));
+        entry.revision = next_revision(entry.revision)?;
+        entry.settle(now);
+        let result = out(&entry);
+        self.apply(reg, Staged::Tournament(Box::new(entry), moves), now)?;
+        Ok(result)
+    }
+
+    // ---- validation helpers -----------------------------------------------
+
+    fn game_name(&self, raw: &str) -> Result<String, GameError> {
+        let name = raw.trim();
+        if name.is_empty()
+            || name.len() > self.cfg.accounts.max_name_bytes
+            || name.chars().any(char::is_control)
+        {
+            return Err(GameError::Invalid(format!(
+                "name must be 1 to {} bytes without control characters",
+                self.cfg.accounts.max_name_bytes
+            )));
+        }
+        Ok(name.to_owned())
+    }
+
+    fn check_table_capacity(&self, reg: &Registry) -> Result<(), GameError> {
+        if reg.cash.len() >= self.cfg.games.max_tables {
+            return Err(GameError::Capacity("tables"));
+        }
+        Ok(())
+    }
+
+    fn check_owner_quota(&self, reg: &Registry, owner: Uuid) -> Result<(), GameError> {
+        let tables = reg
+            .cash
+            .values()
+            .filter(|e| e.meta.owner == Some(owner))
+            .count();
+        let tournaments = reg
+            .tournaments
+            .values()
+            .filter(|e| e.meta.owner == Some(owner) && e.active())
+            .count();
+        if tables + tournaments >= self.cfg.games.max_games_per_account {
+            return Err(GameError::Capacity("games per account"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn new_cash_entry(
+        &self,
+        name: String,
+        asset: &str,
+        owner: Option<Uuid>,
+        lobby: Option<String>,
+        table: CashTable,
+        now: u64,
+    ) -> CashEntry {
+        CashEntry {
+            id: Uuid::new_v4(),
+            meta: Meta {
+                name,
+                asset: asset.to_owned(),
+                owner,
+                lobby,
+                created_at: now,
+                names: BTreeMap::new(),
+                ended_at: None,
+            },
+            table,
+            revision: 1,
+            empty_since: Some(now),
+        }
+    }
+
+    pub(super) fn new_tournament_entry(
+        &self,
+        name: String,
+        asset: &str,
+        owner: Option<Uuid>,
+        lobby: Option<String>,
+        tournament: Tournament,
+        now: u64,
+    ) -> TournamentEntry {
+        TournamentEntry {
+            id: Uuid::new_v4(),
+            meta: Meta {
+                name,
+                asset: asset.to_owned(),
+                owner,
+                lobby,
+                created_at: now,
+                names: BTreeMap::new(),
+                ended_at: None,
+            },
+            tournament,
+            revision: 1,
+        }
+    }
+
+    pub(super) fn preset_entry(
+        &self,
+        preset: &CashPreset,
+        now: u64,
+    ) -> Result<CashEntry, GameError> {
+        let table = CashTable::new(super::cash_config(preset, &self.cfg.rake)?)?;
+        Ok(self.new_cash_entry(
+            preset.name.clone(),
+            &preset.asset,
+            None,
+            Some(preset.name.clone()),
+            table,
+            now,
+        ))
+    }
+
+    // ---- cash tables ------------------------------------------------------
+
+    /// Lobby list of cash tables (lobby tables first, then oldest first).
+    pub fn list_tables(&self, asset: Option<&str>, limit: usize) -> Vec<TableInfo> {
+        let reg = self.lock();
+        let mut entries: Vec<&CashEntry> = reg
+            .cash
+            .values()
+            .filter(|e| asset.is_none_or(|a| e.meta.asset == a))
+            .collect();
+        entries.sort_by_key(|e| (e.meta.lobby.is_none(), e.meta.created_at, e.id));
+        entries.into_iter().take(limit).map(table_info).collect()
+    }
+
+    /// One table as seen by `viewer` (hole cards only for the viewer).
+    pub fn table(&self, id: Uuid, viewer: Option<Uuid>) -> Result<TableDetail, GameError> {
+        let reg = self.lock();
+        let e = reg.cash.get(&id).ok_or(GameError::NotFound("table"))?;
+        Ok(table_detail(e, viewer))
+    }
+
+    /// Opens a user-owned table.
+    pub fn create_table(
+        &self,
+        owner: Uuid,
+        req: &CreateTable,
+        now: u64,
+    ) -> Result<TableDetail, GameError> {
+        let name = self.game_name(&req.name)?;
+        self.asset(&req.asset)?;
+        // The rake is house policy: user-created tables always get the defaults.
+        let rake = self.cfg.rake.policy(req.big_blind, None, None)?;
+        let table = CashTable::new(req.config(rake))?;
+        let mut reg = self.lock();
+        self.check_table_capacity(&reg)?;
+        self.check_owner_quota(&reg, owner)?;
+        let mut entry = self.new_cash_entry(name, &req.asset, Some(owner), None, table, now);
+        entry.settle(now);
+        let detail = table_detail(&entry, Some(owner));
+        self.apply(&mut reg, Staged::Cash(Box::new(entry), Vec::new()), now)?;
+        Ok(detail)
+    }
+
+    /// Removes an empty table; only its owner may.
+    pub fn delete_table(&self, id: Uuid, player: Uuid, now: u64) -> Result<(), GameError> {
+        let mut reg = self.lock();
+        let e = reg.cash.get(&id).ok_or(GameError::NotFound("table"))?;
+        if e.meta.owner != Some(player) {
+            return Err(GameError::Forbidden("only the owner can delete a table"));
+        }
+        if !e.table.is_empty() {
+            return Err(GameError::Conflict("the table is not empty".into()));
+        }
+        self.apply(&mut reg, Staged::CloseCash(id), now)
+    }
+
+    /// Takes a seat with `buy_in` chips (random seat unless `seat` is given).
+    pub fn join(
+        &self,
+        id: Uuid,
+        player: Uuid,
+        name: &str,
+        buy_in: u64,
+        seat: Option<usize>,
+        now: u64,
+    ) -> Result<TableDetail, GameError> {
+        let mut reg = self.lock();
+        self.mutate_cash(
+            &mut reg,
+            id,
+            now,
+            |e, moves| {
+                e.table.join(player, buy_in, seat)?;
+                moves.push(Move::Debit(player, buy_in));
+                e.meta.names.insert(player, name.to_owned());
+                Ok(())
+            },
+            |e| table_detail(e, Some(player)),
+        )
+    }
+
+    /// Adds chips to the player's stack.
+    pub fn rebuy(
+        &self,
+        id: Uuid,
+        player: Uuid,
+        chips: u64,
+        now: u64,
+    ) -> Result<TableDetail, GameError> {
+        let mut reg = self.lock();
+        self.mutate_cash(
+            &mut reg,
+            id,
+            now,
+            |e, moves| {
+                e.table.rebuy(player, chips)?;
+                moves.push(Move::Debit(player, chips));
+                Ok(())
+            },
+            |e| table_detail(e, Some(player)),
+        )
+    }
+
+    /// Leaves the table: immediately between hands, otherwise the seat folds
+    /// and is cashed out when the hand ends.
+    pub fn leave(&self, id: Uuid, player: Uuid, now: u64) -> Result<TableDetail, GameError> {
+        let mut reg = self.lock();
+        self.mutate_cash(
+            &mut reg,
+            id,
+            now,
+            |e, moves| {
+                let outs = e.table.leave(player, now)?;
+                moves.extend(Move::cash_outs(outs));
+                Ok(())
+            },
+            |e| table_detail(e, Some(player)),
+        )
+    }
+
+    /// Plays an action at a cash table.
+    pub fn act(
+        &self,
+        id: Uuid,
+        player: Uuid,
+        req: &ActionRequest,
+        now: u64,
+    ) -> Result<TableDetail, GameError> {
+        let mut reg = self.lock();
+        self.mutate_cash(
+            &mut reg,
+            id,
+            now,
+            |e, moves| {
+                if e.revision != req.revision {
+                    return Err(GameError::Stale {
+                        current: e.revision,
+                        given: req.revision,
+                    });
+                }
+                let outs = e.table.act(player, req.action.clone(), now)?;
+                moves.extend(Move::cash_outs(outs));
+                Ok(())
+            },
+            |e| table_detail(e, Some(player)),
+        )
+    }
+
+    /// Random matching: seats the player at a uniformly random table with a
+    /// free seat that matches, opening a lobby preset table if none does.
+    pub fn quick_seat(
+        &self,
+        player: Uuid,
+        name: &str,
+        req: &QuickSeat,
+        now: u64,
+    ) -> Result<TableDetail, GameError> {
+        let presets: Vec<&CashPreset> = match (&req.preset, &req.asset) {
+            (Some(_), Some(_)) | (None, None) => {
+                return Err(GameError::Invalid(
+                    "give exactly one of preset or asset".into(),
+                ));
+            }
+            (Some(p), None) => {
+                if req.big_blind.is_some() {
+                    return Err(GameError::Invalid(
+                        "big_blind can only be combined with asset".into(),
+                    ));
+                }
+                let preset = self
+                    .cfg
+                    .lobby
+                    .cash
+                    .iter()
+                    .find(|c| c.name == *p)
+                    .ok_or(GameError::NotFound("preset"))?;
+                vec![preset]
+            }
+            (None, Some(a)) => {
+                self.asset(a)?;
+                self.cfg
+                    .lobby
+                    .cash
+                    .iter()
+                    .filter(|c| c.asset == *a && req.big_blind.is_none_or(|bb| c.big_blind == bb))
+                    .collect()
+            }
+        };
+        let matches = |e: &CashEntry| match (&req.preset, &req.asset) {
+            (Some(p), _) => e.meta.lobby.as_deref() == Some(p.as_str()),
+            (None, Some(a)) => {
+                e.meta.asset == *a
+                    && req
+                        .big_blind
+                        .is_none_or(|bb| e.table.config().big_blind == bb)
+            }
+            (None, None) => false,
+        };
+        let buy_in = req.buy_in;
+        let mut reg = self.lock();
+        let matching = reg.cash.values().filter(|e| matches(e)).count();
+        let candidates: Vec<Uuid> = reg
+            .cash
+            .values()
+            .filter(|e| {
+                matches(e)
+                    && e.table.free_seats() > 0
+                    && !e.table.contains(player)
+                    && (e.table.config().min_buy_in..=e.table.config().max_buy_in).contains(&buy_in)
+            })
+            .map(|e| e.id)
+            .collect();
+        if !candidates.is_empty() {
+            let id = candidates[rng::below(candidates.len())];
+            return self.mutate_cash(
+                &mut reg,
+                id,
+                now,
+                |e, moves| {
+                    e.table.join(player, buy_in, None)?;
+                    moves.push(Move::Debit(player, buy_in));
+                    e.meta.names.insert(player, name.to_owned());
+                    Ok(())
+                },
+                |e| table_detail(e, Some(player)),
+            );
+        }
+        let in_range = |e: &CashEntry| {
+            (e.table.config().min_buy_in..=e.table.config().max_buy_in).contains(&buy_in)
+        };
+        if reg.cash.values().any(|e| {
+            matches(e) && in_range(e) && e.table.free_seats() > 0 && e.table.contains(player)
+        }) {
+            // Opening yet another table for someone who already sits at a
+            // matching one with room would only waste a table.
+            return Err(GameError::Rule(RuleError::AlreadySeated));
+        }
+        let eligible: Vec<&CashPreset> = presets
+            .iter()
+            .copied()
+            .filter(|c| (c.min_buy_in..=c.max_buy_in).contains(&buy_in))
+            .collect();
+        if eligible.is_empty() {
+            return Err(if matching == 0 && presets.is_empty() {
+                GameError::NotFound("table or preset")
+            } else {
+                GameError::Rule(RuleError::BuyInOutOfRange)
+            });
+        }
+        let preset = eligible[rng::below(eligible.len())];
+        self.check_table_capacity(&reg)?;
+        let mut entry = self.preset_entry(preset, now)?;
+        entry.table.join(player, buy_in, None)?;
+        entry.meta.names.insert(player, name.to_owned());
+        entry.settle(now);
+        let detail = table_detail(&entry, Some(player));
+        self.apply(
+            &mut reg,
+            Staged::Cash(Box::new(entry), vec![Move::Debit(player, buy_in)]),
+            now,
+        )?;
+        Ok(detail)
+    }
+
+    // ---- tournaments ------------------------------------------------------
+
+    /// Lobby list of tournaments (lobby ones first, then oldest first).
+    pub fn list_tournaments(&self, asset: Option<&str>, limit: usize) -> Vec<TournamentInfo> {
+        let reg = self.lock();
+        let mut entries: Vec<&TournamentEntry> = reg
+            .tournaments
+            .values()
+            .filter(|e| asset.is_none_or(|a| e.meta.asset == a))
+            .collect();
+        entries.sort_by_key(|e| (e.meta.lobby.is_none(), e.meta.created_at, e.id));
+        entries
+            .into_iter()
+            .take(limit)
+            .map(|e| TournamentInfo {
+                id: e.id,
+                name: e.meta.name.clone(),
+                asset: e.meta.asset.clone(),
+                owner: e.meta.owner,
+                lobby: e.meta.lobby.clone(),
+                revision: e.revision,
+                summary: e.tournament.summary(),
+            })
+            .collect()
+    }
+
+    /// A tournament overview as seen by `viewer`.
+    pub fn tournament(
+        &self,
+        id: Uuid,
+        viewer: Option<Uuid>,
+        now: u64,
+    ) -> Result<TournamentDetail, GameError> {
+        let reg = self.lock();
+        let e = reg
+            .tournaments
+            .get(&id)
+            .ok_or(GameError::NotFound("tournament"))?;
+        Ok(tournament_detail(e, viewer, now))
+    }
+
+    /// One table of a running tournament.
+    pub fn tournament_table(
+        &self,
+        id: Uuid,
+        table: u32,
+        viewer: Option<Uuid>,
+    ) -> Result<TournamentTableDetail, GameError> {
+        let reg = self.lock();
+        let e = reg
+            .tournaments
+            .get(&id)
+            .ok_or(GameError::NotFound("tournament"))?;
+        let view = e.tournament.table_view(table, viewer)?;
+        let revision = e.table_revision(table).ok_or(RuleError::UnknownTable)?;
+        Ok(TournamentTableDetail {
+            tournament: id,
+            revision,
+            names: e.meta.names.clone(),
+            table: view,
+        })
+    }
+
+    /// Opens a user-owned tournament.
+    pub fn create_tournament(
+        &self,
+        owner: Uuid,
+        req: &CreateTournament,
+        now: u64,
+    ) -> Result<TournamentDetail, GameError> {
+        let name = self.game_name(&req.name)?;
+        self.asset(&req.asset)?;
+        if req.max_entrants > MAX_ENTRANTS_LIMIT as usize {
+            return Err(GameError::Invalid(format!(
+                "max_entrants must not exceed {MAX_ENTRANTS_LIMIT}"
+            )));
+        }
+        // The house fee is server policy, derived from the entry fee.
+        let fee = self.cfg.tournaments.fee_for(req.entry_fee);
+        let tournament = Tournament::new(req.config(fee))?;
+        let mut reg = self.lock();
+        self.check_tournament_capacity(&reg)?;
+        self.check_owner_quota(&reg, owner)?;
+        let entry = self.new_tournament_entry(name, &req.asset, Some(owner), None, tournament, now);
+        let detail = tournament_detail(&entry, Some(owner), now);
+        self.apply(
+            &mut reg,
+            Staged::Tournament(Box::new(entry), Vec::new()),
+            now,
+        )?;
+        Ok(detail)
+    }
+
+    pub(super) fn check_tournament_capacity(&self, reg: &Registry) -> Result<(), GameError> {
+        if reg.tournaments.values().filter(|e| e.active()).count() >= self.cfg.games.max_tournaments
+        {
+            return Err(GameError::Capacity("tournaments"));
+        }
+        Ok(())
+    }
+
+    /// Registers the player, debiting the entry fee. Play starts as soon as
+    /// the tournament is full.
+    pub fn register(
+        &self,
+        id: Uuid,
+        player: Uuid,
+        name: &str,
+        now: u64,
+    ) -> Result<TournamentDetail, GameError> {
+        let mut reg = self.lock();
+        self.mutate_tournament(
+            &mut reg,
+            id,
+            now,
+            |e, moves| {
+                e.tournament.register(player)?;
+                moves.push(Move::Debit(player, e.tournament.buy_in()));
+                e.meta.names.insert(player, name.to_owned());
+                if e.tournament.is_full() {
+                    e.tournament.start(now)?;
+                }
+                Ok(())
+            },
+            |e| tournament_detail(e, Some(player), now),
+        )
+    }
+
+    /// Withdraws the registration and refunds the entry fee.
+    pub fn unregister(
+        &self,
+        id: Uuid,
+        player: Uuid,
+        now: u64,
+    ) -> Result<TournamentDetail, GameError> {
+        let mut reg = self.lock();
+        self.mutate_tournament(
+            &mut reg,
+            id,
+            now,
+            |e, moves| {
+                let refund = e.tournament.unregister(player)?;
+                moves.push(Move::Refund(refund.player, refund.chips));
+                e.meta.names.remove(&player);
+                Ok(())
+            },
+            |e| tournament_detail(e, Some(player), now),
+        )
+    }
+
+    /// Starts the tournament early (owner only, at least `min_entrants`).
+    pub fn start_tournament(
+        &self,
+        id: Uuid,
+        player: Uuid,
+        now: u64,
+    ) -> Result<TournamentDetail, GameError> {
+        let mut reg = self.lock();
+        self.mutate_tournament(
+            &mut reg,
+            id,
+            now,
+            |e, _| {
+                if e.meta.owner != Some(player) {
+                    return Err(GameError::Forbidden(
+                        "only the owner can start the tournament",
+                    ));
+                }
+                e.tournament.start(now)?;
+                Ok(())
+            },
+            |e| tournament_detail(e, Some(player), now),
+        )
+    }
+
+    /// Cancels a tournament that has not started (owner only) and refunds everyone.
+    pub fn cancel_tournament(
+        &self,
+        id: Uuid,
+        player: Uuid,
+        now: u64,
+    ) -> Result<TournamentDetail, GameError> {
+        let mut reg = self.lock();
+        self.mutate_tournament(
+            &mut reg,
+            id,
+            now,
+            |e, moves| {
+                if e.meta.owner != Some(player) {
+                    return Err(GameError::Forbidden(
+                        "only the owner can cancel the tournament",
+                    ));
+                }
+                moves.extend(Move::refunds(e.tournament.cancel()?));
+                Ok(())
+            },
+            |e| tournament_detail(e, Some(player), now),
+        )
+    }
+
+    /// Plays an action at a tournament table. `req.revision` is the table's
+    /// revision (see [`TournamentTableDetail::revision`]).
+    pub fn tournament_act(
+        &self,
+        id: Uuid,
+        table: u32,
+        player: Uuid,
+        req: &ActionRequest,
+        now: u64,
+    ) -> Result<TournamentDetail, GameError> {
+        let mut reg = self.lock();
+        self.mutate_tournament(
+            &mut reg,
+            id,
+            now,
+            |e, moves| {
+                let current = e.table_revision(table).ok_or(RuleError::UnknownTable)?;
+                if current != req.revision {
+                    return Err(GameError::Stale {
+                        current,
+                        given: req.revision,
+                    });
+                }
+                let update = e.tournament.act(table, player, req.action.clone(), now)?;
+                if let Some(prizes) = update.settlement {
+                    moves.extend(Move::prizes(prizes));
+                }
+                Ok(())
+            },
+            |e| tournament_detail(e, Some(player), now),
+        )
+    }
+}
+
+/// Derives the pacing parameters from the configuration.
+pub(super) fn timing_of(cfg: &Config) -> Result<TableTiming, GameError> {
+    let turn_timeout_ms = cfg
+        .games
+        .turn_timeout_secs
+        .checked_mul(1000)
+        .ok_or_else(|| GameError::Invalid("games.turn_timeout_secs is too large".into()))?;
+    let timing = TableTiming {
+        turn_timeout_ms,
+        hand_delay_ms: cfg.games.hand_delay_ms,
+        max_missed_turns: cfg.games.max_missed_turns,
+    };
+    timing.validate()?;
+    Ok(timing)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_game(
+    tx: &crate::store::Tx<'_>,
+    game: &str,
+    kind: &str,
+    json: &str,
+    revision: u64,
+    asset: &AssetConfig,
+    moves: &[Move],
+    escrow: u64,
+    now: u64,
+) -> Result<(), StoreError> {
+    let mut ordered: Vec<&Move> = moves.iter().collect();
+    ordered.sort_by_key(|m| m.order());
+    for mv in ordered {
+        match *mv {
+            Move::Debit(p, n) => tx.game_debit(&p.to_string(), &asset.id, game, n, now)?,
+            Move::Refund(p, n) => tx.game_credit(&p.to_string(), &asset.id, game, n, now)?,
+            Move::CashOut(p, n) => {
+                if let Some(w) = tx.game_cash_out(&p.to_string(), asset, game, n, now)? {
+                    tracing::info!(withdrawal = %w.id, asset = %asset.id, chips = w.chips, "auto-withdrawal queued");
+                }
+            }
+            Move::Revenue(kind, n) => tx.game_revenue(game, &asset.id, kind, n, now)?,
+        }
+    }
+    tx.upsert_snapshot(game, kind, json, revision, now)?;
+    tx.check_escrow(game, escrow)
+}
+
+pub(super) fn table_info(e: &CashEntry) -> TableInfo {
+    let s = e.table.summary();
+    TableInfo {
+        id: e.id,
+        name: e.meta.name.clone(),
+        asset: e.meta.asset.clone(),
+        owner: e.meta.owner,
+        lobby: e.meta.lobby.clone(),
+        revision: e.revision,
+        config: s.config,
+        occupied: s.occupied,
+        free: s.free,
+        hand_live: s.hand_live,
+    }
+}
+
+pub(super) fn table_detail(e: &CashEntry, viewer: Option<Uuid>) -> TableDetail {
+    TableDetail {
+        id: e.id,
+        name: e.meta.name.clone(),
+        asset: e.meta.asset.clone(),
+        owner: e.meta.owner,
+        lobby: e.meta.lobby.clone(),
+        revision: e.revision,
+        names: e.meta.names.clone(),
+        table: e.table.view(viewer),
+    }
+}
+
+pub(super) fn tournament_detail(
+    e: &TournamentEntry,
+    viewer: Option<Uuid>,
+    now: u64,
+) -> TournamentDetail {
+    TournamentDetail {
+        id: e.id,
+        name: e.meta.name.clone(),
+        asset: e.meta.asset.clone(),
+        owner: e.meta.owner,
+        lobby: e.meta.lobby.clone(),
+        revision: e.revision,
+        names: e.meta.names.clone(),
+        tournament: e.tournament.view(viewer, now),
+    }
+}

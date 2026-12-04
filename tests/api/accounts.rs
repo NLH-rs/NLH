@@ -1,0 +1,154 @@
+//! Account lifecycle, public endpoints and response hardening.
+
+use axum::http::{StatusCode, header};
+use serde_json::json;
+
+use crate::common::*;
+
+#[tokio::test]
+async fn health_and_ready_are_public_and_hardened() {
+    let app = App::play("");
+    let (status, headers, body) = app
+        .send(
+            axum::http::Request::get("/healthz")
+                .body(axum::body::Body::empty())
+                .expect("request"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({"status": "ok"}));
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+
+    let (status, body) = app.get("/readyz", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({"status": "ready"}));
+}
+
+#[tokio::test]
+async fn assets_are_listed_publicly() {
+    let app = App::play("");
+    let (status, body) = app.get("/v1/assets", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body[0]["id"], "play");
+    assert_eq!(body[0]["kind"], "play");
+    assert_eq!(body[0]["starting_balance"], 10000);
+    assert!(body[0]["unit"].is_null());
+}
+
+#[tokio::test]
+async fn account_lifecycle() {
+    let app = App::play("");
+    let alice = app.signup("alice").await;
+    assert!(alice.token.starts_with("nlh_"));
+
+    let (status, me) = app.get("/v1/me", Some(&alice.token)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(me["name"], "alice");
+    assert_eq!(me["id"], alice.id.to_string());
+    assert_eq!(me["balances"]["play"], 10000);
+    assert_eq!(me["auto_withdraw"], false);
+    assert!(me["payout_address"].is_null());
+
+    // Rotation invalidates the old token immediately.
+    let (status, rotated) = app.post_empty("/v1/me/token", &alice.token).await;
+    assert_eq!(status, StatusCode::OK);
+    let new_token = rotated["token"].as_str().expect("token").to_owned();
+    assert_ne!(new_token, alice.token);
+    let (status, body) = app.get("/v1/me", Some(&alice.token)).await;
+    assert_error(status, &body, StatusCode::UNAUTHORIZED, "unauthorized");
+    let (status, _) = app.get("/v1/me", Some(&new_token)).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Payout settings: address is validated, auto-withdraw needs one.
+    let addr = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+    let (status, acct) = app
+        .call(
+            "PUT",
+            "/v1/me/payout",
+            Some(&new_token),
+            Some(json!({"address": addr, "auto_withdraw": true})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{acct}");
+    assert_eq!(acct["payout_address"], addr.to_lowercase());
+    assert_eq!(acct["auto_withdraw"], true);
+
+    let (status, body) = app
+        .call(
+            "PUT",
+            "/v1/me/payout",
+            Some(&new_token),
+            Some(json!({"address": "0xnothex", "auto_withdraw": false})),
+        )
+        .await;
+    assert_error(
+        status,
+        &body,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_request",
+    );
+    let (status, body) = app
+        .call(
+            "PUT",
+            "/v1/me/payout",
+            Some(&new_token),
+            Some(json!({"address": null, "auto_withdraw": true})),
+        )
+        .await;
+    assert_error(
+        status,
+        &body,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_request",
+    );
+    let (status, acct) = app
+        .call(
+            "PUT",
+            "/v1/me/payout",
+            Some(&new_token),
+            Some(json!({"address": null, "auto_withdraw": false})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(acct["payout_address"].is_null());
+    app.assert_books();
+}
+
+#[tokio::test]
+async fn sign_up_validates_names_and_capacity() {
+    let app = App::play("");
+    for bad in ["", "   ", "tab\there", &"x".repeat(33)] {
+        let (status, body) = app
+            .call("POST", "/v1/accounts", None, Some(json!({"name": bad})))
+            .await;
+        assert_error(
+            status,
+            &body,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_request",
+        );
+    }
+    let mut cfg = nlh::config::Config::from_toml_str(&play_config("")).expect("cfg");
+    cfg.accounts.max_accounts = 1;
+    let store = nlh::store::Store::open(&cfg.database).expect("store");
+    let tiny = App::with_store(cfg, &secrets(false), store, nlh::Clock::manual(START));
+    tiny.signup("first").await;
+    let (status, body) = tiny
+        .call(
+            "POST",
+            "/v1/accounts",
+            None,
+            Some(json!({"name": "second"})),
+        )
+        .await;
+    assert_error(status, &body, StatusCode::SERVICE_UNAVAILABLE, "capacity");
+}
+
+#[tokio::test]
+async fn tokens_are_never_listed_or_logged_in_bodies() {
+    let app = App::play("");
+    let alice = app.signup("alice").await;
+    let (_, me) = app.get("/v1/me", Some(&alice.token)).await;
+    assert!(!me.to_string().contains(&alice.token));
+}

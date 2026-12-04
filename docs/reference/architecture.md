@@ -1,0 +1,60 @@
+# Architecture
+
+## Modules
+
+The crate is a library plus a thin binary (`src/main.rs` calls `nlh::cli::main`); integration tests drive the library through the real router.
+
+| Path | Role |
+|---|---|
+| `src/cli.rs`, `src/app.rs` | Command line (`serve`, `check-config`, `healthcheck`) and process assembly: runtime, background tasks, graceful shutdown. |
+| `src/config.rs` | `nlh.toml` schema, validation and secrets. |
+| `src/poker/` | Pure rules, no I/O and no clock: `engine` (one hand), `cash` (a table with seats, rebuys, timeouts and auto-deal), `tournament` (multi-table), `rng` (the only randomness, OS entropy through `getrandom`). |
+| `src/games/` | Runtime: the in-memory registry of tables and tournaments, every player-facing operation, the background driver and lobby maintenance. |
+| `src/store/` | SQLite: accounts, the append-only journal, the append-only revenue ledger, deposits (credited and rejected receipts), withdrawals, the payout nonce, game escrow and snapshots, and the treasury report. Embedded migrations in `migrations/`, tracked by `PRAGMA user_version`. |
+| `src/api/` | The axum HTTP API: routes, auth, error mapping, rate limits, the admin endpoints and the Payroof webhook; `ws.rs` is the WebSocket push endpoint. |
+| `src/notify.rs` | The change hub behind the WebSocket: topics, per-connection dirty sets and wake-ups. |
+| `src/payroof.rs` | Deposit address allocation and webhook verification. |
+| `src/chain/`, `src/payout.rs` | EVM JSON-RPC client, addresses, EIP-1559 signing, and the hot wallet payout worker. |
+| `src/healthcheck.rs` | The dependency-free probe used by the container `HEALTHCHECK`; it probes the bound IP (a wildcard bind through `127.0.0.1`). |
+
+The crate is edition 2024 with `#![forbid(unsafe_code)]`, and lints with clippy `-D warnings`.
+
+## Concurrency model
+
+A single-threaded tokio runtime: the server is I/O bound and SQLite is the serialisation point anyway (one writer, `synchronous=FULL`). All blocking work (database, game mutations) runs on tokio's blocking pool, whose size follows `server.max_inflight`, so the event loop is never stalled. WebSocket connections are tasks of the same runtime. Three tasks run next to the HTTP server: the **game driver** (every `tick_ms`: deals due hands, expires turns, advances tournaments, maintains the lobby and closes finished tournaments), the **payout worker** (when enabled) and the signal handler.
+
+Every game mutation, whether a player request or a driver tick, follows one pattern:
+
+1. lock the registry (a plain mutex, never held across an `.await`);
+2. clone the affected game and run the pure rules on the clone;
+3. in **one** SQLite transaction apply the ledger movements (buy-in debits, cash-outs, refunds, prizes, auto-withdrawals), upsert the snapshot with a bumped revision and verify that the game's escrow equals the chips it holds;
+4. only after the commit succeeded, swap the clone into the registry.
+
+If anything fails, the registry still holds the previous state, so memory never runs ahead of the database. At startup all snapshots are loaded. Engine time is explicit Unix milliseconds passed in as `now`; persisted state holds no `Instant`, and tests drive the driver deterministically.
+
+On SIGTERM or SIGINT the listener stops accepting, in-flight requests are drained (bounded by `server.request_timeout_secs`), the driver finishes its tick, the payout worker stops and the WAL is checkpointed.
+
+## Persistence
+
+SQLite in WAL mode with `synchronous=FULL` and foreign keys on. The `journal` is append-only (triggers forbid `UPDATE` and `DELETE`) and balances and escrow are maintained by triggers from it. Deposit receipts are immutable, withdrawals follow a trigger-enforced status machine, and `signed` transactions cannot change. Chips are `INTEGER` with `CHECK >= 0`. The `revenue` table is append-only as well: rake and tournament fees are booked in the same transaction that persists the game (moving chips from its escrow), and a trigger books the withdrawal fee when a withdrawal is confirmed. Game state is stored as one JSON snapshot per game with a revision.
+
+## Push updates
+
+Every committed change (a game snapshot, a ledger movement) bumps a counter in an in-process hub that marks the affected topics dirty for the connections subscribed to them. A WebSocket connection renders the current state of a dirty topic with the same builders the REST endpoints use and sends it, so a slow client skips intermediate states and never blocks the game driver or other clients. The socket is read-only; all writes go through HTTP. See [WebSocket API](./websocket).
+
+## Invariants
+
+* At every game commit, the escrow of the game equals the chips held by that game.
+* Per asset, `deposits + play grants == balances + escrow + withdrawal holds + confirmed withdrawn chips + house revenue`, and the balances equal the journal. `GET /v1/admin/treasury` reports it, and the tests and the end-to-end simulation assert it.
+* A deposit is credited at most once per Payroof `transfer`.
+* A withdrawal transaction is persisted as `signed` before it is broadcast, and nonces never go backwards.
+
+## Security model
+
+* Bearer tokens are `nlh_` plus 32 random bytes (base64url), stored only as SHA-256. The admin token is compared in constant time.
+* Webhooks are authenticated by HMAC-SHA256 with a timestamp window, compared in constant time.
+* Secrets come only from the environment or `NAME_FILE` paths, are redacted in `Debug` output and are never logged.
+* nlh holds no deposit keys. Only the hot wallet key exists, and it should hold only a float.
+* Clients see only their own hole cards (and showdown hands), on WebSocket topics as well as over REST. WebSocket tickets are single-use, short-lived and stored only as SHA-256 hashes, so tokens never appear in URLs.
+* Clients cannot set house policy: the rake of a table and the fee of a tournament are rejected as unknown request fields. Bodies, in-flight requests, request rates per peer IP and request time are capped; client mistakes are 4xx, never 5xx. Responses carry `cache-control: no-store` and `x-content-type-options: nosniff`.
+* Outbound HTTPS uses rustls with compiled-in WebPKI roots, no redirects and no proxy support; the image needs no CA bundle.

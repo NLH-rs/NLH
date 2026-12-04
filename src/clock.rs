@@ -1,0 +1,87 @@
+//! Injectable wall clock.
+//!
+//! The runtime reads time only through [`Clock::now`] (Unix milliseconds), so
+//! tests can use a [`Clock::manual`] clock and drive the game driver
+//! deterministically with `tick(now)`.
+
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
+
+/// A cheap-to-clone time source.
+#[derive(Debug, Clone)]
+pub struct Clock(Source);
+
+#[derive(Debug, Clone)]
+enum Source {
+    System,
+    Manual(Arc<AtomicU64>),
+}
+
+impl Clock {
+    /// The operating system's wall clock.
+    pub fn system() -> Self {
+        Self(Source::System)
+    }
+
+    /// A clock that only moves when [`Clock::advance`] or [`Clock::set`] is called.
+    /// All clones share the same time.
+    pub fn manual(start_ms: u64) -> Self {
+        Self(Source::Manual(Arc::new(AtomicU64::new(start_ms))))
+    }
+
+    /// Current time in Unix milliseconds.
+    pub fn now(&self) -> u64 {
+        match &self.0 {
+            Source::System => crate::unix_millis(),
+            Source::Manual(t) => t.load(Ordering::SeqCst),
+        }
+    }
+
+    /// Moves a manual clock forward (saturating); a no-op on the system clock.
+    pub fn advance(&self, ms: u64) {
+        if let Source::Manual(t) = &self.0 {
+            let mut current = t.load(Ordering::SeqCst);
+            loop {
+                let next = current.saturating_add(ms);
+                match t.compare_exchange(current, next, Ordering::SeqCst, Ordering::SeqCst) {
+                    Ok(_) => break,
+                    Err(seen) => current = seen,
+                }
+            }
+        }
+    }
+
+    /// Sets a manual clock; a no-op on the system clock.
+    pub fn set(&self, ms: u64) {
+        if let Source::Manual(t) = &self.0 {
+            t.store(ms, Ordering::SeqCst);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn manual_clock_is_shared_and_saturating() {
+        let a = Clock::manual(10);
+        let b = a.clone();
+        a.advance(5);
+        assert_eq!(b.now(), 15);
+        b.set(u64::MAX - 1);
+        a.advance(10);
+        assert_eq!(a.now(), u64::MAX);
+    }
+
+    #[test]
+    fn system_clock_ignores_manual_controls() {
+        let c = Clock::system();
+        let before = c.now();
+        c.advance(1_000_000);
+        c.set(0);
+        assert!(c.now() >= before);
+    }
+}

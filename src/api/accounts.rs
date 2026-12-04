@@ -1,0 +1,224 @@
+//! Public configuration and account endpoints.
+
+use std::collections::BTreeMap;
+
+use axum::{Json, extract::State, http::StatusCode};
+use serde::{Deserialize, Serialize};
+
+use super::{
+    auth::Authed,
+    error::{ApiError, ApiJson},
+    state::AppState,
+};
+use crate::{config::AssetConfig, store::Account};
+
+/// One configured asset, as listed by `GET /v1/assets`.
+#[derive(Debug, Serialize)]
+pub struct AssetInfo {
+    /// Asset id used in every other endpoint.
+    pub id: String,
+    /// `play`, `native` or `erc20`.
+    pub kind: &'static str,
+    /// Display symbol.
+    pub symbol: String,
+    /// Token decimals (on-chain assets).
+    pub decimals: Option<u8>,
+    /// Base units per chip as a decimal string (on-chain assets).
+    pub unit: Option<String>,
+    /// ERC-20 contract (lowercase).
+    pub contract: Option<String>,
+    /// EIP-155 chain id (on-chain assets).
+    pub chain_id: Option<u64>,
+    /// Chips granted at sign-up (play assets).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub starting_balance: Option<u64>,
+    /// Smallest withdrawal in chips (on-chain assets).
+    pub min_withdrawal: Option<u64>,
+    /// Largest withdrawal in chips (on-chain assets).
+    pub max_withdrawal: Option<u64>,
+    /// Chips kept per withdrawal (on-chain assets).
+    pub withdrawal_fee: Option<u64>,
+}
+
+fn asset_info(a: &AssetConfig, chain_id: Option<u64>) -> AssetInfo {
+    let onchain = a.is_onchain();
+    AssetInfo {
+        id: a.id.clone(),
+        kind: a.kind.as_str(),
+        symbol: a.symbol.clone(),
+        decimals: a.decimals,
+        unit: onchain.then(|| a.unit_value().to_string()),
+        contract: a.contract.clone(),
+        chain_id: chain_id.filter(|_| onchain),
+        starting_balance: (!onchain).then_some(a.starting_balance),
+        min_withdrawal: onchain.then_some(a.min_withdrawal),
+        max_withdrawal: onchain.then_some(a.max_withdrawal),
+        withdrawal_fee: onchain.then_some(a.withdrawal_fee),
+    }
+}
+
+/// `GET /v1/assets`: the configured assets and their limits. Public.
+pub async fn assets(State(state): State<AppState>) -> Json<Vec<AssetInfo>> {
+    let chain_id = state.config().chain.as_ref().map(|c| c.id);
+    Json(
+        state
+            .config()
+            .assets
+            .iter()
+            .map(|a| asset_info(a, chain_id))
+            .collect(),
+    )
+}
+
+/// Body of `POST /v1/accounts`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateAccount {
+    /// Display name (1 to `accounts.max_name_bytes` bytes).
+    pub name: String,
+}
+
+/// Response of `POST /v1/accounts`.
+#[derive(Debug, Serialize)]
+pub struct CreatedAccount {
+    /// Account id.
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// The API token; shown exactly once.
+    pub token: String,
+}
+
+/// `POST /v1/accounts`: registers an account, crediting each play asset's
+/// starting balance. Public, rate limited per peer (`signups_per_minute`).
+pub async fn create_account(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<CreateAccount>,
+) -> Result<(StatusCode, Json<CreatedAccount>), ApiError> {
+    let created = state
+        .blocking(move |s| {
+            let cfg = s.config();
+            s.store()
+                .with_tx(|tx| {
+                    tx.create_account(&body.name, &cfg.accounts, &cfg.assets, s.clock().now())
+                })
+                .map_err(ApiError::from)
+        })
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(CreatedAccount {
+            id: created.account.id,
+            name: created.account.name,
+            token: created.token,
+        }),
+    ))
+}
+
+/// Response of `GET /v1/me`.
+#[derive(Debug, Serialize)]
+pub struct Me {
+    /// Account id.
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// Chips per configured asset (zero included).
+    pub balances: BTreeMap<String, u64>,
+    /// Saved payout address.
+    pub payout_address: Option<String>,
+    /// Withdraw cash-outs and prizes automatically.
+    pub auto_withdraw: bool,
+    /// Creation time, Unix ms.
+    pub created_at: u64,
+}
+
+impl Me {
+    /// Builds the response from the account and its non-zero balances; every
+    /// configured asset appears, zero included. Shared with the WebSocket
+    /// `account` topic so both show exactly the same JSON.
+    pub(super) fn build(
+        account: Account,
+        mut balances: BTreeMap<String, u64>,
+        assets: &[AssetConfig],
+    ) -> Self {
+        for a in assets {
+            balances.entry(a.id.clone()).or_insert(0);
+        }
+        Self {
+            id: account.id,
+            name: account.name,
+            balances,
+            payout_address: account.payout_address,
+            auto_withdraw: account.auto_withdraw,
+            created_at: account.created_at,
+        }
+    }
+}
+
+/// `GET /v1/me`: the account and its balances (chips in games are not included).
+pub async fn me(State(state): State<AppState>, auth: Authed) -> Result<Json<Me>, ApiError> {
+    let account = auth.account;
+    let id = account.id.clone();
+    let balances = state
+        .blocking(move |s| {
+            s.store()
+                .with_read(|tx| tx.balances(&id))
+                .map_err(ApiError::from)
+        })
+        .await?;
+    Ok(Json(Me::build(account, balances, &state.config().assets)))
+}
+
+/// Response of `POST /v1/me/token`.
+#[derive(Debug, Serialize)]
+pub struct Token {
+    /// The new token; the old one stops working at once.
+    pub token: String,
+}
+
+/// `POST /v1/me/token`: rotates the API token.
+pub async fn rotate_token(
+    State(state): State<AppState>,
+    auth: Authed,
+) -> Result<Json<Token>, ApiError> {
+    let id = auth.account.id;
+    let token = state
+        .blocking(move |s| {
+            s.store()
+                .with_tx(|tx| tx.rotate_token(&id))
+                .map_err(ApiError::from)
+        })
+        .await?;
+    Ok(Json(Token { token }))
+}
+
+/// Body of `PUT /v1/me/payout`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PayoutSettings {
+    /// Destination address (EIP-55 or all-lowercase), or `null` to clear it.
+    #[serde(default)]
+    pub address: Option<String>,
+    /// Queue a withdrawal whenever chips return from a game; needs an address.
+    #[serde(default)]
+    pub auto_withdraw: bool,
+}
+
+/// `PUT /v1/me/payout`: sets the payout address and the auto-withdraw flag.
+pub async fn set_payout(
+    State(state): State<AppState>,
+    auth: Authed,
+    ApiJson(body): ApiJson<PayoutSettings>,
+) -> Result<Json<Account>, ApiError> {
+    let id = auth.account.id;
+    let account = state
+        .blocking(move |s| {
+            s.store()
+                .with_tx(|tx| {
+                    tx.set_payout_settings(&id, body.address.as_deref(), body.auto_withdraw)
+                })
+                .map_err(ApiError::from)
+        })
+        .await?;
+    Ok(Json(account))
+}

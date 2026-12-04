@@ -1,0 +1,457 @@
+//! SQLite persistence: accounts, balances, an append-only ledger, deposits,
+//! withdrawals, the payout nonce, game escrow and game snapshots.
+//!
+//! # Atomic game commits
+//!
+//! All operations are methods of [`Tx`], an open `BEGIN IMMEDIATE` transaction.
+//! [`Store::with_tx`] runs a closure inside one and commits only when it returns
+//! `Ok`; on `Err` (or panic) everything rolls back, so the runtime can commit a
+//! game mutation and its ledger entries atomically and restore its in-memory
+//! state on failure:
+//!
+//! ```ignore
+//! store.with_tx(|tx| {
+//!     tx.game_debit(&account, "eth", &table_id, buy_in, now)?;          // balance -> escrow
+//!     tx.upsert_snapshot(&table_id, "table", &json, revision, now)?;    // new state
+//!     tx.check_escrow(&table_id, chips_held_by_game)?;                  // invariant
+//!     Ok(())
+//! })?;
+//! ```
+//!
+//! The connection is guarded by a mutex; calls block, so async code should use
+//! `spawn_blocking` (or accept the short blocking time).
+
+mod accounts;
+mod deposits;
+mod ledger;
+mod revenue;
+mod treasury;
+mod withdrawals;
+
+use std::{
+    cell::RefCell,
+    collections::BTreeSet,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::Duration,
+};
+
+use rusqlite::{Connection, Transaction, TransactionBehavior};
+
+use crate::{
+    config::DatabaseConfig,
+    notify::{Hub, Topic},
+};
+
+pub use accounts::{
+    Account, NewAccount, TOKEN_PREFIX, generate_token, hash_token, token_well_formed,
+};
+pub use deposits::{
+    DepositAddress, DepositInput, DepositOutcome, DepositReceipt, ReceiptStatus,
+    account_id_from_reference, reference_for_account,
+};
+pub use ledger::Snapshot;
+pub use revenue::{AssetRevenue, RevenueKind, RevenueTotals};
+pub use treasury::{AssetTreasury, TreasuryReport};
+pub use withdrawals::{Withdrawal, WithdrawalStatus};
+
+/// Embedded migrations, applied in order; `PRAGMA user_version` is the number applied.
+pub const MIGRATIONS: &[(&str, &str)] = &[
+    (
+        "0001_ledger",
+        include_str!("../../migrations/0001_ledger.sql"),
+    ),
+    (
+        "0002_deposits",
+        include_str!("../../migrations/0002_deposits.sql"),
+    ),
+    (
+        "0003_withdrawals",
+        include_str!("../../migrations/0003_withdrawals.sql"),
+    ),
+    (
+        "0004_games",
+        include_str!("../../migrations/0004_games.sql"),
+    ),
+];
+
+/// Store failures. The API maps them onto HTTP statuses: `NotFound` 404,
+/// `Invalid`, `InsufficientFunds` and `AmountTooLarge` 422, `Conflict` 409,
+/// `LimitReached` 503, and lock contention (`Db` busy or locked) 503 with
+/// `Retry-After`. Everything else (`Db`, `InsufficientEscrow`, `Invariant`,
+/// `Setup`, `Random`) is a server fault and answers 500: an escrow shortfall
+/// can only come from a bug in the runtime, never from a client request.
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    /// SQLite error.
+    #[error("database error: {0}")]
+    Db(#[from] rusqlite::Error),
+    /// Row does not exist (or belongs to someone else).
+    #[error("not found")]
+    NotFound,
+    /// The balance is too small.
+    #[error("insufficient funds")]
+    InsufficientFunds,
+    /// The game's escrow is too small.
+    #[error("insufficient game escrow")]
+    InsufficientEscrow,
+    /// An amount exceeds the supported range (`i64::MAX` chips).
+    #[error("amount out of range")]
+    AmountTooLarge,
+    /// Request fails validation.
+    #[error("{0}")]
+    Invalid(String),
+    /// Request conflicts with the current state.
+    #[error("{0}")]
+    Conflict(String),
+    /// A configured capacity is exhausted.
+    #[error("limit reached: {0}")]
+    LimitReached(&'static str),
+    /// An accounting invariant does not hold.
+    #[error("invariant violated: {0}")]
+    Invariant(String),
+    /// The database is unusable (schema from the future, bad pragma, ...).
+    #[error("database setup failed: {0}")]
+    Setup(String),
+    /// Randomness unavailable.
+    #[error("random generator failed")]
+    Random,
+}
+
+impl StoreError {
+    /// True for lock contention / busy errors worth retrying (HTTP 503).
+    pub fn is_busy(&self) -> bool {
+        matches!(
+            self,
+            Self::Db(rusqlite::Error::SqliteFailure(e, _))
+                if matches!(e.code, rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+        )
+    }
+}
+
+/// Convenience alias.
+pub type Result<T> = std::result::Result<T, StoreError>;
+
+/// Checked `u64 -> i64` for SQLite integers.
+pub(crate) fn to_i64(v: u64) -> Result<i64> {
+    i64::try_from(v).map_err(|_| StoreError::AmountTooLarge)
+}
+
+/// Checked `i64 -> u64` for values read from SQLite.
+pub(crate) fn to_u64(v: i64) -> Result<u64> {
+    u64::try_from(v).map_err(|_| StoreError::Invariant(format!("negative value {v} in database")))
+}
+
+/// Handle to the database; cheap to clone.
+#[derive(Clone)]
+pub struct Store {
+    conn: Arc<Mutex<Connection>>,
+    hub: Arc<Hub>,
+}
+
+impl std::fmt::Debug for Store {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Store")
+    }
+}
+
+impl Store {
+    /// Opens (creating if needed) the database, sets the pragmas (WAL,
+    /// `synchronous=FULL`, foreign keys, busy timeout) and applies pending
+    /// migrations in a single immediate transaction.
+    pub fn open(cfg: &DatabaseConfig) -> Result<Self> {
+        let mut conn = Connection::open(&cfg.path)?;
+        conn.busy_timeout(Duration::from_millis(cfg.busy_timeout_ms))?;
+        let mode: String =
+            conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get(0))?;
+        if !mode.eq_ignore_ascii_case("wal") && cfg.path != ":memory:" {
+            return Err(StoreError::Setup(format!(
+                "cannot enable WAL (journal_mode={mode})"
+            )));
+        }
+        conn.pragma_update(None, "synchronous", "FULL")?;
+        conn.pragma_update(None, "foreign_keys", true)?;
+        migrate(&mut conn)?;
+        Ok(Self {
+            conn: Arc::new(Mutex::new(conn)),
+            hub: Arc::new(Hub::default()),
+        })
+    }
+
+    /// The change-notification hub. Transactions that touch an account
+    /// publish its [`Topic::Account`] after they commit.
+    pub fn hub(&self) -> &Arc<Hub> {
+        &self.hub
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Connection> {
+        // A panic inside a transaction closure rolls the transaction back, so
+        // the connection stays consistent and a poisoned lock is safe to reuse.
+        self.conn.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Runs `f` in a `BEGIN IMMEDIATE` transaction: commit on `Ok`, roll back on `Err`.
+    pub fn with_tx<T>(&self, f: impl FnOnce(&Tx<'_>) -> Result<T>) -> Result<T> {
+        self.run(TransactionBehavior::Immediate, f)
+    }
+
+    /// Runs `f` in a deferred (read) transaction giving a consistent snapshot.
+    /// Writes inside fail or upgrade the lock; use [`Store::with_tx`] to write.
+    pub fn with_read<T>(&self, f: impl FnOnce(&Tx<'_>) -> Result<T>) -> Result<T> {
+        self.run(TransactionBehavior::Deferred, f)
+    }
+
+    fn run<T>(
+        &self,
+        behavior: TransactionBehavior,
+        f: impl FnOnce(&Tx<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let mut guard = self.lock();
+        let tx = Tx {
+            tx: Transaction::new(&mut guard, behavior)?,
+            touched: RefCell::new(BTreeSet::new()),
+        };
+        let out = f(&tx)?;
+        let touched = tx.touched.take();
+        tx.tx.commit()?;
+        // Only after the commit, so listeners never see state that could roll back.
+        for account in touched {
+            if let Ok(id) = account.parse() {
+                self.hub.publish(&Topic::Account(id));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Folds the write-ahead log into the main database file (graceful shutdown).
+    pub fn checkpoint(&self) -> Result<()> {
+        let g = self.lock();
+        g.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        Ok(())
+    }
+
+    /// Cheap liveness probe for `/readyz`.
+    pub fn ping(&self) -> Result<()> {
+        let g = self.lock();
+        g.query_row("SELECT 1", [], |_| Ok(()))?;
+        Ok(())
+    }
+}
+
+fn migrate(conn: &mut Connection) -> Result<()> {
+    let tx = Transaction::new(conn, TransactionBehavior::Immediate)?;
+    let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    let applied =
+        usize::try_from(version).map_err(|_| StoreError::Setup("negative user_version".into()))?;
+    if applied > MIGRATIONS.len() {
+        return Err(StoreError::Setup(format!(
+            "database schema version {applied} is newer than this build ({})",
+            MIGRATIONS.len()
+        )));
+    }
+    for (name, sql) in &MIGRATIONS[applied..] {
+        tx.execute_batch(sql)
+            .map_err(|e| StoreError::Setup(format!("migration {name}: {e}")))?;
+        tracing::info!(migration = name, "applied database migration");
+    }
+    if applied < MIGRATIONS.len() {
+        tx.pragma_update(
+            None,
+            "user_version",
+            i64::try_from(MIGRATIONS.len()).unwrap_or(i64::MAX),
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// An open transaction; see the module docs. All amounts are `u64` chips or
+/// `u128` base units, converted with checked arithmetic.
+pub struct Tx<'c> {
+    tx: Transaction<'c>,
+    /// Accounts whose balances, deposits, withdrawals or settings changed;
+    /// announced on the hub when the transaction commits.
+    touched: RefCell<BTreeSet<String>>,
+}
+
+impl Tx<'_> {
+    pub(crate) fn conn(&self) -> &Connection {
+        &self.tx
+    }
+
+    /// Remembers that `account` changed, for the commit-time notification.
+    pub(crate) fn touch(&self, account: &str) {
+        self.touched.borrow_mut().insert(account.to_owned());
+    }
+
+    /// Sum of an integer expression over rows as `u128`, immune to SQLite's
+    /// 64-bit overflow (sums the high and low 32-bit halves separately).
+    pub(crate) fn sum_u128(
+        &self,
+        expr: &str,
+        from_where: &str,
+        params: &[&dyn rusqlite::ToSql],
+    ) -> Result<u128> {
+        let sql = format!(
+            "SELECT COALESCE(SUM(({expr}) >> 32), 0), COALESCE(SUM(({expr}) & 4294967295), 0) {from_where}"
+        );
+        let (hi, lo): (i64, i64) = self
+            .conn()
+            .query_row(&sql, params, |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok((u128::from(to_u64(hi)?) << 32) + u128::from(to_u64(lo)?))
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod fixtures {
+    use super::*;
+    use crate::config::{AssetConfig, Config};
+
+    pub fn store() -> Store {
+        Store::open(&DatabaseConfig {
+            path: ":memory:".into(),
+            busy_timeout_ms: 1000,
+        })
+        .expect("open")
+    }
+
+    pub fn cfg() -> Config {
+        Config::from_toml_str(include_str!("../../nlh.example.toml")).expect("example")
+    }
+
+    pub fn asset(id: &str) -> AssetConfig {
+        cfg().asset(id).expect("asset").clone()
+    }
+
+    pub fn account(store: &Store, name: &str) -> Account {
+        let cfg = cfg();
+        store
+            .with_tx(|tx| tx.create_account(name, &cfg.accounts, &cfg.assets, 1000))
+            .expect("account")
+            .account
+    }
+
+    /// Gives `chips` of `asset` to the account through a deposit.
+    pub fn fund(store: &Store, account: &str, asset: &str, chips: u64, transfer: &str) {
+        let a = self::asset(asset);
+        let amount = u128::from(chips) * a.unit_value();
+        store
+            .with_tx(|tx| {
+                tx.credit_deposit(
+                    &a,
+                    &DepositInput {
+                        transfer,
+                        account,
+                        amount,
+                        tx: "0xaa",
+                        block_height: 1,
+                        block_hash: "0xbb",
+                    },
+                    1000,
+                )
+            })
+            .expect("fund");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fixtures::*, *};
+
+    #[test]
+    fn open_applies_all_migrations_and_is_idempotent() {
+        let dir = tempfile::tempdir().expect("dir");
+        let cfg = DatabaseConfig {
+            path: dir.path().join("t.sqlite").to_string_lossy().into(),
+            busy_timeout_ms: 1000,
+        };
+        let s = Store::open(&cfg).expect("open");
+        let (v, mode, sync, fk): (i64, String, i64, i64) = s
+            .with_read(|tx| {
+                let c = tx.conn();
+                Ok((
+                    c.pragma_query_value(None, "user_version", |r| r.get(0))?,
+                    c.pragma_query_value(None, "journal_mode", |r| r.get(0))?,
+                    c.pragma_query_value(None, "synchronous", |r| r.get(0))?,
+                    c.pragma_query_value(None, "foreign_keys", |r| r.get(0))?,
+                ))
+            })
+            .expect("pragmas");
+        assert_eq!(v as usize, MIGRATIONS.len());
+        assert_eq!(mode, "wal");
+        assert_eq!(sync, 2, "synchronous=FULL");
+        assert_eq!(fk, 1);
+        drop(s);
+        Store::open(&cfg).expect("reopen").ping().expect("ping");
+    }
+
+    #[test]
+    fn newer_schema_is_rejected() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("t.sqlite");
+        let c = Connection::open(&path).expect("c");
+        c.pragma_update(None, "user_version", 99).expect("v");
+        drop(c);
+        let err = Store::open(&DatabaseConfig {
+            path: path.to_string_lossy().into(),
+            busy_timeout_ms: 100,
+        })
+        .expect_err("newer");
+        assert!(matches!(err, StoreError::Setup(_)));
+    }
+
+    #[test]
+    fn failed_migration_rolls_back_everything() {
+        let mut conn = Connection::open_in_memory().expect("c");
+        {
+            let tx = Transaction::new(&mut conn, TransactionBehavior::Immediate).expect("tx");
+            tx.execute_batch(MIGRATIONS[0].1).expect("first");
+            tx.commit().expect("commit");
+        }
+        // Re-applying 0001 (user_version still 0) fails; version stays unchanged.
+        assert!(migrate(&mut conn).is_err());
+        let v: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .expect("v");
+        assert_eq!(v, 0);
+    }
+
+    #[test]
+    fn with_tx_rolls_back_on_error() {
+        let s = store();
+        let a = account(&s, "alice");
+        let r: Result<()> = s.with_tx(|tx| {
+            tx.set_payout_settings(
+                &a.id,
+                Some("0x70997970c51812dc3a010c7d01b50e0d17dc79c8"),
+                true,
+            )?;
+            Err(StoreError::NotFound)
+        });
+        assert!(r.is_err());
+        let a2 = s
+            .with_read(|tx| tx.account(&a.id))
+            .expect("read")
+            .expect("some");
+        assert!(a2.payout_address.is_none() && !a2.auto_withdraw);
+    }
+
+    #[test]
+    fn sum_u128_survives_i64_overflow() {
+        let s = store();
+        let a = account(&s, "alice");
+        let b = account(&s, "bob");
+        // Two balances of i64::MAX each: the SQL SUM would overflow.
+        s.with_tx(|tx| {
+            for acct in [&a.id, &b.id] {
+                tx.conn().execute(
+                    "INSERT INTO balances (account, asset, chips) VALUES (?1, 'big', ?2)",
+                    rusqlite::params![acct, i64::MAX],
+                )?;
+            }
+            let sum = tx.sum_u128("chips", "FROM balances WHERE asset = 'big'", &[])?;
+            assert_eq!(sum, 2 * u128::from(i64::MAX as u64));
+            Err::<(), _>(StoreError::NotFound)
+        })
+        .expect_err("rolled back");
+    }
+}

@@ -1,0 +1,80 @@
+# nlh end-to-end stack: Anvil + Payroof + nlh. Driven by e2e/run.sh in phases
+# (anvil -> token -> payroof -> bootstrap -> nlh); the generated files live in ./target/run.
+# Always invoke with:  docker compose --env-file target/run/stack.env -f compose.yaml ...
+name: nlh-e2e
+
+services:
+  anvil:
+    image: ghcr.io/foundry-rs/foundry:latest
+    entrypoint: ["anvil"]
+    command: ["--host", "0.0.0.0", "--chain-id", "31337", "--block-time", "1", "--accounts", "50", "--balance", "1000000"]
+    ports: ["127.0.0.1::8545"]
+    healthcheck:
+      test: ["CMD", "cast", "block-number", "--rpc-url", "http://127.0.0.1:8545"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  payroof:
+    image: ${PAYROOF_IMAGE:-payroof:local}
+    pull_policy: missing
+    depends_on:
+      anvil: { condition: service_healthy }
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    ports: ["127.0.0.1::8080"]
+    environment:
+      PAYROOF_ALTCHA_KEY: ${PAYROOF_ALTCHA_KEY:-}
+      PAYROOF_CURSOR_KEY: ${PAYROOF_CURSOR_KEY:-}
+      PAYROOF_MASTER_KEY: ${PAYROOF_MASTER_KEY:-}
+      RUST_LOG: ${PAYROOF_RUST_LOG:-info}
+    volumes:
+      - ./target/run/payroof.toml:/etc/payroof/payroof.toml:ro
+      - payroof-data:/data
+
+  # Payroof resolves the webhook hostname when the webhook is created, but nlh can only start
+  # once it has the webhook secret. This stand-in owns the `nlh` DNS alias until run.sh
+  # removes it, right before the real nlh starts.
+  webhook-placeholder:
+    image: ghcr.io/foundry-rs/foundry:latest
+    entrypoint: ["sleep", "3600"]
+    stop_grace_period: 1s
+    networks:
+      default:
+        aliases: [nlh]
+
+  nlh:
+    build:
+      context: ..
+    image: ${NLH_IMAGE:-nlh:e2e}
+    depends_on:
+      anvil: { condition: service_healthy }
+      payroof: { condition: service_healthy }
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    ports: ["127.0.0.1::8080"]
+    environment:
+      NLH_CONFIG: /etc/nlh/nlh.toml
+      NLH_BIND: 0.0.0.0:8080
+      NLH_PAYROOF_TOKEN: ${NLH_PAYROOF_TOKEN:-}
+      NLH_PAYROOF_WEBHOOK_SECRET: ${NLH_PAYROOF_WEBHOOK_SECRET:-}
+      NLH_PAYOUT_PRIVATE_KEY: ${NLH_PAYOUT_PRIVATE_KEY:-}
+      NLH_ADMIN_TOKEN: ${NLH_ADMIN_TOKEN:-}
+      RUST_LOG: ${NLH_RUST_LOG:-info}
+    volumes:
+      - ./target/run/nlh.toml:/etc/nlh/nlh.toml:ro
+      - nlh-data:/data
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/nlh", "healthcheck"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+volumes:
+  payroof-data:
+  nlh-data:

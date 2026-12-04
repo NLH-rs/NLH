@@ -1,0 +1,218 @@
+//! Process assembly: opens the database, restores the games, starts the
+//! background tasks and serves the API until a shutdown signal arrives.
+//!
+//! # Runtime flavour
+//! A single-threaded tokio runtime. The server is I/O bound and SQLite is the
+//! serialization point anyway (one writer, `synchronous=FULL`), so extra
+//! worker threads would only add memory and context switches. All blocking
+//! work (database, game mutations) runs on tokio's blocking pool, whose size
+//! is capped by `server.max_inflight`, so the event loop is never stalled.
+//!
+//! # Shutdown
+//! On SIGTERM or SIGINT the listener stops accepting, in-flight requests are
+//! drained (bounded by `server.request_timeout_secs`), WebSocket connections
+//! are closed with code 1001, the driver finishes its current tick, the payout worker stops, and the WAL is checkpointed. Every
+//! game change is committed before it is acknowledged, so nothing else needs
+//! flushing.
+
+use std::{future::Future, net::SocketAddr, sync::Arc, time::Duration};
+
+use tokio::{net::TcpListener, sync::watch};
+
+use crate::{
+    api::{self, AppState, StartupError},
+    chain::{HttpRpc, tx::parse_private_key},
+    clock::Clock,
+    config::{Config, LoadError, LogFormat, Secrets},
+    games,
+    payout::PayoutWorker,
+    store::{Store, StoreError},
+};
+
+/// Why the server could not start or stopped abnormally.
+#[derive(Debug, thiserror::Error)]
+pub enum AppError {
+    /// Configuration or secrets could not be loaded.
+    #[error("{0}")]
+    Load(#[from] LoadError),
+    /// The application could not be assembled.
+    #[error("{0}")]
+    Startup(#[from] StartupError),
+    /// The database could not be opened.
+    #[error("database: {0}")]
+    Store(#[from] StoreError),
+    /// Socket or runtime failure.
+    #[error("{0}")]
+    Io(#[from] std::io::Error),
+    /// The payout worker could not be built.
+    #[error("payout worker: {0}")]
+    Payout(String),
+}
+
+/// Initializes logging: `RUST_LOG` filter (default `info`), text or JSON lines.
+pub fn init_tracing(format: LogFormat) {
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    let builder = tracing_subscriber::fmt().with_env_filter(filter);
+    // A second initialization (tests) is harmless.
+    let _ = match format {
+        LogFormat::Text => builder.try_init(),
+        LogFormat::Json => builder.json().try_init(),
+    };
+}
+
+/// Resolves on SIGTERM or SIGINT (Ctrl-C elsewhere).
+pub async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let term = signal(SignalKind::terminate());
+        let int = signal(SignalKind::interrupt());
+        match (term, int) {
+            (Ok(mut term), Ok(mut int)) => {
+                tokio::select! {
+                    _ = term.recv() => tracing::info!("SIGTERM received"),
+                    _ = int.recv() => tracing::info!("SIGINT received"),
+                }
+            }
+            _ => {
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
+/// Builds the runtime described in the module docs and runs the server.
+pub fn run(cfg: Config, secrets: Secrets) -> Result<(), AppError> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(cfg.server.max_inflight.saturating_add(4))
+        .build()?;
+    runtime.block_on(async { serve(cfg, secrets, shutdown_signal()).await })
+}
+
+/// Opens the database, binds `server.bind` and serves until `shutdown` resolves.
+pub async fn serve(
+    cfg: Config,
+    secrets: Secrets,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> Result<(), AppError> {
+    let store = Store::open(&cfg.database)?;
+    let payout = secrets.payout_active(&cfg);
+    let state = AppState::new(cfg, &secrets, store, Clock::system())?;
+    let listener = TcpListener::bind(&state.config().server.bind).await?;
+    let worker = if payout {
+        Some(payout_worker(&state, &secrets)?)
+    } else {
+        tracing::info!(
+            "payout worker disabled (no payout key, no chain, or payout.enabled = false)"
+        );
+        None
+    };
+    serve_on(state, listener, worker, shutdown).await
+}
+
+fn payout_worker(state: &AppState, secrets: &Secrets) -> Result<PayoutWorker<HttpRpc>, AppError> {
+    let cfg = state.config();
+    let chain = cfg
+        .chain
+        .as_ref()
+        .ok_or_else(|| AppError::Payout("[chain] is required".into()))?;
+    let key = secrets
+        .payout_private_key
+        .as_ref()
+        .ok_or_else(|| AppError::Payout("no payout key".into()))?;
+    let signer = parse_private_key(key.expose()).map_err(|e| AppError::Payout(e.to_string()))?;
+    let rpc = HttpRpc::new(&chain.rpc_url, Duration::from_secs(chain.rpc_timeout_secs))
+        .map_err(|e| AppError::Payout(e.to_string()))?;
+    PayoutWorker::new(state.store().clone(), rpc, signer, cfg)
+        .map_err(|e| AppError::Payout(e.to_string()))
+}
+
+/// Serves `state` on `listener` together with the game driver and the optional
+/// payout worker; returns after `shutdown` resolved and everything stopped.
+pub async fn serve_on(
+    state: AppState,
+    listener: TcpListener,
+    worker: Option<PayoutWorker<HttpRpc>>,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> Result<(), AppError> {
+    let (stop_tx, stop_rx) = watch::channel(false);
+    let driver = tokio::spawn(games::run_driver(
+        Arc::clone(state.games()),
+        state.clock().clone(),
+        stop_rx.clone(),
+    ));
+    let payout = worker.map(|w| tokio::spawn(w.run(stop_rx.clone())));
+
+    let app = api::router(state.clone());
+    let graceful = {
+        let mut rx = stop_rx.clone();
+        async move {
+            let _ = rx.wait_for(|stop| *stop).await;
+        }
+    };
+    tracing::info!(
+        bind = %listener.local_addr()?,
+        version = env!("CARGO_PKG_VERSION"),
+        "nlh listening"
+    );
+    let mut server = tokio::spawn(std::future::IntoFuture::into_future(
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(graceful),
+    ));
+
+    let mut early_exit = None;
+    tokio::select! {
+        () = shutdown => {}
+        result = &mut server => {
+            early_exit = Some(result);
+        }
+    }
+    let _ = stop_tx.send(true);
+    // Upgraded connections outlive the HTTP server's own bookkeeping, so they
+    // are told to leave explicitly (close code 1001) and awaited below.
+    state.close_websockets();
+    let grace = Duration::from_secs(state.config().server.request_timeout_secs);
+    let served = match early_exit {
+        Some(result) => result,
+        None => match tokio::time::timeout(grace, &mut server).await {
+            Ok(result) => result,
+            Err(_) => {
+                tracing::warn!("requests still running after the grace period; closing");
+                server.abort();
+                Ok(Ok(()))
+            }
+        },
+    };
+    if !state.drain_websockets(grace).await {
+        tracing::warn!("websocket connections still open after the grace period");
+    }
+    if let Err(e) = driver.await {
+        tracing::error!(error = %e, "driver task failed");
+    }
+    if let Some(task) = payout
+        && let Err(e) = task.await
+    {
+        tracing::error!(error = %e, "payout task failed");
+    }
+    let store = state.store().clone();
+    match tokio::task::spawn_blocking(move || store.checkpoint()).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => tracing::warn!(error = %e, "final WAL checkpoint failed"),
+        Err(e) => tracing::warn!(error = %e, "final WAL checkpoint panicked"),
+    }
+    tracing::info!("nlh stopped");
+    match served {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) => Err(e.into()),
+        Err(e) => Err(AppError::Io(std::io::Error::other(e.to_string()))),
+    }
+}

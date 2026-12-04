@@ -1,0 +1,59 @@
+[package]
+name = "nlh"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "A compact no-limit Texas Hold'em server with crypto bankrolls: cash tables, multi-table tournaments, ETH and ERC-20 deposits and payouts"
+license = "MIT"
+repository = "https://github.com/NLH-rs/NLH"
+homepage = "https://nlh-rs.github.io/NLH/"
+documentation = "https://nlh-rs.github.io/NLH/"
+readme = "README.md"
+keywords = ["poker", "holdem", "server", "crypto", "ethereum"]
+categories = ["games", "command-line-utilities"]
+include = [
+    "src/**", "tests/**", "migrations/**",
+    "Cargo.toml", "Cargo.lock", "README.md", "LICENSE", "nlh.example.toml",
+]
+
+[dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
+clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+alloy-consensus = { version = "2.7.0", default-features = false, features = ["std", "k256"] }
+alloy-eips = { version = "2.7.0", default-features = false, features = ["std"] }
+alloy-primitives = { version = "1.7.3", default-features = false, features = ["std", "k256", "rlp"] }
+alloy-signer = { version = "2.7.0", default-features = false }
+alloy-signer-local = { version = "2.7.0", default-features = false }
+base64 = "0.23"
+getrandom = "0.4"
+hex = "0.4"
+hmac = "0.13"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
+rustls = { version = "0.23.48", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std", "tls12"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["macros", "net", "rt", "signal", "sync", "time"] }
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["ansi", "env-filter", "fmt", "json", "std"] }
+uuid = { version = "1.29.3", features = ["v4", "serde"] }
+webpki-roots = "1"
+tower-http = { version = "0.7.1", default-features = false, features = ["cors"] }
+
+[dev-dependencies]
+futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["macros", "rt", "rt-multi-thread", "sync", "time", "net", "io-util"] }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect"] }
+tower = { version = "0.5.3", default-features = false, features = ["util"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
