@@ -206,11 +206,12 @@ async fn anonymous_clients_get_public_snapshots_equal_to_rest() {
     let mut ws = live.open(None).await;
 
     let snapshot = subscribe(&mut ws, "lobby").await;
+    let games = rest(app, "/v1/games?limit=200", None).await;
     let tables = rest(app, "/v1/tables", None).await;
     let tournaments = rest(app, "/v1/tournaments", None).await;
     assert_eq!(
         snapshot["data"],
-        json!({"tables": tables, "tournaments": tournaments})
+        json!({"games": games, "tables": tables, "tournaments": tournaments})
     );
     assert!(snapshot["revision"].is_u64());
 

@@ -70,7 +70,7 @@ An unknown `op` or malformed JSON gets an `error` frame with `bad_request`; the 
 
 | Topic | Needs auth | `data` |
 |---|---|---|
-| `lobby` | no | `{"tables": <GET /v1/tables>, "tournaments": <GET /v1/tournaments>}` (first 50 each) |
+| `lobby` | no | `{"games": <GET /v1/games?limit=200>, "tables": <GET /v1/tables>, "tournaments": <GET /v1/tournaments>}` (tables and tournaments: first 50 each) |
 | `table:<uuid>` | no | `GET /v1/tables/{id}` |
 | `tournament:<uuid>` | no | `GET /v1/tournaments/{id}` |
 | `tournament:<uuid>:table:<n>` | no | `GET /v1/tournaments/{id}/tables/{n}` |

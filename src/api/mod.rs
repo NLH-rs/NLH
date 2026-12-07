@@ -94,6 +94,7 @@ pub fn router(state: AppState) -> Router {
             get(money::withdrawal).delete(money::cancel_withdrawal),
         )
         .route("/v1/payroof/webhook", post(money::webhook))
+        .route("/v1/games", get(tables::games))
         .route("/v1/tables", get(tables::list).post(tables::create))
         .route("/v1/tables/seat", post(tables::quick_seat))
         .route("/v1/tables/{id}", get(tables::get).delete(tables::delete))

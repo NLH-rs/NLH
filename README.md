@@ -27,7 +27,7 @@ NLH is a headless poker backend: players, bots and front ends talk to a JSON HTT
 - **Real-time WebSocket push** (`GET /v1/ws`): subscribe to the lobby, tables, tournaments and your account and receive the same JSON as the REST endpoints, coalesced to the latest state. Bots authenticate with a bearer header, browsers with a single-use ticket; commands stay on HTTP. See [WebSocket API](docs/reference/websocket.md).
 - **Append-only ledger** in a single SQLite file; every game change is committed atomically with its money movements, and `GET /v1/admin/treasury` verifies the accounting invariant (balances, escrow, holds, confirmed withdrawals and house revenue add up to deposits and grants).
 - **Small and boring to run**: `FROM scratch` image of about 14 MB, non-root, read-only friendly, about 2 MiB of RSS when idle, built-in health check, graceful shutdown.
-- **Browser client** in `web/`: static ES modules, no build step, strict-CSP friendly; account, wallet, lobby, live tables and tournaments. See [web/README.md](web/README.md).
+- **Browser poker room** in `web/`: static ES modules, no build step, strict-CSP friendly; mobile first with dark and light themes, one-screen tables for 2 to 9 seats, and searchable pickers that scale to thousands of tables and tokens. See [web/README.md](web/README.md).
 - **Strict by default**: unknown config keys and request fields are rejected, secrets only from the environment or `*_FILE`, client mistakes are always 4xx.
 
 ## Quick start
@@ -35,7 +35,7 @@ NLH is a headless poker backend: players, bots and front ends talk to a JSON HTT
 ### Docker, play chips
 
 ```sh
-docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.2.0
+docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.3.0
 
 curl -s localhost:8080/healthz
 curl -s -X POST localhost:8080/v1/accounts \
@@ -50,7 +50,7 @@ Every new account gets 10,000 `play` chips. See [Getting started](docs/guide/get
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.2.0
+    image: ghcr.io/nlh-rs/nlh:0.3.0
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -114,7 +114,7 @@ Bearer tokens (`Authorization: Bearer nlh_…`), JSON bodies, errors as `{"error
 | Service | `GET /healthz`, `GET /readyz`, `GET /v1/assets` |
 | Account | `POST /v1/accounts`, `GET /v1/me`, `POST /v1/me/token`, `PUT /v1/me/payout` |
 | Payments | `GET /v1/deposit-address`, `GET /v1/deposits`, `POST` `GET` `DELETE /v1/withdrawals[/{id}]`, `POST /v1/payroof/webhook` |
-| Cash tables | `GET` `POST /v1/tables`, `POST /v1/tables/seat`, `GET` `DELETE /v1/tables/{id}`, `POST /v1/tables/{id}/join` `rebuy` `leave` `actions` |
+| Cash tables | `GET /v1/games`, `GET` `POST /v1/tables`, `POST /v1/tables/seat`, `GET` `DELETE /v1/tables/{id}`, `POST /v1/tables/{id}/join` `rebuy` `leave` `actions` |
 | Tournaments | `GET` `POST /v1/tournaments`, `GET /v1/tournaments/{id}`, `POST …/register` `unregister` `start` `cancel`, `GET …/tables/{table}`, `POST …/tables/{table}/actions` |
 | Real time | `GET /v1/ws` (upgrade; bearer header or `?ticket=`), `POST /v1/ws/ticket`. Topics: `lobby`, `table:<id>`, `tournament:<id>`, `tournament:<id>:table:<n>`, `account` |
 | Admin | `GET /v1/admin/treasury`, `GET /v1/admin/revenue`, `GET /v1/admin/deposits`, `GET /v1/admin/withdrawals` |

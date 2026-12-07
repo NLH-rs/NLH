@@ -1,6 +1,6 @@
 [package]
 name = "nlh"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.95"
 description = "A compact no-limit Texas Hold'em server with crypto bankrolls: cash tables, multi-table tournaments, ETH and ERC-20 deposits and payouts"

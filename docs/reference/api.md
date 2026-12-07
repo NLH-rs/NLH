@@ -69,6 +69,7 @@ Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent w
 | `GET /v1/withdrawals/{id}` | user | One withdrawal. |
 | `DELETE /v1/withdrawals/{id}` | user | Cancel a pending withdrawal. |
 | `POST /v1/payroof/webhook` | signature | Payroof deliveries. |
+| `GET /v1/games` | none | Cash games: tables grouped by asset, stakes, size and preset, with counts. |
 | `GET /v1/tables` | none | Cash table lobby. |
 | `POST /v1/tables` | user | Open a table you own. |
 | `POST /v1/tables/seat` | user | Random quick-seat. |
@@ -201,6 +202,23 @@ curl -s -X POST $BASE/v1/withdrawals -H "authorization: Bearer $TOKEN" \
 `POST /v1/payroof/webhook` is called by Payroof only. It reads the raw body and checks the headers `payroof-id`, `payroof-timestamp` and `payroof-signature`. Answers: `204` when handled or deliberately ignored (events other than `confirmed`, unknown project, chain, asset, reference or address, duplicates, and deposits that cannot be credited because they would overflow the supported chip range or the account balance: those are recorded as `rejected` receipts, so a retry could never succeed), `401 bad_signature` for a missing header, stale timestamp, bad signature or id mismatch, `400 malformed_event`, `413`, `404 not_found` when payments are not configured, and `503` on database trouble so Payroof retries. It is subject to the per-IP rate limits like everything else.
 
 ## Cash tables
+
+### Games
+
+```sh
+curl -s "$BASE/v1/games?asset=play"
+```
+
+The cash games: every open table counted under its asset, preset, seat count, blinds and buy-in range, ordered by asset, big blind and size. The list stays short however many tables are open, so a lobby shows games and seats players with quick-seat (`preset`, or `asset` and `big_blind`) instead of listing thousands of tables. `asset` filters, `limit` (default 50, at most 200) caps the list.
+
+```json
+[{ "asset": "play", "preset": "PLAY 5/10", "seats": 6, "small_blind": 5, "big_blind": 10,
+   "min_buy_in": 400, "max_buy_in": 2000, "tables": 12, "players": 57, "free_seats": 15 }]
+```
+
+`preset` is `null` for games made of user-created tables.
+
+### Tables
 
 ```sh
 curl -s "$BASE/v1/tables?asset=play&limit=20"

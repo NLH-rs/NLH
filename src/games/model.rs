@@ -124,6 +124,33 @@ impl TournamentEntry {
     }
 }
 
+/// One cash game of the lobby: every table with the same asset, stakes, size
+/// and lobby preset, counted together. The list stays short however many
+/// tables are open, so clients browse games and quick-seat into them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GameInfo {
+    /// Asset id the chips are denominated in.
+    pub asset: String,
+    /// Lobby preset that opens these tables; `None` for user-created tables.
+    pub preset: Option<String>,
+    /// Seats per table.
+    pub seats: usize,
+    /// Small blind.
+    pub small_blind: u64,
+    /// Big blind.
+    pub big_blind: u64,
+    /// Smallest buy-in.
+    pub min_buy_in: u64,
+    /// Largest buy-in.
+    pub max_buy_in: u64,
+    /// Open tables.
+    pub tables: usize,
+    /// Seated players over all tables.
+    pub players: usize,
+    /// Free seats over all tables.
+    pub free_seats: usize,
+}
+
 /// Lobby line of a cash table.
 #[derive(Debug, Clone, Serialize)]
 pub struct TableInfo {

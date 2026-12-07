@@ -79,8 +79,8 @@ export const del = (path, options) => request('DELETE', path, options);
 // Resource fetchers, shared by REST calls and polling fallbacks. They return
 // exactly what the matching WebSocket topic pushes.
 export const fetchLobby = async () => {
-  const [tables, tournaments] = await Promise.all([get('/v1/tables?limit=200'), get('/v1/tournaments?limit=200')]);
-  return { tables, tournaments };
+  const [games, tables, tournaments] = await Promise.all([get('/v1/games?limit=200'), get('/v1/tables?limit=50'), get('/v1/tournaments?limit=50')]);
+  return { games, tables, tournaments };
 };
 
 export const fetchAccount = async () => {

@@ -2,31 +2,37 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#0b1d16">
-  <meta name="description" content="No-Limit Hold'em with crypto bankrolls: cash tables and tournaments.">
-  <title>No-Limit Hold'em</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#1b0f17">
+  <meta name="description" content="No-Limit Hold'em with crypto bankrolls on many chains: cash games and tournaments.">
+  <title>NLH Poker</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
+  <script src="theme-init.js"></script>
   <script type="module" src="app.js"></script>
 </head>
 <body>
+  <div class="floor" aria-hidden="true"></div>
   <a class="skip" href="#view">Skip to content</a>
-  <header class="site-header">
-    <a class="brand" href="#/lobby"><img src="favicon.svg" alt="" width="28" height="28"><span>NLH</span></a>
-    <nav aria-label="Main">
-      <a href="#/lobby" data-nav="lobby">Lobby</a>
-      <a href="#/wallet" data-nav="wallet">Wallet</a>
-      <a href="#/account" data-nav="account">Account</a>
-    </nav>
-    <div class="header-status">
-      <span id="user" class="user"></span>
-      <span id="connection" class="connection" role="status" title="Connection to the server"></span>
-    </div>
-  </header>
-  <main id="view" tabindex="-1"></main>
-  <div id="toasts" class="toasts"></div>
-  <noscript><p class="noscript">This site needs JavaScript.</p></noscript>
+  <div class="app">
+    <header class="topbar">
+      <a class="brand" href="#/lobby"><img src="favicon.svg" alt="" width="28" height="28"><span>NLH</span></a>
+      <nav class="topnav" aria-label="Main">
+        <a href="#/lobby" data-nav="lobby">Lobby</a>
+        <a href="#/tournaments" data-nav="tournaments">Tournaments</a>
+        <a href="#/wallet" data-nav="wallet">Wallet</a>
+        <a href="#/account" data-nav="account">Account</a>
+      </nav>
+      <span class="spacer"></span>
+      <span id="connection" class="conn" role="status"></span>
+      <button id="theme" type="button" class="icon" aria-label="Switch theme"></button>
+      <a id="user" class="user-pill" href="#/account"></a>
+    </header>
+    <main id="view" tabindex="-1"></main>
+    <nav class="tabbar" id="tabbar" aria-label="Main"></nav>
+  </div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <noscript><p>This site needs JavaScript.</p></noscript>
 </body>
 </html>

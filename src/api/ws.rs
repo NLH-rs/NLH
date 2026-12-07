@@ -95,7 +95,7 @@ use super::{
     accounts::Me,
     auth::{Authed, MaybeAuthed},
     error::{ApiError, ApiQuery},
-    money::DEFAULT_LIST_LIMIT,
+    money::{DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT},
     state::AppState,
 };
 use crate::{
@@ -303,7 +303,8 @@ struct Rendered {
 }
 
 #[derive(Serialize)]
-struct LobbyData<'a, T, U> {
+struct LobbyData<'a, G, T, U> {
+    games: &'a G,
     tables: &'a T,
     tournaments: &'a U,
 }
@@ -333,11 +334,13 @@ async fn render(
             let limit = DEFAULT_LIST_LIMIT as usize;
             let (revision, data) = match topic {
                 Topic::Lobby => {
+                    let cash_games = games.list_games(None, MAX_LIST_LIMIT as usize);
                     let tables = games.list_tables(None, limit);
                     let tournaments = games.list_tournaments(None, limit);
                     (
                         hub_seq,
                         to_json(&LobbyData {
+                            games: &cash_games,
                             tables: &tables,
                             tournaments: &tournaments,
                         })?,

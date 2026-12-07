@@ -11,8 +11,8 @@ use uuid::Uuid;
 use super::{
     GameError,
     model::{
-        ActionRequest, CashDoc, CashDocRef, CashEntry, CreateTable, CreateTournament, Meta,
-        QuickSeat, TableDetail, TableInfo, TournamentDetail, TournamentDoc, TournamentDocRef,
+        ActionRequest, CashDoc, CashDocRef, CashEntry, CreateTable, CreateTournament, GameInfo,
+        Meta, QuickSeat, TableDetail, TableInfo, TournamentDetail, TournamentDoc, TournamentDocRef,
         TournamentEntry, TournamentInfo, TournamentTableDetail,
     },
 };
@@ -511,6 +511,46 @@ impl Games {
             .collect();
         entries.sort_by_key(|e| (e.meta.lobby.is_none(), e.meta.created_at, e.id));
         entries.into_iter().take(limit).map(table_info).collect()
+    }
+
+    /// The cash games: tables grouped by asset, preset, size and stakes, with
+    /// counts, ordered by asset, big blind and size. At most `limit` games.
+    pub fn list_games(&self, asset: Option<&str>, limit: usize) -> Vec<GameInfo> {
+        let reg = self.lock();
+        let mut games: BTreeMap<GameKey, GameInfo> = BTreeMap::new();
+        for e in reg
+            .cash
+            .values()
+            .filter(|e| asset.is_none_or(|a| e.meta.asset == a))
+        {
+            let s = e.table.summary();
+            let c = s.config;
+            let key = (
+                e.meta.asset.clone(),
+                c.big_blind,
+                c.seats,
+                c.small_blind,
+                c.min_buy_in,
+                c.max_buy_in,
+                e.meta.lobby.clone(),
+            );
+            let game = games.entry(key).or_insert_with(|| GameInfo {
+                asset: e.meta.asset.clone(),
+                preset: e.meta.lobby.clone(),
+                seats: c.seats,
+                small_blind: c.small_blind,
+                big_blind: c.big_blind,
+                min_buy_in: c.min_buy_in,
+                max_buy_in: c.max_buy_in,
+                tables: 0,
+                players: 0,
+                free_seats: 0,
+            });
+            game.tables += 1;
+            game.players += s.occupied;
+            game.free_seats += s.free;
+        }
+        games.into_values().take(limit).collect()
     }
 
     /// One table as seen by `viewer` (hole cards only for the viewer).
@@ -1043,6 +1083,10 @@ fn write_game(
     tx.upsert_snapshot(game, kind, json, revision, now)?;
     tx.check_escrow(game, escrow)
 }
+
+/// Groups the lobby's cash games: asset, big blind, seats, small blind,
+/// buy-in range and preset (the order of the game list).
+type GameKey = (String, u64, usize, u64, u64, u64, Option<String>);
 
 pub(super) fn table_info(e: &CashEntry) -> TableInfo {
     let s = e.table.summary();

@@ -30,7 +30,7 @@ mod service;
 
 pub use driver::{TickReport, run_driver};
 pub use model::{
-    ActionRequest, CreateTable, CreateTournament, QuickSeat, TableDetail, TableInfo,
+    ActionRequest, CreateTable, CreateTournament, GameInfo, QuickSeat, TableDetail, TableInfo,
     TournamentDetail, TournamentInfo, TournamentTableDetail,
 };
 pub use service::Games;

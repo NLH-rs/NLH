@@ -3,6 +3,9 @@
 
 export const fmtInt = (n) => BigInt(n).toLocaleString('en-US');
 
+// "1 table", "3 tables".
+export const plural = (n, one, many = `${one}s`) => `${fmtInt(n)} ${n === 1 ? one : many}`;
+
 export function decimalString(units, decimals) {
   const digits = BigInt(units).toString().padStart(decimals + 1, '0');
   const whole = digits.slice(0, digits.length - decimals);
@@ -27,6 +30,13 @@ export function amountText(chips, asset) {
   const base = `${fmtInt(chips)} chips`;
   return token === null ? base : `${base} (${token} ${asset.symbol})`;
 }
+
+// The network an asset lives on; play chips have none.
+export const PLAY_NETWORK = 'Play money';
+export const networkOf = (asset) => asset?.chain ?? PLAY_NETWORK;
+
+// Lower-case text a search box matches against.
+export const assetSearch = (asset) => `${asset.symbol} ${asset.id} ${networkOf(asset)} ${asset.contract ?? ''}`.toLowerCase();
 
 export function assetLabel(asset) {
   if (!asset) return '';

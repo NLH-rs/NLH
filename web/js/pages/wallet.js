@@ -1,248 +1,312 @@
+// Wallet: balances, deposit address, withdrawals and history. Built for many
+// networks and tokens: searchable virtual lists and pickers, no <select>.
+
 import * as api from '../api.js';
 import { externalLink, h, render } from '../dom.js';
-import { amountText, assetLabel, baseAmount, fmtInt, fmtTime, isOnchain, shorten, tokenAmount, txUrl } from '../format.js';
-import { session } from '../session.js';
+import { assetLabel, assetSearch, baseAmount, fmtInt, fmtTime, isOnchain, networkOf, shorten, tokenAmount, txUrl } from '../format.js';
 import { events, refreshAccount, store } from '../store.js';
 import { fail, notify } from '../toast.js';
-import { assetOptions, badge, balanceList, busy, copyButton, emptyState, pageTitle, requireSession } from '../views.js';
+import { VirtualList, chipGroup, confirmSheet, icon, pick, searchBox, segmented } from '../ui.js';
+import { badge, busy, copyButton, requireSession } from '../views.js';
+import { assetAvatar } from './lobby.js';
 
-const STATUS_KIND = { confirmed: 'good', credited: 'good', failed: 'bad', rejected: 'bad', cancelled: 'muted' };
-
-function txCell(chainId, hash) {
-  if (!hash) return '—';
-  const url = txUrl(chainId, hash);
-  return url ? externalLink(url, shorten(hash)) : h('code', null, shorten(hash));
-}
-
-function th(labels) {
-  return h('thead', null, h('tr', null, labels.map((t) => h('th', { scope: 'col' }, t || h('span', { class: 'sr-only' }, 'Actions')))));
-}
-
-function depositSection() {
-  const section = h('section', { class: 'card-panel' }, h('h2', null, 'Deposit'), h('p', { class: 'muted' }, 'Loading…'));
-  if (!store.assets.some(isOnchain)) {
-    render(section, h('h2', null, 'Deposit'), h('p', { class: 'muted' }, 'Deposits are not enabled on this server.'));
-    return section;
-  }
-  api
-    .get('/v1/deposit-address')
-    .then((info) => {
-      const accepted = (id) => {
-        const asset = store.asset(id);
-        return h('li', null, h('strong', null, asset?.symbol ?? id), asset ? ` · 1 chip = ${tokenAmount(1, asset)} ${asset.symbol}` : '');
-      };
-      render(
-        section,
-        h('h2', null, 'Deposit'),
-        h('p', { class: 'warning', role: 'note' }, 'Send only the assets listed below, and only on the listed chains. Anything else is lost. Deposits are credited after confirmation, rounded down to whole chips.'),
-        h('p', { class: 'address-row' }, h('code', { class: 'address' }, info.address), copyButton(info.address, 'Copy address')),
-        h('p', { class: 'muted' }, 'The same address works on every chain below.'),
-        h(
-          'ul',
-          { class: 'chain-list' },
-          info.chains.map((chain) =>
-            h('li', null, h('h3', null, chain.name, h('small', { class: 'muted' }, ` chain id ${chain.chain_id}`)), h('ul', null, chain.assets.map(accepted))),
-          ),
-        ),
-      );
-    })
-    .catch((error) => {
-      const unavailable = error.status === 404;
-      render(section, h('h2', null, 'Deposit'), h('p', { class: unavailable ? 'muted' : 'warning' }, unavailable ? 'Deposits are not enabled on this server.' : error.message));
-    });
-  return section;
-}
-
-function depositHistory() {
-  const rows = store.account?.deposits ?? [];
-  return h(
-    'section',
-    { class: 'card-panel' },
-    h('h2', null, 'Deposits'),
-    rows.length === 0
-      ? emptyState('No deposits yet.')
-      : h(
-          'div',
-          { class: 'table-wrap' },
-          h(
-            'table',
-            null,
-            th(['Time', 'Asset', 'Received', 'Credited', 'Status', 'Transaction']),
-            h(
-              'tbody',
-              null,
-              rows.map((d) => {
-                const asset = store.asset(d.asset);
-                return h(
-                  'tr',
-                  null,
-                  h('td', null, fmtTime(d.created_at)),
-                  h('td', null, asset ? assetLabel(asset) : d.asset),
-                  h('td', null, asset ? `${baseAmount(d.amount, asset)} ${asset.symbol}` : d.amount),
-                  h('td', null, fmtInt(d.chips)),
-                  h('td', null, badge(d.status, STATUS_KIND[d.status]), d.reason ? h('small', { class: 'muted' }, ` ${d.reason}`) : null),
-                  h('td', null, txCell(asset?.chain_id, d.tx)),
-                );
-              }),
-            ),
-          ),
-        ),
-  );
-}
-
-// Returns the form element with a `refresh()` method that re-reads balances.
-function withdrawForm() {
-  const assets = store.assets.filter(isOnchain);
-  if (assets.length === 0) return h('section', { class: 'card-panel' }, h('h2', null, 'Withdraw'), emptyState('Withdrawals are not available.'));
-
-  const asset = h('select', { id: 'wd-asset', name: 'asset' }, assetOptions(assets));
-  const chips = h('input', { id: 'wd-chips', name: 'chips', type: 'number', min: 1, step: 1, required: true, inputmode: 'numeric' });
-  const address = h('input', { id: 'wd-address', name: 'address', value: store.account?.me.payout_address ?? '', placeholder: '0x…', autocomplete: 'off', spellcheck: 'false', required: true });
-  const info = h('p', { class: 'muted', 'aria-live': 'polite' });
-  const submit = h('button', { type: 'submit' }, 'Request withdrawal');
-
-  const refresh = () => {
-    const a = store.asset(asset.value);
-    const amount = Number.parseInt(chips.value, 10);
-    chips.min = a.min_withdrawal;
-    chips.max = a.max_withdrawal;
-    const lines = [`Min ${fmtInt(a.min_withdrawal)}, max ${fmtInt(a.max_withdrawal)} chips. Fee ${fmtInt(a.withdrawal_fee)} chips on top. Available ${fmtInt(store.balance(a.id))} chips.`];
-    if (amount > 0) lines.push(`You receive ${amountText(amount, a)}; ${fmtInt(BigInt(amount) + BigInt(a.withdrawal_fee))} chips are debited.`);
-    info.textContent = lines.join(' ');
-  };
-  asset.addEventListener('change', refresh);
-  chips.addEventListener('input', refresh);
-  refresh();
-
-  const form = h('form', { class: 'card-panel form' }, h('h2', null, 'Withdraw'), h('label', { for: 'wd-asset' }, 'Asset'), asset, h('label', { for: 'wd-chips' }, 'Chips to send'), chips, h('label', { for: 'wd-address' }, 'Destination address'), address, info, submit);
-  form.refresh = refresh;
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    await busy(submit, async () => {
-      try {
-        await api.post('/v1/withdrawals', { asset: asset.value, chips: Number(chips.value), address: address.value.trim() });
-        notify('Withdrawal requested.');
-        chips.value = '';
-        refresh();
-        await refreshAccount();
-      } catch (error) {
-        fail(error);
-      }
-    });
-  });
-  return form;
-}
-
-function withdrawalList() {
-  const rows = store.account?.withdrawals ?? [];
-  const cancel = (button, id) =>
-    busy(button, async () => {
-      try {
-        await api.del(`/v1/withdrawals/${id}`);
-        notify('Withdrawal cancelled and refunded.');
-        await refreshAccount();
-      } catch (error) {
-        fail(error);
-      }
-    });
-  return h(
-    'section',
-    { class: 'card-panel' },
-    h('h2', null, 'Withdrawals'),
-    rows.length === 0
-      ? emptyState('No withdrawals yet.')
-      : h(
-          'div',
-          { class: 'table-wrap' },
-          h(
-            'table',
-            null,
-            th(['Time', 'Amount', 'Fee', 'To', 'Status', 'Transaction', '']),
-            h(
-              'tbody',
-              null,
-              rows.map((w) => {
-                const asset = store.asset(w.asset);
-                const button = h('button', { type: 'button', class: 'secondary small' }, 'Cancel');
-                button.addEventListener('click', () => cancel(button, w.id));
-                return h(
-                  'tr',
-                  null,
-                  h('td', null, fmtTime(w.created_at)),
-                  h('td', null, asset ? `${baseAmount(w.amount, asset)} ${asset.symbol}` : w.amount, h('small', { class: 'muted' }, ` ${fmtInt(w.chips)} chips`)),
-                  h('td', null, fmtInt(w.fee)),
-                  h('td', null, h('code', { title: w.address }, shorten(w.address))),
-                  h('td', null, badge(w.status, STATUS_KIND[w.status]), w.error ? h('small', { class: 'muted' }, ` ${w.error}`) : null),
-                  h('td', null, txCell(w.chain_id, w.tx_hash)),
-                  h('td', null, w.status === 'pending' ? button : null),
-                );
-              }),
-            ),
-          ),
-        ),
-  );
-}
-
-function payoutForm() {
-  const me = store.account?.me;
-  const address = h('input', { id: 'po-address', name: 'address', value: me?.payout_address ?? '', placeholder: '0x… (empty to clear)', autocomplete: 'off', spellcheck: 'false' });
-  const auto = h('input', { id: 'po-auto', name: 'auto_withdraw', type: 'checkbox', checked: me?.auto_withdraw === true });
-  const submit = h('button', { type: 'submit' }, 'Save payout settings');
-  const form = h(
-    'form',
-    { class: 'card-panel form' },
-    h('h2', null, 'Payout settings'),
-    h('label', { for: 'po-address' }, 'Payout address'),
-    address,
-    h('label', { class: 'check', for: 'po-auto' }, auto, ' Withdraw automatically when chips return from a table or a prize is paid'),
-    h('p', { class: 'muted' }, 'Auto-withdraw needs an address and only sends amounts within the asset limits.'),
-    submit,
-  );
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    await busy(submit, async () => {
-      try {
-        await api.put('/v1/me/payout', { address: address.value.trim() || null, auto_withdraw: auto.checked });
-        notify('Payout settings saved.');
-        await refreshAccount();
-      } catch (error) {
-        fail(error);
-      }
-    });
-  });
-  return form;
-}
+const TABS = [
+  { key: 'balances', label: 'Balances' },
+  { key: 'deposit', label: 'Deposit' },
+  { key: 'withdraw', label: 'Withdraw' },
+  { key: 'history', label: 'History' },
+];
+const STATUS_KIND = { confirmed: 'good', credited: 'good', failed: 'bad', rejected: 'bad', cancelled: '' };
+const state = { tab: 'balances', query: '', nonZero: true, withdrawAsset: null, history: 'withdrawals' };
 
 export function mountWallet(root) {
   if (!requireSession(root, 'use the wallet')) return { destroy() {} };
+  const tabs = h('div');
+  const body = h('div', { class: 'page-body' });
+  root.append(h('div', { class: 'page' }, h('div', { class: 'page-head' }, h('h1', null, 'Wallet'), tabs), body));
+  let list = null;
+  let deposit = null; // cached deposit address
 
-  // The forms are built once so typing is never interrupted; the balance and
-  // history lists follow live updates.
-  const balances = h('section', { class: 'card-panel' });
-  const deposits = h('div');
-  const withdrawals = h('div');
-  const forms = h('div', { class: 'stack' });
-  let withdraw = null;
+  function switchTo(tab) {
+    state.tab = tab;
+    draw();
+  }
 
-  const drawLists = () => {
-    render(balances, h('h2', null, 'Balances'), store.account ? balanceList() : h('p', { class: 'muted' }, 'Loading…'));
-    render(deposits, depositHistory());
-    render(withdrawals, withdrawalList());
-    withdraw?.refresh?.();
-  };
-  const drawForms = () => {
-    withdraw = withdrawForm();
-    render(forms, withdraw, payoutForm());
-  };
+  function draw() {
+    render(tabs, segmented(TABS, state.tab, switchTo, 'Wallet sections'));
+    list?.destroy();
+    list = null;
+    if (state.tab === 'balances') drawBalances();
+    else if (state.tab === 'deposit') drawDeposit();
+    else if (state.tab === 'withdraw') drawWithdraw();
+    else drawHistory();
+  }
 
-  drawLists();
-  if (store.account) drawForms();
-  root.append(pageTitle('Wallet'), h('div', { class: 'grid-2' }, h('div', { class: 'stack' }, balances, depositSection(), deposits), h('div', { class: 'stack' }, forms, withdrawals)));
+  // ----- balances -------------------------------------------------------------
 
+  function drawBalances() {
+    list = new VirtualList({
+      rowHeight: 64,
+      empty: state.nonZero ? 'No funds yet. Deposit to start playing for real.' : 'No tokens match.',
+      renderRow: (a) => {
+        const chips = store.balance(a.id);
+        const token = tokenAmount(chips, a);
+        return h(
+          'button',
+          {
+            type: 'button',
+            class: 'list-row',
+            onclick: () => {
+              if (!isOnchain(a)) return;
+              state.withdrawAsset = a.id;
+              switchTo(chips > 0 ? 'withdraw' : 'deposit');
+            },
+          },
+          assetAvatar(a),
+          h('span', { class: 'main' }, h('span', { class: 'title' }, a.symbol), h('span', { class: 'sub' }, networkOf(a))),
+          h('span', { class: 'side' }, h('strong', { class: 'num' }, fmtInt(chips)), token === null ? h('span', { class: 'muted' }, 'chips') : h('span', { class: 'muted num' }, `${token} ${a.symbol}`)),
+        );
+      },
+    });
+    const refresh = () => {
+      const q = state.query;
+      const items = store.assets
+        .filter((a) => (!state.nonZero || store.balance(a.id) > 0) && (!q || assetSearch(a).includes(q)))
+        .sort((x, y) => store.balance(y.id) - store.balance(x.id) || assetLabel(x).localeCompare(assetLabel(y)));
+      list.set(items);
+    };
+    const head = h(
+      'div',
+      { class: 'list-head' },
+      h('div', { class: 'grow' }, searchBox('Search tokens or networks', (q) => {
+        state.query = q;
+        refresh();
+      }, state.query)),
+    );
+    const chips = chipGroup([{ key: true, label: 'With balance' }, { key: false, label: 'All tokens' }], state.nonZero, (key) => {
+      state.nonZero = key;
+      draw();
+    }, 'Show');
+    render(body, h('div', { class: 'stack' }, chips, h('div', { class: 'list-panel balances-panel' }, head, list.el)));
+    refresh();
+  }
+
+  // ----- deposit -------------------------------------------------------------------
+
+  function drawDeposit() {
+    const onchain = store.assets.filter(isOnchain);
+    if (onchain.length === 0) {
+      render(body, h('section', { class: 'panel' }, h('p', null, 'Deposits are not enabled on this server.')));
+      return;
+    }
+    const slot = h('div', { class: 'stack' }, h('section', { class: 'panel' }, h('p', { class: 'muted' }, 'Loading your address…')));
+    render(body, slot);
+    const show = (info) => {
+      const chains = info.chains.map((c) => {
+        const assets = c.assets.map((id) => store.asset(id)).filter(Boolean);
+        const shown = assets.slice(0, 12);
+        return h(
+          'section',
+          { class: 'panel stack' },
+          h('div', { class: 'row' }, h('h2', { class: 'grow' }, c.name), h('span', { class: 'muted' }, `chain id ${c.chain_id}`)),
+          h(
+            'div',
+            { class: 'chips' },
+            shown.map((a) => h('button', { type: 'button', class: 'chip', onclick: () => notify(`${assetLabel(a)}: 1 chip = ${tokenAmount(1, a)} ${a.symbol}${a.contract ? ` · contract ${shorten(a.contract)}` : ''}`) }, a.symbol)),
+            assets.length > shown.length
+              ? h('button', { type: 'button', class: 'chip', onclick: () => pick(`Tokens on ${c.name}`, assets.map((a) => ({ key: a.id, title: a.symbol, sub: a.contract ?? 'native coin', lead: assetAvatar(a), search: assetSearch(a) }))) }, `+${assets.length - shown.length} more`)
+              : null,
+          ),
+        );
+      });
+      render(
+        slot,
+        h(
+          'section',
+          { class: 'panel stack' },
+          h('h2', null, 'Your deposit address'),
+          h('div', { class: 'row nowrap' }, h('code', { class: 'grow' }, info.address), copyButton(info.address)),
+          h('p', { class: 'notice' }, 'The same address works on every network below. Send only the listed tokens, each on its own network; anything else is lost. Deposits are credited after confirmation, rounded down to whole chips.'),
+        ),
+        chains,
+      );
+    };
+    if (deposit) show(deposit);
+    else
+      api
+        .get('/v1/deposit-address')
+        .then((info) => {
+          deposit = info;
+          if (state.tab === 'deposit') show(info);
+        })
+        .catch((error) => render(slot, h('section', { class: 'panel' }, h('p', null, error.message))));
+  }
+
+  // ----- withdraw ---------------------------------------------------------------------
+
+  function drawWithdraw() {
+    const assets = store.assets.filter(isOnchain);
+    if (assets.length === 0) {
+      render(body, h('section', { class: 'panel' }, h('p', null, 'Withdrawals are not available.')));
+      return;
+    }
+    if (!store.asset(state.withdrawAsset) || !isOnchain(store.asset(state.withdrawAsset))) {
+      state.withdrawAsset = [...assets].sort((x, y) => store.balance(y.id) - store.balance(x.id))[0].id;
+    }
+    const me = store.account?.me;
+    const a = store.asset(state.withdrawAsset);
+    const balance = store.balance(a.id);
+    const spendable = Math.max(0, Math.min(a.max_withdrawal, balance - a.withdrawal_fee));
+
+    const chooser = h(
+      'button',
+      {
+        type: 'button',
+        class: 'ghost',
+        'aria-haspopup': 'dialog',
+        onclick: async () => {
+          const items = [...assets]
+            .sort((x, y) => store.balance(y.id) - store.balance(x.id))
+            .map((x) => ({ key: x.id, title: assetLabel(x), sub: `Balance ${fmtInt(store.balance(x.id))}`, lead: assetAvatar(x), search: assetSearch(x) }));
+          const key = await pick('Token to withdraw', items, { selected: a.id, placeholder: 'Search tokens' });
+          if (key) {
+            state.withdrawAsset = key;
+            draw();
+          }
+        },
+      },
+      assetAvatar(a),
+      h('span', { class: 'grow' }, assetLabel(a)),
+      icon('chevron'),
+    );
+    const chips = h('input', { id: 'wd-chips', type: 'number', min: a.min_withdrawal, max: spendable, step: 1, inputmode: 'numeric', placeholder: `${fmtInt(a.min_withdrawal)}–${fmtInt(spendable)}` });
+    const address = h('input', { id: 'wd-address', type: 'text', value: me?.payout_address ?? '', placeholder: '0x…', autocomplete: 'off', spellcheck: 'false' });
+    const info = h('p', { class: 'muted', 'aria-live': 'polite' });
+    const submit = h('button', { type: 'submit' }, 'Withdraw');
+    const sync = () => {
+      const n = Number(chips.value) || 0;
+      const token = tokenAmount(n, a);
+      info.textContent = n > 0 ? `You receive ${token} ${a.symbol} on ${networkOf(a)}. Fee ${fmtInt(a.withdrawal_fee)} chips (${tokenAmount(a.withdrawal_fee, a)} ${a.symbol}); ${fmtInt(n + a.withdrawal_fee)} chips leave your balance.` : `Balance ${fmtInt(balance)} chips. Fee ${fmtInt(a.withdrawal_fee)} chips. Limits ${fmtInt(a.min_withdrawal)}–${fmtInt(a.max_withdrawal)}.`;
+    };
+    chips.addEventListener('input', sync);
+    sync();
+    const preset = (label, n) => h('button', { type: 'button', class: 'chip', onclick: () => ((chips.value = n), sync()) }, label);
+    const form = h(
+      'form',
+      { class: 'panel stack' },
+      h('h2', null, 'Withdraw'),
+      h('div', { class: 'field' }, h('label', null, 'Token'), chooser),
+      h('div', { class: 'field' }, h('label', { for: 'wd-chips' }, 'Chips to send'), chips, h('div', { class: 'chips' }, preset('25%', Math.floor(spendable / 4)), preset('50%', Math.floor(spendable / 2)), preset('Max', spendable))),
+      h('div', { class: 'field' }, h('label', { for: 'wd-address' }, `Destination address on ${networkOf(a)}`), address),
+      info,
+      submit,
+    );
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const n = Number(chips.value);
+      const to = address.value.trim();
+      if (!Number.isInteger(n) || n < a.min_withdrawal || n > spendable) return fail(new Error(`Enter ${fmtInt(a.min_withdrawal)}–${fmtInt(spendable)} chips.`));
+      const ok = await confirmSheet('Confirm withdrawal', `Send ${tokenAmount(n, a)} ${a.symbol} on ${networkOf(a)} to ${to || 'your payout address'}? The fee is ${fmtInt(a.withdrawal_fee)} chips. Transfers cannot be reversed.`, 'Withdraw');
+      if (!ok) return;
+      await busy(submit, async () => {
+        try {
+          await api.post('/v1/withdrawals', { asset: a.id, chips: n, ...(to ? { address: to } : {}) });
+          notify('Withdrawal queued. It is sent within moments.');
+          chips.value = '';
+          await refreshAccount();
+          state.history = 'withdrawals';
+          switchTo('history');
+        } catch (error) {
+          fail(error);
+        }
+      });
+    });
+
+    const payoutAddress = h('input', { id: 'po-address', type: 'text', value: me?.payout_address ?? '', placeholder: '0x… (empty to clear)', autocomplete: 'off', spellcheck: 'false' });
+    const auto = h('input', { id: 'po-auto', type: 'checkbox', checked: me?.auto_withdraw === true });
+    const save = h('button', { type: 'submit', class: 'ghost' }, 'Save payout settings');
+    const payout = h(
+      'form',
+      { class: 'panel stack' },
+      h('h2', null, 'Payout settings'),
+      h('div', { class: 'field' }, h('label', { for: 'po-address' }, 'Default payout address'), payoutAddress),
+      h('label', { class: 'row' }, auto, 'Withdraw automatically when chips return from a table or a tournament prize'),
+      save,
+    );
+    payout.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      await busy(save, async () => {
+        try {
+          await api.put('/v1/me/payout', { address: payoutAddress.value.trim() || null, auto_withdraw: auto.checked });
+          notify('Payout settings saved.');
+          await refreshAccount();
+        } catch (error) {
+          fail(error);
+        }
+      });
+    });
+    render(body, h('div', { class: 'grid-2' }, form, payout));
+  }
+
+  // ----- history ---------------------------------------------------------------------
+
+  function drawHistory() {
+    const account = store.account;
+    const switcher = chipGroup([{ key: 'withdrawals', label: 'Withdrawals' }, { key: 'deposits', label: 'Deposits' }], state.history, (key) => {
+      state.history = key;
+      draw();
+    }, 'History');
+    if (!account) {
+      render(body, h('div', { class: 'stack' }, switcher, h('p', { class: 'muted' }, 'Loading…')));
+      return;
+    }
+    const rows =
+      state.history === 'withdrawals'
+        ? account.withdrawals.map((w) => {
+            const a = store.asset(w.asset);
+            const url = txUrl(w.chain_id, w.tx_hash);
+            const cancel = w.status === 'pending' ? h('button', { type: 'button', class: 'ghost small' }, 'Cancel') : null;
+            cancel?.addEventListener('click', () =>
+              busy(cancel, async () => {
+                try {
+                  await api.del(`/v1/withdrawals/${w.id}`);
+                  await refreshAccount();
+                } catch (error) {
+                  fail(error);
+                }
+              }),
+            );
+            return historyRow(a, `${a ? baseAmount(w.amount, a) : w.amount} ${a?.symbol ?? w.asset}`, `${fmtTime(w.created_at)} · to ${shorten(w.address)}${w.error ? ` · ${w.error}` : ''}`, w.status, url ? externalLink(url, shorten(w.tx_hash)) : null, cancel);
+          })
+        : account.deposits.map((d) => {
+            const a = store.asset(d.asset);
+            const url = a ? txUrl(a.chain_id, d.tx) : null;
+            return historyRow(a, `${a ? baseAmount(d.amount, a) : d.amount} ${a?.symbol ?? d.asset}`, `${fmtTime(d.created_at)} · ${fmtInt(d.chips)} chips${d.dust !== '0' ? ` · dust ${d.dust}` : ''}${d.reason ? ` · ${d.reason}` : ''}`, d.status, url ? externalLink(url, shorten(d.tx)) : null, null);
+          });
+    render(body, h('div', { class: 'stack' }, switcher, rows.length ? h('div', { class: 'panel stack history' }, rows) : h('p', { class: 'empty' }, 'Nothing yet.')));
+  }
+
+  function historyRow(a, amount, sub, status, link, action) {
+    return h(
+      'div',
+      { class: 'list-row' },
+      assetAvatar(a),
+      h('span', { class: 'main' }, h('span', { class: 'title num' }, amount), h('span', { class: 'sub' }, sub)),
+      h('span', { class: 'side' }, badge(status, STATUS_KIND[status] ?? 'accent'), link, action),
+    );
+  }
+
+  draw();
   const off = events.on((name) => {
-    if (name !== 'account' || !session.signedIn) return;
-    drawLists();
-    if (!withdraw && store.account) drawForms();
+    if (name !== 'account') return;
+    // Forms keep what the user typed; lists follow the balances.
+    if (state.tab === 'balances' || state.tab === 'history') draw();
   });
-  return { destroy: off };
+  return {
+    destroy() {
+      off();
+      list?.destroy();
+    },
+  };
 }
+

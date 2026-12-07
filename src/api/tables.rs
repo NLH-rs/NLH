@@ -10,7 +10,7 @@ use super::{
     money::{DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT},
     state::AppState,
 };
-use crate::games::{ActionRequest, CreateTable, QuickSeat, TableDetail, TableInfo};
+use crate::games::{ActionRequest, CreateTable, GameInfo, QuickSeat, TableDetail, TableInfo};
 
 /// Query of the game list endpoints.
 #[derive(Debug, Deserialize)]
@@ -30,6 +30,18 @@ impl GameListQuery {
             .unwrap_or(DEFAULT_LIST_LIMIT)
             .clamp(1, MAX_LIST_LIMIT) as usize
     }
+}
+
+/// `GET /v1/games`: the cash games, tables grouped by asset, preset, size and
+/// stakes, with table, player and free-seat counts. Public.
+pub async fn games(
+    State(state): State<AppState>,
+    ApiQuery(q): ApiQuery<GameListQuery>,
+) -> Result<Json<Vec<GameInfo>>, ApiError> {
+    let limit = q.limit();
+    state
+        .blocking(move |s| Ok(Json(s.games().list_games(q.asset.as_deref(), limit))))
+        .await
 }
 
 /// `GET /v1/tables`: the lobby (lobby tables first). Public.

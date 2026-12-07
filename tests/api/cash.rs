@@ -315,6 +315,32 @@ min_open = 1
     assert_eq!(report.opened, 1, "a full table is replaced");
     assert_eq!(hu(&app.get("/v1/tables", None).await.1), 2);
 
+    // The game list counts both HU tables as one game.
+    let (s, games) = app.get("/v1/games?asset=play", None).await;
+    assert_eq!(s, StatusCode::OK, "{games}");
+    let game = games
+        .as_array()
+        .expect("list")
+        .iter()
+        .find(|g| g["preset"] == "HU")
+        .expect("HU game");
+    assert_eq!(
+        (&game["tables"], &game["players"], &game["free_seats"]),
+        (&json!(2), &json!(2), &json!(2))
+    );
+    assert_eq!(
+        (&game["seats"], &game["small_blind"], &game["big_blind"]),
+        (&json!(2), &json!(1), &json!(2))
+    );
+    assert!(
+        games
+            .as_array()
+            .expect("list")
+            .iter()
+            .all(|g| g["asset"] == "play"),
+        "filtered by asset"
+    );
+
     // Both leave; the surplus empty table is retired after the idle period.
     finish_hand(&app, &table, &[&a, &b], &mut Rng::new(5)).await;
     for p in [&a, &b] {

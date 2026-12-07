@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-07
+
+### Added
+
+- `GET /v1/games`: the cash games, tables grouped by asset, preset, size and
+  stakes with table, player and free-seat counts. The `lobby` WebSocket topic
+  carries them as `games`, so lobbies scale to any number of tables.
+
+### Changed
+
+- The web client is redesigned as a poker room: mobile first, dark and light
+  themes, a casino-floor background and the brand on the felt. The table
+  screen fits one viewport with collision-free seat placement for 2 to 9
+  seats, a fixed action dock with bet sizing, and seat-tap buy-ins. Networks,
+  tokens and tables are chosen with chips and searchable virtual lists instead
+  of `<select>`, so thousands of tokens and tables stay usable.
+
+### Fixed
+
+- Web client: a table push older than the state on screen no longer replaces
+  it, so the buttons of a fresh join or action appear without a reload;
+  tournament players follow their table when the tournament starts, when they
+  are moved and when they are knocked out.
+
 ## [0.2.0] - 2026-12-07
 
 First public release.
@@ -43,4 +67,5 @@ First public release.
 - The end-to-end harness's `bootstrap-payroof` works against HTTPS Payroof
   deployments.
 
+[0.3.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.3.0
 [0.2.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.2.0
