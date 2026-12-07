@@ -826,7 +826,19 @@ async fn concurrent_double_join(ctx: &Ctx, p: &Player, rng: &mut ChaCha8Rng) {
     }
     let t = cands[rng.random_range(0..cands.len())];
     let Some(id) = id_at(t, &["id"]) else { return };
-    let buy = u64_at(t, &["min_buy_in"]).unwrap_or(1);
+    // The viewer's own range: anti-ratholing may raise the minimum for a
+    // player who cashed out of this game; `null` while seated here.
+    let view = a.table(&p.token, &id).await;
+    let Some(buy) = view
+        .ok()
+        .then(|| u64_at(&view.body, &["buy_in", "min"]))
+        .flatten()
+    else {
+        return;
+    };
+    if buy > bal {
+        return;
+    }
     let (r1, r2) = tokio::join!(
         a.join(&p.token, &id, buy, None),
         a.join(&p.token, &id, buy, None)

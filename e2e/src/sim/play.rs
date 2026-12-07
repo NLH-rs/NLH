@@ -200,7 +200,11 @@ fn seated(
             (r.status, r.code()),
             (
                 409,
-                "table_full" | "seat_unavailable" | "already_seated" | "player_leaving"
+                "table_full"
+                    | "seat_unavailable"
+                    | "already_seated"
+                    | "player_leaving"
+                    | "table_limit"
             ) | (422, "buy_in_out_of_range" | "insufficient_funds")
         );
         if !expected {
