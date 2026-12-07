@@ -381,14 +381,15 @@ function mountScreen(root, cfg) {
     pot.hidden = potSize === 0;
     pot.textContent = `Pot ${fmtInt(potSize)}`;
 
-    if (finished) {
+    const seated = t.seats.filter(Boolean).length;
+    if (finished && seated >= 2) {
       const paid = hand.payouts.map((amount, seat) => ({ seat, amount })).filter((x) => x.amount > 0);
       banner.className = 'banner';
       banner.textContent = paid.map((x) => `${x.seat === t.you ? 'You win' : `${seatName(x.seat)} wins`} ${fmtInt(x.amount)}`).join(' · ') + (hand.rake > 0 ? ` (rake ${fmtInt(hand.rake)})` : '');
       banner.hidden = paid.length === 0;
     } else if (!live_) {
       banner.className = 'banner info';
-      banner.textContent = t.seats.filter(Boolean).length < 2 ? (cfg.cash ? 'Waiting for players' : 'Tournament over') : 'Next hand starting…';
+      banner.textContent = seated < 2 ? (cfg.cash ? 'Waiting for players' : 'Tournament over') : 'Next hand starting…';
       banner.hidden = false;
     } else {
       banner.hidden = true;
