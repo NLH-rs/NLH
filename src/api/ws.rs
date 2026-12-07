@@ -347,7 +347,7 @@ async fn render(
                     )
                 }
                 Topic::Table(id) => {
-                    let detail = games.table(id, viewer)?;
+                    let detail = games.table(id, viewer, s.clock().now())?;
                     (detail.revision, to_json(&detail)?)
                 }
                 Topic::Tournament(id) => {
@@ -372,7 +372,8 @@ async fn render(
                             ))
                         })
                         .map_err(ApiError::from)?;
-                    let me = Me::build(acct, balances, &s.config().assets);
+                    let player_games = games.player_games(id);
+                    let me = Me::build(acct, balances, &s.config().assets, player_games);
                     (
                         hub_seq,
                         to_json(&AccountData {

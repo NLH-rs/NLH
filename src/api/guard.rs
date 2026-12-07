@@ -11,6 +11,9 @@
 //! * Every response carries `cache-control: no-store` and
 //!   `x-content-type-options: nosniff`.
 //!
+//! * The client address is stored in the request extensions as [`ClientIp`]
+//!   for handlers that need it (`fair_play.one_address_per_table`).
+//!
 //! IPv6 peers are budgeted per /64; IPv4-mapped IPv6 addresses count as IPv4.
 
 use std::{
@@ -21,8 +24,8 @@ use std::{
 };
 
 use axum::{
-    extract::{ConnectInfo, Request, State},
-    http::{HeaderValue, Method, StatusCode, header},
+    extract::{ConnectInfo, FromRequestParts, Request, State},
+    http::{HeaderValue, Method, StatusCode, header, request::Parts},
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -36,6 +39,25 @@ const WINDOW: Duration = Duration::from_secs(60);
 /// Peers tracked per window; once reached, unknown peers are refused until the
 /// window rolls over (bounds memory under an address-spraying flood).
 const MAX_TRACKED_PEERS: usize = 8192;
+
+/// The address of the client that sent the request, as used for rate limits
+/// (IPv6 per /64, IPv4-mapped IPv6 as IPv4), set by [`admit`]. `None` when the
+/// connection's peer address is unknown (a router driven without
+/// `into_make_service_with_connect_info`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClientIp(pub Option<IpAddr>);
+
+impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        Ok(parts
+            .extensions
+            .get::<ClientIp>()
+            .copied()
+            .unwrap_or(Self(None)))
+    }
+}
 
 /// Shared admission state.
 pub struct Guard {
@@ -158,23 +180,22 @@ fn seconds_up(d: Duration) -> u64 {
 }
 
 /// Middleware enforcing the limits above.
-pub async fn admit(State(guard): State<Arc<Guard>>, request: Request, next: Next) -> Response {
+pub async fn admit(State(guard): State<Arc<Guard>>, mut request: Request, next: Next) -> Response {
     let path = request.uri().path();
     if path == "/healthz" && matches!(*request.method(), Method::GET | Method::HEAD) {
         return next.run(request).await;
     }
     if let Some(ConnectInfo(peer)) = request.extensions().get::<ConnectInfo<SocketAddr>>() {
         let signup = request.method() == Method::POST && path == "/v1/accounts";
+        let client = guard.client_ip(peer.ip(), request.headers());
         let verdict = guard
             .budget
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .admit(
-                guard.limits,
-                guard.client_ip(peer.ip(), request.headers()),
-                signup,
-                Instant::now(),
-            );
+            .admit(guard.limits, client, signup, Instant::now());
+        request
+            .extensions_mut()
+            .insert(ClientIp(Some(network_ip(client))));
         if let Err(wait) = verdict {
             return ApiError::new(
                 StatusCode::TOO_MANY_REQUESTS,
@@ -348,6 +369,48 @@ mod tests {
         // From anyone else the header is ignored.
         let stranger = ip("192.0.2.1");
         assert_eq!(guard.client_ip(stranger, &headers("203.0.113.9")), stranger);
+    }
+
+    #[tokio::test]
+    async fn handlers_see_the_client_address() {
+        let guard = Guard::new(&ServerConfig {
+            trusted_proxies: vec!["127.0.0.1".into()],
+            ..ServerConfig::default()
+        });
+        let app = Router::new()
+            .route(
+                "/ip",
+                get(|ClientIp(ip): ClientIp| async move { format!("{ip:?}") }),
+            )
+            .layer(middleware::from_fn_with_state(guard, admit));
+        let ask = |forwarded: Option<&'static str>, connect: bool| {
+            let app = app.clone();
+            async move {
+                let mut request = Request::get("/ip");
+                if let Some(f) = forwarded {
+                    request = request.header("x-forwarded-for", f);
+                }
+                if connect {
+                    request = request.extension(peer(40000));
+                }
+                let response = app
+                    .oneshot(request.body(Body::empty()).expect("request"))
+                    .await
+                    .expect("response");
+                let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                    .await
+                    .expect("body");
+                String::from_utf8(bytes.to_vec()).expect("utf8")
+            }
+        };
+        assert_eq!(ask(None, true).await, "Some(127.0.0.1)");
+        assert_eq!(ask(Some("203.0.113.9"), true).await, "Some(203.0.113.9)");
+        // IPv6 clients are identified by their /64.
+        assert_eq!(
+            ask(Some("2001:db8::1:2:3:4"), true).await,
+            "Some(2001:db8::)"
+        );
+        assert_eq!(ask(Some("203.0.113.9"), false).await, "None");
     }
 
     #[test]

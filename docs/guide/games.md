@@ -28,7 +28,29 @@ curl -s -X POST localhost:8080/v1/tables/seat -H "authorization: Bearer $TOKEN" 
 # or: {"asset":"eth","big_blind":2,"buy_in":100}
 ```
 
-Give exactly one of `preset` (a lobby preset name) or `asset` (optionally narrowed with `big_blind`). Among all matching tables that have a free seat, do not already seat you and accept the `buy_in`, the server picks one **uniformly at random** and puts you on a random free seat; user-created tables count too. If there is none, it opens a new table from a matching lobby preset whose buy-in range contains your `buy_in` (random among eligible presets). If you already sit at a matching table that still has a free seat, you get `409 already_seated` instead of a second table. See the [API](../reference/api#cash-tables) for errors.
+Give exactly one of `preset` (a lobby preset name) or `asset` (optionally narrowed with `big_blind`). Among all matching tables that have a free seat, do not already seat you and accept the `buy_in` for you (anti-ratholing can raise your minimum) and, with `fair_play.one_address_per_table`, do not seat another account from your address, the server picks one **uniformly at random** and puts you on a random free seat; user-created tables count too. If there is none, it opens a new table from a matching lobby preset whose buy-in range contains your `buy_in` (random among eligible presets). If you already sit at a matching table that still has a free seat, you get `409 already_seated` instead of a second table. See the [API](../reference/api#cash-tables) for errors.
+
+## Fair play
+
+The server enforces the rules of fair play itself; no client cooperation is needed.
+
+**Always on**
+
+* **One seat per account per table.** Joining a table you already sit at is `409 already_seated`; quick-seat never opens a second table for you at a matching table that still has room.
+* **Random seating.** Quick-seat picks uniformly at random among the tables you may join, and a seat is chosen at random unless you name one, so players cannot choose their neighbours through the matchmaker.
+* **Unpredictable shuffle.** Every deck is shuffled with a Fisher-Yates shuffle driven by the operating system's CSPRNG (`getrandom`); there is no seed to guess or replay.
+* **Hole cards only to their owner.** Table views, and WebSocket pushes, contain a player's hole cards only for that player; spectators and other players never receive them until showdown reveals them. Privacy follows who was dealt into the hand, not who sits in the seat now.
+* **Turn timeouts.** An action not played within `turn_timeout_secs` is checked (if legal) or folded for the player. After `max_missed_turns` in a row the seat is removed after the hand and the chips returned, so absent players cannot stall a table or block seats.
+* **Revision-checked actions.** Every action carries the revision it was based on, and a stale one is `409 stale_revision`, so a delayed or replayed request can never act on a situation the player did not see.
+* **Rate limits.** Requests and sign-ups are budgeted per client address (`server.requests_per_minute`, `server.signups_per_minute`), and each WebSocket connection is limited too.
+
+**Configurable (`[fair_play]`)**
+
+* **Table limit** (`max_cash_tables`, default 4). One account may sit at this many cash tables at once, which stops one person from occupying many seats of a game or multi-tabling a whole lobby. A seat marked leaving still counts until it is removed. Joining or quick-seating beyond it is `409 table_limit`.
+* **Anti-ratholing** (`rathole_secs`, default 3600; `0` disables). A player who takes a big stack off a game and returns with a small one gains an unfair option: leave while ahead, come back short. When your seat is cashed out of a game (you left, you were removed for missed turns, or the table paid you out in any other way), the server remembers the chips you left with. Within `rathole_secs`, rejoining the *same game* needs a buy-in of at least that amount. A game is a lobby preset (all its tables) or a single user-created table. The allowed range becomes `max(min_buy_in, left) ..= max(max_buy_in, left)`; anything else is `422 buy_in_out_of_range`, and the message states the range for you. The table view shows it in `buy_in` before you join. The memory is kept in RAM only, so a restart forgets it.
+* **One address per table** (`one_address_per_table`, default `false`). When on, two accounts whose requests come from the same client address cannot sit at the same cash table at once (`409 same_address`) nor register for the same tournament. Quick-seat skips such tables and opens or finds another one. This makes it harder for several accounts of one person to sit together and share information or soft-play. It is off by default because many honest players share an address: households and offices behind NAT, mobile carriers and universities behind carrier-grade NAT, VPN exits. Turn it on when collusion matters more than excluding those players. It needs the real client address: list your reverse proxy in `server.trusted_proxies`. Seat addresses are kept in RAM only; after a restart earlier seats are unknown and do not conflict.
+
+None of these replace monitoring: the journal and revenue ledgers keep every chip movement for audit.
 
 ## Tournaments
 

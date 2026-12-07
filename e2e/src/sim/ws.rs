@@ -541,9 +541,8 @@ fn on_text(shared: &Shared, epoch: u64, hooks: &Hooks, text: &str) {
                         format!("{}: update for {topic} before its snapshot", hooks.name),
                     );
                 }
-                // Tournament table revisions are opaque hashes; all others count up.
-                let opaque = topic.starts_with("tournament:") && topic.contains(":table:");
-                if !opaque && revision < prev.revision {
+                // Every game revision only grows (tournament tables included).
+                if revision < prev.revision {
                     hooks.stats.fail(
                         "ws_revision_regress",
                         format!(

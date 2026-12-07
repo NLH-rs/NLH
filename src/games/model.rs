@@ -81,6 +81,17 @@ pub(super) struct TournamentEntry {
     pub meta: Meta,
     pub tournament: Tournament,
     pub revision: u64,
+    /// When each table's view last changed (runtime only; see
+    /// [`TournamentEntry::stamp_tables`]).
+    pub tables: BTreeMap<u32, TableStamp>,
+}
+
+/// The spectator view digest of one tournament table and the tournament
+/// revision at which that view last changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct TableStamp {
+    digest: [u8; 32],
+    revision: u64,
 }
 
 impl CashEntry {
@@ -97,8 +108,10 @@ impl CashEntry {
 }
 
 impl TournamentEntry {
-    /// Marks the end time once the tournament is over.
+    /// Marks the end time once the tournament is over and re-stamps the
+    /// tables' revisions.
     pub fn settle(&mut self, now: u64) {
+        self.stamp_tables();
         if matches!(self.tournament.phase(), Phase::Finished | Phase::Cancelled) {
             self.meta.ended_at.get_or_insert(now);
         }
@@ -109,18 +122,111 @@ impl TournamentEntry {
         matches!(self.tournament.phase(), Phase::Registering | Phase::Running)
     }
 
-    /// Opaque revision of one table: it changes exactly when what spectators
-    /// see of that table changes, so that play at other tables does not make
-    /// an action request stale. Truncated to 48 bits to stay exact in JSON
-    /// numbers of JavaScript clients.
+    /// Revision of one table: the tournament revision at which what
+    /// spectators see of that table last changed. It changes exactly when the
+    /// table changes, so play at other tables does not make an action request
+    /// stale, and it only grows, so clients can order the views they receive.
     pub fn table_revision(&self, table: u32) -> Option<u64> {
-        let view = self.tournament.table_view(table, None).ok()?;
-        let bytes = serde_json::to_vec(&view).ok()?;
-        let digest = Sha256::digest(&bytes);
-        let mut raw = [0u8; 8];
-        raw[..6].copy_from_slice(&digest[..6]);
-        // Never 0, so "revision": 0 is always stale.
-        Some(u64::from_le_bytes(raw) | 1)
+        self.tables.get(&table).map(|s| s.revision)
+    }
+
+    /// Re-stamps every table whose view changed with the current revision
+    /// and forgets tables that closed. Call after every revision change. On
+    /// load every table is stamped with the loaded revision, which is at
+    /// least any revision issued before, so table revisions never go back.
+    pub fn stamp_tables(&mut self) {
+        let mut next = BTreeMap::new();
+        for summary in self.tournament.tables() {
+            let Ok(view) = self.tournament.table_view(summary.id, None) else {
+                continue;
+            };
+            let Ok(bytes) = serde_json::to_vec(&view) else {
+                continue;
+            };
+            let digest: [u8; 32] = Sha256::digest(&bytes).into();
+            let stamp = match self.tables.get(&summary.id) {
+                Some(old) if old.digest == digest => *old,
+                _ => TableStamp {
+                    digest,
+                    revision: self.revision,
+                },
+            };
+            next.insert(summary.id, stamp);
+        }
+        self.tables = next;
+    }
+}
+
+/// A cash table where an account holds a seat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PlayerTable {
+    pub id: Uuid,
+    pub name: String,
+    pub asset: String,
+    /// Seat index at the table.
+    pub seat: usize,
+    /// The seat is marked to leave after the current hand.
+    pub leaving: bool,
+}
+
+/// A tournament an account is registered in and has not been eliminated from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PlayerTournament {
+    pub id: Uuid,
+    pub name: String,
+    pub asset: String,
+    /// `registering` or `running`.
+    pub phase: Phase,
+    /// Current tournament table number; `None` before the start.
+    pub table: Option<u32>,
+}
+
+/// The games an account is playing right now (`games` of `GET /v1/me`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct PlayerGames {
+    /// Occupied seats, oldest table first.
+    pub tables: Vec<PlayerTable>,
+    /// Live tournaments, oldest first.
+    pub tournaments: Vec<PlayerTournament>,
+}
+
+/// What a game shows an account about its own membership; a change of this
+/// value is what makes the account's `games` list change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Membership {
+    Seat { seat: usize, leaving: bool },
+    Entrant { phase: Phase, table: Option<u32> },
+}
+
+impl CashEntry {
+    /// Every seated player with their membership.
+    pub fn members(&self) -> BTreeMap<Uuid, Membership> {
+        self.table
+            .players()
+            .filter_map(|p| {
+                let seat = self.table.seat_of(p)?;
+                let leaving = self.table.is_leaving(p);
+                Some((p, Membership::Seat { seat, leaving }))
+            })
+            .collect()
+    }
+}
+
+impl TournamentEntry {
+    /// Every live entrant of a registering or running tournament.
+    pub fn members(&self) -> BTreeMap<Uuid, Membership> {
+        let phase = self.tournament.phase();
+        if !self.active() {
+            return BTreeMap::new();
+        }
+        self.tournament
+            .entrants()
+            .filter(|&p| self.tournament.is_alive(p))
+            .map(|p| {
+                let table = self.tournament.table_of(p);
+                (p, Membership::Entrant { phase, table })
+            })
+            .collect()
     }
 }
 
@@ -177,6 +283,15 @@ pub struct TableInfo {
     pub hand_live: bool,
 }
 
+/// The buy-in a viewer may bring to a table (see `[fair_play] rathole_secs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct BuyInRange {
+    /// Smallest buy-in.
+    pub min: u64,
+    /// Largest buy-in.
+    pub max: u64,
+}
+
 /// A cash table as seen by one viewer.
 #[derive(Debug, Clone, Serialize)]
 pub struct TableDetail {
@@ -196,6 +311,10 @@ pub struct TableDetail {
     pub turn_deadline: Option<u64>,
     /// Display names of the seated players.
     pub names: BTreeMap<Uuid, String>,
+    /// What the viewer may bring when joining: the table's limits, widened
+    /// to the chips they cashed out with recently (anti-ratholing). `None`
+    /// for anonymous viewers and for players seated at the table.
+    pub buy_in: Option<BuyInRange>,
     /// Seats, hand and (for the viewer only) hole cards.
     pub table: CashView,
 }

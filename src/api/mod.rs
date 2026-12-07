@@ -60,7 +60,7 @@ use axum::{
 use serde_json::{Value, json};
 
 pub use error::ApiError;
-pub use guard::Guard;
+pub use guard::{ClientIp, Guard};
 pub use state::{AppState, StartupError};
 
 use crate::chain::ChainRpc;

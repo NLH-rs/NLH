@@ -1,0 +1,126 @@
+/* Design tokens. Two themes (dark, light), four felts, two decks. */
+
+:root {
+  --font: "Avenir Next", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Avenir Next Condensed", "Avenir Next", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --r-xs: 6px;
+  --r-sm: 10px;
+  --r: 16px;
+  --r-lg: 22px;
+  --r-pill: 999px;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+
+  --dock-h: 64px;
+  --rail-w: 88px;
+  --tap: 44px;
+
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+}
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0a0e17;
+  --bg-2: #101728;
+  --floor-a: #0c1322;
+  --floor-b: #070a12;
+  --deco: rgba(214, 178, 106, .075);
+  --deco-2: rgba(214, 178, 106, .035);
+  --glow: rgba(214, 178, 106, .12);
+
+  --surface: rgba(16, 22, 36, .78);
+  --surface-solid: #111a2b;
+  --surface-2: rgba(30, 40, 62, .72);
+  --surface-3: rgba(44, 56, 84, .6);
+  --line: rgba(214, 178, 106, .16);
+  --line-2: rgba(255, 255, 255, .07);
+  --line-strong: rgba(214, 178, 106, .42);
+
+  --text: #f4eee1;
+  --text-2: #c2bbab;
+  --muted: #8d897d;
+
+  --gold: #d6b26a;
+  --gold-hi: #f3d999;
+  --gold-lo: #94702f;
+  --on-gold: #1c1408;
+
+  --ok: #43d196;
+  --warn: #f3bb4f;
+  --danger: #f26464;
+  --info: #79b0ff;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .35), 0 4px 14px rgba(0, 0, 0, .25);
+  --shadow-2: 0 10px 40px rgba(0, 0, 0, .5);
+
+  --rail-a: #3a2616;
+  --rail-b: #1b110a;
+  --rail-shine: rgba(243, 217, 153, .55);
+  --card-face: #fbf8f1;
+  --card-edge: rgba(0, 0, 0, .25);
+  --seat-plate: rgba(8, 11, 19, .86);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f1ebdf;
+  --bg-2: #e7dfcf;
+  --floor-a: #f4efe5;
+  --floor-b: #e3d9c6;
+  --deco: rgba(140, 100, 40, .09);
+  --deco-2: rgba(140, 100, 40, .045);
+  --glow: rgba(255, 255, 255, .7);
+
+  --surface: rgba(255, 252, 246, .84);
+  --surface-solid: #fffaf1;
+  --surface-2: rgba(242, 234, 219, .9);
+  --surface-3: rgba(226, 214, 192, .85);
+  --line: rgba(120, 88, 36, .2);
+  --line-2: rgba(60, 40, 10, .08);
+  --line-strong: rgba(150, 108, 40, .5);
+
+  --text: #1f1a12;
+  --text-2: #4a4234;
+  --muted: #7a7161;
+
+  --gold: #a57a2c;
+  --gold-hi: #c99a45;
+  --gold-lo: #7b5719;
+  --on-gold: #fffaf0;
+
+  --ok: #13865a;
+  --warn: #a66a00;
+  --danger: #c33b3b;
+  --info: #2b64c4;
+
+  --shadow-1: 0 1px 2px rgba(60, 40, 10, .12), 0 4px 14px rgba(60, 40, 10, .1);
+  --shadow-2: 0 12px 40px rgba(60, 40, 10, .18);
+
+  --rail-a: #6a4426;
+  --rail-b: #3e2513;
+  --rail-shine: rgba(255, 230, 180, .7);
+  --card-face: #ffffff;
+  --card-edge: rgba(60, 40, 10, .22);
+  --seat-plate: rgba(28, 22, 14, .84);
+}
+
+[data-felt="emerald"] { --felt-hi: #23935f; --felt-mid: #146b44; --felt-lo: #0a4129; --felt-line: rgba(255, 255, 255, .13); }
+[data-felt="sapphire"] { --felt-hi: #2f73bb; --felt-mid: #1c4f8c; --felt-lo: #10305a; --felt-line: rgba(255, 255, 255, .13); }
+[data-felt="burgundy"] { --felt-hi: #9b3445; --felt-mid: #722130; --felt-lo: #45121c; --felt-line: rgba(255, 255, 255, .12); }
+[data-felt="graphite"] { --felt-hi: #545d6d; --felt-mid: #3a404c; --felt-lo: #22262e; --felt-line: rgba(255, 255, 255, .1); }
+
+/* Suit colours. Four-colour deck: clubs green, diamonds blue. */
+:root { --suit-s: #15151a; --suit-h: #c8212f; --suit-c: #15151a; --suit-d: #c8212f; }
+[data-deck="four"] { --suit-c: #1d7a3a; --suit-d: #1f5fc4; }

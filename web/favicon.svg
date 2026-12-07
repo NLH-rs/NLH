@@ -1,5 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="NLH">
-  <circle cx="32" cy="32" r="30" fill="#0f3a2a" stroke="#d4a537" stroke-width="3"/>
-  <circle cx="32" cy="32" r="22" fill="none" stroke="#f3ecd8" stroke-width="2" stroke-dasharray="6 5"/>
-  <path d="M32 14c-7 8-14 12-14 19 0 5 4 8 8 8 2 0 4-1 5-2-.5 4-2 7-4 9h10c-2-2-3.500-5-4-9 1 1 3 2 5 2 4 0 8-3 8-8 0-7-7-11-14-19z" fill="#f3ecd8"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M22 4h20l18 18v20L42 60H22L4 42V22z" fill="#0f1524" stroke="#d6b26a" stroke-width="3"/><path d="M24.5 9h15l15.5 15.5v15L39.5 55h-15L9 39.5v-15z" fill="none" stroke="#d6b26a" stroke-opacity=".45" stroke-width="1.5"/><path d="M32 13c-6.5 7.6-14 12-14 19.3 0 4.6 3.6 7.7 7.6 7.7 2.4 0 4.5-1 5.6-2.4-.5 4.5-2.2 7.6-4.6 9.4h10.8c-2.4-1.8-4.1-4.9-4.6-9.4 1.1 1.4 3.2 2.4 5.6 2.4 4 0 7.6-3.1 7.6-7.7C46 25 38.5 20.6 32 13z" fill="#e9c77f"/></svg>

@@ -97,6 +97,18 @@ The limits are per client address (IPv6 per /64): the TCP peer, or, for requests
 
 All of these must be greater than 0.
 
+## `[fair_play]`
+
+Server-side measures against collusion and abuse; see [Fair play](./games#fair-play) for what they mean for players.
+
+| Key | Default | Description |
+|---|---|---|
+| `max_cash_tables` | `4` | Most cash tables one account may be seated at concurrently (`409 table_limit` beyond it). A seat marked leaving still counts until it is removed. Must be at least 1. |
+| `rathole_secs` | `3600` | Anti-ratholing window in seconds; `0` disables it. After an account cashes out of a cash game (a lobby preset, or a user-created table), rejoining that same game within this time needs a buy-in of at least the chips it left with. The allowed range becomes `max(min_buy_in, left) ..= max(max_buy_in, left)`; outside it the join fails with `422 buy_in_out_of_range`. The memory of cash-outs is kept in RAM only and is forgotten when the server restarts. |
+| `one_address_per_table` | `false` | When `true`, two accounts whose requests come from the same client address cannot sit at the same cash table at once, nor register for the same tournament (`409 same_address`); quick seating simply skips such tables. The client address is the one used for rate limits (see `server.trusted_proxies`; IPv6 per /64). Seat addresses are kept in RAM only, so after a restart earlier seats do not conflict. |
+
+`one_address_per_table` is off by default because many honest players share an address (home or office NAT, carrier-grade NAT, university networks, VPN exits); turn it on when collusion between accounts is a bigger risk than excluding those players. It only works when the server sees real client addresses: behind a reverse proxy, list the proxy in `server.trusted_proxies`, otherwise every player appears to come from the proxy.
+
 ## `[rake]`
 
 House revenue from cash games; see [Revenue](./revenue#cash-game-rake) for the exact math. Tournaments take no rake.

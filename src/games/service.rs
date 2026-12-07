@@ -3,6 +3,8 @@
 
 use std::{
     collections::BTreeMap,
+    net::IpAddr,
+    ops::RangeInclusive,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
@@ -10,10 +12,12 @@ use uuid::Uuid;
 
 use super::{
     GameError,
+    fair_play::FairState,
     model::{
-        ActionRequest, CashDoc, CashDocRef, CashEntry, CreateTable, CreateTournament, GameInfo,
-        Meta, QuickSeat, TableDetail, TableInfo, TournamentDetail, TournamentDoc, TournamentDocRef,
-        TournamentEntry, TournamentInfo, TournamentTableDetail,
+        ActionRequest, BuyInRange, CashDoc, CashDocRef, CashEntry, CreateTable, CreateTournament,
+        GameInfo, Membership, Meta, PlayerGames, PlayerTable, PlayerTournament, QuickSeat,
+        TableDetail, TableInfo, TournamentDetail, TournamentDoc, TournamentDocRef, TournamentEntry,
+        TournamentInfo, TournamentTableDetail,
     },
 };
 use crate::{
@@ -23,7 +27,7 @@ use crate::{
         RuleError, TableTiming,
         cash::{CashOut, CashTable},
         rng,
-        tournament::{Payout, Tournament},
+        tournament::{Payout, Phase, Tournament},
     },
     store::{RevenueKind, Store, StoreError},
 };
@@ -38,6 +42,8 @@ pub(super) const KIND_TOURNAMENT: &str = "tournament";
 pub(super) struct Registry {
     pub cash: BTreeMap<Uuid, CashEntry>,
     pub tournaments: BTreeMap<Uuid, TournamentEntry>,
+    /// Memory of the `[fair_play]` rules (not persisted).
+    pub fair: FairState,
 }
 
 /// A ledger movement between a player's balance and a game's escrow.
@@ -153,15 +159,15 @@ impl Games {
                 }
                 KIND_TOURNAMENT => {
                     let doc: TournamentDoc = serde_json::from_str(&snap.json).map_err(bad)?;
-                    reg.tournaments.insert(
+                    let mut entry = TournamentEntry {
                         id,
-                        TournamentEntry {
-                            id,
-                            meta: doc.meta,
-                            tournament: doc.tournament,
-                            revision: snap.revision,
-                        },
-                    );
+                        meta: doc.meta,
+                        tournament: doc.tournament,
+                        revision: snap.revision,
+                        tables: BTreeMap::new(),
+                    };
+                    entry.stamp_tables();
+                    reg.tournaments.insert(id, entry);
                 }
                 other => {
                     return Err(GameError::Internal(format!(
@@ -303,28 +309,47 @@ impl Games {
     /// Makes committed changes visible: swaps them into the registry and
     /// tells the WebSocket listeners which topics changed. Notification only
     /// marks dirty sets (see [`crate::notify`]), so it never blocks.
-    pub(super) fn publish(&self, reg: &mut Registry, items: Vec<Staged>) {
+    pub(super) fn publish(&self, reg: &mut Registry, items: Vec<Staged>, now: u64) {
         let hub = self.store.hub();
         for item in items {
             match item {
-                Staged::Cash(e, _) => {
+                Staged::Cash(e, moves) => {
                     hub.publish(&Topic::Table(e.id));
-                    reg.cash.insert(e.id, *e);
+                    let before = reg.cash.get(&e.id).map(CashEntry::members);
+                    publish_membership(hub, before.unwrap_or_default(), e.members());
+                    let e = *e;
+                    reg.cash.insert(e.id, e.clone());
+                    let cash_outs = moves.iter().filter_map(|m| match *m {
+                        Move::CashOut(player, chips) => Some((player, chips)),
+                        _ => None,
+                    });
+                    self.record_cash_outs(reg, &e, cash_outs, now);
                 }
                 Staged::Tournament(e, _) => {
                     hub.publish(&Topic::Tournament(e.id));
+                    let before = reg.tournaments.get(&e.id).map(TournamentEntry::members);
+                    publish_membership(hub, before.unwrap_or_default(), e.members());
                     for table in e.tournament.tables() {
                         hub.publish(&Topic::TournamentTable(e.id, table.id));
                     }
+                    let registering = e.tournament.phase() == Phase::Registering;
+                    reg.fair
+                        .sync_entrants(e.id, registering, |p| e.tournament.contains(p));
                     reg.tournaments.insert(e.id, *e);
                 }
                 Staged::CloseCash(id) => {
                     hub.publish(&Topic::Table(id));
+                    if let Some(e) = reg.cash.get(&id) {
+                        publish_membership(hub, e.members(), BTreeMap::new());
+                    }
                     reg.cash.remove(&id);
+                    reg.fair.drop_table(id);
                 }
                 Staged::CloseTournament(id) => {
                     hub.publish(&Topic::Tournament(id));
+                    reg.fair.drop_tournament(id);
                     if let Some(e) = reg.tournaments.remove(&id) {
+                        publish_membership(hub, e.members(), BTreeMap::new());
                         for table in e.tournament.tables() {
                             hub.publish(&Topic::TournamentTable(id, table.id));
                         }
@@ -340,7 +365,7 @@ impl Games {
     fn apply(&self, reg: &mut Registry, item: Staged, now: u64) -> Result<(), GameError> {
         let items = vec![item];
         self.commit(&items, now)?;
-        self.publish(reg, items);
+        self.publish(reg, items, now);
         Ok(())
     }
 
@@ -350,7 +375,7 @@ impl Games {
         id: Uuid,
         now: u64,
         f: impl FnOnce(&mut CashEntry, &mut Vec<Move>) -> Result<(), GameError>,
-        out: impl FnOnce(&CashEntry) -> R,
+        out: impl FnOnce(&Registry, &CashEntry) -> R,
     ) -> Result<R, GameError> {
         let mut entry = reg
             .cash
@@ -363,9 +388,14 @@ impl Games {
         moves.extend(Move::rake(rake_before, &entry.table));
         entry.revision = next_revision(entry.revision)?;
         entry.settle(now);
-        let result = out(&entry);
         self.apply(reg, Staged::Cash(Box::new(entry), moves), now)?;
-        Ok(result)
+        // After the commit, so the result reflects what the change recorded
+        // (a leave creates an anti-ratholing memory the viewer must see).
+        let entry = reg
+            .cash
+            .get(&id)
+            .ok_or_else(|| GameError::Internal("table vanished after commit".into()))?;
+        Ok(out(reg, entry))
     }
 
     fn mutate_tournament<R>(
@@ -480,6 +510,7 @@ impl Games {
             },
             tournament,
             revision: 1,
+            tables: BTreeMap::new(),
         }
     }
 
@@ -497,6 +528,54 @@ impl Games {
             table,
             now,
         ))
+    }
+
+    /// The cash seats and live tournaments of `player`, oldest first. One
+    /// pass over the registry.
+    pub fn player_games(&self, player: Uuid) -> PlayerGames {
+        let reg = self.lock();
+        let mut tables: Vec<(u64, Uuid, PlayerTable)> = reg
+            .cash
+            .values()
+            .filter_map(|e| {
+                let seat = e.table.seat_of(player)?;
+                Some((
+                    e.meta.created_at,
+                    e.id,
+                    PlayerTable {
+                        id: e.id,
+                        name: e.meta.name.clone(),
+                        asset: e.meta.asset.clone(),
+                        seat,
+                        leaving: e.table.is_leaving(player),
+                    },
+                ))
+            })
+            .collect();
+        tables.sort_by_key(|(created, id, _)| (*created, *id));
+        let mut tournaments: Vec<(u64, Uuid, PlayerTournament)> = reg
+            .tournaments
+            .values()
+            .filter(|e| e.active() && e.tournament.is_alive(player))
+            .map(|e| {
+                (
+                    e.meta.created_at,
+                    e.id,
+                    PlayerTournament {
+                        id: e.id,
+                        name: e.meta.name.clone(),
+                        asset: e.meta.asset.clone(),
+                        phase: e.tournament.phase(),
+                        table: e.tournament.table_of(player),
+                    },
+                )
+            })
+            .collect();
+        tournaments.sort_by_key(|(created, id, _)| (*created, *id));
+        PlayerGames {
+            tables: tables.into_iter().map(|t| t.2).collect(),
+            tournaments: tournaments.into_iter().map(|t| t.2).collect(),
+        }
     }
 
     // ---- cash tables ------------------------------------------------------
@@ -553,11 +632,38 @@ impl Games {
         games.into_values().take(limit).collect()
     }
 
-    /// One table as seen by `viewer` (hole cards only for the viewer).
-    pub fn table(&self, id: Uuid, viewer: Option<Uuid>) -> Result<TableDetail, GameError> {
+    /// One table as seen by `viewer` (hole cards only for the viewer; the
+    /// buy-in range only for a signed-in viewer who is not seated).
+    pub fn table(
+        &self,
+        id: Uuid,
+        viewer: Option<Uuid>,
+        now: u64,
+    ) -> Result<TableDetail, GameError> {
         let reg = self.lock();
+        self.detail_of(&reg, id, viewer, now)
+    }
+
+    fn detail_of(
+        &self,
+        reg: &Registry,
+        id: Uuid,
+        viewer: Option<Uuid>,
+        now: u64,
+    ) -> Result<TableDetail, GameError> {
         let e = reg.cash.get(&id).ok_or(GameError::NotFound("table"))?;
-        Ok(table_detail(e, viewer, &self.timing))
+        Ok(self.detail(reg, e, viewer, now))
+    }
+
+    fn detail(&self, reg: &Registry, e: &CashEntry, viewer: Option<Uuid>, now: u64) -> TableDetail {
+        let buy_in = viewer.filter(|v| !e.table.contains(*v)).map(|v| {
+            let range = self.allowed_buy_in(reg, e, v, now);
+            BuyInRange {
+                min: *range.start(),
+                max: *range.end(),
+            }
+        });
+        table_detail(e, viewer, buy_in, &self.timing)
     }
 
     /// Opens a user-owned table.
@@ -577,9 +683,9 @@ impl Games {
         self.check_owner_quota(&reg, owner)?;
         let mut entry = self.new_cash_entry(name, &req.asset, Some(owner), None, table, now);
         entry.settle(now);
-        let detail = table_detail(&entry, Some(owner), &self.timing);
+        let id = entry.id;
         self.apply(&mut reg, Staged::Cash(Box::new(entry), Vec::new()), now)?;
-        Ok(detail)
+        self.detail_of(&reg, id, Some(owner), now)
     }
 
     /// Removes an empty table; only its owner may.
@@ -596,6 +702,8 @@ impl Games {
     }
 
     /// Takes a seat with `buy_in` chips (random seat unless `seat` is given).
+    /// `ip` is the client address, used by `fair_play.one_address_per_table`.
+    #[allow(clippy::too_many_arguments)]
     pub fn join(
         &self,
         id: Uuid,
@@ -603,21 +711,32 @@ impl Games {
         name: &str,
         buy_in: u64,
         seat: Option<usize>,
+        ip: Option<IpAddr>,
         now: u64,
     ) -> Result<TableDetail, GameError> {
         let mut reg = self.lock();
-        self.mutate_cash(
+        let e = reg.cash.get(&id).ok_or(GameError::NotFound("table"))?;
+        let allowed = self.allowed_buy_in(&reg, e, player, now);
+        if !e.table.contains(player) {
+            self.check_table_limit(&reg, player)?;
+            if self.seat_conflict(&reg, id, player, ip) {
+                return Err(RuleError::SameAddress.into());
+            }
+        }
+        let detail = self.mutate_cash(
             &mut reg,
             id,
             now,
             |e, moves| {
-                e.table.join(player, buy_in, seat)?;
+                join_seat(e, player, buy_in, seat, allowed)?;
                 moves.push(Move::Debit(player, buy_in));
                 e.meta.names.insert(player, name.to_owned());
                 Ok(())
             },
-            |e| table_detail(e, Some(player), &self.timing),
-        )
+            |reg, e| self.detail(reg, e, Some(player), now),
+        )?;
+        self.note_seat(&mut reg, id, player, ip);
+        Ok(detail)
     }
 
     /// Adds chips to the player's stack.
@@ -638,7 +757,7 @@ impl Games {
                 moves.push(Move::Debit(player, chips));
                 Ok(())
             },
-            |e| table_detail(e, Some(player), &self.timing),
+            |reg, e| self.detail(reg, e, Some(player), now),
         )
     }
 
@@ -655,7 +774,7 @@ impl Games {
                 moves.extend(Move::cash_outs(outs));
                 Ok(())
             },
-            |e| table_detail(e, Some(player), &self.timing),
+            |reg, e| self.detail(reg, e, Some(player), now),
         )
     }
 
@@ -683,17 +802,20 @@ impl Games {
                 moves.extend(Move::cash_outs(outs));
                 Ok(())
             },
-            |e| table_detail(e, Some(player), &self.timing),
+            |reg, e| self.detail(reg, e, Some(player), now),
         )
     }
 
     /// Random matching: seats the player at a uniformly random table with a
     /// free seat that matches, opening a lobby preset table if none does.
+    /// Tables the player may not join (already seated, the buy-in outside
+    /// their range, an account from the same address, see `ip`) are skipped.
     pub fn quick_seat(
         &self,
         player: Uuid,
         name: &str,
         req: &QuickSeat,
+        ip: Option<IpAddr>,
         now: u64,
     ) -> Result<TableDetail, GameError> {
         let presets: Vec<&CashPreset> = match (&req.preset, &req.asset) {
@@ -739,6 +861,10 @@ impl Games {
         };
         let buy_in = req.buy_in;
         let mut reg = self.lock();
+        self.check_table_limit(&reg, player)?;
+        let in_range = |reg: &Registry, e: &CashEntry| {
+            self.allowed_buy_in(reg, e, player, now).contains(&buy_in)
+        };
         let matching = reg.cash.values().filter(|e| matches(e)).count();
         let candidates: Vec<Uuid> = reg
             .cash
@@ -747,60 +873,76 @@ impl Games {
                 matches(e)
                     && e.table.free_seats() > 0
                     && !e.table.contains(player)
-                    && (e.table.config().min_buy_in..=e.table.config().max_buy_in).contains(&buy_in)
+                    && in_range(&reg, e)
+                    && !self.seat_conflict(&reg, e.id, player, ip)
             })
             .map(|e| e.id)
             .collect();
         if !candidates.is_empty() {
             let id = candidates[rng::below(candidates.len())];
-            return self.mutate_cash(
+            let allowed = {
+                let e = reg.cash.get(&id).ok_or(GameError::NotFound("table"))?;
+                self.allowed_buy_in(&reg, e, player, now)
+            };
+            let detail = self.mutate_cash(
                 &mut reg,
                 id,
                 now,
                 |e, moves| {
-                    e.table.join(player, buy_in, None)?;
+                    join_seat(e, player, buy_in, None, allowed)?;
                     moves.push(Move::Debit(player, buy_in));
                     e.meta.names.insert(player, name.to_owned());
                     Ok(())
                 },
-                |e| table_detail(e, Some(player), &self.timing),
-            );
+                |reg, e| self.detail(reg, e, Some(player), now),
+            )?;
+            self.note_seat(&mut reg, id, player, ip);
+            return Ok(detail);
         }
-        let in_range = |e: &CashEntry| {
-            (e.table.config().min_buy_in..=e.table.config().max_buy_in).contains(&buy_in)
-        };
         if reg.cash.values().any(|e| {
-            matches(e) && in_range(e) && e.table.free_seats() > 0 && e.table.contains(player)
+            matches(e) && in_range(&reg, e) && e.table.free_seats() > 0 && e.table.contains(player)
         }) {
             // Opening yet another table for someone who already sits at a
             // matching one with room would only waste a table.
             return Err(GameError::Rule(RuleError::AlreadySeated));
         }
+        let preset_range = |reg: &Registry, c: &CashPreset| {
+            self.allowed_preset_buy_in(reg, &c.name, c.min_buy_in..=c.max_buy_in, player, now)
+        };
         let eligible: Vec<&CashPreset> = presets
             .iter()
             .copied()
-            .filter(|c| (c.min_buy_in..=c.max_buy_in).contains(&buy_in))
+            .filter(|c| preset_range(&reg, c).contains(&buy_in))
             .collect();
         if eligible.is_empty() {
-            return Err(if matching == 0 && presets.is_empty() {
-                GameError::NotFound("table or preset")
+            if presets.is_empty() && matching == 0 {
+                return Err(GameError::NotFound("table or preset"));
+            }
+            let ranges: Vec<RangeInclusive<u64>> = if presets.is_empty() {
+                reg.cash
+                    .values()
+                    .filter(|e| matches(e))
+                    .map(|e| self.allowed_buy_in(&reg, e, player, now))
+                    .collect()
             } else {
-                GameError::Rule(RuleError::BuyInOutOfRange)
-            });
+                presets.iter().map(|c| preset_range(&reg, c)).collect()
+            };
+            return Err(buy_in_error(&ranges));
         }
         let preset = eligible[rng::below(eligible.len())];
         self.check_table_capacity(&reg)?;
         let mut entry = self.preset_entry(preset, now)?;
-        entry.table.join(player, buy_in, None)?;
+        join_seat(&mut entry, player, buy_in, None, preset_range(&reg, preset))?;
         entry.meta.names.insert(player, name.to_owned());
         entry.settle(now);
-        let detail = table_detail(&entry, Some(player), &self.timing);
+        let id = entry.id;
         self.apply(
             &mut reg,
             Staged::Cash(Box::new(entry), vec![Move::Debit(player, buy_in)]),
             now,
         )?;
-        Ok(detail)
+        self.note_seat(&mut reg, id, player, ip);
+        self.detail_of(&reg, id, Some(player), now)
     }
 
     // ---- tournaments ------------------------------------------------------
@@ -912,10 +1054,14 @@ impl Games {
         id: Uuid,
         player: Uuid,
         name: &str,
+        ip: Option<IpAddr>,
         now: u64,
     ) -> Result<TournamentDetail, GameError> {
         let mut reg = self.lock();
-        self.mutate_tournament(
+        if self.entrant_conflict(&reg, id, player, ip) {
+            return Err(RuleError::SameAddress.into());
+        }
+        let detail = self.mutate_tournament(
             &mut reg,
             id,
             now,
@@ -929,7 +1075,9 @@ impl Games {
                 Ok(())
             },
             |e| tournament_detail(e, Some(player), now),
-        )
+        )?;
+        self.note_entrant(&mut reg, id, player, ip);
+        Ok(detail)
     }
 
     /// Withdraws the registration and refunds the entry fee.
@@ -1039,6 +1187,23 @@ impl Games {
 }
 
 /// Derives the pacing parameters from the configuration.
+/// Publishes `Topic::Account` for every player whose membership differs
+/// between `before` and `after` (joined, left, moved, flagged leaving...).
+fn publish_membership(
+    hub: &crate::notify::Hub,
+    before: BTreeMap<Uuid, Membership>,
+    after: BTreeMap<Uuid, Membership>,
+) {
+    for (player, m) in &after {
+        if before.get(player) != Some(m) {
+            hub.publish(&Topic::Account(*player));
+        }
+    }
+    for player in before.keys().filter(|p| !after.contains_key(p)) {
+        hub.publish(&Topic::Account(*player));
+    }
+}
+
 pub(super) fn timing_of(cfg: &Config) -> Result<TableTiming, GameError> {
     let turn_timeout_ms = cfg
         .games
@@ -1104,9 +1269,36 @@ pub(super) fn table_info(e: &CashEntry) -> TableInfo {
     }
 }
 
+/// Seats `player` at `e` within the buy-in range `allowed` for them. An
+/// out-of-range buy-in is reported with that range in the message.
+fn join_seat(
+    e: &mut CashEntry,
+    player: Uuid,
+    buy_in: u64,
+    seat: Option<usize>,
+    allowed: RangeInclusive<u64>,
+) -> Result<(), GameError> {
+    match e.table.join_within(player, buy_in, seat, allowed.clone()) {
+        Ok(_) => Ok(()),
+        Err(RuleError::BuyInOutOfRange) => Err(buy_in_error(&[allowed])),
+        Err(other) => Err(other.into()),
+    }
+}
+
+/// `buy_in_out_of_range` naming what this player may bring.
+fn buy_in_error(ranges: &[RangeInclusive<u64>]) -> GameError {
+    let mut texts: Vec<String> = ranges
+        .iter()
+        .map(|r| format!("between {} and {} chips", r.start(), r.end()))
+        .collect();
+    texts.dedup();
+    GameError::BuyInOutOfRange(format!("the buy-in must be {}", texts.join(" or ")))
+}
+
 pub(super) fn table_detail(
     e: &CashEntry,
     viewer: Option<Uuid>,
+    buy_in: Option<BuyInRange>,
     timing: &TableTiming,
 ) -> TableDetail {
     let table = e.table.view(viewer);
@@ -1119,6 +1311,7 @@ pub(super) fn table_detail(
         lobby: e.meta.lobby.clone(),
         revision: e.revision,
         names: e.meta.names.clone(),
+        buy_in,
         table,
     }
 }

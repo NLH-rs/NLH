@@ -1,0 +1,53 @@
+// The main navigation: a floating dock at the bottom of phones that becomes
+// a slim rail on the left of wide screens. Hidden at the table, which owns
+// the whole screen.
+
+import { h, render } from '../core/dom.js';
+import { session } from '../core/session.js';
+import { account } from '../core/store.js';
+import { brandMark } from './brand.js';
+import { avatar } from './components.js';
+import { icon } from './icons.js';
+
+const ITEMS = [
+  { key: 'cash', label: 'Cash', icon: 'cash', href: '#/cash' },
+  { key: 'tournaments', label: 'Tourneys', icon: 'trophy', href: '#/tournaments' },
+  { key: 'cashier', label: 'Cashier', icon: 'cashier', href: '#/cashier' },
+  { key: 'profile', label: 'Profile', icon: 'profile', href: '#/profile' },
+];
+
+function activeKey(route) {
+  if (route.name === 'lobby') return route.section;
+  if (route.name === 'tournament') return 'tournaments';
+  return route.name;
+}
+
+export function paintDock(dock, route) {
+  const active = activeKey(route);
+  const me = account.value?.me;
+  const seated = me?.games?.tables?.length ?? 0;
+  const entered = me?.games?.tournaments?.length ?? 0;
+  const pending = (account.value?.withdrawals ?? []).filter((w) => ['pending', 'signed', 'broadcast'].includes(w.status)).length;
+  const badges = { cash: seated, tournaments: entered, cashier: pending };
+  render(
+    dock,
+    h('a', { class: 'dock-brand', href: '#/cash', 'aria-label': 'NLH lobby' }, brandMark()),
+    h(
+      'ul',
+      { class: 'dock-items' },
+      ITEMS.map((item) =>
+        h(
+          'li',
+          null,
+          h(
+            'a',
+            { class: 'dock-item', href: item.href, 'aria-current': item.key === active ? 'page' : null },
+            item.key === 'profile' && session.signedIn ? avatar(session.name, session.id, 'dock-avatar') : icon(item.icon),
+            h('span', { class: 'dock-label' }, item.key === 'profile' && !session.signedIn ? 'Join' : item.label),
+            badges[item.key] ? h('span', { class: 'dock-badge', 'aria-label': `${badges[item.key]} active` }, String(badges[item.key])) : null,
+          ),
+        ),
+      ),
+    ),
+  );
+}

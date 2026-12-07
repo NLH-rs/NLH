@@ -35,6 +35,7 @@ impl Games {
     /// desired: it persists nothing when nothing is due.
     pub fn tick(&self, now: u64) -> TickReport {
         let mut reg = self.lock();
+        self.expire_cash_outs(&mut reg, now);
         let mut staged = Vec::new();
         for e in reg.cash.values().filter(|e| !e.table.is_empty()) {
             let mut next = e.clone();
@@ -196,7 +197,7 @@ impl Games {
         match self.commit(&staged, now) {
             Ok(()) => {
                 count(&mut report, &staged);
-                self.publish(reg, staged);
+                self.publish(reg, staged, now);
             }
             Err(batch_error) => {
                 tracing::warn!(error = %batch_error, games = staged.len(), "tick commit failed; retrying one game at a time");
@@ -205,7 +206,7 @@ impl Games {
                     match self.commit(&items, now) {
                         Ok(()) => {
                             count(&mut report, &items);
-                            self.publish(reg, items);
+                            self.publish(reg, items, now);
                         }
                         Err(e) => {
                             report.failed += 1;

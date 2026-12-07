@@ -245,6 +245,30 @@ impl Default for GamesConfig {
     }
 }
 
+/// `[fair_play]` section: server-side measures against collusion and abuse.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FairPlayConfig {
+    /// Most cash tables one account may be seated at concurrently.
+    pub max_cash_tables: u32,
+    /// Seconds after cashing out of a game during which rejoining it requires
+    /// at least the chips left with (anti-ratholing); 0 disables.
+    pub rathole_secs: u64,
+    /// Refuse two accounts from the same client address at one cash table or
+    /// tournament.
+    pub one_address_per_table: bool,
+}
+
+impl Default for FairPlayConfig {
+    fn default() -> Self {
+        Self {
+            max_cash_tables: 4,
+            rathole_secs: 3600,
+            one_address_per_table: false,
+        }
+    }
+}
+
 /// `[rake]` section: the house policy for cash games. Lobby presets may
 /// override `bps` and the cap; user-created tables always get these values.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -836,6 +860,8 @@ pub struct Config {
     pub accounts: AccountsConfig,
     /// `[games]`.
     pub games: GamesConfig,
+    /// `[fair_play]`.
+    pub fair_play: FairPlayConfig,
     /// `[rake]`.
     pub rake: RakeConfig,
     /// `[tournaments]`.
@@ -862,6 +888,7 @@ impl Default for Config {
             database: DatabaseConfig::default(),
             accounts: AccountsConfig::default(),
             games: GamesConfig::default(),
+            fair_play: FairPlayConfig::default(),
             rake: RakeConfig::default(),
             tournaments: TournamentsConfig::default(),
             websocket: WebsocketConfig::default(),
@@ -1040,6 +1067,10 @@ impl Config {
         e.positive(
             "games.max_games_per_account",
             g.max_games_per_account as u64,
+        );
+        e.positive(
+            "fair_play.max_cash_tables",
+            self.fair_play.max_cash_tables.into(),
         );
 
         if u64::from(self.rake.bps) > BASIS_POINTS {
@@ -1592,10 +1623,12 @@ mod tests {
         cfg.games.idle_table_secs = 0;
         cfg.games.finished_retention_secs = 0;
         cfg.games.max_games_per_account = 0;
+        cfg.fair_play.max_cash_tables = 0;
         for key in [
             "games.idle_table_secs",
             "games.finished_retention_secs",
             "games.max_games_per_account",
+            "fair_play.max_cash_tables",
         ] {
             assert!(has(&cfg, key), "{key}");
         }
@@ -1626,6 +1659,9 @@ mod tests {
             "idle_table_secs",
             "finished_retention_secs",
             "max_games_per_account",
+            "max_cash_tables",
+            "rathole_secs",
+            "one_address_per_table",
             "rpc_url",
             "confirmations",
             "rpc_timeout_secs",

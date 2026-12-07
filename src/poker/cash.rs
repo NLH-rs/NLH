@@ -29,6 +29,8 @@
 //! `Seat::stack` then only holds chips added afterwards by a rebuy. They are
 //! merged back when the hand ends.
 
+use std::ops::RangeInclusive;
+
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -317,17 +319,37 @@ impl CashTable {
     }
 
     /// Seats `player` with `buy_in` chips (debited by the caller) and returns
-    /// the seat. Without `seat`, a uniformly random free seat is used.
+    /// the seat. Without `seat`, a uniformly random free seat is used. The
+    /// buy-in must lie within the table's limits.
     pub fn join(
         &mut self,
         player: Uuid,
         buy_in: u64,
         seat: Option<usize>,
     ) -> Result<usize, RuleError> {
+        self.join_within(
+            player,
+            buy_in,
+            seat,
+            self.config.min_buy_in..=self.config.max_buy_in,
+        )
+    }
+
+    /// Like [`CashTable::join`], but the buy-in must lie within `allowed`
+    /// instead of the table's limits. The caller owns the policy that widens
+    /// or narrows the range for one player (the anti-ratholing rule); the
+    /// table still refuses an empty buy-in.
+    pub fn join_within(
+        &mut self,
+        player: Uuid,
+        buy_in: u64,
+        seat: Option<usize>,
+        allowed: RangeInclusive<u64>,
+    ) -> Result<usize, RuleError> {
         if self.contains(player) {
             return Err(RuleError::AlreadySeated);
         }
-        if !(self.config.min_buy_in..=self.config.max_buy_in).contains(&buy_in) {
+        if buy_in == 0 || !allowed.contains(&buy_in) {
             return Err(RuleError::BuyInOutOfRange);
         }
         let index = match seat {
@@ -667,6 +689,35 @@ mod tests {
             max_buy_in: 200,
             rake: Rake::NONE,
         }
+    }
+
+    #[test]
+    fn join_within_replaces_the_table_limits_for_one_join() {
+        let mut table = CashTable::new(config(4)).expect("table");
+        let (a, b, c) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        // Widened above the maximum: only the given range counts.
+        assert_eq!(
+            table.join_within(a, 100, None, 300..=500),
+            Err(RuleError::BuyInOutOfRange)
+        );
+        assert_eq!(
+            table.join_within(a, 20, None, 300..=500),
+            Err(RuleError::BuyInOutOfRange)
+        );
+        table.join_within(a, 300, None, 300..=500).expect("join");
+        assert_eq!(table.stack_of(a), Some(300));
+        // The plain join keeps the table limits, and seated players are refused.
+        assert_eq!(table.join(b, 300, None), Err(RuleError::BuyInOutOfRange));
+        assert_eq!(
+            table.join_within(a, 300, None, 300..=500),
+            Err(RuleError::AlreadySeated)
+        );
+        // Never an empty buy-in, whatever range is passed.
+        assert_eq!(
+            table.join_within(c, 0, None, 0..=10),
+            Err(RuleError::BuyInOutOfRange)
+        );
+        table.join(b, 20, None).expect("plain join");
     }
 
     fn timing() -> TableTiming {

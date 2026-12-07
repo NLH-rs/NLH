@@ -64,6 +64,10 @@ pub enum RuleError {
     NotAtTable,
     /// A chip total would not fit the supported range.
     ChipOverflow,
+    /// The account already sits at the most cash tables it may.
+    TableLimit,
+    /// Another account from the same client address already sits here.
+    SameAddress,
 }
 
 impl RuleError {
@@ -98,6 +102,8 @@ impl RuleError {
             Self::UnknownTable => "unknown_table",
             Self::NotAtTable => "not_at_table",
             Self::ChipOverflow => "chip_overflow",
+            Self::TableLimit => "table_limit",
+            Self::SameAddress => "same_address",
         }
     }
 }
@@ -135,6 +141,12 @@ impl fmt::Display for RuleError {
             Self::UnknownTable => f.write_str("no such table"),
             Self::NotAtTable => f.write_str("the player is not seated at this table"),
             Self::ChipOverflow => f.write_str("chip total out of range"),
+            Self::TableLimit => {
+                f.write_str("the account already sits at the maximum number of cash tables")
+            }
+            Self::SameAddress => {
+                f.write_str("another account from the same address is already in this game")
+            }
         }
     }
 }
@@ -176,6 +188,8 @@ mod tests {
             RuleError::UnknownTable,
             RuleError::NotAtTable,
             RuleError::ChipOverflow,
+            RuleError::TableLimit,
+            RuleError::SameAddress,
         ];
         let mut codes: Vec<_> = all.iter().map(RuleError::code).collect();
         for (code, err) in codes.iter().zip(all) {

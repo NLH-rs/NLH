@@ -45,7 +45,7 @@ Match on the HTTP status and on `error` (a stable snake_case code), never on `me
 | 502 | `upstream_error` | Payroof answered with something unusable (deposit address allocation). |
 | 503 | `capacity`, `busy`, `overloaded`, `not_ready`, `upstream_unavailable` | A configured limit is reached (accounts, tables, tournaments, games per account), the database is busy, too many requests in flight, `/readyz` failing, or Payroof unreachable. `busy`, `overloaded` and `upstream_unavailable` carry `retry-after: 1`. |
 
-Rule codes. Conflicts with the state of the game (409): `hand_finished`, `not_your_turn`, `no_hand`, `hand_in_progress`, `not_enough_players`, `already_seated`, `not_seated`, `seat_unavailable`, `table_full`, `player_leaving`, `wrong_phase`, `already_registered`, `not_registered`, `tournament_full`, `too_few_entrants`, `not_at_table`. Rejected values (422): `invalid_config`, `invalid_hand`, `cannot_check`, `nothing_to_call`, `raise_not_above_bet`, `bet_exceeds_stack`, `betting_closed`, `raise_below_minimum`, `buy_in_out_of_range`, `rebuy_out_of_range`, `chip_overflow`. `unknown_table` is 404.
+Rule codes. Conflicts with the state of the game (409): `hand_finished`, `not_your_turn`, `no_hand`, `hand_in_progress`, `not_enough_players`, `already_seated`, `not_seated`, `seat_unavailable`, `table_full`, `player_leaving`, `wrong_phase`, `already_registered`, `not_registered`, `tournament_full`, `too_few_entrants`, `not_at_table`, `table_limit` (the account sits at `fair_play.max_cash_tables` tables), `same_address` (another account from the same client address is already at that table or tournament; only with `fair_play.one_address_per_table`). Rejected values (422): `invalid_config`, `invalid_hand`, `cannot_check`, `nothing_to_call`, `raise_not_above_bet`, `bet_exceeds_stack`, `betting_closed`, `raise_below_minimum`, `buy_in_out_of_range`, `rebuy_out_of_range`, `chip_overflow`. `unknown_table` is 404.
 
 Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent with `content-type: application/json`; endpoints without a body (`leave`, `register`, ...) need none.
 
@@ -133,10 +133,15 @@ curl -s $BASE/v1/me -H "authorization: Bearer $TOKEN"
 
 ```json
 { "id": "6f1c0f0e-…", "name": "alice", "balances": { "play": 10000, "eth": 0 },
-  "payout_address": null, "auto_withdraw": false, "created_at": 1767225600000 }
+  "payout_address": null, "auto_withdraw": false, "created_at": 1767225600000,
+  "games": {
+    "tables": [ { "id": "0b5c…", "name": "PLAY 5/10", "asset": "play", "seat": 3, "leaving": false } ],
+    "tournaments": [ { "id": "9d2e…", "name": "PLAY Turbo 6", "asset": "play", "phase": "running", "table": 0 } ] } }
 ```
 
 `balances` has one entry per configured asset, in chips; chips sitting at a table or in a tournament are not included.
+
+`games` lists where the account plays, so a client needs no scan of the lobby. `tables` has every cash table where the account holds a seat, including a seat marked `leaving` (it stays until the hand ends), ordered by table creation time and id; `seat` is the seat index. `tournaments` has every tournament the account is registered in and has not been eliminated from while its `phase` is `registering` or `running`, in the same order; `table` is the current tournament table number (it changes when tables are rebalanced) and `null` before the start. Finished and cancelled tournaments, and tournaments the account was knocked out of, are not listed.
 
 `POST /v1/me/token` returns `{"token":"nlh_…"}`; the old token stops working at once.
 
@@ -253,7 +258,7 @@ Quick-seat, `POST /v1/tables/seat`, returns the view of the table you were seate
 { "asset": "play", "big_blind": 10, "buy_in": 800 }
 ```
 
-Give exactly one of `preset` or `asset`; `big_blind` is only allowed with `asset`. `buy_in` is required. Errors: `422 invalid_request` (both or neither, `big_blind` with `preset`, unknown asset), `404 not_found` (unknown preset, or nothing matches), `422 buy_in_out_of_range`, `409 already_seated`, `422 insufficient_funds`. See [Games](../guide/games#random-quick-seat).
+Give exactly one of `preset` or `asset`; `big_blind` is only allowed with `asset`. `buy_in` is required. Errors: `422 invalid_request` (both or neither, `big_blind` with `preset`, unknown asset), `404 not_found` (unknown preset, or nothing matches), `422 buy_in_out_of_range` (the message names the range allowed for you, which anti-ratholing may have raised), `409 already_seated`, `409 table_limit`, `422 insufficient_funds`. Tables where another account from your address sits are skipped when `fair_play.one_address_per_table` is on. See [Games](../guide/games#random-quick-seat).
 
 Join, top up and leave (each returns the table view):
 
@@ -263,7 +268,7 @@ curl -s -X POST $BASE/v1/tables/$T/rebuy -H "authorization: Bearer $TOKEN" -H 'c
 curl -s -X POST $BASE/v1/tables/$T/leave -H "authorization: Bearer $TOKEN"
 ```
 
-`seat` is optional (random free seat). Errors: `422 buy_in_out_of_range`, `409 already_seated`, `409 seat_unavailable`, `409 table_full`, `422 rebuy_out_of_range` (the amount must be positive and the new stack within the buy-in range), `409 player_leaving`, `409 not_seated`, `422 insufficient_funds`.
+`seat` is optional (random free seat). Errors: `422 buy_in_out_of_range` (the message names the range allowed for you), `409 already_seated`, `409 table_limit`, `409 same_address`, `409 seat_unavailable`, `409 table_full`, `422 rebuy_out_of_range` (the amount must be positive and the new stack within the buy-in range), `409 player_leaving`, `409 not_seated`, `422 insufficient_funds`.
 
 ### Table view
 
@@ -274,6 +279,7 @@ curl -s -X POST $BASE/v1/tables/$T/leave -H "authorization: Bearer $TOKEN"
   "id": "9d2e…", "name": "PLAY 5/10", "asset": "play", "owner": null, "lobby": "PLAY 5/10",
   "revision": 13, "turn_deadline": 1767225631234,
   "names": { "6f1c0f0e-…": "alice", "2a77…": "bob" },
+  "buy_in": { "min": 400, "max": 2000 },
   "table": {
     "config": { "seats": 9, "small_blind": 5, "big_blind": 10, "min_buy_in": 400, "max_buy_in": 2000,
                 "rake": { "bps": 500, "cap": 30, "no_flop_no_drop": true } },
@@ -307,6 +313,8 @@ curl -s -X POST $BASE/v1/tables/$T/leave -H "authorization: Bearer $TOKEN"
 * `hand` is the latest hand, live or finished (kept until the next deal). `actor` is the seat to act, `legal` describes what that seat may do; `min_raise_to`/`max_raise_to` bound a full raise as a total street wager and `all_in_to` also covers short calls and raises.
 * Cards are integers `0..51`: `card / 13` is the suit and `card % 13` the rank, `0` = deuce, `12` = ace. `hole_cards` is `null` for everyone but you, except at showdown where every live hand is revealed.
 * After the hand: `payouts` (winnings per seat, after the rake and excluding uncalled returns), `rake` (chips the house took from the hand), `pots` (`amount` awarded after the rake, `rake` taken from that pot, `eligible`, `winners`) and `returns` (`street`, `seat`, `amount`) describe the result. The rake is taken main pot first. `turn_started_at` is `null` between hands. The top-level `turn_deadline` (Unix ms) is when the actor times out (`turn_started_at + games.turn_timeout_secs`), also `null` between hands; browsers can read the `Date` response header cross-origin to correct their clock.
+
+`buy_in` is what the viewer may bring when joining: `{"min", "max"}`, the table's limits widened by the [anti-ratholing](../guide/games#fair-play) rule (after cashing out of this game within `fair_play.rathole_secs`, `min` is at least what you left with, and `max` is at least that too). It is `null` for anonymous viewers and for players seated at the table. In WebSocket `table:<id>` pushes it is rendered per viewer like the hole cards, and a cash-out pushes a new rendering to the tables of the same game.
 
 ### Actions
 
@@ -375,14 +383,14 @@ Lifecycle (all return the overview):
 
 | Endpoint | Who | Effect and errors |
 |---|---|---|
-| `POST …/register` | user | Pays `entry_fee + fee` (the fee is held in escrow outside the prize pool); starts the tournament at once when it becomes full. `409 already_registered`, `409 tournament_full`, `409 wrong_phase`, `422 insufficient_funds`. |
+| `POST …/register` | user | Pays `entry_fee + fee` (the fee is held in escrow outside the prize pool); starts the tournament at once when it becomes full. `409 already_registered`, `409 same_address`, `409 tournament_full`, `409 wrong_phase`, `422 insufficient_funds`. |
 | `POST …/unregister` | user | Refunds `entry_fee + fee` before the start. `409 not_registered`, `409 wrong_phase`. |
 | `POST …/start` | owner | Starts early with at least `min_entrants` (`409 too_few_entrants`); `403 forbidden` for others and for lobby tournaments (no owner; they start only when full). The fees become revenue now. |
 | `POST …/cancel` | owner | Cancels before the start and refunds everyone, fees included. |
 
 Tables and actions:
 
-* `GET /v1/tournaments/{id}/tables/{table}` returns `{ "tournament", "revision", "turn_deadline", "names", "table" }`. `table` has `id`, `seats` (entries `{player, stack, in_hand}` or `null`; always 9 slots), `you`, `button`, `hand_number`, `hand_live`, `turn_started_at`, `hand_ended_at` and `hand` (the same hand object as above). The `revision` here belongs to this table alone and changes only when something visible at it changes, so play at other tables never makes it stale. `404 unknown_table` for a table that does not exist.
+* `GET /v1/tournaments/{id}/tables/{table}` returns `{ "tournament", "revision", "turn_deadline", "names", "table" }`. `table` has `id`, `seats` (entries `{player, stack, in_hand}` or `null`; always 9 slots), `you`, `button`, `hand_number`, `hand_live`, `turn_started_at`, `hand_ended_at` and `hand` (the same hand object as above). The `revision` here belongs to this table alone: it is the tournament revision at which something visible at this table last changed. Play at other tables never makes it stale, and like every revision it only grows, so a client can drop any view older than the one it shows. `404 unknown_table` for a table that does not exist.
 * `POST /v1/tournaments/{id}/tables/{table}/actions` takes the same body as cash tables (`revision` is the table's own) and returns the tournament overview. Errors as for cash actions, plus `409 not_at_table`.
 
 ## Admin

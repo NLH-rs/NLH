@@ -39,6 +39,13 @@ idle_table_secs = 600          # empty user-created / surplus lobby tables are r
 finished_retention_secs = 3600 # finished or cancelled tournaments stay visible this long, then are closed
 max_games_per_account = 5      # tables + active tournaments one account may own at a time
 
+# Fair play. All measures are enforced by the server; see the "Fair play" section of the
+# games guide.
+[fair_play]
+max_cash_tables = 4            # cash tables one account may be seated at at once (>= 1); a leaving seat counts until removed
+rathole_secs = 3600            # after cashing out of a game, rejoining it within this time needs at least the chips you left with; 0 disables; forgotten on restart
+one_address_per_table = false  # refuse two accounts from one client IP at a cash table or tournament; off by default because NAT/CGNAT/VPNs share addresses
+
 # House revenue from cash games. The rake is floor(pot * bps / 10000), limited to
 # cap_big_blinds big blinds (0 = no cap), and is taken from the pots at settlement,
 # starting with the main pot, so winners receive pot - rake. Tournaments take no rake.

@@ -22,16 +22,19 @@
 //! # Modules
 //! * `model`: persisted documents and API view types.
 //! * `service`: the registry and every player-facing operation.
+//! * `fair_play`: in-memory state and rules of the `[fair_play]` measures.
 //! * `driver`: [`Games::tick`], lobby maintenance and the background loop.
 
 mod driver;
+mod fair_play;
 mod model;
 mod service;
 
 pub use driver::{TickReport, run_driver};
 pub use model::{
-    ActionRequest, CreateTable, CreateTournament, GameInfo, QuickSeat, TableDetail, TableInfo,
-    TournamentDetail, TournamentInfo, TournamentTableDetail,
+    ActionRequest, BuyInRange, CreateTable, CreateTournament, GameInfo, PlayerGames, PlayerTable,
+    PlayerTournament, QuickSeat, TableDetail, TableInfo, TournamentDetail, TournamentInfo,
+    TournamentTableDetail,
 };
 pub use service::Games;
 
@@ -67,6 +70,11 @@ pub enum GameError {
     /// A configured capacity is exhausted.
     #[error("capacity reached: {0}")]
     Capacity(&'static str),
+    /// The buy-in is outside what this player may bring; the text names the
+    /// allowed range (it differs from the table's own for a player who
+    /// recently cashed out, see `[fair_play] rathole_secs`).
+    #[error("{0}")]
+    BuyInOutOfRange(String),
     /// The request is well-formed but not acceptable.
     #[error("{0}")]
     Invalid(String),

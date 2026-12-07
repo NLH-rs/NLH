@@ -12,6 +12,7 @@ use super::{
 };
 use crate::{
     config::{AssetConfig, ChainConfig},
+    games::PlayerGames,
     store::Account,
 };
 
@@ -134,6 +135,8 @@ pub struct Me {
     pub auto_withdraw: bool,
     /// Creation time, Unix ms.
     pub created_at: u64,
+    /// The cash seats and live tournaments of the account.
+    pub games: PlayerGames,
 }
 
 impl Me {
@@ -144,6 +147,7 @@ impl Me {
         account: Account,
         mut balances: BTreeMap<String, u64>,
         assets: &[AssetConfig],
+        games: PlayerGames,
     ) -> Self {
         for a in assets {
             balances.entry(a.id.clone()).or_insert(0);
@@ -155,6 +159,7 @@ impl Me {
             payout_address: account.payout_address,
             auto_withdraw: account.auto_withdraw,
             created_at: account.created_at,
+            games,
         }
     }
 }
@@ -163,14 +168,25 @@ impl Me {
 pub async fn me(State(state): State<AppState>, auth: Authed) -> Result<Json<Me>, ApiError> {
     let account = auth.account;
     let id = account.id.clone();
-    let balances = state
+    let (balances, games) = state
         .blocking(move |s| {
-            s.store()
+            let games = id
+                .parse()
+                .map(|player| s.games().player_games(player))
+                .unwrap_or_default();
+            let balances = s
+                .store()
                 .with_read(|tx| tx.balances(&id))
-                .map_err(ApiError::from)
+                .map_err(ApiError::from)?;
+            Ok((balances, games))
         })
         .await?;
-    Ok(Json(Me::build(account, balances, &state.config().assets)))
+    Ok(Json(Me::build(
+        account,
+        balances,
+        &state.config().assets,
+        games,
+    )))
 }
 
 /// Response of `POST /v1/me/token`.

@@ -4,6 +4,45 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-07
+
+### Added
+
+- Fair play, configured in `[fair_play]`: `max_cash_tables` caps the cash
+  tables one account plays at once (`409 table_limit`); `rathole_secs`
+  makes a player who left a game return with at least the chips they left
+  with; `one_address_per_table` keeps accounts from the same client address
+  apart at a cash table and in a tournament (`409 same_address`). Quick seat
+  skips tables that would break a rule. See the Fair play section of the
+  games guide.
+- The cash table view has `buy_in`, the viewer's allowed buy-in range
+  (including the anti-ratholing minimum).
+- `GET /v1/me` and the `account` topic list the account's active `games`: the
+  cash tables it sits at and the tournaments it is registered in or still
+  playing. The topic is also published when only that list changes (start of
+  a tournament, table moves, eliminations, a seat set to leave).
+
+### Changed
+
+- Tournament table revisions only grow, like every other revision: a table's
+  revision is the tournament revision at which its view last changed, so
+  clients can drop views older than the one they show.
+- The web client is a new poker room: no header and no modals, a floating
+  dock (a rail on wide screens), lobby tiles that open in place, an
+  art-deco casino floor in dark and light themes, four felt colours, the
+  room's mark on the felt and the card backs, and a one-screen table with
+  collision-free seats for 2 to 9 players, bet presets, pre-actions, a shot
+  clock, turn alerts, keyboard shortcuts, hand strength and a multi-table
+  switcher. Buy-in, top-up, sign-up and leaving happen inline. The cashier
+  has searchable, virtual balance lists across networks, QR deposit
+  addresses and inline withdrawals.
+
+### Fixed
+
+- Web client: a tournament table no longer keeps an outdated view (and hides
+  the action buttons) when its updates arrive out of order; a new account's
+  key is shown before the app switches to it.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added
@@ -67,5 +106,6 @@ First public release.
 - The end-to-end harness's `bootstrap-payroof` works against HTTPS Payroof
   deployments.
 
+[0.4.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.4.0
 [0.3.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.3.0
 [0.2.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.2.0

@@ -6,6 +6,7 @@ use uuid::Uuid;
 use super::{
     auth::{Authed, MaybeAuthed},
     error::{ApiError, ApiJson, ApiPath, ApiQuery},
+    guard::ClientIp,
     state::AppState,
     tables::GameListQuery,
 };
@@ -63,12 +64,13 @@ pub async fn get(
 pub async fn register(
     State(state): State<AppState>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<TournamentDetail>, ApiError> {
     state
         .blocking(move |s| {
             s.games()
-                .register(id, auth.id, &auth.account.name, s.clock().now())
+                .register(id, auth.id, &auth.account.name, ip, s.clock().now())
                 .map(Json)
                 .map_err(ApiError::from)
         })

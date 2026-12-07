@@ -48,6 +48,7 @@ pub fn play_config(extra: &str) -> String {
         r#"
 [server]
 bind = "127.0.0.1:0"
+trusted_proxies = ["127.0.0.1"]
 [database]
 path = ":memory:"
 [games]
@@ -206,6 +207,33 @@ impl App {
         }
         .expect("request");
         let (s, _, v) = self.send(req).await;
+        (s, v)
+    }
+
+    /// Like `post`/`post_empty`, as if the request came from client address
+    /// `ip`: it arrives from the trusted proxy 127.0.0.1 with that
+    /// `X-Forwarded-For` (use `play_config`, which trusts the proxy).
+    pub async fn post_from(
+        &self,
+        ip: &str,
+        path: &str,
+        token: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut req = Request::builder()
+            .method(Method::POST)
+            .uri(path)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header("x-forwarded-for", ip)
+            .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40000))));
+        let body = match body {
+            Some(b) => {
+                req = req.header(header::CONTENT_TYPE, "application/json");
+                Body::from(b.to_string())
+            }
+            None => Body::empty(),
+        };
+        let (s, _, v) = self.send(req.body(body).expect("request")).await;
         (s, v)
     }
 

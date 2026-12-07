@@ -359,6 +359,73 @@ async fn table_updates_are_pushed_and_hole_cards_reach_only_their_owner() {
 }
 
 #[tokio::test]
+async fn buy_in_ranges_are_rendered_per_viewer_and_follow_cash_outs() {
+    let live = live_with(|cfg| cfg.lobby.cash[0].min_open = 2).await;
+    let app = &live.app;
+    app.tick(0);
+    let (p, spectator) = (app.signup("p").await, app.signup("s").await);
+    let (_, lobby) = app.get("/v1/tables", None).await;
+    let ids: Vec<String> = lobby
+        .as_array()
+        .expect("list")
+        .iter()
+        .map(|t| t["id"].as_str().expect("id").to_owned())
+        .collect();
+    assert_eq!(ids.len(), 2);
+    let (s, seated) = app
+        .post(
+            "/v1/tables/seat",
+            &p.token,
+            json!({"preset": "PLAY 1/2", "buy_in": 150}),
+        )
+        .await;
+    assert_eq!(s, axum::http::StatusCode::OK, "{seated}");
+    let (mine, other) = {
+        let id = seated["id"].as_str().expect("id");
+        let other = ids.iter().find(|i| *i != id).expect("other table");
+        (id.to_owned(), other.clone())
+    };
+
+    let mut wp = live.open(Some(&p.token)).await;
+    let mut wspec = live.open(Some(&spectator.token)).await;
+    let mut wanon = live.open(None).await;
+    let normal = json!({"min": 40, "max": 200});
+    let snap = subscribe(&mut wp, &format!("table:{mine}")).await;
+    assert_eq!(snap["data"]["buy_in"], Value::Null, "seated: no range");
+    let snap = subscribe(&mut wp, &format!("table:{other}")).await;
+    assert_eq!(snap["data"]["buy_in"], normal);
+    let snap = subscribe(&mut wspec, &format!("table:{mine}")).await;
+    assert_eq!(snap["data"]["buy_in"], normal);
+    let snap = subscribe(&mut wanon, &format!("table:{mine}")).await;
+    assert_eq!(snap["data"]["buy_in"], Value::Null);
+
+    // Leaving cashes out 150: every table of the game now shows the raised
+    // minimum to p, while others still see the normal range.
+    let (s, left) = app
+        .post_empty(&format!("/v1/tables/{mine}/leave"), &p.token)
+        .await;
+    assert_eq!(s, axum::http::StatusCode::OK, "{left}");
+    let raised = json!({"min": 150, "max": 200});
+    assert_eq!(left["buy_in"], raised);
+    let mut seen = std::collections::BTreeMap::new();
+    for _ in 0..2 {
+        let frame = next(&mut wp).await;
+        assert_eq!(frame["type"], "update", "{frame}");
+        seen.insert(
+            frame["topic"].as_str().expect("topic").to_owned(),
+            frame["data"]["buy_in"].clone(),
+        );
+    }
+    assert_eq!(seen[&format!("table:{mine}")], raised);
+    assert_eq!(seen[&format!("table:{other}")], raised);
+    // The spectator's rendering of the table changed (a seat was freed) but
+    // keeps the normal range.
+    let frame = next(&mut wspec).await;
+    assert_eq!(frame["data"]["buy_in"], normal);
+    live.shutdown().await;
+}
+
+#[tokio::test]
 async fn updates_are_coalesced_to_the_latest_state() {
     let live = live().await;
     let app = &live.app;
@@ -829,4 +896,104 @@ async fn shutdown_closes_connections_gracefully() {
     let stop = live.shutdown();
     let (code, ()) = tokio::join!(closing, stop);
     assert_eq!(code, 1001, "going away");
+}
+
+/// The next frame must be an `account` update.
+async fn next_account(ws: &mut Socket) -> Value {
+    let update = next(ws).await;
+    assert_eq!(
+        (update["type"].as_str(), update["topic"].as_str()),
+        (Some("update"), Some("account")),
+        "{update}"
+    );
+    update
+}
+
+#[tokio::test]
+async fn the_account_topic_pushes_membership_changes_without_a_ledger_move() {
+    let live = live().await;
+    let app = &live.app;
+    app.tick(0);
+    let (owner, b) = (app.signup("o").await, app.signup("b").await);
+    let (s, t) = app
+        .post(
+            "/v1/tournaments",
+            &owner.token,
+            json!({
+                "name": "WS Turbo", "asset": "play", "entry_fee": 50, "min_entrants": 2,
+                "max_entrants": 4, "starting_stack": 1500, "level_secs": 5,
+                "blinds": [[10,20],[20,40]], "payouts_bps": [10000],
+            }),
+        )
+        .await;
+    assert_eq!(s, axum::http::StatusCode::CREATED, "{t}");
+    let id = t["id"].as_str().expect("id").to_owned();
+    let path = |action: &str| format!("/v1/tournaments/{id}/{action}");
+
+    let mut ws = live.open(Some(&b.token)).await;
+    let snapshot = subscribe(&mut ws, "account").await;
+    assert_eq!(
+        snapshot["data"]["me"]["games"],
+        json!({"tables": [], "tournaments": []})
+    );
+    app.post_empty(&path("register"), &b.token).await;
+    let update = next_account(&mut ws).await;
+    assert_eq!(
+        update["data"]["me"]["games"]["tournaments"][0]["phase"],
+        "registering"
+    );
+    assert!(update["data"]["me"]["games"]["tournaments"][0]["table"].is_null());
+    quiet(&mut ws).await;
+
+    // The owner registers and starts it: nothing moves on b's ledger.
+    app.post_empty(&path("register"), &owner.token).await;
+    let (s, v) = app.post_empty(&path("start"), &owner.token).await;
+    assert_eq!(s, axum::http::StatusCode::OK, "{v}");
+    let mut update = next_account(&mut ws).await;
+    let running = |u: &Value| u["data"]["me"]["games"]["tournaments"][0]["phase"] == "running";
+    while !running(&update) {
+        update = next_account(&mut ws).await;
+    }
+    assert!(update["data"]["me"]["games"]["tournaments"][0]["table"].is_u64());
+    assert_eq!(
+        update["data"]["me"],
+        rest(app, "/v1/me", Some(&b.token)).await
+    );
+
+    // Cash: a seat marked leaving mid-hand is pushed, plays that change
+    // nothing about membership are not.
+    let (c, d, e) = (
+        app.signup("c").await,
+        app.signup("d").await,
+        app.signup("e").await,
+    );
+    let mut ws = live.open(Some(&c.token)).await;
+    subscribe(&mut ws, "account").await;
+    let seat = json!({"preset": "PLAY 1/2", "buy_in": 100});
+    let (_, v) = app.post("/v1/tables/seat", &c.token, seat.clone()).await;
+    let table = v["id"].as_str().expect("id").to_owned();
+    let joined = next_account(&mut ws).await;
+    assert_eq!(joined["data"]["me"]["games"]["tables"][0]["leaving"], false);
+    for p in [&d, &e] {
+        app.post(
+            &format!("/v1/tables/{table}/join"),
+            &p.token,
+            json!({"buy_in": 100}),
+        )
+        .await;
+    }
+    quiet(&mut ws).await;
+    app.tick(0);
+    quiet(&mut ws).await;
+    let (s, v) = app
+        .post_empty(&format!("/v1/tables/{table}/leave"), &c.token)
+        .await;
+    assert_eq!(s, axum::http::StatusCode::OK, "{v}");
+    let update = next_account(&mut ws).await;
+    assert_eq!(update["data"]["me"]["games"]["tables"][0]["leaving"], true);
+    assert_eq!(
+        update["data"]["me"],
+        rest(app, "/v1/me", Some(&c.token)).await
+    );
+    live.shutdown().await;
 }

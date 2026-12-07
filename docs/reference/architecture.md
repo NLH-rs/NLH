@@ -9,7 +9,7 @@ The crate is a library plus a thin binary (`src/main.rs` calls `nlh::cli::main`)
 | `src/cli.rs`, `src/app.rs` | Command line (`serve`, `check-config`, `healthcheck`) and process assembly: runtime, background tasks, graceful shutdown. |
 | `src/config.rs` | `nlh.toml` schema, validation and secrets. |
 | `src/poker/` | Pure rules, no I/O and no clock: `engine` (one hand), `cash` (a table with seats, rebuys, timeouts and auto-deal), `tournament` (multi-table), `rng` (the only randomness, OS entropy through `getrandom`). |
-| `src/games/` | Runtime: the in-memory registry of tables and tournaments, every player-facing operation, the background driver and lobby maintenance. |
+| `src/games/` | Runtime: the in-memory registry of tables and tournaments, every player-facing operation, the background driver and lobby maintenance, and the in-memory state of the `[fair_play]` rules (recent cash-outs, seat addresses; never persisted). |
 | `src/store/` | SQLite: accounts, the append-only journal, the append-only revenue ledger, deposits (credited and rejected receipts), withdrawals, the payout nonce, game escrow and snapshots, and the treasury report. Embedded migrations in `migrations/`, tracked by `PRAGMA user_version`. |
 | `src/api/` | The axum HTTP API: routes, auth, error mapping, rate limits, the admin endpoints and the Payroof webhook; `ws.rs` is the WebSocket push endpoint. |
 | `src/notify.rs` | The change hub behind the WebSocket: topics, per-connection dirty sets and wake-ups. |
@@ -41,6 +41,10 @@ SQLite in WAL mode with `synchronous=FULL` and foreign keys on. The `journal` is
 ## Push updates
 
 Every committed change (a game snapshot, a ledger movement) bumps a counter in an in-process hub that marks the affected topics dirty for the connections subscribed to them. A WebSocket connection renders the current state of a dirty topic with the same builders the REST endpoints use and sends it, so a slow client skips intermediate states and never blocks the game driver or other clients. The socket is read-only; all writes go through HTTP. See [WebSocket API](./websocket).
+
+## Fair play state
+
+The table limit is counted from the registry. Anti-ratholing and the one-address rule keep a small amount of state next to the registry, under its lock: `(player, game) -> (chips, time)` for recent cash-outs, and the client address of each seat and registration (set from the `ClientIp` request extension the admission middleware computes). It is updated in the same step that publishes a committed change, expired by the driver tick, and never written to SQLite, so a restart forgets it. Ledger and snapshots do not depend on it.
 
 ## Invariants
 

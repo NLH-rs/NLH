@@ -19,6 +19,7 @@ NLH is a headless poker backend: players, bots and front ends talk to a JSON HTT
 
 - **Cash tables** that run themselves: auto-deal, leave mid-hand, turn timeouts that check or fold and remove absent players, buy-in and rebuy limits.
 - **Random quick-seat**: ask for a preset or an asset and blind size and get a uniformly random table with a free seat.
+- **Fair play**: one seat per account and table, a cap on simultaneous tables, anti-ratholing, optional one client address per table and tournament, random seating, a CSPRNG shuffle and shot clocks. See [Games](docs/guide/games.md#fair-play).
 - **Multi-table tournaments** with random seating, time-based blind levels, independent tables, rebalancing and prize splits in basis points; recurring lobby templates.
 - **Crypto bankrolls on several EVM chains** (e.g. Base and Arbitrum): play chips, native coins and ERC-20 tokens side by side, each with its own chip unit; deposit remainders are kept as dust.
 - **One permanent deposit address per account**, credited exactly once from signed Payroof `confirmed` webhooks. nlh never holds deposit keys.
@@ -27,7 +28,7 @@ NLH is a headless poker backend: players, bots and front ends talk to a JSON HTT
 - **Real-time WebSocket push** (`GET /v1/ws`): subscribe to the lobby, tables, tournaments and your account and receive the same JSON as the REST endpoints, coalesced to the latest state. Bots authenticate with a bearer header, browsers with a single-use ticket; commands stay on HTTP. See [WebSocket API](docs/reference/websocket.md).
 - **Append-only ledger** in a single SQLite file; every game change is committed atomically with its money movements, and `GET /v1/admin/treasury` verifies the accounting invariant (balances, escrow, holds, confirmed withdrawals and house revenue add up to deposits and grants).
 - **Small and boring to run**: `FROM scratch` image of about 14 MB, non-root, read-only friendly, about 2 MiB of RSS when idle, built-in health check, graceful shutdown.
-- **Browser poker room** in `web/`: static ES modules, no build step, strict-CSP friendly; mobile first with dark and light themes, one-screen tables for 2 to 9 seats, and searchable pickers that scale to thousands of tables and tokens. See [web/README.md](web/README.md).
+- **Browser poker room** in `web/`: static ES modules, no build step, strict-CSP friendly; mobile first with no header and no modals, dark and light casino themes, one-screen tables for 2 to 9 seats with collision-free seating, bet presets, pre-actions and a multi-table switcher, and a multi-chain cashier with virtual token lists and QR deposits. See [web/README.md](web/README.md).
 - **Strict by default**: unknown config keys and request fields are rejected, secrets only from the environment or `*_FILE`, client mistakes are always 4xx.
 
 ## Quick start
@@ -35,7 +36,7 @@ NLH is a headless poker backend: players, bots and front ends talk to a JSON HTT
 ### Docker, play chips
 
 ```sh
-docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.3.0
+docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.4.0
 
 curl -s localhost:8080/healthz
 curl -s -X POST localhost:8080/v1/accounts \
@@ -50,7 +51,7 @@ Every new account gets 10,000 `play` chips. See [Getting started](docs/guide/get
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.3.0
+    image: ghcr.io/nlh-rs/nlh:0.4.0
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]

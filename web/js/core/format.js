@@ -1,0 +1,127 @@
+// Numbers, money and assets. Chips are integers; token amounts are exact
+// (chips * unit / 10^decimals in BigInt), never floating point.
+
+const intFormat = new Intl.NumberFormat('en-US');
+const compactFormat = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+
+export const fmtInt = (n) => intFormat.format(BigInt(n));
+
+/** 950, 12.5K, 3.4M: for tight places (seat stacks, tiles). */
+export const fmtCompact = (n) => (Math.abs(n) < 10000 ? fmtInt(n) : compactFormat.format(n));
+
+export const plural = (n, one, many = `${one}s`) => `${fmtInt(n)} ${n === 1 ? one : many}`;
+
+export function decimalString(units, decimals) {
+  const value = BigInt(units);
+  const digits = (value < 0n ? -value : value).toString().padStart(decimals + 1, '0');
+  const whole = digits.slice(0, digits.length - decimals);
+  const fraction = digits.slice(digits.length - decimals).replace(/0+$/, '');
+  return `${value < 0n ? '-' : ''}${intFormat.format(BigInt(whole))}${fraction ? `.${fraction}` : ''}`;
+}
+
+export const isOnchain = (asset) => asset?.unit != null;
+
+/** Exact token amount of `chips` ("0.00002"), or null for play assets. */
+export function tokenAmount(chips, asset) {
+  if (!isOnchain(asset)) return null;
+  return decimalString(BigInt(chips) * BigInt(asset.unit), asset.decimals);
+}
+
+/** Decimal text of a base-unit string (deposit and withdrawal `amount`). */
+export const baseAmount = (base, asset) => decimalString(BigInt(base), asset?.decimals ?? 0);
+
+/** Chips for a decimal token amount typed by the user, or null if not exact. */
+export function chipsFromToken(text, asset) {
+  const match = /^\s*(\d*)(?:\.(\d*))?\s*$/.exec(text ?? '');
+  if (!match || (!match[1] && !match[2]) || !isOnchain(asset)) return null;
+  const fraction = (match[2] ?? '').padEnd(asset.decimals, '0');
+  if (fraction.length > asset.decimals) return null;
+  const base = BigInt(match[1] || '0') * 10n ** BigInt(asset.decimals) + BigInt(fraction || '0');
+  const unit = BigInt(asset.unit);
+  if (base % unit !== 0n) return null;
+  const chips = base / unit;
+  return chips <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(chips) : null;
+}
+
+/**
+ * An amount for display. `mode`: 'chips', 'coin' (token units when the asset
+ * is on chain) or 'bb' (big blinds when `bigBlind` is known).
+ */
+export function money(chips, asset, { mode = 'chips', bigBlind = 0, compact = false } = {}) {
+  if (mode === 'bb' && bigBlind > 0) {
+    const bb = chips / bigBlind;
+    return `${bb >= 100 ? Math.round(bb) : Math.round(bb * 10) / 10} BB`;
+  }
+  if (mode === 'coin' && isOnchain(asset)) return `${tokenAmount(chips, asset)} ${asset.symbol}`;
+  return compact ? fmtCompact(chips) : fmtInt(chips);
+}
+
+/** "2,000 chips · 0.000002 ETH". */
+export function amountLine(chips, asset) {
+  const token = tokenAmount(chips, asset);
+  return token === null ? `${fmtInt(chips)} chips` : `${fmtInt(chips)} chips · ${token} ${asset.symbol}`;
+}
+
+export const PLAY_NETWORK = 'Play money';
+export const networkOf = (asset) => asset?.chain ?? PLAY_NETWORK;
+
+export function assetLabel(asset) {
+  if (!asset) return '';
+  return asset.chain ? `${asset.symbol} · ${asset.chain}` : asset.symbol;
+}
+
+/** Lower-case text a search box matches against. */
+export const assetSearchText = (asset) =>
+  `${asset.symbol} ${asset.id} ${networkOf(asset)} ${asset.contract ?? ''}`.toLowerCase();
+
+const EXPLORERS = {
+  1: 'https://etherscan.io',
+  10: 'https://optimistic.etherscan.io',
+  56: 'https://bscscan.com',
+  137: 'https://polygonscan.com',
+  324: 'https://explorer.zksync.io',
+  8453: 'https://basescan.org',
+  42161: 'https://arbiscan.io',
+  43114: 'https://snowtrace.io',
+  59144: 'https://lineascan.build',
+  534352: 'https://scrollscan.com',
+  11155111: 'https://sepolia.etherscan.io',
+};
+
+export function txUrl(chainId, hash) {
+  const base = EXPLORERS[chainId];
+  return base && hash ? `${base}/tx/${hash}` : null;
+}
+
+export const shorten = (value, head = 6, tail = 4) =>
+  value && value.length > head + tail + 1 ? `${value.slice(0, head)}…${value.slice(-tail)}` : value ?? '';
+
+const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const timeOnly = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
+export const fmtDateTime = (ms) => dateTime.format(new Date(ms));
+export const fmtTime = (ms) => timeOnly.format(new Date(ms));
+
+/** "1:05", "12:00", "1:02:03". */
+export function fmtClock(seconds) {
+  const total = Math.max(0, Math.ceil(seconds));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = String(total % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+
+/** "2 min", "1 h 5 min", "45 s". */
+export function fmtSpan(seconds) {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return `${s} s`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+}
+
+/** Stable hue (0..359) for avatars and token marks. */
+export function hue(text) {
+  let x = 2166136261;
+  for (const ch of String(text)) x = Math.imul(x ^ ch.codePointAt(0), 16777619);
+  return (x >>> 0) % 360;
+}

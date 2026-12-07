@@ -1,54 +1,71 @@
-# nlh web front end
+# nlh web client
 
-A static, dependency-free browser client for the `nlh` server: a poker room
-with a cash-game lobby, tournaments, live tables, a multi-chain wallet and
-account handling. Plain ES modules, no build step, no npm, no external fonts,
-scripts or images.
+The browser poker room for the `nlh` server: a cash-game lobby,
+tournaments, live tables, a multi-chain cashier and a profile. Plain ES
+modules and CSS, no build step, no npm, no external fonts, scripts or images.
 
 ## Design
 
-- **Mobile first, one screen.** The app shell never scrolls as a page; lists
-  scroll inside their panel. The table screen always fits the viewport: a top
-  bar, the stage and a fixed-height action dock, from a 320 px phone to 4K and
-  on phones held sideways.
-- **Seats never overlap.** Seats sit on the rail of a stadium-shaped table at
-  equal arc lengths, sized from the perimeter available for the seat count;
-  the hero is always at the bottom. The board is placed in a band no seat
-  reaches into. Cash tables keep a place for every seat (tap an empty one to
-  sit); tournament tables spread the remaining players evenly.
+- **Mobile first, one screen.** The page never scrolls. The table owns the
+  whole viewport (bar, felt, action dock) from a 320 px phone to 4K and on
+  phones held sideways, where the dock moves to a column on the right. Other
+  screens scroll inside their own panel.
+- **No header, no modals.** Navigation is a floating dock at the bottom of
+  phones and a slim rail on wide screens; it hides at the table. A game opens
+  in place (a side pane on desktop, the whole panel on phones). Sign-up,
+  buy-in, top-up, leaving and confirmations happen inline, in the panel or in
+  the table's action dock, never in a dialog.
+- **Seats never overlap.** The felt is a superellipse fitted to the stage;
+  seats sit on its rail at equal arc length with the player at the bottom,
+  clockwise in the order of play. Seat boxes shrink until no two overlap, the
+  board is sized into the band between the seats, and bets are kept off the
+  board (`js/poker/geometry.js`). Tests check 2 to 9 seats from 320×300 up.
 - **Built for scale.** The lobby lists cash *games* (`GET /v1/games`: tables
-  grouped by stakes) and seats players with quick-seat instead of listing
-  thousands of tables. Networks are filter chips; tokens, tables and
-  withdrawal assets are chosen in searchable sheets backed by a virtual list,
-  so 1,000 tokens or 10,000 rows render only the visible rows. There is no
-  `<select>` anywhere.
-- **Themes.** Dark and light (system default, switch in the header or the
-  account page), and an optional four-colour deck. `theme-init.js` applies the
-  saved choice before the first paint. The page background is a casino carpet
-  drawn with CSS gradients; the felt carries the brand in its centre.
-- **State.** Updates arrive over WebSocket and fall back to polling. Cash
-  table pushes older than the state on screen are dropped, so an action's
-  response is never overwritten by a late push; joining, rebuying and acting
-  update the screen at once without a reload. Tournament players follow the
-  game: to their table when it starts, to a new table when rebalanced, and
-  back to the results when knocked out.
+  grouped by asset, stakes and size) and seats players with quick seat, so
+  10,000 tables cost one tile per game. Networks are filter chips; tokens are
+  found with search, and long lists (balances, players) are virtual, so
+  1,000 tokens render only the rows in view. There is no `<select>`.
+- **Casino look.** An art-deco brass-on-midnight floor (ivory in the light
+  theme) drawn with CSS gradients, glass panels, a wooden rail, four felt
+  colours, the room's mark on the felt and on the card backs, two- or
+  four-colour decks, and amounts in chips, tokens or big blinds.
+- **Play comfort.** Bet presets (min, ½ pot, ¾ pot, pot, all-in) with a
+  slider and an exact field; pre-actions (check/fold, check, call, call any);
+  a shot clock ring and dock bar; turn chime and vibration; keyboard
+  shortcuts F, C, R; the hero's hand strength; showdown hands; winners on the
+  felt; a switcher that flashes when it is your turn at another table.
+
+## State
+
+Every view (WebSocket push, polling fallback, command response) goes through
+a *feed* per topic (`js/core/store.js`). Game views carry a `revision` that
+only grows; a feed never goes back to an older revision, so a late push can
+never overwrite the response of a join or an action and the buttons always
+match the server without a reload. Views are rendered per viewer, so the
+socket is replaced and every feed reset when the account changes. A new
+account's key is shown before the app switches to it. Tournament players are
+taken to their table when the tournament starts, follow table moves, and see
+their result when they are knocked out. `GET /v1/me` lists the tables and
+tournaments you are in, so the lobby shows "Playing now" and the table shows
+your other tables.
 
 ## Layout
 
 | Path | Purpose |
 |---|---|
-| `index.html`, `style.css`, `favicon.svg`, `theme-init.js` | Shell, design system and themes, logo, pre-paint theme |
-| `config.js` | API origin |
-| `app.js` | Hash router, top bar, bottom tab bar, session wiring |
-| `js/api.js`, `js/session.js` | HTTP client and server clock, token storage |
-| `js/live.js` | WebSocket client: ticket auth, backoff, resubscribe, polling fallback |
-| `js/store.js`, `js/format.js`, `js/prefs.js` | Shared state; exact BigInt money formatting; display preferences |
-| `js/ui.js` | Icons, avatars, chips, segmented tabs, sheets, virtual list, pickers, amount sheet |
-| `js/pages/*.js` | Lobby (cash and tournaments), table, tournament, wallet, account |
+| `index.html`, `theme-init.js`, `favicon.svg`, `config.js` | Shell, pre-paint theme, logo, API origin |
+| `app.js` | Start-up, screen mounting, network bar |
+| `css/tokens.css` | Design tokens: themes, felts, decks |
+| `css/base.css`, `css/shell.css` | Controls, floor, dock |
+| `css/lobby.css`, `css/table.css`, `css/pages.css` | Screens |
+| `js/core/` | `api` (HTTP, server clock), `live` (WebSocket, backoff, polling), `store` (feeds, assets, account), `session`, `router`, `prefs`, `format` (exact BigInt money), `dom` |
+| `js/poker/` | `cards`, `geometry` (seat layout), `handrank` (hand names) |
+| `js/ui/` | `components` (chips, tabs, virtual list, combobox, amount control, toasts), `dock`, `join`, `icons`, `brand`, `qr` (QR encoder), `feedback` (sound, vibration) |
+| `js/screens/` | `lobby`, `table`, `tournament`, `cashier`, `profile` |
 
-Routes are hash based (`#/lobby`, `#/tournaments`, `#/wallet`, `#/account`,
-`#/table/<id>`, `#/tournament/<id>`, `#/tournament/<id>/table/<n>`), so any
-static file server works without rewrite rules.
+Routes are hash based (`#/cash`, `#/cash/<game>`, `#/tournaments`,
+`#/tournament/<id>`, `#/tournament/<id>/table/<n>`, `#/table/<id>`,
+`#/cashier/<tab>`, `#/profile`), so any static file server works.
 
 ## Deploy
 
@@ -67,52 +84,33 @@ nlhe.top {
 ```
 
 The code needs nothing the policy forbids: no inline scripts or styles, no
-`eval` and no `style` attributes. Positions are set through the CSSOM
-(`element.style`), which a CSP does not restrict. Serve `.js` as
-`text/javascript`.
-
-The API server must allow the site origin: set
-`server.cors_origins = ["https://nlhe.top"]` in `nlh.toml`. The WebSocket
-upgrade is not subject to CORS but is subject to the CSP `connect-src`.
+`eval`, no `innerHTML` and no `style` attributes; geometry is set through
+the CSSOM (`element.style.setProperty`), which a CSP does not restrict.
+Serve `.js` as `text/javascript`. The API must allow the site origin:
+`server.cors_origins = ["https://nlhe.top"]`.
 
 ## Configure
 
-`config.js` exports `API_ORIGIN`, `https://api.nlhe.top` by default. To use
-another server, open the site once with `?api=`:
-
-```
-http://127.0.0.1:18081/?api=http://127.0.0.1:18080
-```
-
-The origin is stored in `localStorage` (`nlh.api`). `?api=` with an empty value
-removes it. For a local server also allow your origin in `server.cors_origins`
-and extend `connect-src` if you test under the strict CSP.
-
-The turn countdown runs from the table's `turn_started_at` to its
-`turn_deadline`, both on the server's clock; the client corrects its own clock
-with the `Date` header of API responses (the server exposes it to CORS).
+`config.js` exports `API_ORIGIN`, `https://api.nlhe.top` by default. Open the
+site once with `?api=http://127.0.0.1:18080` to use another server (kept in
+`localStorage` as `nlh.api`; `?api=` with an empty value resets it).
 
 ## Behaviour notes
 
-- The token is kept in `localStorage` (`nlh.session`) and sent as a bearer
-  header only. It is shown once at sign-up and after rotation, never logged and
-  never put in a URL; WebSockets authenticate with a single-use ticket from
-  `POST /v1/ws/ticket`.
-- Updates arrive over WebSocket topics `lobby`, `account`, `table:<id>`,
-  `tournament:<id>` and `tournament:<id>:table:<n>`. If the socket is down,
-  subscribed topics are polled every 3 s while reconnecting with backoff
-  (1 s to 30 s, jittered); the dot in the top bar is green when live.
-- Chip amounts are integers. Token amounts are `chips * unit / 10^decimals`
-  computed exactly with `BigInt`. Chip values above 2^53 would lose precision
-  in the JSON parser; real balances are far below that.
-- Transaction links: Base (8453) to basescan.org, Arbitrum One (42161) to
-  arbiscan.io; other chains show the hash without a link. Edit `EXPLORERS` in
-  `js/format.js` to add chains.
+- The account key is kept in `localStorage` (`nlh.session`) and sent only as a
+  bearer header; WebSockets authenticate with a single-use ticket.
+- If the socket is down, followed topics are polled every 2.5 s while it
+  reconnects with jittered backoff; a bar appears only when push is degraded.
+- Token amounts are `chips * unit / 10^decimals`, computed exactly with
+  `BigInt`; typed token amounts must be a whole number of chips.
+- Explorer links: Ethereum, OP, BNB, Polygon, zkSync, Base, Arbitrum,
+  Avalanche, Linea, Scroll and Sepolia (`EXPLORERS` in `js/core/format.js`).
+- The turn clock runs on the server's clock, corrected from the `Date` header.
 
 ## Local testing
 
 ```sh
-nlh --config nlh.toml                      # play-only config, cors_origins includes the site
+nlh --config nlh.toml                      # cors_origins includes http://127.0.0.1:18081
 python3 -m http.server 18081 --bind 127.0.0.1 --directory web
 ```
 

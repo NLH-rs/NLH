@@ -17,8 +17,15 @@ fn mtt(name: &str, fee: u64, min: u64, max: u64) -> Value {
 /// Ticks and plays random legal actions through the API until the tournament
 /// finishes. Also checks that actions at one table do not make revisions at
 /// another table stale.
-async fn play_tournament(app: &App, id: &str, players: &[Player], rng: &mut Rng) -> Value {
+pub(crate) async fn play_tournament(
+    app: &App,
+    id: &str,
+    players: &[Player],
+    rng: &mut Rng,
+) -> Value {
     let mut independence_checked = false;
+    // Table revisions only grow, so clients can order the views they get.
+    let mut last_revision: std::collections::BTreeMap<u64, u64> = Default::default();
     for _ in 0..30_000 {
         app.tick(1_100);
         let (s, ov) = app.get(&format!("/v1/tournaments/{id}"), None).await;
@@ -39,6 +46,13 @@ async fn play_tournament(app: &App, id: &str, players: &[Player], rng: &mut Rng)
             if s != StatusCode::OK {
                 continue;
             }
+            let revision = tv["revision"].as_u64().expect("revision");
+            let seen = last_revision.entry(tid).or_insert(0);
+            assert!(
+                revision >= *seen,
+                "table {tid} revision went back: {seen} -> {revision}"
+            );
+            *seen = revision;
             let hand = &tv["table"]["hand"];
             let Some(actor) = hand["actor"].as_u64() else {
                 continue;

@@ -7,6 +7,7 @@ use uuid::Uuid;
 use super::{
     auth::{Authed, MaybeAuthed},
     error::{ApiError, ApiJson, ApiPath, ApiQuery},
+    guard::ClientIp,
     money::{DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT},
     state::AppState,
 };
@@ -76,12 +77,13 @@ pub async fn create(
 pub async fn quick_seat(
     State(state): State<AppState>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     ApiJson(body): ApiJson<QuickSeat>,
 ) -> Result<Json<TableDetail>, ApiError> {
     state
         .blocking(move |s| {
             s.games()
-                .quick_seat(auth.id, &auth.account.name, &body, s.clock().now())
+                .quick_seat(auth.id, &auth.account.name, &body, ip, s.clock().now())
                 .map(Json)
                 .map_err(ApiError::from)
         })
@@ -99,7 +101,7 @@ pub async fn get(
     state
         .blocking(move |s| {
             s.games()
-                .table(id, viewer)
+                .table(id, viewer, s.clock().now())
                 .map(Json)
                 .map_err(ApiError::from)
         })
@@ -121,6 +123,7 @@ pub struct JoinRequest {
 pub async fn join(
     State(state): State<AppState>,
     auth: Authed,
+    ClientIp(ip): ClientIp,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<JoinRequest>,
 ) -> Result<Json<TableDetail>, ApiError> {
@@ -133,6 +136,7 @@ pub async fn join(
                     &auth.account.name,
                     body.buy_in,
                     body.seat,
+                    ip,
                     s.clock().now(),
                 )
                 .map(Json)

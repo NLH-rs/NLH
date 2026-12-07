@@ -138,7 +138,7 @@ impl From<RuleError> for ApiError {
             HandFinished | NotYourTurn | NoHand | HandInProgress | NotEnoughPlayers
             | AlreadySeated | NotSeated | SeatUnavailable | TableFull | PlayerLeaving
             | WrongPhase | AlreadyRegistered | NotRegistered | TournamentFull | TooFewEntrants
-            | NotAtTable => StatusCode::CONFLICT,
+            | NotAtTable | TableLimit | SameAddress => StatusCode::CONFLICT,
         };
         Self::new(status, e.code(), e.to_string())
     }
@@ -182,6 +182,11 @@ impl From<GameError> for ApiError {
             GameError::Capacity(_) => {
                 Self::new(StatusCode::SERVICE_UNAVAILABLE, "capacity", e.to_string())
             }
+            GameError::BuyInOutOfRange(m) => Self::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                RuleError::BuyInOutOfRange.code(),
+                m,
+            ),
             GameError::Invalid(m) => Self::invalid(m),
             GameError::Conflict(m) => Self::new(StatusCode::CONFLICT, "conflict", m),
             GameError::Internal(_) => Self::internal(&e),

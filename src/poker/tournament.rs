@@ -470,6 +470,12 @@ impl Tournament {
         self.index_of(player).is_some()
     }
 
+    /// Whether `player` is registered and not eliminated.
+    pub fn is_alive(&self, player: Uuid) -> bool {
+        self.index_of(player)
+            .is_some_and(|i| self.entrants[i].place.is_none())
+    }
+
     /// Registration is at `max_entrants`.
     pub fn is_full(&self) -> bool {
         self.entrants.len() >= self.config.max_entrants

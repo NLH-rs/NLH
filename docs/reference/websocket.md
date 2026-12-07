@@ -76,7 +76,9 @@ An unknown `op` or malformed JSON gets an `error` frame with `bad_request`; the 
 | `tournament:<uuid>:table:<n>` | no | `GET /v1/tournaments/{id}/tables/{n}` |
 | `account` | yes | `{"me": <GET /v1/me>, "deposits": <GET /v1/deposits>, "withdrawals": <GET /v1/withdrawals>}` |
 
-`account` has no argument: it always means the connected account. Subscribing without credentials answers `unauthorized`.
+`table:<uuid>` data is rendered per viewer: besides the viewer's own hole cards it carries `buy_in` (the range the viewer may join with, `null` for anonymous viewers and seated players). When an account cashes out of a game, the tables of that game are re-rendered for everyone watching them, so the range updates without a table change; it also updates when the anti-ratholing window expires.
+
+`account` has no argument: it always means the connected account. It is re-sent when the balances, deposits or withdrawals change and whenever `me.games` changes without any money moving: a seat taken, marked `leaving` or freed, a tournament starting, moving the player to another table, eliminating them, finishing or being cancelled. Ordinary play (bets, deals) that leaves `me.games` as it is does not wake it. Subscribing without credentials answers `unauthorized`.
 
 ### Coalescing
 
