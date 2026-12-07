@@ -50,6 +50,14 @@ jobs:
         if: vars.CRATES_IO_TRUSTED_PUBLISHER == 'true'
       - name: Publish crate
         run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 |
+            jq -er '.packages[] | select(.name == "nlh") | .version')
+          # Re-runs of a release whose crate is already out go on to the GitHub release.
+          if curl -fsS -o /dev/null -A "github.com/${GITHUB_REPOSITORY} release" \
+              "https://crates.io/api/v1/crates/nlh/$version"; then
+            echo "::notice::nlh $version is already on crates.io"
+            exit 0
+          fi
           if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
             echo "::error::Bootstrap needs the crates-io environment secret CARGO_REGISTRY_TOKEN with CRATES_IO_TRUSTED_PUBLISHER unset. After bootstrap, configure Trusted Publishing and set the variable to true."
             exit 1

@@ -1,6 +1,6 @@
 import { unauthorized } from './js/api.js';
 import { h, link, render } from './js/dom.js';
-import { fmtInt } from './js/format.js';
+import { assetLabel, fmtInt } from './js/format.js';
 import { live } from './js/live.js';
 import { mountAccount } from './js/pages/account.js';
 import { mountLobby } from './js/pages/lobby.js';
@@ -55,7 +55,7 @@ function drawUser() {
     return;
   }
   const balances = store.account
-    ? store.assets.map((a) => h('span', { class: 'chip-balance', title: `${a.symbol} balance` }, `${a.symbol} ${fmtInt(store.balance(a.id))}`))
+    ? store.assets.map((a) => h('span', { class: 'chip-balance', title: `${assetLabel(a)} balance` }, `${a.symbol}${a.chain ? ` · ${a.chain.split(' ')[0]}` : ''} ${fmtInt(store.balance(a.id))}`))
     : [];
   render(userBox, link('#/account', session.name), balances);
 }

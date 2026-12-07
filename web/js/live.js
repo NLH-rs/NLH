@@ -52,7 +52,14 @@ class Live {
   #drop() {
     const socket = this.#socket;
     this.#socket = null;
-    socket?.close(1000);
+    if (!socket) return;
+    // Closing a socket that is still connecting makes browsers log an error;
+    // let it finish and close it then.
+    if (socket.readyState === WebSocket.CONNECTING) {
+      socket.addEventListener('open', () => socket.close(1000), { once: true });
+    } else {
+      socket.close(1000);
+    }
   }
 
   #set(status) {
@@ -81,6 +88,7 @@ class Live {
     const socket = new WebSocket(url);
     this.#socket = socket;
     socket.addEventListener('open', () => {
+      if (this.#socket !== socket) return;
       this.#attempt = 0;
       this.#set('live');
       for (const topic of this.#topics.keys()) this.#send({ op: 'subscribe', topic });
