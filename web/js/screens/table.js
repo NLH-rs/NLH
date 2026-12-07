@@ -384,7 +384,7 @@ export function mountTable(root, route) {
     const parts = winners.map(({ seat, amount }) => {
       const p = playerOf(m, seat);
       const made = m.hand.showdown && p?.hole_cards && m.hand.board.length >= 3 ? ` · ${describe(bestHand([...p.hole_cards, ...m.hand.board]))}` : '';
-      return `${m.you === seat ? 'You win' : `${nameOf(m, seat)} wins`} ${fmt(amount)}${made}`;
+      return `${m.you === seat ? 'You win' : `${nameOf(m, seat) || 'A player who left'} wins`} ${fmt(amount)}${made}`;
     });
     return parts.join(' · ');
   }
