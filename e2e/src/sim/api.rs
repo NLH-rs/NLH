@@ -134,6 +134,7 @@ impl Api {
         strict: bool,
     ) -> Resp {
         let mut attempt = 0;
+        let mut stale_retried = false;
         let started = Instant::now();
         loop {
             let used_base = self.base();
@@ -175,6 +176,14 @@ impl Api {
                     {
                         self.stats.count("restart.connect_retries");
                         tokio::time::sleep(Duration::from_millis(500)).await;
+                        continue;
+                    }
+                    // A pooled keep-alive connection the server closed at the same moment
+                    // ("connection closed before message completed"): reads are idempotent,
+                    // so a GET is repeated once on a fresh connection.
+                    if method == Method::GET && !stale_retried && e.is_request() {
+                        stale_retried = true;
+                        self.stats.count("http.stale_connection_retried");
                         continue;
                     }
                     if self.restarting.load(Ordering::Relaxed) {
