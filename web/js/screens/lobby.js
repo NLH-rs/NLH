@@ -176,11 +176,18 @@ function gameDetail(g, { onClose }) {
     action,
   );
 
+  // Anyone may watch, signed in or not.
+  function watchButton() {
+    const watch = h('button', { type: 'button', class: 'btn btn-ghost btn-block' }, icon('eye'), 'Watch a table');
+    watch.addEventListener('click', () => busy(watch, () => watchGame(g)));
+    return watch;
+  }
+
   function paintAction() {
     if (!session.signedIn) {
       control = null;
       keyed(body, 'join', () => h('div', { class: 'detail-section' }, h('h3', null, 'Join the room to play'), joinPanel({ onReady: () => paintAction() })));
-      render(action);
+      render(action, watchButton());
       return;
     }
     if (!account.value) {
@@ -199,7 +206,7 @@ function gameDetail(g, { onClose }) {
           h('div', null, h('strong', null, 'Not enough balance'), h('p', null, `The minimum buy-in is ${money(g.min_buy_in, asset, { mode: 'coin' })}; you have ${money(balance, asset, { mode: 'coin' })}.`)),
         ),
       );
-      render(action, isOnchain(asset) ? h('a', { class: 'btn btn-primary btn-block', href: `${href('cashier', 'deposit')}?asset=${encodeURIComponent(g.asset)}` }, icon('down_arrow'), `Deposit ${asset.symbol}`) : null);
+      render(action, isOnchain(asset) ? h('a', { class: 'btn btn-primary btn-block', href: `${href('cashier', 'deposit')}?asset=${encodeURIComponent(g.asset)}` }, icon('down_arrow'), `Deposit ${asset.symbol}`) : null, watchButton());
       return;
     }
     const presets = [
@@ -221,9 +228,7 @@ function gameDetail(g, { onClose }) {
           go(href('table', view.id));
         }),
       );
-      const watch = h('button', { type: 'button', class: 'btn btn-ghost btn-block' }, icon('eye'), 'Watch a table');
-      watch.addEventListener('click', () => busy(watch, () => watchGame(g)));
-      render(action, sit, watch);
+      render(action, sit, watchButton());
     }
   }
 
