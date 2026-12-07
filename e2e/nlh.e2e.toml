@@ -42,8 +42,9 @@ max_missed_pongs = 2
 ticket_ttl_secs = 5
 max_message_bytes = 4096
 
-[chain]
+[[chains]]
 id = 31337
+name = "Anvil"
 rpc_url = "http://anvil:8545"
 confirmations = 2
 
@@ -71,6 +72,7 @@ starting_balance = 10000
 [[assets]]
 id = "eth"
 kind = "native"
+chain = 31337
 symbol = "ETH"
 decimals = 18
 unit = "1000000000000"       # 1 chip = 1e12 wei
@@ -81,6 +83,7 @@ withdrawal_fee = 10
 [[assets]]
 id = "tusd"
 kind = "erc20"
+chain = 31337
 symbol = "TUSD"
 contract = "@TOKEN@"
 decimals = 6

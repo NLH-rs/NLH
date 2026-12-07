@@ -84,6 +84,9 @@ pub struct Withdrawal {
     pub account: String,
     /// Asset id.
     pub asset: String,
+    /// EIP-155 id of the chain the withdrawal is paid on.
+    #[serde(rename = "chain_id")]
+    pub chain: u64,
     /// Chips sent (excluding the fee).
     pub chips: u64,
     /// Chips kept by the house.
@@ -119,7 +122,7 @@ impl Withdrawal {
     }
 }
 
-const COLS: &str = "id, seq, account, asset, chips, fee, amount, address, status, nonce, raw_tx, tx_hash, error, block, created_at, updated_at";
+const COLS: &str = "id, seq, account, asset, chips, fee, amount, address, status, nonce, raw_tx, tx_hash, error, block, created_at, updated_at, chain";
 
 fn read(r: &Row<'_>) -> Result<Withdrawal> {
     let opt = |v: Option<i64>| v.map(to_u64).transpose();
@@ -129,6 +132,7 @@ fn read(r: &Row<'_>) -> Result<Withdrawal> {
         seq: to_u64(r.get(1)?)?,
         account: r.get(2)?,
         asset: r.get(3)?,
+        chain: to_u64(r.get(16)?)?,
         chips: to_u64(r.get(4)?)?,
         fee: to_u64(r.get(5)?)?,
         amount: amount
@@ -205,7 +209,7 @@ impl Tx<'_> {
         now: u64,
     ) -> Result<Withdrawal> {
         let unit = asset.unit_value();
-        if !asset.is_onchain() || unit == 0 {
+        if !asset.is_onchain() || unit == 0 || asset.chain.is_none() {
             return Err(StoreError::Invalid(format!(
                 "asset {} cannot be withdrawn",
                 asset.id
@@ -256,11 +260,16 @@ impl Tx<'_> {
         if self.balance(account, &asset.id)? < held {
             return Err(StoreError::InsufficientFunds);
         }
+        let chain = to_i64(
+            asset
+                .chain
+                .ok_or_else(|| StoreError::Invalid(format!("asset {} has no chain", asset.id)))?,
+        )?;
         let id = uuid::Uuid::new_v4().to_string();
         self.conn().execute(
-            "INSERT INTO withdrawals (id, account, asset, chips, fee, amount, address, status, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', ?8, ?8)",
-            params![id, account, asset.id, to_i64(chips)?, to_i64(fee)?, amount.to_string(), address, to_i64(now)?],
+            "INSERT INTO withdrawals (id, account, asset, chain, chips, fee, amount, address, status, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', ?9, ?9)",
+            params![id, account, asset.id, chain, to_i64(chips)?, to_i64(fee)?, amount.to_string(), address, to_i64(now)?],
         )?;
         self.touch(account);
         self.withdrawal(&id)?.ok_or(StoreError::NotFound)
@@ -281,7 +290,7 @@ impl Tx<'_> {
         now: u64,
     ) -> Result<Option<Withdrawal>> {
         let unit = asset.unit_value();
-        if !asset.is_onchain() || unit == 0 {
+        if !asset.is_onchain() || unit == 0 || asset.chain.is_none() {
             return Ok(None);
         }
         let Some(acct) = self.account(account)? else {
@@ -318,35 +327,45 @@ impl Tx<'_> {
 
     // ---- payout worker API ----
 
-    /// Pending withdrawals in FIFO order.
-    pub fn pending_withdrawals(&self, limit: u32) -> Result<Vec<Withdrawal>> {
+    /// Pending withdrawals on `chain` in FIFO order.
+    pub fn pending_withdrawals(&self, chain: u64, limit: u32) -> Result<Vec<Withdrawal>> {
         self.query_withdrawals(
-            "WHERE status = 'pending' ORDER BY seq LIMIT ?1",
-            &[&i64::from(limit)],
+            "WHERE chain = ?1 AND status = 'pending' ORDER BY seq LIMIT ?2",
+            &[&to_i64(chain)?, &i64::from(limit)],
         )
     }
 
-    /// Signed or broadcast withdrawals ordered by nonce (in flight).
-    pub fn in_flight_withdrawals(&self) -> Result<Vec<Withdrawal>> {
+    /// Signed or broadcast withdrawals on `chain` ordered by nonce (in flight).
+    pub fn in_flight_withdrawals(&self, chain: u64) -> Result<Vec<Withdrawal>> {
         self.query_withdrawals(
-            "WHERE status IN ('signed', 'broadcast') ORDER BY nonce",
-            &[],
+            "WHERE chain = ?1 AND status IN ('signed', 'broadcast') ORDER BY nonce",
+            &[&to_i64(chain)?],
         )
     }
 
-    /// Reserves the next payout nonce: `max(stored next, chain_pending)`; stores
-    /// `nonce + 1`. Roll back the transaction to release it.
-    pub fn reserve_nonce(&self, chain_pending: u64) -> Result<u64> {
-        let stored: i64 = self.conn().query_row(
-            "SELECT next FROM payout_nonce WHERE singleton = 1",
-            [],
-            |r| r.get(0),
-        )?;
-        let nonce = to_u64(stored)?.max(chain_pending);
+    /// Reserves the next payout nonce on `chain`: `max(stored next,
+    /// chain_pending)`; stores `nonce + 1`. Roll back the transaction to
+    /// release it.
+    pub fn reserve_nonce(&self, chain: u64, chain_pending: u64) -> Result<u64> {
+        let chain = to_i64(chain)?;
+        let stored: Option<i64> = self
+            .conn()
+            .query_row(
+                "SELECT next FROM payout_nonces WHERE chain = ?1",
+                [chain],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let nonce = stored
+            .map(to_u64)
+            .transpose()?
+            .unwrap_or(0)
+            .max(chain_pending);
         let next = nonce.checked_add(1).ok_or(StoreError::AmountTooLarge)?;
         self.conn().execute(
-            "UPDATE payout_nonce SET next = ?1 WHERE singleton = 1",
-            [to_i64(next)?],
+            "INSERT INTO payout_nonces (chain, next) VALUES (?1, ?2)
+             ON CONFLICT (chain) DO UPDATE SET next = excluded.next",
+            params![chain, to_i64(next)?],
         )?;
         Ok(nonce)
     }
@@ -566,7 +585,7 @@ mod tests {
             s.with_tx(|tx| tx.mark_confirmed(&w.id, 1, 2)),
             Err(StoreError::Conflict(_))
         ));
-        let nonce = s.with_tx(|tx| tx.reserve_nonce(0)).expect("nonce");
+        let nonce = s.with_tx(|tx| tx.reserve_nonce(31337, 0)).expect("nonce");
         s.with_tx(|tx| tx.mark_signed(&w.id, nonce, &[1, 2, 3], "0xabc", 2))
             .expect("signed");
         let signed = s
@@ -667,16 +686,16 @@ mod tests {
     #[test]
     fn nonce_reservation_uses_max_of_db_and_chain() {
         let s = store();
-        assert_eq!(s.with_tx(|tx| tx.reserve_nonce(5)).expect("n"), 5);
-        assert_eq!(s.with_tx(|tx| tx.reserve_nonce(0)).expect("n"), 6);
-        assert_eq!(s.with_tx(|tx| tx.reserve_nonce(3)).expect("n"), 7);
-        assert_eq!(s.with_tx(|tx| tx.reserve_nonce(20)).expect("n"), 20);
+        assert_eq!(s.with_tx(|tx| tx.reserve_nonce(31337, 5)).expect("n"), 5);
+        assert_eq!(s.with_tx(|tx| tx.reserve_nonce(31337, 0)).expect("n"), 6);
+        assert_eq!(s.with_tx(|tx| tx.reserve_nonce(31337, 3)).expect("n"), 7);
+        assert_eq!(s.with_tx(|tx| tx.reserve_nonce(31337, 20)).expect("n"), 20);
         // rollback releases the nonce
         let _ = s.with_tx(|tx| {
-            tx.reserve_nonce(0)?;
+            tx.reserve_nonce(31337, 0)?;
             Err::<(), _>(StoreError::NotFound)
         });
-        assert_eq!(s.with_tx(|tx| tx.reserve_nonce(0)).expect("n"), 21);
+        assert_eq!(s.with_tx(|tx| tx.reserve_nonce(31337, 0)).expect("n"), 21);
     }
 
     #[test]
@@ -691,7 +710,7 @@ mod tests {
             })
             .collect();
         let pending = s
-            .with_read(|tx| tx.pending_withdrawals(2))
+            .with_read(|tx| tx.pending_withdrawals(31337, 2))
             .expect("pending");
         assert_eq!(
             pending.iter().map(|w| w.id.clone()).collect::<Vec<_>>(),
@@ -700,7 +719,7 @@ mod tests {
         s.with_tx(|tx| tx.mark_signed(&ids[0], 0, &[1], "0x01", 9))
             .expect("signed");
         let fl = s
-            .with_read(|tx| tx.in_flight_withdrawals())
+            .with_read(|tx| tx.in_flight_withdrawals(31337))
             .expect("flight");
         assert_eq!(fl.len(), 1);
         let all = s.with_read(|tx| tx.list_withdrawals(&a, 10)).expect("list");

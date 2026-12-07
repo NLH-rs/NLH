@@ -43,7 +43,7 @@ async fn live_with(edit: impl FnOnce(&mut Config)) -> Live {
     let server = tokio::spawn(app::serve_on(
         app.state.clone(),
         listener,
-        None,
+        Vec::new(),
         async move {
             let _ = stopped.await;
         },

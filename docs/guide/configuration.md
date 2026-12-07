@@ -45,7 +45,7 @@ Secrets are never read from the TOML file. Each one comes from the variable `NAM
 | `NLH_ADMIN_TOKEN` | no | Any string. Enables `/v1/admin/*`; without it those routes answer `404 admin_disabled`. |
 | `NLH_PAYROOF_TOKEN` | with an on-chain asset | Payroof API bearer token (needs the `references` permission). |
 | `NLH_PAYROOF_WEBHOOK_SECRET` | with an on-chain asset | `whsec_` followed by base64url of exactly 32 bytes. |
-| `NLH_PAYOUT_PRIVATE_KEY` | no | Hot wallet key, `0x` + 64 hex digits. Without it (or without `[chain]`, or with `payout.enabled = false`) the payout worker is off: withdrawals are accepted and held `pending`, but nothing is paid. |
+| `NLH_PAYOUT_PRIVATE_KEY` | no | Hot wallet key, `0x` + 64 hex digits, used on every chain. Without it (or without `[[chains]]`, or with `payout.enabled = false`) the payout workers are off: withdrawals are accepted and held `pending`, but nothing is paid. |
 
 ```sh
 docker run … -e NLH_PAYROOF_TOKEN_FILE=/run/secrets/payroof_token …
@@ -62,9 +62,10 @@ docker run … -e NLH_PAYROOF_TOKEN_FILE=/run/secrets/payroof_token …
 | `requests_per_minute` | `6000` | Request budget per peer IP per minute (`429 rate_limited`). Must be greater than 0. |
 | `signups_per_minute` | `60` | Account creation budget per peer IP per minute. Must be greater than 0. |
 | `log_format` | `"text"` | `"text"` or `"json"`. |
+| `trusted_proxies` | `[]` | Reverse proxies, as IP addresses or CIDR blocks (`"172.30.53.2/32"`, `"10.0.0.0/8"`), whose `X-Forwarded-For` header names the client for rate limits. Empty: the TCP peer is the client. |
 | `cors_origins` | `[]` | Browser origins allowed to call the API cross-origin, such as `["https://play.example.com"]` (exact `scheme://host[:port]`, no path). `["*"]` allows any origin; that is safe because tokens travel in the `Authorization` header, never in cookies. Empty disables CORS, which suits a front end served from the same origin. |
 
-The limits use the TCP peer address (IPv6 per /64), never forwarding headers. Behind a reverse proxy the peer is the proxy, so raise these values and rate limit per client in the proxy; see [Deployment](./deployment#reverse-proxy-and-tls). `GET /healthz` is exempt from all limits.
+The limits are per client address (IPv6 per /64): the TCP peer, or, for requests from a `trusted_proxies` peer, the right-most `X-Forwarded-For` entry that is not a trusted proxy; see [Deployment](./deployment#reverse-proxy-and-tls). `GET /healthz` is exempt from all limits.
 
 ## `[database]`
 
@@ -130,16 +131,37 @@ Push updates over `GET /v1/ws`; see the [WebSocket reference](../reference/webso
 
 Each connection may also send at most `server.requests_per_minute` operations per minute.
 
-## `[chain]`
+## `[[chains]]`
 
-Required (with `[payroof]`) when any `native` or `erc20` asset is configured. If the section is present, missing keys take the defaults below, so set `id` and `rpc_url` explicitly.
+One entry per EVM chain; at least one is required (with `[payroof]`) when any `native` or `erc20` asset is configured. Every on-chain asset names its chain with `chain = <id>`. Missing keys take the defaults below, so set `id` and `rpc_url` explicitly.
 
 | Key | Default | Description |
 |---|---|---|
-| `id` | `31337` | EIP-155 chain id. Payroof asset ids are `eip155:<id>/…`. |
-| `rpc_url` | `"http://127.0.0.1:8545"` | JSON-RPC endpoint (`http://` or `https://`) used by the payout worker, `/readyz` and the admin treasury report. |
+| `id` | `31337` | EIP-155 chain id, unique. Payroof asset ids are `eip155:<id>/…`. |
+| `name` | `"eip155:<id>"` | Display name shown by `/v1/assets` and `/v1/deposit-address`; 1 to 32 printable characters. |
+| `rpc_url` | `"http://127.0.0.1:8545"` | JSON-RPC endpoint (`http://` or `https://`) used by the chain's payout worker, `/readyz` and the admin treasury report. |
 | `confirmations` | `2` | Blocks, counting the one that contains the transaction, before a payout is final. Must be greater than 0. |
 | `rpc_timeout_secs` | `10` | Timeout of RPC calls. Must be greater than 0. |
+| `max_fee_per_gas_gwei` | `[payout]`'s | Payout fee cap on this chain. Gwei with up to 9 decimals (`0.5`, `"0.001"`). Must be greater than 0. |
+| `priority_fee_gwei` | `[payout]`'s | Payout priority fee on this chain; must not exceed the chain's fee cap. L2s such as Base or Arbitrum need only a fraction of a gwei. |
+
+```toml
+[[chains]]
+id = 8453
+name = "Base"
+rpc_url = "https://mainnet.base.org"
+confirmations = 10
+max_fee_per_gas_gwei = 0.5
+priority_fee_gwei = 0.001
+
+[[chains]]
+id = 42161
+name = "Arbitrum One"
+rpc_url = "https://arb1.arbitrum.io/rpc"
+confirmations = 10
+max_fee_per_gas_gwei = 0.5
+priority_fee_gwei = 0
+```
 
 ## `[payroof]`
 
@@ -154,17 +176,17 @@ Required when any `native` or `erc20` asset is configured.
 
 ## `[payout]`
 
-The hot wallet worker. It runs only when `enabled` is true, `[chain]` exists and `NLH_PAYOUT_PRIVATE_KEY` is set.
+The hot wallet workers, one per `[[chains]]` entry, all signing with the same key. They run only when `enabled` is true, a chain is configured and `NLH_PAYOUT_PRIVATE_KEY` is set.
 
 | Key | Default | Description |
 |---|---|---|
 | `enabled` | `true` | Run the worker (when a key is present). |
 | `poll_interval_ms` | `2000` | Worker loop period. Must be greater than 0. |
-| `max_fee_per_gas_gwei` | `500` | Fee cap; withdrawals wait while the network is pricier. Must be greater than 0. |
-| `priority_fee_gwei` | `1` | EIP-1559 tip; must not exceed `max_fee_per_gas_gwei`. |
-| `native_gas_limit` | `21000` | Gas limit of native transfers; at least 21000. |
-| `erc20_gas_limit` | `100000` | Gas limit of token transfers; at least 21000. |
-| `max_pending` | `16` | Signed-or-broadcast but unconfirmed transactions at once. Must be greater than 0. |
+| `max_fee_per_gas_gwei` | `500` | Fee cap of chains without their own; withdrawals wait while the network is pricier. Gwei with up to 9 decimals. Must be greater than 0. |
+| `priority_fee_gwei` | `1` | EIP-1559 tip of chains without their own (up to 9 decimals); must not exceed `max_fee_per_gas_gwei`. |
+| `native_gas_limit` | `21000` | Smallest gas limit of native transfers; at least 21000. When the node's `eth_estimateGas` plus 25% is higher (Arbitrum charges L1 data as gas), that is used. |
+| `erc20_gas_limit` | `100000` | Smallest gas limit of token transfers (see `native_gas_limit`); at least 21000. |
+| `max_pending` | `16` | Signed-or-broadcast but unconfirmed transactions per chain at once. Must be greater than 0. |
 
 ## `[[assets]]`
 
@@ -173,12 +195,13 @@ Zero entries mean one built-in asset, `{ id = "play", kind = "play", symbol = "P
 | Key | Applies to | Default | Description |
 |---|---|---|---|
 | `id` | all | required | `[a-z0-9-]{1,16}`, unique. Used in every API path and body. |
-| `kind` | all | required | `"play"` (virtual chips), `"native"` (the chain coin, Payroof `eip155:<chain.id>/slip44:60`; at most one) or `"erc20"`. |
+| `kind` | all | required | `"play"` (virtual chips), `"native"` (the chain coin, Payroof `eip155:<chain>/slip44:60`; at most one per chain) or `"erc20"`. |
+| `chain` | `native`, `erc20` | required | The `[[chains]]` id the asset lives on. Balances are per asset, so the same token on two chains is two assets (`usdc-base`, `usdc-arb`). Rejected for `play`. |
 | `symbol` | all | required | Display symbol, 1 to 12 printable characters. |
 | `starting_balance` | `play` | `0` | Chips credited once at account creation; at most `i64::MAX`. Rejected for on-chain kinds. |
 | `decimals` | `native`, `erc20` | required | Token decimals, at most 36. Informational for clients. Rejected for `play`. |
 | `unit` | `native`, `erc20` | required | Base units per chip, a positive integer (TOML integer or decimal string, up to 128 bits). `max_withdrawal * unit` must fit in 128 bits. Rejected for `play`. |
-| `contract` | `erc20` | required | Token address, lowercase or valid EIP-55; stored lowercase; unique among assets. Rejected for `native` and `play`. |
+| `contract` | `erc20` | required | Token address, lowercase or valid EIP-55; stored lowercase; unique among the assets of a chain. Rejected for `native` and `play`. |
 | `min_withdrawal` | `native`, `erc20` | `1` | Smallest withdrawal in chips; at least 1 and at most `max_withdrawal`. |
 | `max_withdrawal` | `native`, `erc20` | `i64::MAX / 4` | Largest withdrawal in chips. |
 | `withdrawal_fee` | `native`, `erc20` | `0` | Chips the house keeps per withdrawal, charged on top of the amount and booked as [revenue](./revenue#withdrawal-fees) when the withdrawal is confirmed (refunded if it fails or is cancelled). `max_withdrawal + withdrawal_fee` must not exceed `i64::MAX`. |

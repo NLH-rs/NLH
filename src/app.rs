@@ -11,7 +11,8 @@
 //! # Shutdown
 //! On SIGTERM or SIGINT the listener stops accepting, in-flight requests are
 //! drained (bounded by `server.request_timeout_secs`), WebSocket connections
-//! are closed with code 1001, the driver finishes its current tick, the payout worker stops, and the WAL is checkpointed. Every
+//! are closed with code 1001, the driver finishes its current tick, the payout
+//! workers stop, and the WAL is checkpointed. Every
 //! game change is committed before it is acknowledged, so nothing else needs
 //! flushing.
 
@@ -105,40 +106,46 @@ pub async fn serve(
     let payout = secrets.payout_active(&cfg);
     let state = AppState::new(cfg, &secrets, store, Clock::system())?;
     let listener = TcpListener::bind(&state.config().server.bind).await?;
-    let worker = if payout {
-        Some(payout_worker(&state, &secrets)?)
+    let workers = if payout {
+        payout_workers(&state, &secrets)?
     } else {
         tracing::info!(
-            "payout worker disabled (no payout key, no chain, or payout.enabled = false)"
+            "payout workers disabled (no payout key, no chain, or payout.enabled = false)"
         );
-        None
+        Vec::new()
     };
-    serve_on(state, listener, worker, shutdown).await
+    serve_on(state, listener, workers, shutdown).await
 }
 
-fn payout_worker(state: &AppState, secrets: &Secrets) -> Result<PayoutWorker<HttpRpc>, AppError> {
+/// One payout worker per configured chain, all signing with the hot wallet key.
+fn payout_workers(
+    state: &AppState,
+    secrets: &Secrets,
+) -> Result<Vec<PayoutWorker<HttpRpc>>, AppError> {
     let cfg = state.config();
-    let chain = cfg
-        .chain
-        .as_ref()
-        .ok_or_else(|| AppError::Payout("[chain] is required".into()))?;
     let key = secrets
         .payout_private_key
         .as_ref()
         .ok_or_else(|| AppError::Payout("no payout key".into()))?;
-    let signer = parse_private_key(key.expose()).map_err(|e| AppError::Payout(e.to_string()))?;
-    let rpc = HttpRpc::new(&chain.rpc_url, Duration::from_secs(chain.rpc_timeout_secs))
-        .map_err(|e| AppError::Payout(e.to_string()))?;
-    PayoutWorker::new(state.store().clone(), rpc, signer, cfg)
-        .map_err(|e| AppError::Payout(e.to_string()))
+    cfg.chains
+        .iter()
+        .map(|chain| {
+            let signer =
+                parse_private_key(key.expose()).map_err(|e| AppError::Payout(e.to_string()))?;
+            let rpc = HttpRpc::new(&chain.rpc_url, Duration::from_secs(chain.rpc_timeout_secs))
+                .map_err(|e| AppError::Payout(e.to_string()))?;
+            PayoutWorker::new(state.store().clone(), rpc, signer, cfg, chain.id)
+                .map_err(|e| AppError::Payout(e.to_string()))
+        })
+        .collect()
 }
 
-/// Serves `state` on `listener` together with the game driver and the optional
-/// payout worker; returns after `shutdown` resolved and everything stopped.
+/// Serves `state` on `listener` together with the game driver and the payout
+/// workers; returns after `shutdown` resolved and everything stopped.
 pub async fn serve_on(
     state: AppState,
     listener: TcpListener,
-    worker: Option<PayoutWorker<HttpRpc>>,
+    workers: Vec<PayoutWorker<HttpRpc>>,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> Result<(), AppError> {
     let (stop_tx, stop_rx) = watch::channel(false);
@@ -147,7 +154,10 @@ pub async fn serve_on(
         state.clock().clone(),
         stop_rx.clone(),
     ));
-    let payout = worker.map(|w| tokio::spawn(w.run(stop_rx.clone())));
+    let payouts: Vec<_> = workers
+        .into_iter()
+        .map(|w| tokio::spawn(w.run(stop_rx.clone())))
+        .collect();
 
     let app = api::router(state.clone());
     let graceful = {
@@ -198,10 +208,10 @@ pub async fn serve_on(
     if let Err(e) = driver.await {
         tracing::error!(error = %e, "driver task failed");
     }
-    if let Some(task) = payout
-        && let Err(e) = task.await
-    {
-        tracing::error!(error = %e, "payout task failed");
+    for task in payouts {
+        if let Err(e) = task.await {
+            tracing::error!(error = %e, "payout task failed");
+        }
     }
     let store = state.store().clone();
     match tokio::task::spawn_blocking(move || store.checkpoint()).await {

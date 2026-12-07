@@ -1,32 +1,33 @@
 <div align="center">
 
-# nlh
+# NLH
 
-**A crypto No-Limit Hold'em server in one static Rust binary: cash tables, multi-table tournaments, ETH and ERC-20 bankrolls, hot-wallet payouts.**
+**A crypto [N]o-[L]imit [H]old'em server in one static Rust binary: cash tables, multi-table tournaments, ETH and ERC-20 bankrolls, hot-wallet payouts.**
 
 [![CI](https://github.com/NLH-rs/NLH/actions/workflows/ci.yml/badge.svg)](https://github.com/NLH-rs/NLH/actions/workflows/ci.yml)
 [![Release](https://github.com/NLH-rs/NLH/actions/workflows/release.yml/badge.svg)](https://github.com/NLH-rs/NLH/actions/workflows/release.yml)
-[![Docs](https://github.com/NLH-rs/NLH/actions/workflows/docs.yml/badge.svg)](https://nlh-rs.github.io/NLH/)
+[![Docs](https://github.com/NLH-rs/NLH/actions/workflows/docs.yml/badge.svg)](https://NLH-rs.github.io/NLH/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Documentation](https://nlh-rs.github.io/NLH/) · [HTTP API](docs/reference/api.md) · [WebSocket API](docs/reference/websocket.md) · [Configuration](nlh.example.toml) · [Changelog](CHANGELOG.md)
+[Documentation](https://NLH-rs.github.io/NLH/) · [HTTP API](docs/reference/api.md) · [WebSocket API](docs/reference/websocket.md) · [Configuration](nlh.example.toml) · [Changelog](CHANGELOG.md)
 
 </div>
 
-nlh is a headless poker backend: players, bots and front ends talk to a JSON HTTP API, nlh runs the tables, keeps the ledger and moves the money. It starts with play chips and zero configuration, and grows into a real-money setup by adding assets, a [Payroof](https://payroof.top) project and a hot wallet.
+NLH is a headless poker backend: players, bots and front ends talk to a JSON HTTP API, nlh runs the tables, keeps the ledger and moves the money. It starts with play chips and zero configuration, and grows into a real-money setup by adding assets, a [Payroof](https://payroof.top) project and a hot wallet.
 
 ## Features
 
 - **Cash tables** that run themselves: auto-deal, leave mid-hand, turn timeouts that check or fold and remove absent players, buy-in and rebuy limits.
 - **Random quick-seat**: ask for a preset or an asset and blind size and get a uniformly random table with a free seat.
 - **Multi-table tournaments** with random seating, time-based blind levels, independent tables, rebalancing and prize splits in basis points; recurring lobby templates.
-- **Crypto bankrolls**: play chips, the chain's native coin and ERC-20 tokens side by side, each with its own chip unit; deposit remainders are kept as dust.
+- **Crypto bankrolls on several EVM chains** (e.g. Base and Arbitrum): play chips, native coins and ERC-20 tokens side by side, each with its own chip unit; deposit remainders are kept as dust.
 - **One permanent deposit address per account**, credited exactly once from signed Payroof `confirmed` webhooks. nlh never holds deposit keys.
-- **Payout worker**: signs EIP-1559 transfers with a hot wallet, persists them before broadcast, re-broadcasts after restarts and refunds reverted transfers. Optional **auto-withdraw** of cash-outs and prizes.
+- **Payout workers**, one per chain: sign EIP-1559 transfers with one hot wallet (per-chain nonces, fee caps and estimated gas limits), persist them before broadcast, re-broadcast after restarts and refund reverted transfers. Optional **auto-withdraw** of cash-outs and prizes.
 - **House revenue**: a configurable cash-game rake (basis points, capped in big blinds, no flop no drop, per-preset overrides), tournament fees charged on top of the entry fee and withdrawal fees, all booked in an append-only revenue ledger and reported by `GET /v1/admin/revenue`. See [Revenue](docs/guide/revenue.md).
 - **Real-time WebSocket push** (`GET /v1/ws`): subscribe to the lobby, tables, tournaments and your account and receive the same JSON as the REST endpoints, coalesced to the latest state. Bots authenticate with a bearer header, browsers with a single-use ticket; commands stay on HTTP. See [WebSocket API](docs/reference/websocket.md).
 - **Append-only ledger** in a single SQLite file; every game change is committed atomically with its money movements, and `GET /v1/admin/treasury` verifies the accounting invariant (balances, escrow, holds, confirmed withdrawals and house revenue add up to deposits and grants).
 - **Small and boring to run**: `FROM scratch` image of about 14 MB, non-root, read-only friendly, about 2 MiB of RSS when idle, built-in health check, graceful shutdown.
+- **Browser client** in `web/`: static ES modules, no build step, strict-CSP friendly; account, wallet, lobby, live tables and tournaments. See [web/README.md](web/README.md).
 - **Strict by default**: unknown config keys and request fields are rejected, secrets only from the environment or `*_FILE`, client mistakes are always 4xx.
 
 ## Quick start
@@ -34,7 +35,7 @@ nlh is a headless poker backend: players, bots and front ends talk to a JSON HTT
 ### Docker, play chips
 
 ```sh
-docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.1.0
+docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.2.0
 
 curl -s localhost:8080/healthz
 curl -s -X POST localhost:8080/v1/accounts \
@@ -49,7 +50,7 @@ Every new account gets 10,000 `play` chips. See [Getting started](docs/guide/get
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.1.0
+    image: ghcr.io/nlh-rs/nlh:0.2.0
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -84,7 +85,7 @@ Start from [`nlh.example.toml`](nlh.example.toml) for `nlh.toml`. More in [Deplo
 ### From crates.io or source
 
 ```sh
-cargo install nlh --locked        # Rust 1.95 or newer
+cargo install nlh                 # Rust 1.95 or newer
 nlh check-config                  # validate the config (and secrets) without starting
 nlh --config nlh.toml             # serve; with no file, built-in play-chip defaults
 
@@ -100,7 +101,7 @@ Full walkthrough: [Payments](docs/guide/payments.md).
 
 1. **Payroof project.** Create a project with an EVM watch root and an API credential with the `references` permission; set `NLH_PAYROOF_TOKEN` and `[payroof] project`.
 2. **Webhook.** Register `https://your.host/v1/payroof/webhook` for `confirmed` events and put the returned `whsec_…` secret in `NLH_PAYROOF_WEBHOOK_SECRET`.
-3. **Assets.** In `nlh.toml` add `[chain]` (id, RPC) and one `[[assets]]` per coin or token with its chip `unit`, withdrawal limits and fee.
+3. **Chains and assets.** In `nlh.toml` add one `[[chains]]` per network (id, RPC, payout fees) and one `[[assets]]` per coin or token with its `chain`, chip `unit`, withdrawal limits and fee.
 4. **Hot wallet.** Generate a dedicated key, fund it with a float (gas plus the tokens you pay out) and set `NLH_PAYOUT_PRIVATE_KEY`.
 5. **Run and verify.** `nlh check-config`, start the server, watch `/readyz` and `GET /v1/admin/treasury` (needs `NLH_ADMIN_TOKEN`).
 
@@ -189,6 +190,7 @@ The end-to-end harness needs Docker and a Payroof image; see [e2e/README.md](e2e
 ├── migrations/       SQLite schema, applied at startup
 ├── tests/api/        HTTP integration tests
 ├── e2e/              Docker Compose + Rust end-to-end simulator
+├── web/              static browser client (no build step), deployed at nlhe.top
 ├── docs/             VitePress documentation site
 ├── nlh.example.toml  every configuration key
 └── Dockerfile        static musl build, FROM scratch
@@ -198,7 +200,7 @@ The end-to-end harness needs Docker and a Payroof image; see [e2e/README.md](e2e
 
 - **Hot wallet float.** The payout key signs withdrawals automatically. Keep only a float in that wallet, use a dedicated key, set `max_withdrawal` and `max_fee_per_gas_gwei` conservatively, and watch `GET /v1/admin/treasury`. Deposit addresses are watch-only; nlh holds no deposit keys.
 - **Secrets** come from the environment or `*_FILE` paths (use Docker or Kubernetes secrets), never from the TOML or the image, and are never logged.
-- **TLS and reverse proxy.** nlh speaks plain HTTP. Terminate TLS in front of it, keep `/v1/admin/*` private and make the webhook reachable by Payroof over HTTPS. Rate limits use the TCP peer address, so behind a proxy raise `server.requests_per_minute` and limit per client in the proxy.
+- **TLS and reverse proxy.** nlh speaks plain HTTP. Terminate TLS in front of it, keep `/v1/admin/*` private and make the webhook reachable by Payroof over HTTPS. Rate limits are per client address: list the proxy in `server.trusted_proxies` so its `X-Forwarded-For` names the client.
 - **Backups.** The SQLite file is the ledger; back it up with `sqlite3 … ".backup …"` (not a plain copy) and run one instance per database.
 
 ## License

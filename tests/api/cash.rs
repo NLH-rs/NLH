@@ -18,8 +18,12 @@ async fn finish_hand(app: &App, table: &str, players: &[&Player], rng: &mut Rng)
     for _ in 0..500 {
         let v = view(app, table).await;
         if !v["table"]["hand_live"].as_bool().expect("hand_live") {
+            assert!(v["turn_deadline"].is_null(), "no clock between hands");
             return;
         }
+        // The deadline is the actor's clock start plus games.turn_timeout_secs.
+        let started = v["table"]["turn_started_at"].as_u64().expect("clock runs");
+        assert_eq!(v["turn_deadline"].as_u64(), Some(started + 10_000));
         let hand = &v["table"]["hand"];
         let Some(seat) = hand["actor"].as_u64() else {
             return;

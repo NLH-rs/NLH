@@ -109,9 +109,15 @@ pub async fn treasury(
 }
 
 async fn hot_wallet(state: &AppState) -> Option<HotWallet> {
-    let (rpc, address) = (state.rpc()?, state.hot_wallet()?);
+    let address = state.hot_wallet()?;
+    if state.rpcs().is_empty() {
+        return None;
+    }
     let mut balances = BTreeMap::new();
     for asset in state.config().assets.iter().filter(|a| a.is_onchain()) {
+        let Some(rpc) = asset.chain.and_then(|c| state.rpc(c)) else {
+            continue;
+        };
         let raw = match (asset.kind, asset.contract_address()) {
             (AssetKind::Native, _) => rpc.native_balance(address).await,
             (_, Some(token)) => rpc.erc20_balance(token, address).await,

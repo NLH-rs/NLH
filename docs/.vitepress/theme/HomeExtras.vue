@@ -7,7 +7,7 @@ import { withBase } from 'vitepress'
     <h2 id="quick">docker run in 30 seconds</h2>
     <p class="lead">Play-money works out of the box, with no chain and no keys. Add ETH or ERC-20 assets when you are ready.</p>
     <div class="language-sh"><pre><code>docker run -d --name nlh -p 8080:8080 \
-  -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.1.0
+  -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.2.0
 
 curl -s localhost:8080/healthz
 curl -s -X POST localhost:8080/v1/accounts \

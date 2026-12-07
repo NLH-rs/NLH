@@ -1,4 +1,4 @@
--- Withdrawals with a status machine, and the payout nonce counter.
+-- Withdrawals with a status machine, and the payout nonce counter of every chain.
 -- pending -> signed -> broadcast -> confirmed
 -- pending -> cancelled | failed ; signed/broadcast -> failed ; signed -> confirmed
 -- The hold (journal 'withdrawal_hold') is created on insert and returned
@@ -10,6 +10,7 @@ CREATE TABLE withdrawals (
     id         TEXT NOT NULL UNIQUE,
     account    TEXT NOT NULL REFERENCES accounts(id),
     asset      TEXT NOT NULL,
+    chain      INTEGER NOT NULL CHECK (chain > 0),   -- EIP-155 id the payout is sent on
     chips      INTEGER NOT NULL CHECK (chips > 0),
     fee        INTEGER NOT NULL CHECK (fee >= 0),
     amount     TEXT NOT NULL,   -- base units sent, decimal
@@ -29,15 +30,16 @@ CREATE TABLE withdrawals (
            OR (nonce IS NOT NULL AND raw_tx IS NOT NULL AND tx_hash IS NOT NULL))
 ) STRICT;
 
-CREATE UNIQUE INDEX withdrawals_nonce ON withdrawals(nonce) WHERE nonce IS NOT NULL;
+-- The hot wallet has an independent nonce sequence on every chain.
+CREATE UNIQUE INDEX withdrawals_nonce ON withdrawals(chain, nonce) WHERE nonce IS NOT NULL;
 CREATE INDEX withdrawals_status ON withdrawals(status, seq);
+CREATE INDEX withdrawals_chain_status ON withdrawals(chain, status, seq);
 CREATE INDEX withdrawals_account ON withdrawals(account, seq);
 
-CREATE TABLE payout_nonce (
-    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-    next      INTEGER NOT NULL CHECK (next >= 0)
+CREATE TABLE payout_nonces (
+    chain INTEGER PRIMARY KEY NOT NULL CHECK (chain > 0),
+    next  INTEGER NOT NULL CHECK (next >= 0)
 ) STRICT;
-INSERT INTO payout_nonce (singleton, next) VALUES (1, 0);
 
 CREATE TRIGGER withdrawals_no_delete BEFORE DELETE ON withdrawals
 BEGIN SELECT RAISE(ABORT, 'withdrawals are never deleted'); END;
@@ -47,7 +49,7 @@ WHEN NEW.status <> 'pending'
 BEGIN SELECT RAISE(ABORT, 'withdrawals start as pending'); END;
 
 CREATE TRIGGER withdrawals_immutable BEFORE UPDATE OF
-    seq, id, account, asset, chips, fee, amount, address, created_at ON withdrawals
+    seq, id, account, asset, chain, chips, fee, amount, address, created_at ON withdrawals
 BEGIN SELECT RAISE(ABORT, 'withdrawal terms are immutable'); END;
 
 CREATE TRIGGER withdrawals_signed_immutable BEFORE UPDATE OF nonce, raw_tx, tx_hash ON withdrawals

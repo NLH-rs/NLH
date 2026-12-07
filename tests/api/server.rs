@@ -43,9 +43,14 @@ async fn serves_limits_peers_drives_games_and_shuts_down_cleanly() {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr = listener.local_addr().expect("addr");
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(app::serve_on(state.clone(), listener, None, async move {
-        let _ = stopped.await;
-    }));
+    let server = tokio::spawn(app::serve_on(
+        state.clone(),
+        listener,
+        Vec::new(),
+        async move {
+            let _ = stopped.await;
+        },
+    ));
 
     // The std-only probe used by the container HEALTHCHECK.
     let url = format!("http://{addr}/healthz");

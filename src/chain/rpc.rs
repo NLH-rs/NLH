@@ -101,6 +101,14 @@ pub trait ChainRpc: Send + Sync {
         token: Address,
         owner: Address,
     ) -> impl Future<Output = Result<U256, ChainError>> + Send;
+    /// `eth_estimateGas` of a call from `from`.
+    fn estimate_gas(
+        &self,
+        from: Address,
+        to: Address,
+        value: U256,
+        input: &[u8],
+    ) -> impl Future<Output = Result<u64, ChainError>> + Send;
 }
 
 /// JSON-RPC over HTTP.
@@ -348,6 +356,22 @@ impl ChainRpc for HttpRpc {
             )
             .await?;
         parse_u256(&r)
+    }
+
+    async fn estimate_gas(
+        &self,
+        from: Address,
+        to: Address,
+        value: U256,
+        input: &[u8],
+    ) -> Result<u64, ChainError> {
+        let call = json!({
+            "from": from.to_checksum(None),
+            "to": to.to_checksum(None),
+            "value": format!("{value:#x}"),
+            "input": format!("0x{}", hex::encode(input)),
+        });
+        parse_quantity_u64(&self.call("eth_estimateGas", json!([call])).await?)
     }
 }
 

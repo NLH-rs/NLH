@@ -164,7 +164,8 @@ fn cors_layer(origins: &[String]) -> tower_http::cors::CorsLayer {
         .allow_origin(allow_origin)
         .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
-        .expose_headers([header::RETRY_AFTER])
+        // `Date` lets browsers correct their clock for `turn_deadline`.
+        .expose_headers([header::RETRY_AFTER, header::DATE])
         .max_age(std::time::Duration::from_secs(600))
 }
 
@@ -173,8 +174,8 @@ async fn healthz() -> Json<Value> {
     Json(json!({"status": "ok"}))
 }
 
-/// `GET /readyz`: the database answers and, when a chain is configured, the
-/// RPC node answers within `chain.rpc_timeout_secs`. 503 otherwise.
+/// `GET /readyz`: the database answers and the RPC node of every configured
+/// chain answers within its `rpc_timeout_secs`. 503 otherwise.
 async fn readyz(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     let not_ready = |what: &str, detail: String| {
         tracing::warn!(%what, %detail, "readiness check failed");
@@ -188,12 +189,16 @@ async fn readyz(State(state): State<AppState>) -> Result<Json<Value>, ApiError> 
         .blocking(|s| s.store().ping().map_err(ApiError::from))
         .await
         .map_err(|e| not_ready("database", e.to_string()))?;
-    if let (Some(rpc), Some(chain)) = (state.rpc(), state.config().chain.as_ref()) {
+    for chain in &state.config().chains {
+        let Some(rpc) = state.rpc(chain.id) else {
+            continue;
+        };
+        let what = format!("chain rpc {}", chain.display_name());
         let wait = Duration::from_secs(chain.rpc_timeout_secs);
         match tokio::time::timeout(wait, rpc.chain_id()).await {
             Ok(Ok(_)) => {}
-            Ok(Err(e)) => return Err(not_ready("chain rpc", e.to_string())),
-            Err(_) => return Err(not_ready("chain rpc", "timeout".into())),
+            Ok(Err(e)) => return Err(not_ready(&what, e.to_string())),
+            Err(_) => return Err(not_ready(&what, "timeout".into())),
         }
     }
     Ok(Json(json!({"status": "ready"})))

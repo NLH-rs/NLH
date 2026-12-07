@@ -11,7 +11,7 @@
 use std::{
     collections::HashSet,
     fmt, fs,
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     path::{Path, PathBuf},
 };
 
@@ -145,6 +145,10 @@ pub struct ServerConfig {
     /// Credentials travel in the `Authorization` header, never in cookies, so
     /// a wildcard does not expose sessions to other sites.
     pub cors_origins: Vec<String>,
+    /// Reverse proxies (IP addresses or CIDR blocks) whose `X-Forwarded-For`
+    /// is trusted for the client address of rate limits. Empty: the TCP peer
+    /// is the client.
+    pub trusted_proxies: Vec<String>,
 }
 
 impl Default for ServerConfig {
@@ -158,6 +162,7 @@ impl Default for ServerConfig {
             signups_per_minute: 60,
             log_format: LogFormat::Text,
             cors_origins: Vec::new(),
+            trusted_proxies: Vec::new(),
         }
     }
 }
@@ -349,27 +354,162 @@ impl Default for WebsocketConfig {
     }
 }
 
-/// `[chain]` section.
+/// An IP network, `addr/prefix` or a single address (full-length prefix).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IpNet {
+    addr: IpAddr,
+    prefix: u8,
+}
+
+impl IpNet {
+    /// Whether `ip` lies in the network; IPv4-mapped IPv6 addresses count as IPv4.
+    pub fn contains(&self, ip: IpAddr) -> bool {
+        let ip = match ip {
+            IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
+            v4 => v4,
+        };
+        match (self.addr, ip) {
+            (IpAddr::V4(net), IpAddr::V4(ip)) => {
+                let mask = u32::MAX
+                    .checked_shl(32 - u32::from(self.prefix))
+                    .unwrap_or(0);
+                u32::from(net) & mask == u32::from(ip) & mask
+            }
+            (IpAddr::V6(net), IpAddr::V6(ip)) => {
+                let mask = u128::MAX
+                    .checked_shl(128 - u32::from(self.prefix))
+                    .unwrap_or(0);
+                u128::from(net) & mask == u128::from(ip) & mask
+            }
+            _ => false,
+        }
+    }
+}
+
+impl std::str::FromStr for IpNet {
+    type Err = ();
+
+    fn from_str(s: &str) -> Result<Self, ()> {
+        let (addr, prefix) = match s.split_once('/') {
+            Some((a, p)) => (a.parse::<IpAddr>().map_err(drop)?, Some(p)),
+            None => (s.parse::<IpAddr>().map_err(drop)?, None),
+        };
+        let max = if addr.is_ipv4() { 32 } else { 128 };
+        let prefix = match prefix {
+            None => max,
+            Some(p) if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) => {
+                p.parse::<u8>().map_err(drop)?
+            }
+            Some(_) => return Err(()),
+        };
+        if prefix > max {
+            return Err(());
+        }
+        Ok(Self { addr, prefix })
+    }
+}
+
+/// A gas price written in gwei: a TOML integer (`2`), float (`0.05`) or
+/// decimal string (`"0.001"`), with at most 9 decimals. Stored in wei.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub struct Gwei(pub u128);
+
+impl Gwei {
+    /// Wei per gwei.
+    pub const WEI: u128 = 1_000_000_000;
+
+    /// Whole gwei.
+    pub const fn whole(gwei: u64) -> Self {
+        Self(gwei as u128 * Self::WEI)
+    }
+
+    /// The value in wei.
+    pub const fn wei(self) -> u128 {
+        self.0
+    }
+
+    /// Parses a non-negative decimal number of gwei (at most 9 decimals).
+    pub fn parse_decimal(s: &str) -> Option<Self> {
+        let (int, frac) = s.split_once('.').unwrap_or((s, ""));
+        let digits = |d: &str| d.bytes().all(|b| b.is_ascii_digit());
+        if int.is_empty() || !digits(int) || !digits(frac) || frac.len() > 9 {
+            return None;
+        }
+        let int: u128 = int.parse().ok()?;
+        let frac_wei: u128 = if frac.is_empty() {
+            0
+        } else {
+            format!("{frac:0<9}").parse().ok()?
+        };
+        int.checked_mul(Self::WEI)?.checked_add(frac_wei).map(Self)
+    }
+}
+
+impl fmt::Display for Gwei {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (int, frac) = (self.0 / Self::WEI, self.0 % Self::WEI);
+        if frac == 0 {
+            write!(f, "{int}")
+        } else {
+            let frac = format!("{frac:09}");
+            write!(f, "{int}.{}", frac.trim_end_matches('0'))
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Gwei {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Raw {
+            Int(u64),
+            Float(f64),
+            Str(String),
+        }
+        let text = match Raw::deserialize(d)? {
+            Raw::Int(n) => return Ok(Self::whole(n)),
+            Raw::Float(f) if f.is_finite() && f >= 0.0 => format!("{f}"),
+            Raw::Float(_) => String::new(),
+            Raw::Str(s) => s,
+        };
+        Self::parse_decimal(&text).ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "invalid gwei amount {text:?}: expected a non-negative number with at most 9 decimals"
+            ))
+        })
+    }
+}
+
+/// One `[[chains]]` entry: an EVM chain with its RPC node and payout fees.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ChainConfig {
     /// EIP-155 chain id.
     pub id: u64,
+    /// Display name (defaults to `eip155:<id>`).
+    pub name: Option<String>,
     /// JSON-RPC endpoint.
     pub rpc_url: String,
     /// Confirmations (blocks including the one containing the tx) before payout is final.
     pub confirmations: u64,
     /// Timeout for RPC calls.
     pub rpc_timeout_secs: u64,
+    /// Fee cap of payouts on this chain instead of `payout.max_fee_per_gas_gwei`.
+    pub max_fee_per_gas_gwei: Option<Gwei>,
+    /// Priority fee of payouts on this chain instead of `payout.priority_fee_gwei`.
+    pub priority_fee_gwei: Option<Gwei>,
 }
 
 impl Default for ChainConfig {
     fn default() -> Self {
         Self {
             id: 31337,
+            name: None,
             rpc_url: "http://127.0.0.1:8545".into(),
             confirmations: 2,
             rpc_timeout_secs: 10,
+            max_fee_per_gas_gwei: None,
+            priority_fee_gwei: None,
         }
     }
 }
@@ -378,6 +518,25 @@ impl ChainConfig {
     /// CAIP-2 identifier, `eip155:<id>`.
     pub fn caip2(&self) -> String {
         format!("eip155:{}", self.id)
+    }
+
+    /// Display name.
+    pub fn display_name(&self) -> String {
+        self.name.clone().unwrap_or_else(|| self.caip2())
+    }
+
+    /// Payout fee cap in wei on this chain.
+    pub fn max_fee_per_gas(&self, payout: &PayoutConfig) -> u128 {
+        self.max_fee_per_gas_gwei
+            .unwrap_or(payout.max_fee_per_gas_gwei)
+            .wei()
+    }
+
+    /// Payout priority fee in wei on this chain.
+    pub fn priority_fee(&self, payout: &PayoutConfig) -> u128 {
+        self.priority_fee_gwei
+            .unwrap_or(payout.priority_fee_gwei)
+            .wei()
     }
 }
 
@@ -415,12 +574,13 @@ pub struct PayoutConfig {
     /// Worker poll period.
     pub poll_interval_ms: u64,
     /// Fee cap in gwei; payouts wait when the network is pricier.
-    pub max_fee_per_gas_gwei: u64,
+    pub max_fee_per_gas_gwei: Gwei,
     /// Priority fee in gwei.
-    pub priority_fee_gwei: u64,
-    /// Gas limit of a native transfer.
+    pub priority_fee_gwei: Gwei,
+    /// Smallest gas limit of a native transfer; a higher `eth_estimateGas`
+    /// result (plus 25%) is used instead, as on Arbitrum.
     pub native_gas_limit: u64,
-    /// Gas limit of an ERC-20 transfer.
+    /// Smallest gas limit of an ERC-20 transfer (see `native_gas_limit`).
     pub erc20_gas_limit: u64,
     /// Broadcast-but-unconfirmed transactions allowed at once.
     pub max_pending: u32,
@@ -431,8 +591,8 @@ impl Default for PayoutConfig {
         Self {
             enabled: true,
             poll_interval_ms: 2000,
-            max_fee_per_gas_gwei: 500,
-            priority_fee_gwei: 1,
+            max_fee_per_gas_gwei: Gwei::whole(500),
+            priority_fee_gwei: Gwei::whole(1),
             native_gas_limit: 21_000,
             erc20_gas_limit: 100_000,
             max_pending: 16,
@@ -506,6 +666,9 @@ pub struct AssetConfig {
     /// ERC-20 contract address.
     #[serde(default)]
     pub contract: Option<String>,
+    /// EIP-155 id of the chain the asset lives on (required for native/erc20).
+    #[serde(default)]
+    pub chain: Option<u64>,
     /// Chips credited once at account creation (play only).
     #[serde(default)]
     pub starting_balance: u64,
@@ -545,8 +708,9 @@ impl AssetConfig {
             .and_then(|c| address::parse_address(c).ok())
     }
 
-    /// Payroof/CAIP-19 asset identifier on the given chain.
-    pub fn caip19(&self, chain_id: u64) -> Option<String> {
+    /// Payroof/CAIP-19 asset identifier on the asset's chain.
+    pub fn caip19(&self) -> Option<String> {
+        let chain_id = self.chain?;
         match self.kind {
             AssetKind::Play => None,
             AssetKind::Native => Some(format!("eip155:{chain_id}/slip44:60")),
@@ -652,6 +816,7 @@ fn default_assets() -> Vec<AssetConfig> {
         decimals: None,
         unit: None,
         contract: None,
+        chain: None,
         starting_balance: 10_000,
         min_withdrawal: default_min_withdrawal(),
         max_withdrawal: default_max_withdrawal(),
@@ -677,8 +842,8 @@ pub struct Config {
     pub tournaments: TournamentsConfig,
     /// `[websocket]`.
     pub websocket: WebsocketConfig,
-    /// `[chain]`, required with native/erc20 assets.
-    pub chain: Option<ChainConfig>,
+    /// `[[chains]]`, at least one with native/erc20 assets.
+    pub chains: Vec<ChainConfig>,
     /// `[payroof]`, required with native/erc20 assets.
     pub payroof: Option<PayroofConfig>,
     /// `[payout]`.
@@ -700,7 +865,7 @@ impl Default for Config {
             rake: RakeConfig::default(),
             tournaments: TournamentsConfig::default(),
             websocket: WebsocketConfig::default(),
-            chain: None,
+            chains: Vec::new(),
             payroof: None,
             payout: PayoutConfig::default(),
             assets: default_assets(),
@@ -801,6 +966,21 @@ impl Config {
         self.assets.iter().find(|a| a.id == id)
     }
 
+    /// A configured chain by EIP-155 id.
+    pub fn chain(&self, id: u64) -> Option<&ChainConfig> {
+        self.chains.iter().find(|c| c.id == id)
+    }
+
+    /// A configured chain by CAIP-2 id (`eip155:<id>`).
+    pub fn chain_by_caip2(&self, caip2: &str) -> Option<&ChainConfig> {
+        self.chains.iter().find(|c| c.caip2() == caip2)
+    }
+
+    /// The chain of an on-chain asset.
+    pub fn asset_chain(&self, asset: &AssetConfig) -> Option<&ChainConfig> {
+        asset.chain.and_then(|id| self.chain(id))
+    }
+
     /// Whether any native/erc20 asset is configured.
     pub fn has_onchain_assets(&self) -> bool {
         self.assets.iter().any(AssetConfig::is_onchain)
@@ -833,6 +1013,14 @@ impl Config {
         e.positive("server.requests_per_minute", s.requests_per_minute.into());
         e.positive("server.signups_per_minute", s.signups_per_minute.into());
         validate_cors_origins(&s.cors_origins, e);
+        for (i, p) in s.trusted_proxies.iter().enumerate() {
+            if p.parse::<IpNet>().is_err() {
+                e.push(
+                    format!("server.trusted_proxies[{i}]"),
+                    "must be an IP address or CIDR block such as 172.30.53.2/32",
+                );
+            }
+        }
         if self.database.path.trim().is_empty() {
             e.push("database.path", "must not be empty");
         }
@@ -868,13 +1056,36 @@ impl Config {
         e.positive("websocket.ticket_ttl_secs", w.ticket_ttl_secs);
         e.positive("websocket.max_message_bytes", w.max_message_bytes as u64);
 
-        if let Some(c) = &self.chain {
-            e.positive("chain.id", c.id);
-            if !valid_http_url(&c.rpc_url) {
-                e.push("chain.rpc_url", "must be an http:// or https:// URL");
+        let mut chain_ids = HashSet::new();
+        for (i, c) in self.chains.iter().enumerate() {
+            let k = |f: &str| format!("chains[{i}].{f}");
+            e.positive(&k("id"), c.id);
+            if !chain_ids.insert(c.id) {
+                e.push(k("id"), format!("duplicate chain id {}", c.id));
             }
-            e.positive("chain.confirmations", c.confirmations);
-            e.positive("chain.rpc_timeout_secs", c.rpc_timeout_secs);
+            if c.name.as_deref().is_some_and(|n| {
+                n.trim().is_empty() || n.len() > 32 || n.chars().any(char::is_control)
+            }) {
+                e.push(k("name"), "must be 1 to 32 printable characters");
+            }
+            if !valid_http_url(&c.rpc_url) {
+                e.push(k("rpc_url"), "must be an http:// or https:// URL");
+            }
+            e.positive(&k("confirmations"), c.confirmations);
+            e.positive(&k("rpc_timeout_secs"), c.rpc_timeout_secs);
+            let (cap, tip) = (
+                c.max_fee_per_gas(&self.payout),
+                c.priority_fee(&self.payout),
+            );
+            if cap == 0 {
+                e.push(k("max_fee_per_gas_gwei"), "must be greater than 0");
+            }
+            if tip > cap {
+                e.push(
+                    k("priority_fee_gwei"),
+                    "must not exceed max_fee_per_gas_gwei",
+                );
+            }
         }
         if let Some(p) = &self.payroof {
             if !valid_http_url(&p.origin) || p.origin.ends_with('/') {
@@ -898,7 +1109,9 @@ impl Config {
         }
         let p = &self.payout;
         e.positive("payout.poll_interval_ms", p.poll_interval_ms);
-        e.positive("payout.max_fee_per_gas_gwei", p.max_fee_per_gas_gwei);
+        if p.max_fee_per_gas_gwei.wei() == 0 {
+            e.push("payout.max_fee_per_gas_gwei", "must be greater than 0");
+        }
         if p.priority_fee_gwei > p.max_fee_per_gas_gwei {
             e.push(
                 "payout.priority_fee_gwei",
@@ -920,7 +1133,7 @@ impl Config {
         }
         let mut ids = HashSet::new();
         let mut contracts = HashSet::new();
-        let mut natives = 0;
+        let mut natives = HashSet::new();
         for (i, a) in self.assets.iter().enumerate() {
             let k = |f: &str| format!("assets[{i}].{f}");
             if !valid_asset_id(&a.id) {
@@ -939,6 +1152,7 @@ impl Config {
                         (a.unit.is_some(), "unit"),
                         (a.contract.is_some(), "contract"),
                         (a.decimals.is_some(), "decimals"),
+                        (a.chain.is_some(), "chain"),
                     ] {
                         if set {
                             e.push(k(field), "not allowed for kind \"play\"");
@@ -984,10 +1198,16 @@ impl Config {
                     if unit > 0 && u128::from(a.max_withdrawal).checked_mul(unit).is_none() {
                         e.push(k("unit"), "max_withdrawal * unit overflows 128 bits");
                     }
+                    match a.chain {
+                        None => e.push(k("chain"), "is required for kind \"native\" and \"erc20\""),
+                        Some(id) if self.chain(id).is_none() => {
+                            e.push(k("chain"), format!("unknown chain {id}"));
+                        }
+                        Some(_) => {}
+                    }
                     if a.kind == AssetKind::Native {
-                        natives += 1;
-                        if natives > 1 {
-                            e.push(k("kind"), "only one native asset is allowed");
+                        if !natives.insert(a.chain) {
+                            e.push(k("kind"), "only one native asset per chain is allowed");
                         }
                         if a.contract.is_some() {
                             e.push(k("contract"), "not allowed for kind \"native\"");
@@ -997,7 +1217,7 @@ impl Config {
                             None => e.push(k("contract"), "is required for kind \"erc20\""),
                             Some(Err(err)) => e.push(k("contract"), err.to_string()),
                             Some(Ok(addr)) => {
-                                if !contracts.insert(addr) {
+                                if !contracts.insert((a.chain, addr)) {
                                     e.push(k("contract"), "duplicate contract address");
                                 }
                             }
@@ -1007,10 +1227,10 @@ impl Config {
             }
         }
         if self.has_onchain_assets() {
-            if self.chain.is_none() {
+            if self.chains.is_empty() {
                 e.push(
-                    "chain",
-                    "section is required when a native or erc20 asset is configured",
+                    "chains",
+                    "at least one [[chains]] entry is required when a native or erc20 asset is configured",
                 );
             }
             if self.payroof.is_none() {
@@ -1277,7 +1497,7 @@ impl Secrets {
 
     /// Whether the payout worker should run.
     pub fn payout_active(&self, cfg: &Config) -> bool {
-        cfg.payout.enabled && cfg.chain.is_some() && self.payout_private_key.is_some()
+        cfg.payout.enabled && !cfg.chains.is_empty() && self.payout_private_key.is_some()
     }
 }
 
@@ -1347,7 +1567,7 @@ mod tests {
         assert!(kinds.contains(&AssetKind::Native));
         assert!(kinds.contains(&AssetKind::Erc20));
         assert!(!cfg.lobby.cash.is_empty() && !cfg.lobby.tournaments.is_empty());
-        assert!(cfg.chain.is_some() && cfg.payroof.is_some());
+        assert!(!cfg.chains.is_empty() && cfg.payroof.is_some());
     }
 
     #[test]
@@ -1586,8 +1806,9 @@ mod tests {
     #[test]
     fn unit_accepts_int_and_big_string() {
         let cfg = Config::from_toml_str(
-            "chain={}\npayroof={}\n[[assets]]\nid=\"eth\"\nkind=\"native\"\nsymbol=\"ETH\"\ndecimals=18\nunit=\"1000000000000\"\n\
-             [[assets]]\nid=\"b\"\nkind=\"native\"\nsymbol=\"B\"\ndecimals=0\nunit=5\n",
+            "payroof={}\n[[chains]]\nid=1\nrpc_url=\"http://n\"\n\
+             [[assets]]\nid=\"eth\"\nkind=\"native\"\nchain=1\nsymbol=\"ETH\"\ndecimals=18\nunit=\"1000000000000\"\n\
+             [[assets]]\nid=\"b\"\nkind=\"native\"\nchain=1\nsymbol=\"B\"\ndecimals=0\nunit=5\n",
         )
         .expect("parse");
         assert_eq!(cfg.assets[0].unit_value(), 1_000_000_000_000);
@@ -1598,10 +1819,64 @@ mod tests {
     #[test]
     fn onchain_assets_need_chain_and_payroof() {
         let mut cfg = example();
-        cfg.chain = None;
+        cfg.chains.clear();
         cfg.payroof = None;
-        assert!(has(&cfg, "chain: section is required"));
+        assert!(has(&cfg, "chains: at least one"));
+        assert!(has(&cfg, "chain: unknown chain 31337"));
         assert!(has(&cfg, "payroof: section is required"));
+    }
+
+    #[test]
+    fn chains_are_explicit_and_unique() {
+        let mut cfg = example();
+        let i = cfg
+            .assets
+            .iter()
+            .position(AssetConfig::is_onchain)
+            .expect("onchain");
+        cfg.assets[i].chain = None;
+        assert!(has(&cfg, &format!("assets[{i}].chain: is required")));
+
+        let mut cfg = example();
+        let dup = cfg.chains[0].clone();
+        cfg.chains.push(dup);
+        assert!(has(&cfg, "chains[1].id: duplicate chain id"));
+
+        let mut cfg = example();
+        let mut base = cfg.chains[0].clone();
+        base.id = 8453;
+        base.priority_fee_gwei = Some(Gwei::parse_decimal("0.001").expect("gwei"));
+        cfg.chains.push(base);
+        // The same token and a second native coin are fine on another chain.
+        for id in ["eth", "usdt"] {
+            let mut a = cfg.asset(id).expect("asset").clone();
+            a.id = format!("{id}-base");
+            a.chain = Some(8453);
+            cfg.assets.push(a);
+        }
+        cfg.validate().expect("two chains are valid");
+        assert_eq!(cfg.chains[1].priority_fee(&cfg.payout), 1_000_000);
+        assert_eq!(cfg.chains[0].priority_fee(&cfg.payout), 1_000_000_000);
+
+        let mut cfg = example();
+        cfg.chains[0].priority_fee_gwei = Some(Gwei::whole(600));
+        assert!(has(&cfg, "chains[0].priority_fee_gwei"));
+    }
+
+    #[test]
+    fn gwei_amounts() {
+        let parse = |t: &str| {
+            toml::from_str::<std::collections::HashMap<String, Gwei>>(&format!("g = {t}"))
+                .map(|m| m["g"].wei())
+        };
+        assert_eq!(parse("2").expect("int"), 2_000_000_000);
+        assert_eq!(parse("0.05").expect("float"), 50_000_000);
+        assert_eq!(parse("\"0.000000001\"").expect("string"), 1);
+        assert!(parse("\"0.0000000001\"").is_err(), "more than 9 decimals");
+        assert!(parse("-1.0").is_err());
+        assert!(parse("\"1e3\"").is_err());
+        assert_eq!(Gwei(1_500_000).to_string(), "0.0015");
+        assert_eq!(Gwei::whole(3).to_string(), "3");
     }
 
     #[test]
@@ -1638,7 +1913,7 @@ mod tests {
             .expect("erc20");
         let c = a.contract.as_deref().expect("contract");
         assert_eq!(c, c.to_lowercase());
-        assert!(a.caip19(31337).expect("caip").contains("/erc20:0x"));
+        assert!(a.caip19().expect("caip").contains("/erc20:0x"));
     }
 
     #[test]

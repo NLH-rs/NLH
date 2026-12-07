@@ -1,9 +1,10 @@
 //! Admission control and response hardening.
 //!
-//! * Per peer IP (the TCP peer, never forwarding headers; a reverse proxy
-//!   owns trusted client-IP limits): `server.requests_per_minute` and
+//! * Per client IP: `server.requests_per_minute` and
 //!   `server.signups_per_minute` in a fixed one-minute window, answered with
-//!   429 and `retry-after`.
+//!   429 and `retry-after`. The client is the TCP peer, unless the peer is one
+//!   of `server.trusted_proxies`: then it is the right-most `X-Forwarded-For`
+//!   entry that is not a trusted proxy itself.
 //! * At most `server.max_inflight` requests are handled at once (503 beyond).
 //! * Each request is cut off after `server.request_timeout_secs` (408).
 //! * `GET /healthz` bypasses all of it, so liveness stays answerable under load.
@@ -28,7 +29,7 @@ use axum::{
 use tokio::sync::Semaphore;
 
 use super::error::ApiError;
-use crate::config::ServerConfig;
+use crate::config::{IpNet, ServerConfig};
 
 /// Length of the rate-limit window.
 const WINDOW: Duration = Duration::from_secs(60);
@@ -41,6 +42,7 @@ pub struct Guard {
     inflight: Semaphore,
     timeout: Duration,
     limits: Limits,
+    proxies: Vec<IpNet>,
     budget: Mutex<Budget>,
 }
 
@@ -71,6 +73,12 @@ impl Guard {
                 requests: cfg.requests_per_minute,
                 signups: cfg.signups_per_minute,
             },
+            // Validated with the configuration.
+            proxies: cfg
+                .trusted_proxies
+                .iter()
+                .filter_map(|p| p.parse().ok())
+                .collect(),
             budget: Mutex::new(Budget {
                 start: Instant::now(),
                 peers: HashMap::new(),
@@ -109,6 +117,32 @@ impl Budget {
     }
 }
 
+impl Guard {
+    /// The client address of a request that arrived from `peer`.
+    fn client_ip(&self, peer: IpAddr, headers: &header::HeaderMap) -> IpAddr {
+        let trusted = |ip: IpAddr| self.proxies.iter().any(|n| n.contains(ip));
+        if !trusted(peer) {
+            return peer;
+        }
+        let forwarded = headers
+            .get_all("x-forwarded-for")
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(','))
+            .map(str::trim)
+            .collect::<Vec<_>>();
+        let mut client = peer;
+        for entry in forwarded.into_iter().rev() {
+            match entry.parse::<IpAddr>() {
+                Ok(ip) if trusted(ip) => client = ip,
+                Ok(ip) => return ip,
+                Err(_) => break,
+            }
+        }
+        client
+    }
+}
+
 fn network_ip(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V4(_) => ip,
@@ -135,7 +169,12 @@ pub async fn admit(State(guard): State<Arc<Guard>>, request: Request, next: Next
             .budget
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .admit(guard.limits, peer.ip(), signup, Instant::now());
+            .admit(
+                guard.limits,
+                guard.client_ip(peer.ip(), request.headers()),
+                signup,
+                Instant::now(),
+            );
         if let Err(wait) = verdict {
             return ApiError::new(
                 StatusCode::TOO_MANY_REQUESTS,
@@ -278,6 +317,49 @@ mod tests {
             } else {
                 assert_eq!(response.status(), StatusCode::OK);
             }
+        }
+    }
+
+    #[test]
+    fn forwarded_client_only_from_trusted_proxies() {
+        let guard = Guard::new(&ServerConfig {
+            trusted_proxies: vec!["172.30.53.2".into(), "10.0.0.0/8".into()],
+            ..ServerConfig::default()
+        });
+        let ip = |s: &str| s.parse::<IpAddr>().expect("ip");
+        let headers = |v: &str| {
+            let mut h = header::HeaderMap::new();
+            h.insert("x-forwarded-for", HeaderValue::from_str(v).expect("value"));
+            h
+        };
+        let proxy = ip("172.30.53.2");
+        // From the proxy: the right-most address that is not a trusted proxy.
+        assert_eq!(
+            guard.client_ip(proxy, &headers("198.51.100.7, 203.0.113.9")),
+            ip("203.0.113.9")
+        );
+        assert_eq!(
+            guard.client_ip(proxy, &headers("203.0.113.9, 10.1.2.3")),
+            ip("203.0.113.9")
+        );
+        // Garbage or nothing: the last trusted hop.
+        assert_eq!(guard.client_ip(proxy, &headers("not-an-ip")), proxy);
+        assert_eq!(guard.client_ip(proxy, &header::HeaderMap::new()), proxy);
+        // From anyone else the header is ignored.
+        let stranger = ip("192.0.2.1");
+        assert_eq!(guard.client_ip(stranger, &headers("203.0.113.9")), stranger);
+    }
+
+    #[test]
+    fn ip_networks() {
+        let net = |s: &str| s.parse::<IpNet>().expect("net");
+        assert!(net("10.0.0.0/8").contains("10.200.0.1".parse().expect("ip")));
+        assert!(!net("10.0.0.0/8").contains("11.0.0.1".parse().expect("ip")));
+        assert!(net("172.30.53.2").contains("::ffff:172.30.53.2".parse().expect("ip")));
+        assert!(net("2001:db8::/32").contains("2001:db8:1::5".parse().expect("ip")));
+        assert!(net("0.0.0.0/0").contains("8.8.8.8".parse().expect("ip")));
+        for bad in ["10.0.0.0/33", "10.0.0.0/", "x", "10.0.0.0/+8"] {
+            assert!(bad.parse::<IpNet>().is_err(), "{bad}");
         }
     }
 

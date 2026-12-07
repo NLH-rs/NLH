@@ -1,8 +1,8 @@
 # Payments
 
-nlh supports the chain's native coin and ERC-20 tokens on **one** EVM chain (`[chain]`). Deposits arrive at watch-only addresses managed by [Payroof](https://payroof.top); withdrawals are signed and broadcast by nlh's own hot wallet. `play` assets involve no chain and can be neither deposited nor withdrawn.
+nlh supports native coins and ERC-20 tokens on any number of EVM chains (`[[chains]]`, for example Base and Arbitrum side by side). Deposits arrive at watch-only addresses managed by [Payroof](https://payroof.top); withdrawals are signed and broadcast by nlh's own hot wallet. `play` assets involve no chain and can be neither deposited nor withdrawn.
 
-Payments are enabled when at least one `native` or `erc20` asset is configured. That requires `[chain]`, `[payroof]`, `NLH_PAYROOF_TOKEN` and `NLH_PAYROOF_WEBHOOK_SECRET`; `nlh check-config` tells you what is missing.
+Payments are enabled when at least one `native` or `erc20` asset is configured. That requires at least one `[[chains]]` entry, `[payroof]`, `NLH_PAYROOF_TOKEN` and `NLH_PAYROOF_WEBHOOK_SECRET`; `nlh check-config` tells you what is missing.
 
 ## Units, chips and dust
 
@@ -17,7 +17,7 @@ With `unit = "1000000000000"` for ETH (1 chip = 0.000001 ETH), a deposit of 1.5 
 ## Setup
 
 1. Create a Payroof project with an `eip155` watch root (the extended public key your deposit addresses derive from) and an API credential with the `references` permission. Put the credential in `NLH_PAYROOF_TOKEN`. Set `[payroof] project` to the project name.
-2. Configure `[chain]`, `[payroof]` and the assets in `nlh.toml` (see [Configuration](./configuration)). `chain.id` must match the chain Payroof watches.
+2. Configure `[[chains]]`, `[payroof]` and the assets in `nlh.toml` (see [Configuration](./configuration)). Every chain id must be watched by the Payroof deployment, and every asset names its `chain`.
 3. Register a webhook in Payroof that points at nlh and subscribes to `confirmed` (`seen` may be subscribed too; nlh acknowledges it and ignores it):
 
    ```sh
@@ -35,11 +35,12 @@ With `unit = "1000000000000"` for ETH (1 chip = 0.000001 ETH), a deposit of 1.5 
 
 ```sh
 curl -s localhost:8080/v1/deposit-address -H "authorization: Bearer $TOKEN"
-# {"chain":"eip155:31337","chain_id":31337,"address":"0x…","reference":"acct-…","assets":["eth","usdt"]}
+# {"address":"0x…","reference":"acct-…","assets":["eth-base","usdc-base","eth-arb","usdc-arb"],
+#  "chains":[{"chain":"eip155:8453","chain_id":8453,"name":"Base","assets":["eth-base","usdc-base"]},…]}
 ```
 
 * On the first call nlh asks Payroof to allocate the reference `acct-<account uuid>` (`PUT /v1/projects/{project}/references/{reference}`). The call is idempotent and concurrent first calls converge on one address. The address is permanent.
-* One EVM address serves every native and ERC-20 asset of the chain; send any configured asset to it.
+* One EVM address serves every native and ERC-20 asset on every configured chain (Payroof derives it once from the `eip155` watch root; nlh checks it is the same on all chains). A deposit is credited to the asset of the chain it arrived on, so `USDC` on Base and on Arbitrum are separate balances.
 * When a transfer is confirmed, Payroof POSTs a signed webhook to `/v1/payroof/webhook`. nlh verifies `payroof-signature: v1=<hex>` (an HMAC-SHA256 over `timestamp + "." + raw body`, keyed by the decoded `whsec_` secret, compared in constant time), rejects timestamps further than `webhook_tolerance_secs` from now, and requires `payroof-id` to equal the event id.
 * Only `confirmed` events credit chips, exactly once per Payroof `transfer`, so redeliveries are safe. Other events (`seen`, ...) are acknowledged with `204` and ignored.
 * Events for another project, another chain, an unconfigured asset, an unknown reference or an address that does not belong to the referenced account are logged and acknowledged with `204`, so Payroof does not retry them forever. Database trouble answers `503`, so they are retried.
@@ -66,21 +67,21 @@ curl -s -X POST localhost:8080/v1/withdrawals -H "authorization: Bearer $TOKEN" 
 |---|---|
 | `pending` | Funds held, waiting for the payout worker. |
 | `signed` | The signed transaction is persisted (nonce and `tx_hash` set); it may not be broadcast yet. |
-| `broadcast` | Sent to the node, waiting for `chain.confirmations` blocks. |
+| `broadcast` | Sent to the node, waiting for the chain's `confirmations` blocks. |
 | `confirmed` | Final: paid out. `block` holds the block number. |
 | `failed` | Final: not paid, `error` explains, `chips + fee` refunded. |
 | `cancelled` | Final: cancelled by the user while pending, refunded. |
 
-Without `NLH_PAYOUT_PRIVATE_KEY` (or with `payout.enabled = false`, or without `[chain]`) the worker is off: withdrawals are accepted and stay `pending` until you enable it, or users cancel them.
+Without `NLH_PAYOUT_PRIVATE_KEY` (or with `payout.enabled = false`) the workers are off: withdrawals are accepted and stay `pending` until you enable it, or users cancel them.
 
 ## Payout worker
 
-An in-process task polls every `payout.poll_interval_ms`. Each pass:
+Every `[[chains]]` entry has its own in-process worker; each owns the withdrawals of its chain (a withdrawal's `chain_id` is fixed when it is requested, from the asset) and its own nonce sequence of the shared hot wallet. A worker polls every `payout.poll_interval_ms`. Each pass:
 
-1. **Once**, it verifies the RPC node serves `chain.id`. A mismatch fails every pass until fixed.
-2. **In-flight** withdrawals (`signed` and `broadcast`, in nonce order) are checked against their receipts: a receipt that reverted marks the withdrawal `failed` and refunds `chips + fee`; a successful one becomes `confirmed` once `chain.confirmations` blocks (counting the one with the transaction) have passed; a transaction without a receipt is **re-broadcast** from the persisted raw bytes, which is idempotent and also covers restarts.
-3. **Pending** withdrawals are taken FIFO while fewer than `payout.max_pending` are in flight and the network fee is acceptable (`base fee + priority fee <= max_fee_per_gas_gwei`; otherwise they wait). The wallet must cover the amount plus worst-case gas (and, for tokens, the token balance and the gas in the native coin); otherwise they wait and the pass is flagged underfunded in the log.
-4. For each one the nonce is reserved as the larger of the database counter and the node's pending nonce, an EIP-1559 transaction is built (native: `to` is the address and `value` the amount; ERC-20: `to` is the contract and `data` is `transfer(address,uint256)`) with `max fee = min(2 * base fee + priority fee, max_fee_per_gas_gwei)`, signed, and persisted as `signed` in **one** database transaction before anything is broadcast. Then it is broadcast and marked `broadcast`.
+1. **Once**, it verifies the RPC node serves the chain's `id`. A mismatch fails every pass until fixed.
+2. **In-flight** withdrawals (`signed` and `broadcast`, in nonce order) are checked against their receipts: a receipt that reverted marks the withdrawal `failed` and refunds `chips + fee`; a successful one becomes `confirmed` once the chain's `confirmations` blocks (counting the one with the transaction) have passed; a transaction without a receipt is **re-broadcast** from the persisted raw bytes, which is idempotent and also covers restarts.
+3. **Pending** withdrawals are taken FIFO while fewer than `payout.max_pending` are in flight and the network fee is acceptable (`base fee + priority fee <= ` the chain's fee cap; otherwise they wait). The gas limit is the configured minimum (`native_gas_limit`, `erc20_gas_limit`) or the node's `eth_estimateGas` plus 25% when that is higher, which L2s such as Arbitrum need. The wallet must cover the amount plus worst-case gas (and, for tokens, the token balance and the gas in the native coin); otherwise they wait and the pass is flagged underfunded in the log.
+4. For each one the nonce is reserved as the larger of the database counter and the node's pending nonce, an EIP-1559 transaction is built (native: `to` is the address and `value` the amount; ERC-20: `to` is the contract and `data` is `transfer(address,uint256)`) with `max fee = min(2 * base fee + priority fee, fee cap)`, signed, and persisted as `signed` in **one** database transaction before anything is broadcast. Then it is broadcast and marked `broadcast`.
 
 Infrastructure trouble (RPC down, node unreachable) only delays work; it never fails a withdrawal. A withdrawal fails only when it reverted on chain or can never be paid (asset removed from the config, invalid address). If another transaction consumed a nonce of the hot wallet, the worker logs it loudly and leaves the withdrawal for an operator. Because the signed transaction is stored before broadcast, a crash cannot double-pay or lose a payout. Do not use the hot wallet key anywhere else: foreign transactions disturb nonces.
 
@@ -107,4 +108,4 @@ For every asset: `deposits + play grants == balances + game escrow + withdrawal 
 * Keep only a float in the hot wallet: enough for a few hours of withdrawals plus gas. Watch `GET /v1/admin/treasury` for its balance and the pending count.
 * nlh holds no deposit keys: deposit addresses are watch-only for nlh. Sweep deposited funds to cold storage with your own wallet tooling and top up the hot wallet from there.
 * Use a dedicated key and a trusted RPC endpoint. Set a conservative `max_fee_per_gas_gwei` and `max_withdrawal`.
-* Back up the database: it holds the ledger, signed transactions and the nonce counter.
+* Back up the database: it holds the ledger, signed transactions and the nonce counters.

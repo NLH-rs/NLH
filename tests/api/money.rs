@@ -136,8 +136,11 @@ async fn deposit_address_is_allocated_once_even_under_concurrency() {
     while let Some(done) = tasks.join_next().await {
         let (s, v) = done.expect("task");
         assert_eq!(s, StatusCode::OK, "{v}");
-        assert_eq!(v["chain"], "eip155:31337");
         assert_eq!(v["assets"], json!(["eth"]));
+        assert_eq!(
+            v["chains"],
+            json!([{"chain": "eip155:31337", "chain_id": 31337, "name": "Anvil", "assets": ["eth"]}])
+        );
         addresses.insert(v["address"].as_str().expect("address").to_owned());
     }
     assert_eq!(addresses.len(), 1, "concurrent requests converge");

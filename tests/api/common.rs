@@ -88,8 +88,9 @@ path = ":memory:"
 hand_delay_ms = 1000
 turn_timeout_secs = 10
 idle_table_secs = 60
-[chain]
+[[chains]]
 id = 31337
+name = "Anvil"
 rpc_url = "{rpc_url}"
 confirmations = 1
 rpc_timeout_secs = 2
@@ -106,6 +107,7 @@ starting_balance = 1000
 [[assets]]
 id = "eth"
 kind = "native"
+chain = 31337
 symbol = "ETH"
 decimals = 18
 unit = "1000000000000"

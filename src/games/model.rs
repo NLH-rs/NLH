@@ -165,6 +165,8 @@ pub struct TableDetail {
     pub lobby: Option<String>,
     /// Revision to send with actions.
     pub revision: u64,
+    /// When the current actor times out (Unix ms); `None` between hands.
+    pub turn_deadline: Option<u64>,
     /// Display names of the seated players.
     pub names: BTreeMap<Uuid, String>,
     /// Seats, hand and (for the viewer only) hole cards.
@@ -219,6 +221,8 @@ pub struct TournamentTableDetail {
     pub tournament: Uuid,
     /// Revision of this table, to send with actions (independent of other tables).
     pub revision: u64,
+    /// When the current actor times out (Unix ms); `None` between hands.
+    pub turn_deadline: Option<u64>,
     /// Display names of the entrants.
     pub names: BTreeMap<Uuid, String>,
     /// Seats, hand and (for the viewer only) hole cards.

@@ -54,7 +54,7 @@ Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent w
 | Method and path | Auth | Description |
 |---|---|---|
 | `GET /healthz` | none | Liveness; exempt from rate limits. |
-| `GET /readyz` | none | Database (and chain RPC, when `[chain]` exists) reachable. |
+| `GET /readyz` | none | Database and the RPC node of every `[[chains]]` entry reachable. |
 | `GET /v1/assets` | none | Configured assets and limits. |
 | `GET /v1/ws` | none, user | WebSocket push of tables, tournaments, lobby and account; see [WebSocket API](./websocket). |
 | `POST /v1/ws/ticket` | user | Single-use ticket for browser WebSockets. |
@@ -97,15 +97,15 @@ curl -s $BASE/readyz      # {"status":"ready"}   or 503 {"error":"not_ready",...
 curl -s $BASE/v1/assets
 ```
 
-`/v1/assets` returns an array. On-chain assets show `decimals`, `unit` (a decimal string, base units per chip), `contract` (ERC-20), `chain_id` and the withdrawal limits; play assets show `starting_balance`:
+`/v1/assets` returns an array. On-chain assets show `decimals`, `unit` (a decimal string, base units per chip), `contract` (ERC-20), `chain_id`, `chain` (the chain's display name) and the withdrawal limits; play assets show `starting_balance`:
 
 ```json
 [
   { "id": "play", "kind": "play", "symbol": "PLAY", "decimals": null, "unit": null,
-    "contract": null, "chain_id": null, "starting_balance": 10000,
+    "contract": null, "chain_id": null, "chain": null, "starting_balance": 10000,
     "min_withdrawal": null, "max_withdrawal": null, "withdrawal_fee": null },
-  { "id": "eth", "kind": "native", "symbol": "ETH", "decimals": 18, "unit": "1000000000000",
-    "contract": null, "chain_id": 31337,
+  { "id": "eth-base", "kind": "native", "symbol": "ETH", "decimals": 18, "unit": "1000000000000",
+    "contract": null, "chain_id": 8453, "chain": "Base",
     "min_withdrawal": 1000, "max_withdrawal": 100000000, "withdrawal_fee": 10 }
 ]
 ```
@@ -156,12 +156,16 @@ curl -s $BASE/v1/deposit-address -H "authorization: Bearer $TOKEN"
 ```
 
 ```json
-{ "chain": "eip155:31337", "chain_id": 31337,
-  "address": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
-  "reference": "acct-6f1c0f0e-5d0e-4b43-9d6a-2c1d5a4b7e10", "assets": ["eth", "usdt"] }
+{ "address": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+  "reference": "acct-6f1c0f0e-5d0e-4b43-9d6a-2c1d5a4b7e10",
+  "assets": ["eth-base", "usdc-base", "eth-arb", "usdc-arb"],
+  "chains": [
+    { "chain": "eip155:8453", "chain_id": 8453, "name": "Base", "assets": ["eth-base", "usdc-base"] },
+    { "chain": "eip155:42161", "chain_id": 42161, "name": "Arbitrum One", "assets": ["eth-arb", "usdc-arb"] }
+  ] }
 ```
 
-Idempotent; the address is allocated at Payroof on the first call. `404 not_found` when no on-chain asset is configured. `502 upstream_error` or `503 upstream_unavailable` when Payroof fails.
+The address is the same on every listed chain; send each asset only on its own chain. Idempotent; the address is allocated at Payroof on the first call. `404 not_found` when no on-chain asset is configured. `502 upstream_error` or `503 upstream_unavailable` when Payroof fails.
 
 ```sh
 curl -s "$BASE/v1/deposits?limit=20" -H "authorization: Bearer $TOKEN"
@@ -184,7 +188,7 @@ curl -s -X POST $BASE/v1/withdrawals -H "authorization: Bearer $TOKEN" \
 `address` is optional and defaults to the saved payout address. `201`:
 
 ```json
-{ "id": "0b5c…", "account": "6f1c0f0e-…", "asset": "eth", "chips": 5000, "fee": 10,
+{ "id": "0b5c…", "account": "6f1c0f0e-…", "asset": "eth", "chain_id": 31337, "chips": 5000, "fee": 10,
   "amount": "5000000000000000", "address": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
   "status": "pending", "nonce": null, "tx_hash": null, "error": null, "block": null,
   "created_at": 1767225600000, "updated_at": 1767225600000 }
@@ -250,7 +254,7 @@ curl -s -X POST $BASE/v1/tables/$T/leave -H "authorization: Bearer $TOKEN"
 ```json
 {
   "id": "9d2e…", "name": "PLAY 5/10", "asset": "play", "owner": null, "lobby": "PLAY 5/10",
-  "revision": 13,
+  "revision": 13, "turn_deadline": 1767225631234,
   "names": { "6f1c0f0e-…": "alice", "2a77…": "bob" },
   "table": {
     "config": { "seats": 9, "small_blind": 5, "big_blind": 10, "min_buy_in": 400, "max_buy_in": 2000,
@@ -284,7 +288,7 @@ curl -s -X POST $BASE/v1/tables/$T/leave -H "authorization: Bearer $TOKEN"
 * `seats` has one entry per seat, `null` when empty; `you` is your seat index (or `null`); `stack` counts chips behind, including chips not yet in the live hand.
 * `hand` is the latest hand, live or finished (kept until the next deal). `actor` is the seat to act, `legal` describes what that seat may do; `min_raise_to`/`max_raise_to` bound a full raise as a total street wager and `all_in_to` also covers short calls and raises.
 * Cards are integers `0..51`: `card / 13` is the suit and `card % 13` the rank, `0` = deuce, `12` = ace. `hole_cards` is `null` for everyone but you, except at showdown where every live hand is revealed.
-* After the hand: `payouts` (winnings per seat, after the rake and excluding uncalled returns), `rake` (chips the house took from the hand), `pots` (`amount` awarded after the rake, `rake` taken from that pot, `eligible`, `winners`) and `returns` (`street`, `seat`, `amount`) describe the result. The rake is taken main pot first. `turn_started_at` is `null` between hands.
+* After the hand: `payouts` (winnings per seat, after the rake and excluding uncalled returns), `rake` (chips the house took from the hand), `pots` (`amount` awarded after the rake, `rake` taken from that pot, `eligible`, `winners`) and `returns` (`street`, `seat`, `amount`) describe the result. The rake is taken main pot first. `turn_started_at` is `null` between hands. The top-level `turn_deadline` (Unix ms) is when the actor times out (`turn_started_at + games.turn_timeout_secs`), also `null` between hands; browsers can read the `Date` response header cross-origin to correct their clock.
 
 ### Actions
 
@@ -360,7 +364,7 @@ Lifecycle (all return the overview):
 
 Tables and actions:
 
-* `GET /v1/tournaments/{id}/tables/{table}` returns `{ "tournament", "revision", "names", "table" }`. `table` has `id`, `seats` (entries `{player, stack, in_hand}` or `null`; always 9 slots), `you`, `button`, `hand_number`, `hand_live`, `turn_started_at`, `hand_ended_at` and `hand` (the same hand object as above). The `revision` here belongs to this table alone and changes only when something visible at it changes, so play at other tables never makes it stale. `404 unknown_table` for a table that does not exist.
+* `GET /v1/tournaments/{id}/tables/{table}` returns `{ "tournament", "revision", "turn_deadline", "names", "table" }`. `table` has `id`, `seats` (entries `{player, stack, in_hand}` or `null`; always 9 slots), `you`, `button`, `hand_number`, `hand_live`, `turn_started_at`, `hand_ended_at` and `hand` (the same hand object as above). The `revision` here belongs to this table alone and changes only when something visible at it changes, so play at other tables never makes it stale. `404 unknown_table` for a table that does not exist.
 * `POST /v1/tournaments/{id}/tables/{table}/actions` takes the same body as cash tables (`revision` is the table's own) and returns the tournament overview. Errors as for cash actions, plus `409 not_at_table`.
 
 ## Admin

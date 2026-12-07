@@ -1,14 +1,16 @@
-//! Hot wallet payout worker.
+//! Hot wallet payout workers, one per configured chain.
 //!
-//! Each [`PayoutWorker::tick`]:
-//! 1. verifies once that the RPC node serves the configured chain id;
+//! Each worker owns the withdrawals of its chain. Every [`PayoutWorker::tick`]:
+//! 1. verifies once that the RPC node serves the worker's chain id;
 //! 2. tracks in-flight withdrawals (`signed`/`broadcast`, by nonce): rebroadcasts
 //!    transactions without a receipt (idempotent, which also covers restarts),
-//!    marks them `confirmed` after `chain.confirmations` blocks, or `failed`
-//!    (refunding `chips + fee`) when they reverted on chain;
+//!    marks them `confirmed` after the chain's `confirmations` blocks, or
+//!    `failed` (refunding `chips + fee`) when they reverted on chain;
 //! 3. claims `pending` withdrawals FIFO while fewer than `payout.max_pending`
-//!    are in flight and the fee is under `payout.max_fee_per_gas_gwei`: the nonce
-//!    is reserved as `max(db next, chain pending)`, the EIP-1559 transaction is
+//!    are in flight on the chain and the fee is under the chain's fee cap: the
+//!    gas limit is `max(configured minimum, eth_estimateGas + 25%)` (L2s such
+//!    as Arbitrum charge more than 21000 for a plain transfer), the nonce is
+//!    reserved as `max(db next, chain pending)`, the EIP-1559 transaction is
 //!    built and signed, and the signed bytes are persisted (`signed`) in ONE
 //!    database transaction BEFORE anything is broadcast; then it is broadcast
 //!    (`broadcast`).
@@ -33,14 +35,12 @@ use crate::{
     chain::{
         ChainError, ChainRpc,
         address::{parse_address, to_lower_hex},
-        tx::{SignError, TransferAsset, TransferRequest, build_transfer, sign_tx},
+        tx::{SignError, TransferAsset, TransferRequest, build_transfer, sign_tx, transfer_call},
     },
     config::{AssetConfig, AssetKind, ChainConfig, Config, PayoutConfig},
     store::{Store, StoreError, Withdrawal, WithdrawalStatus},
     unix_millis,
 };
-
-const GWEI: u128 = 1_000_000_000;
 
 /// Worker failures (a failed tick is retried on the next poll).
 #[derive(Debug, thiserror::Error)]
@@ -84,13 +84,18 @@ pub struct TickReport {
     pub underfunded: bool,
 }
 
-/// The payout worker, generic over the chain connection.
+/// The payout worker of one chain, generic over the chain connection.
 pub struct PayoutWorker<R: ChainRpc> {
     store: Store,
     rpc: R,
     signer: PrivateKeySigner,
     cfg: PayoutConfig,
     chain: ChainConfig,
+    /// Fee cap in wei.
+    max_fee_cap: u128,
+    /// Priority fee in wei.
+    priority_fee: u128,
+    /// The assets of this chain.
     assets: Vec<AssetConfig>,
     chain_verified: AtomicBool,
 }
@@ -100,26 +105,39 @@ fn is_transport(e: &ChainError) -> bool {
 }
 
 impl<R: ChainRpc> PayoutWorker<R> {
-    /// Creates a worker; requires the `[chain]` section.
+    /// Creates the worker of the configured chain `chain_id`.
     pub fn new(
         store: Store,
         rpc: R,
         signer: PrivateKeySigner,
         cfg: &Config,
+        chain_id: u64,
     ) -> Result<Self, PayoutError> {
         let chain = cfg
-            .chain
-            .clone()
-            .ok_or_else(|| PayoutError::Config("[chain] section is required".into()))?;
+            .chain(chain_id)
+            .cloned()
+            .ok_or_else(|| PayoutError::Config(format!("chain {chain_id} is not configured")))?;
         Ok(Self {
             store,
             rpc,
             signer,
             cfg: cfg.payout.clone(),
+            max_fee_cap: chain.max_fee_per_gas(&cfg.payout),
+            priority_fee: chain.priority_fee(&cfg.payout),
+            assets: cfg
+                .assets
+                .iter()
+                .filter(|a| a.chain == Some(chain_id))
+                .cloned()
+                .collect(),
             chain,
-            assets: cfg.assets.clone(),
             chain_verified: AtomicBool::new(false),
         })
+    }
+
+    /// The EIP-155 id of the worker's chain.
+    pub fn chain_id(&self) -> u64 {
+        self.chain.id
     }
 
     /// The hot wallet address.
@@ -130,16 +148,17 @@ impl<R: ChainRpc> PayoutWorker<R> {
     /// Runs ticks every `poll_interval_ms` until `shutdown` turns `true` (or its
     /// sender is dropped). Errors are logged and retried.
     pub async fn run(self, mut shutdown: watch::Receiver<bool>) {
-        tracing::info!(address = %to_lower_hex(&self.address()), "payout worker started");
+        let chain = self.chain.display_name();
+        tracing::info!(address = %to_lower_hex(&self.address()), %chain, "payout worker started");
         let poll = Duration::from_millis(self.cfg.poll_interval_ms);
         loop {
             if *shutdown.borrow() {
                 break;
             }
             match self.tick(unix_millis()).await {
-                Ok(r) if r != TickReport::default() => tracing::info!(?r, "payout tick"),
+                Ok(r) if r != TickReport::default() => tracing::info!(%chain, ?r, "payout tick"),
                 Ok(_) => {}
-                Err(e) => tracing::warn!(error = %e, "payout tick failed; will retry"),
+                Err(e) => tracing::warn!(%chain, error = %e, "payout tick failed; will retry"),
             }
             tokio::select! {
                 () = tokio::time::sleep(poll) => {}
@@ -150,7 +169,7 @@ impl<R: ChainRpc> PayoutWorker<R> {
                 }
             }
         }
-        tracing::info!("payout worker stopped");
+        tracing::info!(%chain, "payout worker stopped");
     }
 
     /// One pass over in-flight and pending withdrawals.
@@ -178,7 +197,8 @@ impl<R: ChainRpc> PayoutWorker<R> {
     }
 
     async fn track_in_flight(&self, now: u64, report: &mut TickReport) -> Result<(), PayoutError> {
-        let in_flight = self.store.with_read(|tx| tx.in_flight_withdrawals())?;
+        let chain = self.chain.id;
+        let in_flight = self.store.with_read(|tx| tx.in_flight_withdrawals(chain))?;
         if in_flight.is_empty() {
             return Ok(());
         }
@@ -254,20 +274,24 @@ impl<R: ChainRpc> PayoutWorker<R> {
     }
 
     async fn sign_pending(&self, now: u64, report: &mut TickReport) -> Result<(), PayoutError> {
-        let in_flight = self.store.with_read(|tx| tx.in_flight_withdrawals())?.len();
+        let chain = self.chain.id;
+        let in_flight = self
+            .store
+            .with_read(|tx| tx.in_flight_withdrawals(chain))?
+            .len();
         let slots = (self.cfg.max_pending as usize).saturating_sub(in_flight);
         if slots == 0 {
             return Ok(());
         }
+        let limit = u32::try_from(slots).unwrap_or(u32::MAX);
         let pending = self
             .store
-            .with_read(|tx| tx.pending_withdrawals(u32::try_from(slots).unwrap_or(u32::MAX)))?;
+            .with_read(|tx| tx.pending_withdrawals(chain, limit))?;
         if pending.is_empty() {
             return Ok(());
         }
         let fees = self.rpc.fee_data().await?;
-        let cap = u128::from(self.cfg.max_fee_per_gas_gwei).saturating_mul(GWEI);
-        let priority = u128::from(self.cfg.priority_fee_gwei).saturating_mul(GWEI);
+        let (cap, priority) = (self.max_fee_cap, self.priority_fee);
         let base = fees.base_fee.unwrap_or(fees.gas_price);
         if base.saturating_add(priority) > cap {
             tracing::info!(
@@ -282,9 +306,10 @@ impl<R: ChainRpc> PayoutWorker<R> {
         let priority = priority.min(max_fee);
 
         for w in pending {
-            let Some(plan) = self.plan(&w, now)? else {
+            let Some(mut plan) = self.plan(&w, now)? else {
                 continue;
             };
+            plan.gas_limit = self.gas_limit(&plan).await?;
             if !self.can_afford(&plan, max_fee).await? {
                 tracing::warn!(withdrawal = %w.id, "hot wallet balance too low; payouts are waiting");
                 report.underfunded = true;
@@ -292,7 +317,7 @@ impl<R: ChainRpc> PayoutWorker<R> {
             }
             let chain_nonce = self.rpc.pending_nonce(self.address()).await?;
             let signed = self.store.with_tx(|tx| {
-                let nonce = tx.reserve_nonce(chain_nonce)?;
+                let nonce = tx.reserve_nonce(chain, chain_nonce)?;
                 let req = TransferRequest {
                     chain_id: self.chain.id,
                     nonce,
@@ -341,7 +366,7 @@ impl<R: ChainRpc> PayoutWorker<R> {
             Ok(None)
         };
         let Some(asset) = self.assets.iter().find(|a| a.id == w.asset) else {
-            return fail("asset is no longer configured");
+            return fail("asset is not configured on this chain");
         };
         let Ok(recipient) = parse_address(&w.address) else {
             return fail("invalid destination address");
@@ -360,6 +385,26 @@ impl<R: ChainRpc> PayoutWorker<R> {
             amount: U256::from(w.amount),
             gas_limit,
         }))
+    }
+
+    /// The configured minimum gas limit, or the node's estimate plus 25% when
+    /// that is higher. An estimate the node refuses (e.g. the transfer would
+    /// revert for lack of funds) falls back to the minimum; the balance check
+    /// decides then.
+    async fn gas_limit(&self, plan: &Plan) -> Result<u64, ChainError> {
+        let (to, value, input) = transfer_call(plan.asset, plan.recipient, plan.amount);
+        match self
+            .rpc
+            .estimate_gas(self.address(), to, value, &input)
+            .await
+        {
+            Ok(estimate) => Ok(plan.gas_limit.max(estimate.saturating_add(estimate / 4))),
+            Err(e) if is_transport(&e) => Err(e),
+            Err(e) => {
+                tracing::debug!(error = %e, "gas estimate refused; using the configured gas limit");
+                Ok(plan.gas_limit)
+            }
+        }
     }
 
     async fn can_afford(&self, plan: &Plan, max_fee: u128) -> Result<bool, ChainError> {
@@ -395,6 +440,7 @@ mod tests {
         store::fixtures::{account, fund},
     };
 
+    const GWEI: u128 = crate::config::Gwei::WEI;
     const KEY: &str = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
     const DEST: &str = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 
@@ -405,6 +451,8 @@ mod tests {
         base_fee: u128,
         native_balance: U256,
         token_balance: U256,
+        /// `Ok(gas)` or the error of `eth_estimateGas` (`None` = refused).
+        estimate: Option<u64>,
         send_error: Option<ChainError>,
         sent: Vec<(B256, Vec<u8>)>,
         receipts: HashMap<B256, TxReceipt>,
@@ -421,6 +469,7 @@ mod tests {
                 base_fee: GWEI,
                 native_balance: U256::from(10u128.pow(21)),
                 token_balance: U256::from(10u128.pow(21)),
+                estimate: Some(21_000),
                 send_error: None,
                 sent: Vec::new(),
                 receipts: HashMap::new(),
@@ -495,18 +544,30 @@ mod tests {
         async fn erc20_balance(&self, _: Address, _: Address) -> Result<U256, ChainError> {
             Ok(self.with(|s| s.token_balance))
         }
+        async fn estimate_gas(
+            &self,
+            _: Address,
+            _: Address,
+            _: U256,
+            _: &[u8],
+        ) -> Result<u64, ChainError> {
+            self.with(|s| s.estimate).ok_or(ChainError::Rpc {
+                code: 3,
+                message: "execution reverted".into(),
+            })
+        }
     }
 
     fn config() -> Config {
         let mut c = Config::from_toml_str(include_str!("../nlh.example.toml")).expect("example");
-        c.chain.as_mut().expect("chain").confirmations = 2;
+        c.chains[0].confirmations = 2;
         c.payout.max_pending = 16;
         c
     }
 
     fn worker<'a>(store: &Store, fake: &'a Fake, cfg: &Config) -> PayoutWorker<&'a Fake> {
         let signer = parse_private_key(KEY).expect("key");
-        PayoutWorker::new(store.clone(), fake, signer, cfg).expect("worker")
+        PayoutWorker::new(store.clone(), fake, signer, cfg, 31337).expect("worker")
     }
 
     fn setup(chips: u64, asset: &str) -> (Store, String) {
@@ -562,7 +623,8 @@ mod tests {
         assert_eq!(env.value(), U256::from(2000u128 * 1_000_000_000_000));
         assert_eq!(
             (env.nonce(), env.chain_id(), env.gas_limit()),
-            (0, Some(31337), 21_000)
+            (0, Some(31337), 26_250),
+            "the node's 21000 estimate plus 25%"
         );
         assert_eq!(env.max_fee_per_gas(), 2 * GWEI + GWEI); // 2*base + priority
         assert_eq!(env.max_priority_fee_per_gas(), Some(GWEI));
@@ -846,15 +908,97 @@ mod tests {
     }
 
     #[test]
-    fn requires_chain_section() {
-        let mut cfg = config();
-        cfg.chain = None;
+    fn requires_a_configured_chain() {
+        let cfg = config();
         let fake = Fake::new();
         let signer = parse_private_key(KEY).expect("key");
         let store = crate::store::fixtures::store();
         assert!(matches!(
-            PayoutWorker::new(store, &fake, signer, &cfg),
+            PayoutWorker::new(store, &fake, signer, &cfg, 1),
             Err(PayoutError::Config(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn gas_limit_follows_a_higher_estimate() {
+        let (store, acct) = setup(50_000, "eth");
+        let fake = Fake::new();
+        let cfg = config();
+        let w = worker(&store, &fake, &cfg);
+        // An L2 such as Arbitrum: a plain transfer needs more than 21000 gas.
+        fake.with(|f| f.estimate = Some(40_000));
+        request(&store, &acct, "eth", 2000);
+        w.tick(10).await.expect("tick");
+        // The node refuses to estimate: the configured minimum is used.
+        fake.with(|f| f.estimate = None);
+        request(&store, &acct, "eth", 2000);
+        w.tick(11).await.expect("tick");
+        let limits: Vec<u64> = fake.with(|f| {
+            f.sent
+                .iter()
+                .map(|(_, raw)| {
+                    TxEnvelope::decode_2718(&mut raw.as_slice())
+                        .expect("decode")
+                        .gas_limit()
+                })
+                .collect()
+        });
+        assert_eq!(limits, [50_000, cfg.payout.native_gas_limit]);
+    }
+
+    #[tokio::test]
+    async fn fees_and_withdrawals_are_per_chain() {
+        let mut cfg = config();
+        let mut base = cfg.chains[0].clone();
+        base.id = 8453;
+        base.max_fee_per_gas_gwei = Some(crate::config::Gwei::parse_decimal("0.5").expect("cap"));
+        base.priority_fee_gwei = Some(crate::config::Gwei::parse_decimal("0.001").expect("tip"));
+        cfg.chains.push(base);
+        let mut eth_base = cfg.asset("eth").expect("eth").clone();
+        eth_base.id = "eth-base".into();
+        eth_base.chain = Some(8453);
+        cfg.assets.push(eth_base.clone());
+        cfg.validate().expect("valid");
+
+        let (store, acct) = setup(50_000, "eth");
+        store
+            .with_tx(|tx| {
+                tx.credit_deposit(
+                    &eth_base,
+                    &crate::store::DepositInput {
+                        transfer: "dep-2",
+                        account: &acct,
+                        amount: 50_000 * eth_base.unit_value(),
+                        tx: "0xaa",
+                        block_height: 1,
+                        block_hash: "0xbb",
+                    },
+                    1,
+                )
+            })
+            .expect("fund eth-base");
+        let wd_local = request(&store, &acct, "eth", 2000);
+        let wd_base = store
+            .with_tx(|tx| tx.request_withdrawal(&acct, &eth_base, 3000, Some(DEST), 1))
+            .expect("request");
+        assert_eq!((wd_local.chain, wd_base.chain), (31337, 8453));
+
+        let fake = Fake::new();
+        fake.with(|f| {
+            f.chain_id = 8453;
+            f.base_fee = 10_000_000; // 0.01 gwei
+        });
+        let signer = parse_private_key(KEY).expect("key");
+        let w = PayoutWorker::new(store.clone(), &fake, signer, &cfg, 8453).expect("worker");
+        let r = w.tick(10).await.expect("tick");
+        assert_eq!(r.signed, 1, "only the Base withdrawal");
+        assert_eq!(get(&store, &wd_local.id).status, WithdrawalStatus::Pending);
+        let s = get(&store, &wd_base.id);
+        assert_eq!((s.status, s.nonce), (WithdrawalStatus::Broadcast, Some(0)));
+        let raw = fake.with(|f| f.sent[0].1.clone());
+        let env = TxEnvelope::decode_2718(&mut raw.as_slice()).expect("decode");
+        assert_eq!(env.chain_id(), Some(8453));
+        assert_eq!(env.max_priority_fee_per_gas(), Some(1_000_000));
+        assert_eq!(env.max_fee_per_gas(), 2 * 10_000_000 + 1_000_000);
     }
 }

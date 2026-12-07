@@ -1,9 +1,9 @@
 ---
 layout: home
-title: nlh
+title: NLH
 hero:
-  name: nlh
-  text: Crypto No-Limit Hold'em, in one binary
+  name: NLH
+  text: Crypto [N]o-[L]imit [H]old'em, in one binary
   tagline: Cash tables and multi-table tournaments, ETH and ERC-20 bankrolls through Payroof, hot-wallet payouts. Rust, SQLite, a tiny Docker image.
   actions:
     - theme: brand

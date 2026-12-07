@@ -10,7 +10,10 @@ use super::{
     error::{ApiError, ApiJson},
     state::AppState,
 };
-use crate::{config::AssetConfig, store::Account};
+use crate::{
+    config::{AssetConfig, ChainConfig},
+    store::Account,
+};
 
 /// One configured asset, as listed by `GET /v1/assets`.
 #[derive(Debug, Serialize)]
@@ -29,6 +32,8 @@ pub struct AssetInfo {
     pub contract: Option<String>,
     /// EIP-155 chain id (on-chain assets).
     pub chain_id: Option<u64>,
+    /// Chain display name (on-chain assets).
+    pub chain: Option<String>,
     /// Chips granted at sign-up (play assets).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub starting_balance: Option<u64>,
@@ -40,7 +45,7 @@ pub struct AssetInfo {
     pub withdrawal_fee: Option<u64>,
 }
 
-fn asset_info(a: &AssetConfig, chain_id: Option<u64>) -> AssetInfo {
+fn asset_info(a: &AssetConfig, chain: Option<&ChainConfig>) -> AssetInfo {
     let onchain = a.is_onchain();
     AssetInfo {
         id: a.id.clone(),
@@ -49,7 +54,8 @@ fn asset_info(a: &AssetConfig, chain_id: Option<u64>) -> AssetInfo {
         decimals: a.decimals,
         unit: onchain.then(|| a.unit_value().to_string()),
         contract: a.contract.clone(),
-        chain_id: chain_id.filter(|_| onchain),
+        chain_id: chain.filter(|_| onchain).map(|c| c.id),
+        chain: chain.filter(|_| onchain).map(ChainConfig::display_name),
         starting_balance: (!onchain).then_some(a.starting_balance),
         min_withdrawal: onchain.then_some(a.min_withdrawal),
         max_withdrawal: onchain.then_some(a.max_withdrawal),
@@ -59,13 +65,11 @@ fn asset_info(a: &AssetConfig, chain_id: Option<u64>) -> AssetInfo {
 
 /// `GET /v1/assets`: the configured assets and their limits. Public.
 pub async fn assets(State(state): State<AppState>) -> Json<Vec<AssetInfo>> {
-    let chain_id = state.config().chain.as_ref().map(|c| c.id);
+    let cfg = state.config();
     Json(
-        state
-            .config()
-            .assets
+        cfg.assets
             .iter()
-            .map(|a| asset_info(a, chain_id))
+            .map(|a| asset_info(a, cfg.asset_chain(a)))
             .collect(),
     )
 }

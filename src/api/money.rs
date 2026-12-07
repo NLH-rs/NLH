@@ -41,19 +41,30 @@ impl LimitQuery {
     }
 }
 
-/// Response of `GET /v1/deposit-address`.
-#[derive(Debug, Serialize)]
-pub struct DepositAddressInfo {
+/// One chain of `GET /v1/deposit-address`.
+#[derive(Debug, Clone, Serialize)]
+pub struct DepositChain {
     /// CAIP-2 chain, `eip155:<id>`.
     pub chain: String,
     /// EIP-155 chain id.
     pub chain_id: u64,
-    /// Your deposit address (lowercase). Send any configured on-chain asset here.
+    /// Display name.
+    pub name: String,
+    /// Assets credited when sent to the address on this chain.
+    pub assets: Vec<String>,
+}
+
+/// Response of `GET /v1/deposit-address`.
+#[derive(Debug, Serialize)]
+pub struct DepositAddressInfo {
+    /// Your deposit address (lowercase), the same on every listed chain.
     pub address: String,
     /// Payroof reference of the account.
     pub reference: String,
-    /// Assets credited when sent to this address.
+    /// Every on-chain asset id credited when sent to this address.
     pub assets: Vec<String>,
+    /// The chains and their assets.
+    pub chains: Vec<DepositChain>,
 }
 
 /// `GET /v1/deposit-address`: allocates the account's address on first use
@@ -62,25 +73,33 @@ pub async fn deposit_address(
     State(state): State<AppState>,
     auth: Authed,
 ) -> Result<Json<DepositAddressInfo>, ApiError> {
-    let (Some(payroof), Some(chain)) = (state.payroof(), state.config().chain.as_ref()) else {
+    let Some(payroof) = state.payroof() else {
         return Err(ApiError::not_found(
             "deposits are not enabled on this server",
         ));
     };
     let account = auth.account.id;
-    let assets: Vec<String> = state
-        .config()
-        .assets
+    let cfg = state.config();
+    let onchain = || cfg.assets.iter().filter(|a| a.is_onchain());
+    let assets: Vec<String> = onchain().map(|a| a.id.clone()).collect();
+    let chains: Vec<DepositChain> = cfg
+        .chains
         .iter()
-        .filter(|a| a.is_onchain())
-        .map(|a| a.id.clone())
+        .map(|c| DepositChain {
+            chain: c.caip2(),
+            chain_id: c.id,
+            name: c.display_name(),
+            assets: onchain()
+                .filter(|a| a.chain == Some(c.id))
+                .map(|a| a.id.clone())
+                .collect(),
+        })
         .collect();
     let info = |address: String, reference: String| DepositAddressInfo {
-        chain: chain.caip2(),
-        chain_id: chain.id,
         address,
         reference,
         assets: assets.clone(),
+        chains: chains.clone(),
     };
     let lookup = |state: &AppState, account: String| {
         let state = state.clone();
@@ -272,11 +291,7 @@ pub async fn webhook(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<StatusCode, ApiError> {
-    let (Some(verifier), Some(payroof), Some(chain)) = (
-        state.webhook(),
-        state.config().payroof.as_ref(),
-        state.config().chain.as_ref(),
-    ) else {
+    let (Some(verifier), Some(payroof)) = (state.webhook(), state.config().payroof.as_ref()) else {
         return Err(ApiError::not_found(
             "webhooks are not enabled on this server",
         ));
@@ -303,7 +318,7 @@ pub async fn webhook(
         tracing::debug!(event = %event.event, transfer = %event.transfer, "payroof event ignored");
         return Ok(StatusCode::NO_CONTENT);
     }
-    let resolved = match event.resolve(payroof, chain, &state.config().assets) {
+    let resolved = match event.resolve(payroof, &state.config().chains, &state.config().assets) {
         Ok(r) => r,
         Err(e) => {
             tracing::warn!(transfer = %event.transfer, error = %e, "payroof deposit ignored");

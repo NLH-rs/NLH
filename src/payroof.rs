@@ -65,7 +65,9 @@ pub struct PayroofClient {
     http: reqwest::Client,
     origin: String,
     project: String,
-    caip2: String,
+    /// CAIP-2 ids of the configured chains; the account's address must be the
+    /// same on all of them (one EVM watch root).
+    chains: Vec<String>,
     auth: reqwest::header::HeaderValue,
 }
 
@@ -86,7 +88,7 @@ impl PayroofClient {
     /// Creates a client; the token is sent as `Authorization: Bearer`.
     pub fn new(
         cfg: &PayroofConfig,
-        chain: &ChainConfig,
+        chains: &[ChainConfig],
         token: &Secret,
     ) -> Result<Self, PayroofError> {
         let mut auth =
@@ -97,12 +99,13 @@ impl PayroofClient {
             http: build_client(Duration::from_secs(cfg.timeout_secs))?,
             origin: cfg.origin.trim_end_matches('/').to_string(),
             project: cfg.project.clone(),
-            caip2: chain.caip2(),
+            chains: chains.iter().map(ChainConfig::caip2).collect(),
             auth,
         })
     }
 
-    /// Allocates (or fetches the existing) deposit address of `reference` on the configured chain.
+    /// Allocates (or fetches the existing) deposit address of `reference`; it
+    /// is the same address on every configured chain.
     pub async fn allocate_address(&self, reference: &str) -> Result<Address, PayroofError> {
         if !valid_reference(reference) {
             return Err(PayroofError::BadReference);
@@ -148,21 +151,27 @@ impl PayroofClient {
                 "project or reference mismatch".into(),
             ));
         }
-        let mut it = reply
-            .destinations
-            .into_iter()
-            .filter(|d| d.chain == self.caip2);
-        let dest = it
-            .next()
-            .ok_or_else(|| PayroofError::Response(format!("no destination for {}", self.caip2)))?;
-        if it.next().is_some() {
-            return Err(PayroofError::Response(format!(
-                "several destinations for {}",
-                self.caip2
-            )));
+        let mut found: Option<Address> = None;
+        for caip2 in &self.chains {
+            let mut it = reply.destinations.iter().filter(|d| &d.chain == caip2);
+            let dest = it
+                .next()
+                .ok_or_else(|| PayroofError::Response(format!("no destination for {caip2}")))?;
+            if it.next().is_some() {
+                return Err(PayroofError::Response(format!(
+                    "several destinations for {caip2}"
+                )));
+            }
+            let address = parse_address(&dest.address)
+                .map_err(|e: AddressError| PayroofError::Response(e.to_string()))?;
+            if found.is_some_and(|f| f != address) {
+                return Err(PayroofError::Response(format!(
+                    "the destination on {caip2} differs from the other chains"
+                )));
+            }
+            found = Some(address);
         }
-        parse_address(&dest.address)
-            .map_err(|e: AddressError| PayroofError::Response(e.to_string()))
+        found.ok_or_else(|| PayroofError::Response("no chain is configured".into()))
     }
 }
 
@@ -445,21 +454,21 @@ impl WebhookEvent {
     pub fn resolve(
         &self,
         payroof: &PayroofConfig,
-        chain: &ChainConfig,
+        chains: &[ChainConfig],
         assets: &[AssetConfig],
     ) -> Result<ResolvedDeposit, ResolveError> {
         if self.project != payroof.project {
             return Err(ResolveError::UnknownProject);
         }
-        if self.chain != chain.caip2() {
-            return Err(ResolveError::UnknownChain(self.chain.clone()));
-        }
+        let chain = chains
+            .iter()
+            .find(|c| c.caip2() == self.chain)
+            .ok_or_else(|| ResolveError::UnknownChain(self.chain.clone()))?;
+        let wanted = self.asset.to_ascii_lowercase();
         let asset = assets
             .iter()
-            .filter(|a| a.kind != AssetKind::Play)
-            .find(|a| {
-                a.caip19(chain.id).as_deref() == Some(self.asset.to_ascii_lowercase().as_str())
-            })
+            .filter(|a| a.kind != AssetKind::Play && a.chain == Some(chain.id))
+            .find(|a| a.caip19().as_deref() == Some(wanted.as_str()))
             .ok_or_else(|| ResolveError::UnknownAsset(self.asset.clone()))?;
         if !valid_reference(&self.reference) {
             return Err(ResolveError::Invalid("reference"));
@@ -670,10 +679,7 @@ mod tests {
     #[test]
     fn resolves_native_and_erc20_assets() {
         let c = cfg();
-        let (chain, pr) = (
-            c.chain.as_ref().expect("chain"),
-            c.payroof.as_ref().expect("payroof"),
-        );
+        let (chain, pr) = (c.chains.as_slice(), c.payroof.as_ref().expect("payroof"));
         let e = WebhookEvent::parse(event_json("confirmed", "eip155:31337/slip44:60").as_bytes())
             .expect("event");
         assert_eq!(e.kind(), EventKind::Confirmed);
@@ -682,7 +688,7 @@ mod tests {
             (r.asset_id.as_str(), r.amount, r.block_height),
             ("eth", 2_500_000_000_000, 12)
         );
-        let usdt = c.asset("usdt").and_then(|a| a.caip19(31337)).expect("caip");
+        let usdt = c.asset("usdt").and_then(|a| a.caip19()).expect("caip");
         let e = WebhookEvent::parse(
             event_json("confirmed", &usdt.to_uppercase().replace("0X", "0x")).as_bytes(),
         )
@@ -709,10 +715,7 @@ mod tests {
     #[test]
     fn resolve_rejects_foreign_and_malformed() {
         let c = cfg();
-        let (chain, pr) = (
-            c.chain.as_ref().expect("chain"),
-            c.payroof.as_ref().expect("payroof"),
-        );
+        let (chain, pr) = (c.chains.as_slice(), c.payroof.as_ref().expect("payroof"));
         let base =
             WebhookEvent::parse(event_json("confirmed", "eip155:31337/slip44:60").as_bytes())
                 .expect("event");
@@ -779,7 +782,7 @@ mod tests {
         pr.origin = url;
         let client = PayroofClient::new(
             c.payroof.as_ref().expect("p"),
-            c.chain.as_ref().expect("c"),
+            &c.chains,
             &Secret::new("tok"),
         )
         .expect("client");
@@ -810,8 +813,30 @@ mod tests {
             let (url, _) = serve(move |_| (status, body.clone())).await;
             let mut pr = c.payroof.clone().expect("p");
             pr.origin = url;
-            let client = PayroofClient::new(&pr, c.chain.as_ref().expect("c"), &Secret::new("tok")).expect("client");
+            let client = PayroofClient::new(&pr, &c.chains, &Secret::new("tok")).expect("client");
             assert!(client.allocate_address("acct-abc").await.is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn one_address_on_every_configured_chain() {
+        let mut c = cfg();
+        let mut second = c.chains[0].clone();
+        second.id = 8453;
+        c.chains.push(second);
+        let same = r#"{"project":"my-poker","reference":"acct-abc","destinations":[{"chain":"eip155:31337","address":"0x70997970c51812dc3a010c7d01b50e0d17dc79c8"},{"chain":"eip155:8453","address":"0x70997970c51812dc3a010c7d01b50e0d17dc79c8"}]}"#;
+        let differs = same.replace("dc79c8\"}]", "dc79c9\"}]");
+        let missing = r#"{"project":"my-poker","reference":"acct-abc","destinations":[{"chain":"eip155:31337","address":"0x70997970c51812dc3a010c7d01b50e0d17dc79c8"}]}"#;
+        for (body, ok) in [
+            (same.to_string(), true),
+            (differs, false),
+            (missing.to_string(), false),
+        ] {
+            let (url, _) = serve(move |_| (200, body.clone())).await;
+            let mut pr = c.payroof.clone().expect("p");
+            pr.origin = url;
+            let client = PayroofClient::new(&pr, &c.chains, &Secret::new("tok")).expect("client");
+            assert_eq!(client.allocate_address("acct-abc").await.is_ok(), ok);
         }
     }
 }

@@ -1,7 +1,7 @@
 //! Shared application state.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     sync::{Arc, Mutex, PoisonError},
 };
 
@@ -48,7 +48,7 @@ struct Inner {
     admin: Option<Secret>,
     payroof: Option<PayroofClient>,
     webhook: Option<WebhookVerifier>,
-    rpc: Option<HttpRpc>,
+    rpcs: BTreeMap<u64, HttpRpc>,
     hot_wallet: Option<Address>,
     allocations: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     ws: Arc<WsShared>,
@@ -81,9 +81,9 @@ impl AppState {
         let cfg = Arc::new(cfg);
         let games = Arc::new(Games::load(store.clone(), Arc::clone(&cfg), clock.now())?);
         let (mut payroof, mut webhook) = (None, None);
-        if let (Some(p), Some(c), true) = (&cfg.payroof, &cfg.chain, cfg.has_onchain_assets()) {
+        if let (Some(p), true) = (&cfg.payroof, cfg.has_onchain_assets()) {
             if let Some(token) = &secrets.payroof_token {
-                payroof = Some(PayroofClient::new(p, c, token)?);
+                payroof = Some(PayroofClient::new(p, &cfg.chains, token)?);
             }
             if let Some(secret) = &secrets.payroof_webhook_secret {
                 let key = WebhookKey::parse(secret)
@@ -91,17 +91,18 @@ impl AppState {
                 webhook = Some(WebhookVerifier::new(key, p.webhook_tolerance_secs));
             }
         }
-        let rpc = cfg
-            .chain
-            .as_ref()
+        let rpcs = cfg
+            .chains
+            .iter()
             .map(|c| {
                 HttpRpc::new(
                     &c.rpc_url,
                     std::time::Duration::from_secs(c.rpc_timeout_secs),
                 )
+                .map(|rpc| (c.id, rpc))
                 .map_err(|e| StartupError::Http(e.to_string()))
             })
-            .transpose()?;
+            .collect::<Result<_, _>>()?;
         let hot_wallet = secrets
             .payout_private_key
             .as_ref()
@@ -120,7 +121,7 @@ impl AppState {
             admin: secrets.admin_token.clone(),
             payroof,
             webhook,
-            rpc,
+            rpcs,
             hot_wallet,
             allocations: Mutex::new(HashMap::new()),
             ws,
@@ -159,8 +160,14 @@ impl AppState {
         self.0.webhook.as_ref()
     }
 
-    pub(super) fn rpc(&self) -> Option<&HttpRpc> {
-        self.0.rpc.as_ref()
+    /// The RPC client of a configured chain.
+    pub(super) fn rpc(&self, chain: u64) -> Option<&HttpRpc> {
+        self.0.rpcs.get(&chain)
+    }
+
+    /// Every configured chain's RPC client, by chain id.
+    pub(super) fn rpcs(&self) -> &BTreeMap<u64, HttpRpc> {
+        &self.0.rpcs
     }
 
     pub(super) fn hot_wallet(&self) -> Option<Address> {

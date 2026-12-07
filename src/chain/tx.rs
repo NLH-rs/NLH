@@ -88,16 +88,25 @@ pub fn erc20_balance_of_calldata(owner: Address) -> Bytes {
     data.into()
 }
 
-/// Builds the unsigned transaction.
-pub fn build_transfer(req: &TransferRequest) -> TxEip1559 {
-    let (to, value, input) = match req.asset {
-        TransferAsset::Native => (req.recipient, req.amount, Bytes::new()),
+/// The call a transfer makes: `(to, value, input)`.
+pub fn transfer_call(
+    asset: TransferAsset,
+    recipient: Address,
+    amount: U256,
+) -> (Address, U256, Bytes) {
+    match asset {
+        TransferAsset::Native => (recipient, amount, Bytes::new()),
         TransferAsset::Erc20(contract) => (
             contract,
             U256::ZERO,
-            erc20_transfer_calldata(req.recipient, req.amount),
+            erc20_transfer_calldata(recipient, amount),
         ),
-    };
+    }
+}
+
+/// Builds the unsigned transaction.
+pub fn build_transfer(req: &TransferRequest) -> TxEip1559 {
+    let (to, value, input) = transfer_call(req.asset, req.recipient, req.amount);
     TxEip1559 {
         chain_id: req.chain_id,
         nonce: req.nonce,

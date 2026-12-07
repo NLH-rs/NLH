@@ -2,7 +2,7 @@
 
 ## The image
 
-`ghcr.io/nlh-rs/nlh:0.1.0` (also tagged `latest`; each release publishes `X.Y.Z` and `latest` for `linux/amd64` and `linux/arm64`) is built `FROM scratch`: one static musl binary at `/usr/local/bin/nlh` plus two directories, about 14 MB and roughly 2 MiB of resident memory when idle. There is no shell, no `curl` and no CA bundle (outbound HTTPS uses compiled-in roots).
+`ghcr.io/nlh-rs/nlh:0.2.0` (also tagged `latest`; each release publishes `X.Y.Z` and `latest` for `linux/amd64` and `linux/arm64`) is built `FROM scratch`: one static musl binary at `/usr/local/bin/nlh` plus two directories, about 14 MB and roughly 2 MiB of resident memory when idle. There is no shell, no `curl` and no CA bundle (outbound HTTPS uses compiled-in roots).
 
 * Runs as user `65532:65532`. `/data` is the working directory and a `VOLUME`, owned by that user, so a fresh **named** volume inherits the right ownership. For a bind mount, `chown 65532:65532` the directory.
 * `NLH_BIND=0.0.0.0:8080` is preset and port 8080 is exposed. Without `NLH_CONFIG` the built-in defaults serve play chips and keep the database in `/data/nlh.sqlite`.
@@ -12,7 +12,7 @@
 Quick start with play chips:
 
 ```sh
-docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.1.0
+docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.2.0
 ```
 
 ## Docker Compose
@@ -22,7 +22,7 @@ A hardened service with a config file, a named volume on `/data` and secrets fro
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.1.0
+    image: ghcr.io/nlh-rs/nlh:0.2.0
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -61,7 +61,7 @@ In `nlh.toml` leave `database.path` at its default (`nlh.sqlite`, which resolves
 docker compose run --rm --no-deps nlh check-config
 ```
 
-Use `docker compose up -d`, and `docker compose logs -f nlh` for the logs. Without a payments setup, drop the secrets you do not need and the `[chain]`, `[payroof]` and on-chain `[[assets]]` sections.
+Use `docker compose up -d`, and `docker compose logs -f nlh` for the logs. Without a payments setup, drop the secrets you do not need and the `[[chains]]`, `[payroof]` and on-chain `[[assets]]` sections.
 
 ## Reverse proxy and TLS
 
@@ -75,9 +75,13 @@ poker.example.com {
 
 * The Payroof webhook (`POST /v1/payroof/webhook`) must be reachable from the Payroof server, over HTTPS.
 * Keep `/v1/admin/*` private: restrict it by IP or leave it off the public listener. The admin API is disabled unless `NLH_ADMIN_TOKEN` is set.
-* **Rate limits use the TCP peer address**, never `X-Forwarded-For`. Behind a proxy every client shares the proxy's address and one budget, so raise `server.requests_per_minute` and `server.signups_per_minute` accordingly and enforce per-client limits in the proxy. `GET /healthz` is exempt.
+* **Rate limits are per client address.** Put the proxy's address in `server.trusted_proxies` (for example `["172.30.53.2/32"]`): for requests from it, the client is the right-most `X-Forwarded-For` entry that is not itself a trusted proxy. The proxy must set or append that header (Caddy and nginx do) and must be the only way in; from any other peer the header is ignored. `GET /healthz` is exempt.
 * **WebSockets** (`GET /v1/ws`) need the upgrade to be forwarded. Caddy's `reverse_proxy` does it; for nginx add `proxy_http_version 1.1;`, `proxy_set_header Upgrade $http_upgrade;`, `proxy_set_header Connection "upgrade";` and a `proxy_read_timeout` above `websocket.ping_interval_secs`. Browsers connect with `wss://` and a ticket; see [WebSocket API](../reference/websocket).
 * Do not expose the game API without TLS: bearer tokens travel in a header.
+
+## Browser client
+
+The repository's `web/` directory is a static browser client (account, wallet, lobby, live tables and tournaments) with no build step. Serve it from its own origin, point `web/config.js` at the API origin, allow the site in `server.cors_origins` and send a strict Content-Security-Policy whose `connect-src` names the API (`https://` and `wss://`). [web/README.md](https://github.com/NLH-rs/NLH/blob/main/web/README.md) has a Caddy example.
 
 ## Backups
 
@@ -95,6 +99,6 @@ Alternatively stop nlh (`docker stop`, which checkpoints the WAL) and copy the v
 * Logs go to stdout: filter with `RUST_LOG`, switch to JSON lines with `log_format = "json"`. Tokens and keys are never logged.
 * `docker stop` (SIGTERM) shuts down gracefully: in-flight requests are drained for up to `server.request_timeout_secs`, so allow a few seconds of grace.
 * Run one instance per database.
-* Probe `GET /healthz` (liveness, no dependencies) and `GET /readyz` (database, and the RPC node when `[chain]` exists; `503 not_ready` otherwise).
+* Probe `GET /healthz` (liveness, no dependencies) and `GET /readyz` (database, and the RPC node of every `[[chains]]` entry; `503 not_ready` otherwise).
 * Monitor `GET /v1/admin/treasury`: `invariant_ok` must stay `true`, look at `rejected_deposits` (received but uncredited deposits) and the house `revenue`, and watch the hot wallet balances and the `pending` and `signed` withdrawal counts.
 * Schema migrations are applied automatically at startup. A database written by a newer nlh is refused.

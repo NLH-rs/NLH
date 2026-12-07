@@ -517,7 +517,7 @@ impl Games {
     pub fn table(&self, id: Uuid, viewer: Option<Uuid>) -> Result<TableDetail, GameError> {
         let reg = self.lock();
         let e = reg.cash.get(&id).ok_or(GameError::NotFound("table"))?;
-        Ok(table_detail(e, viewer))
+        Ok(table_detail(e, viewer, &self.timing))
     }
 
     /// Opens a user-owned table.
@@ -537,7 +537,7 @@ impl Games {
         self.check_owner_quota(&reg, owner)?;
         let mut entry = self.new_cash_entry(name, &req.asset, Some(owner), None, table, now);
         entry.settle(now);
-        let detail = table_detail(&entry, Some(owner));
+        let detail = table_detail(&entry, Some(owner), &self.timing);
         self.apply(&mut reg, Staged::Cash(Box::new(entry), Vec::new()), now)?;
         Ok(detail)
     }
@@ -576,7 +576,7 @@ impl Games {
                 e.meta.names.insert(player, name.to_owned());
                 Ok(())
             },
-            |e| table_detail(e, Some(player)),
+            |e| table_detail(e, Some(player), &self.timing),
         )
     }
 
@@ -598,7 +598,7 @@ impl Games {
                 moves.push(Move::Debit(player, chips));
                 Ok(())
             },
-            |e| table_detail(e, Some(player)),
+            |e| table_detail(e, Some(player), &self.timing),
         )
     }
 
@@ -615,7 +615,7 @@ impl Games {
                 moves.extend(Move::cash_outs(outs));
                 Ok(())
             },
-            |e| table_detail(e, Some(player)),
+            |e| table_detail(e, Some(player), &self.timing),
         )
     }
 
@@ -643,7 +643,7 @@ impl Games {
                 moves.extend(Move::cash_outs(outs));
                 Ok(())
             },
-            |e| table_detail(e, Some(player)),
+            |e| table_detail(e, Some(player), &self.timing),
         )
     }
 
@@ -723,7 +723,7 @@ impl Games {
                     e.meta.names.insert(player, name.to_owned());
                     Ok(())
                 },
-                |e| table_detail(e, Some(player)),
+                |e| table_detail(e, Some(player), &self.timing),
             );
         }
         let in_range = |e: &CashEntry| {
@@ -754,7 +754,7 @@ impl Games {
         entry.table.join(player, buy_in, None)?;
         entry.meta.names.insert(player, name.to_owned());
         entry.settle(now);
-        let detail = table_detail(&entry, Some(player));
+        let detail = table_detail(&entry, Some(player), &self.timing);
         self.apply(
             &mut reg,
             Staged::Cash(Box::new(entry), vec![Move::Debit(player, buy_in)]),
@@ -820,6 +820,7 @@ impl Games {
         let revision = e.table_revision(table).ok_or(RuleError::UnknownTable)?;
         Ok(TournamentTableDetail {
             tournament: id,
+            turn_deadline: turn_deadline(view.turn_started_at, &self.timing),
             revision,
             names: e.meta.names.clone(),
             table: view,
@@ -1059,8 +1060,14 @@ pub(super) fn table_info(e: &CashEntry) -> TableInfo {
     }
 }
 
-pub(super) fn table_detail(e: &CashEntry, viewer: Option<Uuid>) -> TableDetail {
+pub(super) fn table_detail(
+    e: &CashEntry,
+    viewer: Option<Uuid>,
+    timing: &TableTiming,
+) -> TableDetail {
+    let table = e.table.view(viewer);
     TableDetail {
+        turn_deadline: turn_deadline(table.turn_started_at, timing),
         id: e.id,
         name: e.meta.name.clone(),
         asset: e.meta.asset.clone(),
@@ -1068,8 +1075,13 @@ pub(super) fn table_detail(e: &CashEntry, viewer: Option<Uuid>) -> TableDetail {
         lobby: e.meta.lobby.clone(),
         revision: e.revision,
         names: e.meta.names.clone(),
-        table: e.table.view(viewer),
+        table,
     }
+}
+
+/// When the actor whose clock started at `started` times out (Unix ms).
+pub(super) fn turn_deadline(started: Option<u64>, timing: &TableTiming) -> Option<u64> {
+    started.map(|t| t.saturating_add(timing.turn_timeout_ms))
 }
 
 pub(super) fn tournament_detail(

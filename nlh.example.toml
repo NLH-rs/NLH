@@ -18,6 +18,7 @@ requests_per_minute = 6000     # per peer IP
 signups_per_minute = 60        # per peer IP
 log_format = "text"            # "text" | "json"
 cors_origins = []              # browser origins allowed cross-origin, e.g. ["https://play.example.com"]; ["*"] = any
+trusted_proxies = []           # reverse proxies (IPs or CIDRs) whose X-Forwarded-For names the client for rate limits
 
 [database]
 path = "nlh.sqlite"           # SQLite file; WAL, synchronous=FULL, foreign_keys=ON
@@ -65,12 +66,27 @@ max_missed_pongs = 2           # pings that may go unanswered; the next silent i
 ticket_ttl_secs = 30           # a ticket is single-use and valid this long
 max_message_bytes = 4096       # largest client frame; bigger ones close with 1009
 
-# [chain] and [payroof] are REQUIRED when any native/erc20 asset is configured.
-[chain]
-id = 31337                     # EIP-155 chain id
+# At least one [[chains]] entry and [payroof] are REQUIRED when any native/erc20
+# asset is configured. Every chain is an EVM network; one Payroof deposit address
+# per account receives on all of them, and the hot wallet pays out on each with
+# its own nonce sequence.
+[[chains]]
+id = 31337                     # EIP-155 chain id, unique
+name = "Anvil"                 # display name (default "eip155:<id>"), 1..=32 characters
 rpc_url = "http://127.0.0.1:8545"
 confirmations = 2              # blocks (including the one with the tx) before a payout is final
 rpc_timeout_secs = 10
+# max_fee_per_gas_gwei = 500   # optional: this chain's payout fee cap instead of [payout]'s
+# priority_fee_gwei = 1        # optional: this chain's priority fee instead of [payout]'s
+
+# A second chain, e.g. an L2 with sub-gwei fees:
+# [[chains]]
+# id = 8453
+# name = "Base"
+# rpc_url = "https://mainnet.base.org"
+# confirmations = 10
+# max_fee_per_gas_gwei = 0.5   # gwei amounts accept up to 9 decimals: 0.001 = 1,000,000 wei
+# priority_fee_gwei = 0.001
 
 [payroof]
 origin = "https://api.payroof.top"   # no trailing slash
@@ -81,9 +97,9 @@ webhook_tolerance_secs = 300   # allowed |now - payroof-timestamp|
 [payout]                       # hot wallet worker; needs NLH_PAYOUT_PRIVATE_KEY
 enabled = true
 poll_interval_ms = 2000
-max_fee_per_gas_gwei = 500     # cap; withdrawals wait if the network is pricier
-priority_fee_gwei = 1
-native_gas_limit = 21000
+max_fee_per_gas_gwei = 500     # cap per chain (decimals allowed); withdrawals wait if the network is pricier
+priority_fee_gwei = 1          # tip, decimals allowed (e.g. 0.001); a chain may override both
+native_gas_limit = 21000       # smallest gas limit; a higher eth_estimateGas (+25%) wins, as on Arbitrum
 erc20_gas_limit = 100000
 max_pending = 16               # broadcast-but-unconfirmed txs at once
 
@@ -96,7 +112,8 @@ starting_balance = 10000       # chips credited once at account creation (play o
 
 [[assets]]
 id = "eth"
-kind = "native"                # Payroof asset eip155:<chain.id>/slip44:60; at most one
+kind = "native"                # Payroof asset eip155:<chain>/slip44:60; at most one per chain
+chain = 31337                  # required for native/erc20: the [[chains]] id the asset lives on
 symbol = "ETH"
 decimals = 18                  # required for native/erc20
 unit = "1000000000000"         # base units per chip (string or integer): 1e12 wei = 0.000001 ETH
@@ -107,6 +124,7 @@ withdrawal_fee = 10            # chips kept by the house to cover gas (default 0
 [[assets]]
 id = "usdt"
 kind = "erc20"
+chain = 31337
 symbol = "USDT"
 contract = "0xdAC17F958D2ee523a2206206994597C13D831ec7"  # stored lowercase; required for erc20
 decimals = 6
