@@ -115,21 +115,28 @@ mod tests {
 
     fn serve_once(response: &'static str) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let port = listener.local_addr().expect("addr").port();
+        serve_on(listener, response)
+    }
+
+    fn serve_on(listener: TcpListener, response: &'static str) -> String {
+        let addr = listener.local_addr().expect("addr");
         thread::spawn(move || {
             if let Ok((mut s, _)) = listener.accept() {
+                s.set_read_timeout(Some(TIMEOUT)).expect("read timeout");
+                // A TCP read can end anywhere, even in the middle of a header.
+                // Use a small buffer so every probe exercises multiple reads.
                 let mut seen = Vec::new();
-                let mut buf = [0u8; 512];
+                let mut buf = [0u8; 16];
                 while !seen.windows(4).any(|w| w == b"\r\n\r\n") {
                     match s.read(&mut buf) {
-                        Ok(0) | Err(_) => break,
+                        Ok(0) | Err(_) => return,
                         Ok(n) => seen.extend_from_slice(&buf[..n]),
                     }
                 }
                 let _ = s.write_all(response.as_bytes());
             }
         });
-        format!("http://127.0.0.1:{port}/healthz")
+        format!("http://{addr}/healthz")
     }
 
     #[test]
@@ -181,15 +188,10 @@ mod tests {
         let Ok(listener) = TcpListener::bind("127.0.0.2:0") else {
             return;
         };
-        let port = listener.local_addr().expect("addr").port();
-        thread::spawn(move || {
-            if let Ok((mut s, _)) = listener.accept() {
-                let mut buf = [0u8; 512];
-                let _ = s.read(&mut buf);
-                let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
-            }
-        });
-        probe(&default_url(Some(&format!("127.0.0.2:{port}")))).expect("healthy");
+        let addr = listener.local_addr().expect("addr").to_string();
+        let url = serve_on(listener, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        assert_eq!(default_url(Some(&addr)), url);
+        probe(&url).expect("healthy");
     }
 
     #[test]
