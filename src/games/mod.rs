@@ -22,11 +22,13 @@
 //! # Modules
 //! * `model`: persisted documents and API view types.
 //! * `service`: the registry and every player-facing operation.
+//! * `ids`: stable URL-safe ids of the cash games.
 //! * `fair_play`: in-memory state and rules of the `[fair_play]` measures.
 //! * `driver`: [`Games::tick`], lobby maintenance and the background loop.
 
 mod driver;
 mod fair_play;
+pub mod ids;
 mod model;
 mod service;
 

@@ -39,6 +39,7 @@ export default defineConfig({
           { text: 'Payments', link: '/guide/payments' },
           { text: 'Games', link: '/guide/games' },
           { text: 'Revenue', link: '/guide/revenue' },
+          { text: 'AI agents', link: '/guide/agents' },
           { text: 'Deployment', link: '/guide/deployment' },
           { text: 'Testing', link: '/guide/testing' },
         ],

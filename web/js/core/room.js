@@ -111,14 +111,12 @@ export function applyRoomTheme(theme, felt) {
   else style.removeProperty('--font-display');
 }
 
-/** Title, description, favicon and the room's stylesheet. */
+/** Favicon and the room's stylesheet (the title and description are `meta.js`). */
 export function applyRoomDocument() {
-  document.title = room.tagline ? `${room.name} · ${room.tagline}` : room.name;
-  document.querySelector('meta[name="description"]')?.setAttribute('content', room.description || room.tagline || room.name);
   const logo = safeAsset(room.logo, true);
   const icon = document.querySelector('link[rel="icon"]');
   if (icon) {
-    icon.setAttribute('href', logo ?? 'favicon.svg');
+    icon.setAttribute('href', logo ?? '/favicon.svg');
     if (logo) icon.removeAttribute('type');
   }
   const sheet = safeAsset(room.stylesheet, false);

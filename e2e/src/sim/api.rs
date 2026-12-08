@@ -2,8 +2,10 @@
 //! simulator to API changes means editing paths / payload shapes here (and the tolerant view
 //! parsers in `view.rs`). Each request is classified: any 5xx is recorded as a hard failure.
 use super::stats::Stats;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use reqwest::Method;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     sync::{
         Arc, Mutex,
@@ -48,6 +50,37 @@ pub enum Body {
     Json(Value),
     /// Raw bytes with an explicit content type (malformed JSON, oversized bodies, ...).
     Raw(Vec<u8>, &'static str),
+}
+
+/// Requests nlh guards with an Altcha proof of work (`[altcha]` in `nlh.toml`).
+fn needs_proof(method: &Method, path: &str) -> bool {
+    *method == Method::POST && matches!(path, "/v1/accounts" | "/v1/tables" | "/v1/tournaments")
+}
+
+/// Solves an Altcha v1 challenge (`sha256(salt + number) == challenge`, `number <= maxnumber`) and
+/// returns the value of the `Altcha` header, or `None` if the challenge cannot be solved.
+fn solve_altcha(challenge: &Value) -> Option<String> {
+    let text = |k: &str| challenge.get(k).and_then(Value::as_str);
+    let (salt, wanted) = (text("salt")?, text("challenge")?);
+    let max = challenge.get("maxnumber").and_then(Value::as_u64)?;
+    let number = (0..=max).find(|n| {
+        let mut h = Sha256::new();
+        h.update(salt.as_bytes());
+        h.update(n.to_string().as_bytes());
+        h.finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+            == wanted
+    })?;
+    let payload = json!({
+        "algorithm": text("algorithm")?,
+        "challenge": wanted,
+        "number": number,
+        "salt": salt,
+        "signature": text("signature")?,
+    });
+    Some(STANDARD.encode(payload.to_string()))
 }
 
 /// `outer: inner: root cause` (reqwest's Display alone hides the cause).
@@ -136,6 +169,13 @@ impl Api {
         let mut attempt = 0;
         let mut stale_retried = false;
         let started = Instant::now();
+        // One proof serves every retry: a request refused by the rate limit
+        // never reaches the check that spends it.
+        let proof = if needs_proof(&method, path) {
+            self.proof().await
+        } else {
+            None
+        };
         loop {
             let used_base = self.base();
             let mut rb = self
@@ -143,6 +183,9 @@ impl Api {
                 .request(method.clone(), format!("{used_base}{path}"));
             if let Some(t) = token {
                 rb = rb.bearer_auth(t);
+            }
+            if let Some(proof) = &proof {
+                rb = rb.header("altcha", proof);
             }
             rb = match &body {
                 Body::None => rb,
@@ -216,6 +259,24 @@ impl Api {
             }
             return resp;
         }
+    }
+
+    /// A solved challenge from `GET /v1/altcha`; `None` when the server has
+    /// the proof of work switched off (404) or answers unusably.
+    async fn proof(&self) -> Option<String> {
+        let resp = self
+            .http
+            .get(format!("{}/v1/altcha", self.base()))
+            .send()
+            .await
+            .ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let challenge: Value = resp.json().await.ok()?;
+        tokio::task::spawn_blocking(move || solve_altcha(&challenge))
+            .await
+            .ok()?
     }
 
     async fn j(
@@ -549,5 +610,41 @@ impl Api {
         label: &str,
     ) -> Resp {
         self.send(method, path, token, body, label).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn solves_a_v1_challenge_and_builds_the_header() {
+        let salt = "00ff?expires=1767225900";
+        let mut hash = Sha256::new();
+        hash.update(salt.as_bytes());
+        hash.update(b"137");
+        let challenge = json!({
+            "algorithm": "SHA-256",
+            "challenge": hash.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>(),
+            "maxnumber": 1000,
+            "salt": salt,
+            "signature": "ab",
+        });
+        let header = solve_altcha(&challenge).expect("solvable");
+        let payload: Value = serde_json::from_slice(&STANDARD.decode(header).unwrap()).unwrap();
+        assert_eq!(payload["number"], 137);
+        assert_eq!(payload["salt"], salt);
+        assert_eq!(payload["signature"], "ab");
+        // A challenge whose number lies beyond maxnumber has no solution.
+        assert!(solve_altcha(&json!({"maxnumber": 10, "salt": salt, "challenge": challenge["challenge"], "algorithm": "SHA-256", "signature": "ab"})).is_none());
+    }
+
+    #[test]
+    fn only_the_guarded_endpoints_carry_a_proof() {
+        assert!(needs_proof(&Method::POST, "/v1/accounts"));
+        assert!(needs_proof(&Method::POST, "/v1/tables"));
+        assert!(needs_proof(&Method::POST, "/v1/tournaments"));
+        assert!(!needs_proof(&Method::POST, "/v1/tables/seat"));
+        assert!(!needs_proof(&Method::GET, "/v1/tables"));
     }
 }

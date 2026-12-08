@@ -7,7 +7,14 @@ const KEY = 'nlh.api';
 
 function resolve() {
   try {
-    const param = new URLSearchParams(location.search).get('api');
+    const query = new URLSearchParams(location.search);
+    const param = query.get('api');
+    if (param !== null) {
+      // The choice is kept in storage: keep it out of the address, which is shared and indexed.
+      query.delete('api');
+      const search = query.toString();
+      history.replaceState(null, '', location.pathname + (search ? `?${search}` : '') + location.hash);
+    }
     if (param === '') {
       localStorage.removeItem(KEY);
     } else if (param !== null) {

@@ -35,11 +35,21 @@ enum Shape {
     Rebuy,
     Action,
     CreateTournament,
+    Note,
 }
 
 const ENDPOINTS: &[(&str, &str, Shape)] = &[
     ("GET", "/v1/assets", Shape::None),
     ("POST", "/v1/accounts", Shape::Account),
+    ("GET", "/v1/altcha", Shape::None),
+    ("GET", "/v1/games", Shape::None),
+    ("GET", "/v1/games/{w}", Shape::None),
+    ("GET", "/v1/players/{w}", Shape::None),
+    ("GET", "/v1/hands", Shape::None),
+    ("GET", "/v1/hands/{w}", Shape::None),
+    ("GET", "/v1/me/notes", Shape::None),
+    ("PUT", "/v1/me/notes/{w}", Shape::Note),
+    ("DELETE", "/v1/me/notes/{w}", Shape::None),
     ("GET", "/v1/me", Shape::None),
     ("POST", "/v1/me/token", Shape::None),
     ("PUT", "/v1/me/payout", Shape::Payout),
@@ -173,6 +183,10 @@ impl Gen {
                 "small_blind": self.number(), "big_blind": self.number(),
                 "min_buy_in": self.number(), "max_buy_in": self.number(),
             }),
+            Shape::Note => {
+                let label = ["red", "purple", "pink", ""][self.rng.below(4)];
+                json!({"text": self.string(), "label": if self.rng.below(2) == 0 { Value::Null } else { json!(label) }})
+            }
             Shape::Seat => json!({"preset": "PLAY 1/2", "buy_in": self.number()}),
             Shape::Join => json!({"buy_in": self.number(), "seat": self.number()}),
             Shape::Rebuy => json!({"chips": self.number()}),
@@ -311,6 +325,14 @@ async fn random_requests_never_cause_a_server_error_and_the_books_balance() {
         let mut req = Request::builder()
             .method(method)
             .uri(format!("{path}{query}"));
+        // Mostly a solved proof, so the guarded endpoints see real traffic;
+        // now and then none, which must be a plain 403.
+        if needs_proof(method, &path)
+            && g.rng.below(8) != 0
+            && let Some(proof) = app.proof().await
+        {
+            req = req.header("altcha", proof);
+        }
         if let Some(t) = &token {
             req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
         }

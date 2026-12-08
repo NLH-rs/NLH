@@ -25,7 +25,7 @@ fn preflight(origin: &str) -> Request<Body> {
         .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
         .header(
             header::ACCESS_CONTROL_REQUEST_HEADERS,
-            "authorization,content-type",
+            "authorization,content-type,altcha",
         )
         .body(Body::empty())
         .expect("request")
@@ -52,6 +52,11 @@ async fn listed_origin_passes_preflight_and_reads() {
         .to_str()
         .expect("ascii");
     assert!(methods.contains("POST"), "{methods}");
+    // The proof-of-work header of sign-up and table creation may be sent.
+    let allowed = headers[header::ACCESS_CONTROL_ALLOW_HEADERS]
+        .to_str()
+        .expect("ascii");
+    assert!(allowed.contains("altcha"), "{allowed}");
 
     let (status, headers, _) = app.send(get_tables("https://play.example.com")).await;
     assert_eq!(status, StatusCode::OK);

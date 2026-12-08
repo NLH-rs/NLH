@@ -8,7 +8,7 @@ nlh is a single static binary. With no configuration it runs with built-in defau
 ```sh [Docker]
 docker run -d --name nlh -p 8080:8080 \
   -v nlh-data:/data \
-  ghcr.io/nlh-rs/nlh:0.5.0
+  ghcr.io/nlh-rs/nlh:0.6.0
 ```
 ```sh [cargo install]
 cargo install nlh --locked     # Rust 1.95 or newer
@@ -33,12 +33,25 @@ nlh speaks plain HTTP. In production put a TLS reverse proxy in front ([Deployme
 
 ## First requests
 
+Signing up and opening tables or tournaments need a small proof of work (an [Altcha](../reference/api#proof-of-work) challenge, solved in a browser in a fraction of a second; the web client does it for you). For the command line, this helper fetches a challenge and solves it. For local experiments you can instead set `[altcha] enabled = false`.
+
+```sh
+proof() { python3 - <<'PY'
+import base64, hashlib, json, urllib.request
+c = json.load(urllib.request.urlopen("http://localhost:8080/v1/altcha"))
+n = next(n for n in range(c["maxnumber"] + 1)
+         if hashlib.sha256(f'{c["salt"]}{n}'.encode()).hexdigest() == c["challenge"])
+print(base64.b64encode(json.dumps({**c, "number": n}).encode()).decode())
+PY
+}
+```
+
 ```sh
 curl -s localhost:8080/healthz
 # {"status":"ok"}
 
 # Create an account. The token is shown ONCE; store it.
-curl -s -X POST localhost:8080/v1/accounts \
+curl -s -X POST localhost:8080/v1/accounts -H "altcha: $(proof)" \
   -H 'content-type: application/json' -d '{"name":"alice"}'
 # {"id":"…","name":"alice","token":"nlh_…"}
 
@@ -50,7 +63,7 @@ curl -s localhost:8080/v1/me -H "authorization: Bearer $TOKEN"
 Sit down at a random table. With the built-in defaults there are no lobby presets, so create a table first (any account may), then use quick-seat, or simply join it:
 
 ```sh
-curl -s -X POST localhost:8080/v1/tables \
+curl -s -X POST localhost:8080/v1/tables -H "altcha: $(proof)" \
   -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d '{"name":"Friends","asset":"play","seats":6,"small_blind":1,"big_blind":2,"min_buy_in":40,"max_buy_in":200}'
 # note the "id" in the answer

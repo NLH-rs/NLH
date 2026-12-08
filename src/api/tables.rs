@@ -5,6 +5,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::{
+    altcha::Proof,
     auth::{Authed, MaybeAuthed},
     error::{ApiError, ApiJson, ApiPath, ApiQuery},
     guard::ClientIp,
@@ -45,6 +46,16 @@ pub async fn games(
         .await
 }
 
+/// `GET /v1/games/{id}`: one cash game by its id (see [`GameInfo::id`]). Public.
+pub async fn game(
+    State(state): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<GameInfo>, ApiError> {
+    state
+        .blocking(move |s| s.games().game(&id).map(Json).map_err(ApiError::from))
+        .await
+}
+
 /// `GET /v1/tables`: the lobby (lobby tables first). Public.
 pub async fn list(
     State(state): State<AppState>,
@@ -56,12 +67,15 @@ pub async fn list(
         .await
 }
 
-/// `POST /v1/tables`: opens a table you own (201).
+/// `POST /v1/tables`: opens a table you own (201). Needs a proof of work (the
+/// `Altcha` header).
 pub async fn create(
     State(state): State<AppState>,
     auth: Authed,
+    proof: Proof,
     ApiJson(body): ApiJson<CreateTable>,
 ) -> Result<(StatusCode, Json<TableDetail>), ApiError> {
+    proof.require(&state)?;
     let detail = state
         .blocking(move |s| {
             s.games()
@@ -74,6 +88,8 @@ pub async fn create(
 
 /// `POST /v1/tables/seat`: random matching. Seats you at a uniformly random
 /// matching table with a free seat (opening a lobby preset table if needed).
+/// Name the game by its `game` id (from `GET /v1/games`), or by `preset`, or
+/// by `asset`.
 pub async fn quick_seat(
     State(state): State<AppState>,
     auth: Authed,

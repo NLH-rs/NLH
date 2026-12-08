@@ -1,6 +1,8 @@
 //! Accounts and API tokens.
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use std::collections::HashSet;
+
 use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -61,6 +63,73 @@ pub fn token_well_formed(token: &str) -> bool {
     })
 }
 
+/// Name of the migration whose data step is [`backfill_name_keys`].
+pub(super) const NAME_KEYS_MIGRATION: &str = "0005_players";
+
+/// The comparison key of a display name: surrounding whitespace removed, runs
+/// of whitespace collapsed to one space, Unicode-lowercased. Two names are the
+/// same name exactly when their keys are equal (`accounts.name_key` is unique).
+pub fn name_key(name: &str) -> String {
+    name.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// Checks a display name against `limits` and returns it trimmed.
+pub fn validate_name<'a>(name: &'a str, limits: &AccountsConfig) -> Result<&'a str> {
+    let name = name.trim();
+    if name.is_empty() || name.len() > limits.max_name_bytes || name.chars().any(char::is_control) {
+        return Err(StoreError::Invalid(format!(
+            "name must be 1 to {} bytes without control characters",
+            limits.max_name_bytes
+        )));
+    }
+    Ok(name)
+}
+
+/// Fills `accounts.name_key` of the accounts that existed before names had to
+/// be unique (migration 0005). The oldest account keeps a name; each later
+/// account with the same key gets `-` and the first characters of its id
+/// appended (four, or more until the result is unused). Deterministic: accounts
+/// are processed by `created_at`, then insertion order.
+pub(super) fn backfill_name_keys(conn: &rusqlite::Connection) -> Result<()> {
+    let mut stmt = conn.prepare("SELECT id, name FROM accounts ORDER BY created_at, rowid")?;
+    let accounts: Vec<(String, String)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    drop(stmt);
+    let mut taken = HashSet::new();
+    let mut renamed = Vec::new();
+    for (id, name) in accounts {
+        let key = name_key(&name);
+        if taken.insert(key.clone()) {
+            conn.execute(
+                "UPDATE accounts SET name_key = ?1 WHERE id = ?2",
+                params![key, id],
+            )?;
+        } else {
+            renamed.push((id, name));
+        }
+    }
+    for (id, name) in renamed {
+        let digits: String = id.chars().filter(char::is_ascii_alphanumeric).collect();
+        let unique = (4..=digits.len()).find_map(|len| {
+            let candidate = format!("{name}-{}", &digits[..len]);
+            taken.insert(name_key(&candidate)).then_some(candidate)
+        });
+        let candidate = unique.ok_or_else(|| {
+            StoreError::Setup(format!("cannot find a unique name for account {id}"))
+        })?;
+        conn.execute(
+            "UPDATE accounts SET name = ?1, name_key = ?2 WHERE id = ?3",
+            params![candidate, name_key(&candidate), id],
+        )?;
+        tracing::warn!(account = %id, old = %name, new = %candidate, "renamed an account with a duplicate name");
+    }
+    Ok(())
+}
+
 const COLS: &str = "id, name, payout_address, auto_withdraw, created_at";
 
 fn read_account(
@@ -89,25 +158,28 @@ impl Tx<'_> {
         assets: &[AssetConfig],
         now: u64,
     ) -> Result<NewAccount> {
-        let name = name.trim();
-        if name.is_empty()
-            || name.len() > limits.max_name_bytes
-            || name.chars().any(char::is_control)
-        {
-            return Err(StoreError::Invalid(format!(
-                "name must be 1 to {} bytes without control characters",
-                limits.max_name_bytes
-            )));
-        }
+        let name = validate_name(name, limits)?;
         if self.account_count()? >= limits.max_accounts {
             return Err(StoreError::LimitReached("accounts"));
         }
         let id = uuid::Uuid::new_v4().to_string();
         let token = generate_token()?;
-        self.conn().execute(
-            "INSERT INTO accounts (id, name, token_hash, created_at) VALUES (?1, ?2, ?3, ?4)",
-            params![id, name, hash_token(&token).as_slice(), to_i64(now)?],
-        )?;
+        // The unique index on `name_key` decides, so racing sign-ups cannot
+        // both take a name.
+        self.conn()
+            .execute(
+                "INSERT INTO accounts (id, name, name_key, token_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![id, name, name_key(name), hash_token(&token).as_slice(), to_i64(now)?],
+            )
+            .map_err(|e| match e {
+                rusqlite::Error::SqliteFailure(f, Some(msg))
+                    if f.code == rusqlite::ErrorCode::ConstraintViolation
+                        && msg.contains("name_key") =>
+                {
+                    StoreError::NameTaken
+                }
+                other => other.into(),
+            })?;
         for a in assets
             .iter()
             .filter(|a| a.kind == AssetKind::Play && a.starting_balance > 0)
@@ -139,6 +211,19 @@ impl Tx<'_> {
             .query_row(
                 &format!("SELECT {COLS} FROM accounts WHERE id = ?1"),
                 [id],
+                read_account,
+            )
+            .optional()?
+            .map(build)
+            .transpose()
+    }
+
+    /// Account by display name, compared by [`name_key`].
+    pub fn account_by_name(&self, name: &str) -> Result<Option<Account>> {
+        self.conn()
+            .query_row(
+                &format!("SELECT {COLS} FROM accounts WHERE name_key = ?1"),
+                [name_key(name)],
                 read_account,
             )
             .optional()?
@@ -349,5 +434,151 @@ mod tests {
             s.with_tx(|tx| tx.set_payout_settings("zzz", None, false)),
             Err(StoreError::NotFound)
         ));
+    }
+
+    #[test]
+    fn names_are_unique_case_insensitively_and_the_database_enforces_it() {
+        let s = store();
+        let cfg = cfg();
+        let create =
+            |name: &str| s.with_tx(|tx| tx.create_account(name, &cfg.accounts, &cfg.assets, 1));
+        create("Alice").expect("first");
+        for taken in ["alice", " ALICE ", "aLiCe"] {
+            assert!(
+                matches!(create(taken), Err(StoreError::NameTaken)),
+                "{taken:?}"
+            );
+        }
+        create("Zoë Adams").expect("first");
+        for taken in ["zoë  adams", "ZOË ADAMS", "Zoë\tAdams"] {
+            let r = create(taken);
+            // A tab is a control character: invalid, not merely taken.
+            assert!(
+                matches!(r, Err(StoreError::NameTaken | StoreError::Invalid(_))),
+                "{taken:?}"
+            );
+        }
+        assert!(matches!(create("zoë adams"), Err(StoreError::NameTaken)));
+        create("Alice2").expect("a different name");
+        assert_eq!(s.with_read(|tx| tx.account_count()).unwrap(), 3);
+        // Lookup by name uses the same key.
+        let found = s.with_read(|tx| tx.account_by_name("  ALICE")).unwrap();
+        assert_eq!(found.map(|a| a.name), Some("Alice".to_owned()));
+        assert!(
+            s.with_read(|tx| tx.account_by_name("bob"))
+                .unwrap()
+                .is_none()
+        );
+        // The index, not the application, is the source of truth.
+        let direct = s.with_tx(|tx| {
+            tx.conn()
+                .execute(
+                    "INSERT INTO accounts (id, name, name_key, token_hash, created_at) VALUES ('x', 'ALICE', 'alice', zeroblob(32), 1)",
+                    [],
+                )
+                .map_err(StoreError::from)
+        });
+        assert!(direct.is_err());
+        // A row without a key is refused outright.
+        let keyless = s.with_tx(|tx| {
+            tx.conn()
+                .execute(
+                    "INSERT INTO accounts (id, name, token_hash, created_at) VALUES ('y', 'y', zeroblob(32), 1)",
+                    [],
+                )
+                .map_err(StoreError::from)
+        });
+        assert!(keyless.is_err());
+    }
+
+    #[test]
+    fn name_keys_normalize_case_and_whitespace() {
+        assert_eq!(name_key("  Ünï   Cödé "), "ünï cödé");
+        assert_eq!(name_key("a\u{a0}b"), "a b", "no-break space is whitespace");
+        assert_ne!(name_key("ab"), name_key("a b"));
+    }
+
+    /// Opens a database at schema 0004, the last one before unique names.
+    fn legacy() -> rusqlite::Connection {
+        let conn = rusqlite::Connection::open_in_memory().expect("conn");
+        for (_, sql) in &crate::store::MIGRATIONS[..4] {
+            conn.execute_batch(sql).expect("old migration");
+        }
+        conn.pragma_update(None, "user_version", 4)
+            .expect("version");
+        conn
+    }
+
+    #[test]
+    fn migration_renames_duplicate_names_deterministically_and_keeps_the_data() {
+        let mut conn = legacy();
+        let account = |id: &str, name: &str, at: i64| {
+            conn.execute(
+                "INSERT INTO accounts (id, name, token_hash, created_at) VALUES (?1, ?2, randomblob(32), ?3)",
+                params![id, name, at],
+            )
+            .expect("insert");
+        };
+        // Insertion order differs from age on purpose; ties are broken by rowid.
+        account("c3000000-0000-4000-8000-000000000003", "Bob", 30);
+        account("a1000000-0000-4000-8000-000000000001", "bob", 10);
+        account("b2000000-0000-4000-8000-000000000002", "BOB", 20);
+        account("d4000000-0000-4000-8000-000000000004", "dave", 40);
+        // A name the rename would pick must be skipped.
+        account("e5000000-0000-4000-8000-000000000005", "bob-b200", 50);
+        account("f6000000-0000-4000-8000-000000000006", "Dave", 40);
+        conn.execute(
+            "INSERT INTO balances (account, asset, chips) VALUES ('a1000000-0000-4000-8000-000000000001', 'play', 77)",
+            [],
+        )
+        .expect("balance");
+        let before: i64 = conn
+            .query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))
+            .unwrap();
+
+        crate::store::migrate(&mut conn).expect("migrate");
+
+        let names: Vec<(String, String)> = conn
+            .prepare("SELECT id, name FROM accounts ORDER BY created_at, rowid")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let by = |prefix: &str| {
+            names
+                .iter()
+                .find(|(id, _)| id.starts_with(prefix))
+                .map(|(_, n)| n.as_str())
+                .unwrap()
+        };
+        assert_eq!(by("a1"), "bob", "the oldest keeps the name");
+        assert_eq!(
+            by("b2"),
+            "BOB-b2000",
+            "the next gets a suffix of its id, longer if taken"
+        );
+        assert_eq!(by("c3"), "Bob-c300");
+        assert_eq!(by("e5"), "bob-b200", "an existing name is never renamed");
+        assert_eq!(by("d4"), "dave");
+        assert_eq!(by("f6"), "Dave-f600");
+        // Every account is keyed, the keys are unique, nothing was lost.
+        let keys: std::collections::HashSet<String> = conn
+            .prepare("SELECT name_key FROM accounts")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(keys.len() as i64, before);
+        assert!(!keys.contains(""));
+        let chips: i64 = conn
+            .query_row("SELECT chips FROM balances", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(chips, 77);
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version as usize, crate::store::MIGRATIONS.len());
     }
 }

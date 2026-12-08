@@ -2,14 +2,18 @@
 //! manual clock, temp SQLite and local mock servers for Payroof and the chain.
 
 mod accounts;
+mod altcha;
 mod cash;
 mod common;
 mod cors;
 mod errors;
 mod fair_play;
 mod fuzz;
+mod games;
+mod history;
 mod me_games;
 mod money;
+mod players;
 mod revenue;
 mod server;
 pub mod tournaments;

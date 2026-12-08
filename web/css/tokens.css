@@ -69,7 +69,20 @@
   --gold-lo: #94702f;
   --gold-text: #e9c983;
   --on-gold: #1c1408;
+  /* What a gold surface (main button, selected tab) is filled with, and the
+     text on it. Derived from the accent, so a room's own accent follows. */
+  --fill-hi: var(--gold-hi);
+  --fill: var(--gold);
+  --fill-lo: color-mix(in srgb, var(--gold) 78%, var(--gold-lo));
+  --fill-rim: color-mix(in srgb, var(--gold-hi) 55%, transparent);
+  --fill-glow: color-mix(in srgb, var(--gold) 40%, transparent);
+  --fill-hover: 1.07;
+  --fill-press: .94;
+  --ring: var(--gold-hi);
   --sel-bg: color-mix(in srgb, var(--gold) 16%, var(--surface-solid));
+  /* Glass: empty states and hints see the floor through them. */
+  --glass: color-mix(in srgb, var(--surface-solid) 38%, transparent);
+  --glass-hi: rgba(255, 255, 255, .07);
 
   --ok: #43d196;
   --warn: #f3bb4f;
@@ -113,8 +126,19 @@
   --gold-hi: #dcb565;
   --gold-lo: #8a6420;
   --gold-text: #7d5a1c;
-  --on-gold: #241a08;
+  /* Brass dark enough for light text: every stop keeps 4.5:1 (WCAG AA). */
+  --on-gold: #fffaf0;
+  --fill-hi: color-mix(in srgb, var(--gold) 72%, #000);
+  --fill: color-mix(in srgb, var(--gold) 62%, #000);
+  --fill-lo: color-mix(in srgb, var(--gold) 52%, #000);
+  --fill-rim: color-mix(in srgb, var(--gold) 45%, #000);
+  --fill-glow: color-mix(in srgb, var(--gold) 45%, transparent);
+  --fill-hover: .92;
+  --fill-press: .86;
+  --ring: var(--gold-lo);
   --sel-bg: color-mix(in srgb, var(--gold) 14%, var(--surface-solid));
+  --glass: color-mix(in srgb, var(--surface-solid) 46%, transparent);
+  --glass-hi: rgba(255, 255, 255, .7);
 
   --ok: #13865a;
   --warn: #a66a00;

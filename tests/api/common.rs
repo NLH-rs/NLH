@@ -18,7 +18,10 @@ use axum::{
     http::{Method, Request, StatusCode, header},
     routing::{post, put},
 };
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use base64::{
+    Engine as _,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+};
 use nlh::{
     Clock,
     api::{self, AppState},
@@ -51,6 +54,8 @@ bind = "127.0.0.1:0"
 trusted_proxies = ["127.0.0.1"]
 [database]
 path = ":memory:"
+[altcha]
+max_number = 1000
 [games]
 hand_delay_ms = 1000
 turn_timeout_secs = 10
@@ -85,6 +90,8 @@ pub fn money_config(payroof_origin: &str, rpc_url: &str) -> String {
 bind = "127.0.0.1:0"
 [database]
 path = ":memory:"
+[altcha]
+max_number = 1000
 [games]
 hand_delay_ms = 1000
 turn_timeout_secs = 10
@@ -134,6 +141,7 @@ pub fn secrets(onchain: bool) -> Secrets {
         payroof_token: onchain.then(|| Secret::new(PAYROOF_TOKEN)),
         payroof_webhook_secret: onchain.then(|| Secret::new(webhook_secret())),
         payout_private_key: onchain.then(|| Secret::new(HOT_KEY)),
+        altcha_hmac_key: None,
     }
 }
 
@@ -185,7 +193,20 @@ impl App {
         (parts.status, parts.headers, value)
     }
 
-    /// Sends a JSON request; returns status and parsed body.
+    /// A solved challenge from `GET /v1/altcha`, as the value of the `Altcha`
+    /// header; `None` when the app has the proof of work switched off.
+    pub async fn proof(&self) -> Option<String> {
+        let (status, challenge) = self.call_unproven("GET", "/v1/altcha", None, None).await;
+        match status {
+            StatusCode::OK => Some(solve_altcha(&challenge)),
+            StatusCode::NOT_FOUND => None,
+            other => panic!("unexpected {other} from /v1/altcha: {challenge}"),
+        }
+    }
+
+    /// Sends a JSON request; returns status and parsed body. Requests to the
+    /// endpoints guarded by the proof of work carry a freshly solved
+    /// `Altcha` header (see [`App::call_unproven`] to leave it out).
     pub async fn call(
         &self,
         method: &str,
@@ -193,11 +214,43 @@ impl App {
         token: Option<&str>,
         body: Option<Value>,
     ) -> (StatusCode, Value) {
+        let proof = if needs_proof(method, path) {
+            self.proof().await
+        } else {
+            None
+        };
+        self.call_with_proof(method, path, token, body, proof.as_deref())
+            .await
+    }
+
+    /// [`App::call`] without any proof of work.
+    pub async fn call_unproven(
+        &self,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        self.call_with_proof(method, path, token, body, None).await
+    }
+
+    /// [`App::call`] with exactly this `Altcha` header (or none).
+    pub async fn call_with_proof(
+        &self,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        body: Option<Value>,
+        proof: Option<&str>,
+    ) -> (StatusCode, Value) {
         let mut req = Request::builder()
             .method(Method::from_bytes(method.as_bytes()).expect("method"))
             .uri(path);
         if let Some(t) = token {
             req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
+        }
+        if let Some(proof) = proof {
+            req = req.header("altcha", proof);
         }
         let req = match body {
             Some(b) => req
@@ -226,6 +279,11 @@ impl App {
             .header(header::AUTHORIZATION, format!("Bearer {token}"))
             .header("x-forwarded-for", ip)
             .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40000))));
+        if needs_proof("POST", path)
+            && let Some(proof) = self.proof().await
+        {
+            req = req.header("altcha", proof);
+        }
         let body = match body {
             Some(b) => {
                 req = req.header(header::CONTENT_TYPE, "application/json");
@@ -313,6 +371,35 @@ impl App {
         )
         .expect("snapshots restore and escrow matches the games");
     }
+}
+
+/// The endpoints guarded by the Altcha proof of work.
+pub fn needs_proof(method: &str, path: &str) -> bool {
+    method == "POST" && matches!(path, "/v1/accounts" | "/v1/tables" | "/v1/tournaments")
+}
+
+/// Solves an Altcha v1 challenge the way a client does, independently of the
+/// server's own code: find `number` with `sha256(salt + number) == challenge`
+/// and build the header value (base64 of the JSON payload).
+pub fn solve_altcha(challenge: &Value) -> String {
+    let text = |k: &str| {
+        challenge[k]
+            .as_str()
+            .unwrap_or_else(|| panic!("{k}: {challenge}"))
+    };
+    let (salt, wanted) = (text("salt"), text("challenge"));
+    let max = challenge["maxnumber"].as_u64().expect("maxnumber");
+    let number = (0..=max)
+        .find(|n| hex::encode(Sha256::digest(format!("{salt}{n}"))) == wanted)
+        .expect("the challenge has a solution");
+    let payload = json!({
+        "algorithm": text("algorithm"),
+        "challenge": wanted,
+        "number": number,
+        "salt": salt,
+        "signature": text("signature"),
+    });
+    STANDARD.encode(payload.to_string())
 }
 
 /// Asserts a uniform error body and returns its code.
@@ -523,11 +610,17 @@ impl App {
         path: &str,
         body: Option<Value>,
     ) -> (StatusCode, axum::http::HeaderMap, Value) {
-        let req = Request::builder()
+        let mut req = Request::builder()
             .method(method)
             .uri(path)
             .header(header::CONTENT_TYPE, "application/json")
-            .extension(ConnectInfo(peer))
+            .extension(ConnectInfo(peer));
+        if needs_proof(method, path)
+            && let Some(proof) = self.proof().await
+        {
+            req = req.header("altcha", proof);
+        }
+        let req = req
             .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
             .expect("request");
         self.send(req).await

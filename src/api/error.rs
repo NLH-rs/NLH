@@ -157,6 +157,9 @@ impl From<StoreError> for ApiError {
             }
             StoreError::Invalid(_) => client(StatusCode::UNPROCESSABLE_ENTITY, "invalid_request"),
             StoreError::Conflict(_) => client(StatusCode::CONFLICT, "conflict"),
+            StoreError::NameTaken => client(StatusCode::CONFLICT, "name_taken"),
+            StoreError::NotesLimit(_) => client(StatusCode::CONFLICT, "notes_limit"),
+            StoreError::UnknownPlayer => client(StatusCode::NOT_FOUND, "player_not_found"),
             StoreError::LimitReached(_) => client(StatusCode::SERVICE_UNAVAILABLE, "capacity"),
             _ if e.is_busy() => Self::new(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -174,6 +177,9 @@ impl From<GameError> for ApiError {
         match e {
             GameError::Rule(r) => r.into(),
             GameError::Store(s) => s.into(),
+            GameError::NotFound("game") => {
+                Self::new(StatusCode::NOT_FOUND, "game_not_found", "game not found")
+            }
             GameError::NotFound(what) => Self::not_found(format!("{what} not found")),
             GameError::Forbidden(m) => Self::new(StatusCode::FORBIDDEN, "forbidden", m),
             GameError::Stale { .. } => {

@@ -10,11 +10,16 @@
 //! | `GET /readyz` | none | database (and chain RPC) reachable |
 //! | `GET /v1/assets` | none | configured assets and limits |
 //! | `GET /v1/room` | none | the room's name, logo and look |
-//! | `POST /v1/accounts` | none | sign up |
+//! | `GET /v1/altcha` | none | proof-of-work challenge (when `[altcha]` is enabled) |
+//! | `POST /v1/accounts` | none, `Altcha` header | sign up |
+//! | `GET /v1/players/{id}` | none | a player's public profile (by id or name) |
 //! | `GET /v1/me`, `POST /v1/me/token`, `PUT /v1/me/payout` | player | account |
+//! | `GET /v1/me/notes`, `PUT/DELETE /v1/me/notes/{player}` | player | private player notes |
+//! | `GET /v1/hands`, `GET /v1/hands/{id}` | none (own cards with a token) | hand history |
 //! | `GET /v1/deposit-address`, `GET /v1/deposits` | player | deposits |
 //! | `POST/GET /v1/withdrawals`, `GET/DELETE /v1/withdrawals/{id}` | player | withdrawals |
 //! | `POST /v1/payroof/webhook` | signature | Payroof deliveries |
+//! | `GET /v1/games`, `GET /v1/games/{id}` | none | the cash games |
 //! | `GET/POST /v1/tables`, `POST /v1/tables/seat`, `GET/DELETE /v1/tables/{id}`, `.../join`, `.../rebuy`, `.../leave`, `.../actions` | mixed | cash games |
 //! | `GET/POST /v1/tournaments`, `GET /v1/tournaments/{id}`, `.../register`, `.../unregister`, `.../start`, `.../cancel`, `.../tables/{table}`, `.../tables/{table}/actions` | mixed | tournaments |
 //! | `GET /v1/ws`, `POST /v1/ws/ticket` | token, ticket or none | WebSocket push |
@@ -41,10 +46,13 @@
 
 mod accounts;
 mod admin;
+mod altcha;
 mod auth;
 mod error;
 mod guard;
+mod hands;
 mod money;
+mod players;
 mod state;
 mod tables;
 mod tournaments;
@@ -85,6 +93,14 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/me", get(accounts::me))
         .route("/v1/me/token", post(accounts::rotate_token))
         .route("/v1/me/payout", put(accounts::set_payout))
+        .route("/v1/me/notes", get(players::notes))
+        .route(
+            "/v1/me/notes/{player}",
+            put(players::put_note).delete(players::delete_note),
+        )
+        .route("/v1/players/{id}", get(players::get))
+        .route("/v1/hands", get(hands::list))
+        .route("/v1/hands/{id}", get(hands::get))
         .route("/v1/deposit-address", get(money::deposit_address))
         .route("/v1/deposits", get(money::deposits))
         .route(
@@ -97,6 +113,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/v1/payroof/webhook", post(money::webhook))
         .route("/v1/games", get(tables::games))
+        .route("/v1/games/{id}", get(tables::game))
         .route("/v1/tables", get(tables::list).post(tables::create))
         .route("/v1/tables/seat", post(tables::quick_seat))
         .route("/v1/tables/{id}", get(tables::get).delete(tables::delete))
@@ -128,6 +145,11 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/admin/withdrawals", get(admin::withdrawals))
         .route("/v1/admin/revenue", get(admin::revenue))
         .route("/v1/admin/deposits", get(admin::deposits));
+    let app = if state.altcha().is_some() {
+        app.route("/v1/altcha", get(altcha::challenge))
+    } else {
+        app
+    };
     let app = if websocket {
         app.route("/v1/ws", get(ws::upgrade))
             .route("/v1/ws/ticket", post(ws::ticket))
@@ -166,7 +188,12 @@ fn cors_layer(origins: &[String]) -> tower_http::cors::CorsLayer {
     CorsLayer::new()
         .allow_origin(allow_origin)
         .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
-        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+        .allow_headers([
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            // The proof of work of sign-up and table creation.
+            header::HeaderName::from_static("altcha"),
+        ])
         // `Date` lets browsers correct their clock for `turn_deadline`.
         .expose_headers([header::RETRY_AFTER, header::DATE])
         .max_age(std::time::Duration::from_secs(600))

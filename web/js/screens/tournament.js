@@ -8,12 +8,14 @@ import { assetLabel, fmtClock, fmtInt, fmtSpan, money, plural } from '../core/fo
 import { go, href } from '../core/router.js';
 import { session, sessionChanged } from '../core/session.js';
 import { account, assetById, refreshAccount, tournamentFeed } from '../core/store.js';
+import { handList } from '../ui/hands.js';
+import { setMeta } from '../core/meta.js';
 import { avatar, busy, confirmButton, emptyState, everySecond, segmented, sk, skeleton, skRow, tokenMark, VirtualList } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
 
 /** Back to the tournament lobby: a small labelled button, the same on every tournament page. */
-const backLink = () => h('a', { class: 'btn btn-ghost btn-sm page-back', href: '#/tournaments' }, icon('back'), 'All tournaments');
+const backLink = () => h('a', { class: 'btn btn-ghost btn-sm page-back', href: '/tournaments' }, icon('back'), 'All tournaments');
 
 const PHASES = { registering: 'Registering', running: 'Running', finished: 'Finished', cancelled: 'Cancelled' };
 
@@ -23,6 +25,7 @@ export function mountTournament(root, route) {
   let data = null;
   let tab = 'overview';
   let wasRunning = null;
+  let hands = null;
 
   const hero = h('section', { class: 'tourney-hero' });
   const cta = h('div', { class: 'tourney-cta' });
@@ -147,6 +150,7 @@ export function mountTournament(root, route) {
           { key: 'payouts', label: 'Payouts', icon: 'trophy' },
           { key: 'players', label: 'Players', icon: 'users', badge: fmtInt(t.entrants.length) },
           ...(t.phase === 'running' ? [{ key: 'tables', label: 'Tables', icon: 'felt', badge: fmtInt(t.tables.length) }] : []),
+          ...(t.phase === 'running' || t.phase === 'finished' ? [{ key: 'hands', label: 'Hands', icon: 'history' }] : []),
         ],
         onChange: (key) => {
           tab = key;
@@ -162,6 +166,7 @@ export function mountTournament(root, route) {
     const asset = assetById(data.asset);
     const c = t.config;
     if (tab === 'tables' && t.phase !== 'running') tab = 'overview';
+    if (tab === 'hands' && t.phase !== 'running' && t.phase !== 'finished') tab = 'overview';
     if (tab === 'overview') {
       const current = t.blind_level?.level ?? 0;
       render(
@@ -194,6 +199,10 @@ export function mountTournament(root, route) {
       const rows = [...alive.map((e, i) => ({ ...e, rank: i + 1 })), ...out].map((e) => ({ ...e, name: data.names[e.player] ?? 'Player', asset }));
       if (!body.contains(playersList.el)) render(body, playersList.el);
       playersList.setItems(rows);
+    } else if (tab === 'hands') {
+      // Kept across updates: a push must not reload the list the visitor is reading.
+      hands ??= handList({ tournament: id, empty: 'No hands finished yet.' });
+      if (!body.contains(hands.el)) render(body, hands.el);
     } else {
       render(
         body,
@@ -211,7 +220,7 @@ export function mountTournament(root, route) {
   const releases = [
     feed.use((value) => {
       if (!value) {
-        render(page, backLink(), emptyState({ iconName: 'trophy', title: 'This tournament is closed', text: 'Finished tournaments stay visible for a while, then close.', action: h('a', { class: 'btn btn-primary', href: '#/tournaments' }, 'All tournaments') }));
+        render(page, backLink(), emptyState({ iconName: 'trophy', title: 'This tournament is closed', text: 'Finished tournaments stay visible for a while, then close.', action: h('a', { class: 'btn btn-primary', href: '/tournaments' }, 'All tournaments') }));
         return;
       }
       data = value;
@@ -224,6 +233,7 @@ export function mountTournament(root, route) {
       }
       wasRunning = t.phase === 'running';
       paintHero();
+      setMeta({ title: data.name, description: `${data.name}: ${t.phase} No-Limit Hold’em freezeout, ${t.entrants.length} of ${t.config.max_entrants} players.`, path: `/tournament/${encodeURIComponent(id)}` });
       paintCta();
       paintTabs();
       paintBody();
@@ -244,6 +254,7 @@ export function mountTournament(root, route) {
 
   return {
     destroy() {
+      hands?.destroy();
       for (const release of releases) release();
     },
   };

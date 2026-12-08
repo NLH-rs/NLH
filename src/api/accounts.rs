@@ -6,6 +6,7 @@ use axum::{Json, extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 
 use super::{
+    altcha::Proof,
     auth::Authed,
     error::{ApiError, ApiJson},
     state::AppState,
@@ -13,7 +14,7 @@ use super::{
 use crate::{
     config::{AssetConfig, ChainConfig, RoomConfig},
     games::PlayerGames,
-    store::Account,
+    store::{Account, validate_name},
 };
 
 /// One configured asset, as listed by `GET /v1/assets`.
@@ -101,11 +102,17 @@ pub struct CreatedAccount {
 }
 
 /// `POST /v1/accounts`: registers an account, crediting each play asset's
-/// starting balance. Public, rate limited per peer (`signups_per_minute`).
+/// starting balance. Public, rate limited per peer (`signups_per_minute`) and
+/// guarded by a proof of work (the `Altcha` header, see [`Proof`]). Names are
+/// unique case-insensitively: 409 `name_taken`.
 pub async fn create_account(
     State(state): State<AppState>,
+    proof: Proof,
     ApiJson(body): ApiJson<CreateAccount>,
 ) -> Result<(StatusCode, Json<CreatedAccount>), ApiError> {
+    // A malformed name is refused before the proof is spent.
+    validate_name(&body.name, &state.config().accounts)?;
+    proof.require(&state)?;
     let created = state
         .blocking(move |s| {
             let cfg = s.config();

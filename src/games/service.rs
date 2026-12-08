@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::{
     GameError,
     fair_play::FairState,
+    ids,
     model::{
         ActionRequest, BuyInRange, CashDoc, CashDocRef, CashEntry, CreateTable, CreateTournament,
         GameInfo, Membership, Meta, PlayerGames, PlayerTable, PlayerTournament, QuickSeat,
@@ -22,6 +23,7 @@ use super::{
 };
 use crate::{
     config::{AssetConfig, CashPreset, Config, MAX_ENTRANTS_LIMIT},
+    history::StoredHand,
     notify::Topic,
     poker::{
         RuleError, TableTiming,
@@ -29,7 +31,7 @@ use crate::{
         rng,
         tournament::{Payout, Phase, Tournament},
     },
-    store::{RevenueKind, Store, StoreError},
+    store::{HandRow, RevenueKind, Store, StoreError},
 };
 
 /// Snapshot kind of cash tables.
@@ -105,6 +107,17 @@ pub(super) enum Staged {
     CloseTournament(Uuid),
 }
 
+/// The rows the history stores for hands that finished with a change.
+fn hand_rows(hands: &[StoredHand]) -> Result<Vec<HandRow>, GameError> {
+    hands
+        .iter()
+        .map(|h| {
+            h.to_row()
+                .map_err(|e| GameError::Internal(format!("serialize hand: {e}")))
+        })
+        .collect()
+}
+
 /// The game runtime. Create it with [`Games::load`].
 pub struct Games {
     pub(super) store: Store,
@@ -153,7 +166,11 @@ impl Games {
                         table: doc.table,
                         revision: snap.revision,
                         empty_since: None,
+                        pending_hands: Vec::new(),
                     };
+                    // Nothing has been played since the restart, so the table
+                    // shows no result of the previous run.
+                    entry.table.clear_finished_hand();
                     entry.settle(now);
                     reg.cash.insert(id, entry);
                 }
@@ -165,7 +182,9 @@ impl Games {
                         tournament: doc.tournament,
                         revision: snap.revision,
                         tables: BTreeMap::new(),
+                        pending_hands: Vec::new(),
                     };
+                    entry.tournament.clear_finished_hands();
                     entry.stamp_tables();
                     reg.tournaments.insert(id, entry);
                 }
@@ -248,16 +267,19 @@ impl Games {
             item: &'a Staged,
             json: String,
             asset: Option<&'a AssetConfig>,
+            /// Hands that finished with this change.
+            hands: Vec<HandRow>,
         }
         let mut prepared = Vec::with_capacity(items.len());
         for item in items {
-            let (json, asset) = match item {
+            let (json, asset, hands) = match item {
                 Staged::Cash(e, _) => (
                     to_json(&CashDocRef {
                         meta: &e.meta,
                         table: &e.table,
                     })?,
                     Some(self.asset(&e.meta.asset)?),
+                    hand_rows(&e.pending_hands)?,
                 ),
                 Staged::Tournament(e, _) => (
                     to_json(&TournamentDocRef {
@@ -265,10 +287,18 @@ impl Games {
                         tournament: &e.tournament,
                     })?,
                     Some(self.asset(&e.meta.asset)?),
+                    hand_rows(&e.pending_hands)?,
                 ),
-                Staged::CloseCash(_) | Staged::CloseTournament(_) => (String::new(), None),
+                Staged::CloseCash(_) | Staged::CloseTournament(_) => {
+                    (String::new(), None, Vec::new())
+                }
             };
-            prepared.push(Prepared { item, json, asset });
+            prepared.push(Prepared {
+                item,
+                json,
+                asset,
+                hands,
+            });
         }
         self.store.with_tx(|tx| {
             for p in &prepared {
@@ -284,21 +314,33 @@ impl Games {
                         e.table.chips_in_play(),
                         now,
                     )?,
-                    (Staged::Tournament(e, moves), Some(asset)) => write_game(
-                        tx,
-                        &e.id.to_string(),
-                        KIND_TOURNAMENT,
-                        &p.json,
-                        e.revision,
-                        asset,
-                        moves,
-                        e.tournament.chips_in_escrow(),
-                        now,
-                    )?,
+                    (Staged::Tournament(e, moves), Some(asset)) => {
+                        write_game(
+                            tx,
+                            &e.id.to_string(),
+                            KIND_TOURNAMENT,
+                            &p.json,
+                            e.revision,
+                            asset,
+                            moves,
+                            e.tournament.chips_in_escrow(),
+                            now,
+                        )?;
+                        // When the tournament ended decides when its hands'
+                        // hole cards become public.
+                        if e.tournament.phase() == Phase::Finished
+                            && let Some(finished) = e.meta.ended_at
+                        {
+                            tx.mark_tournament_finished(&e.id.to_string(), finished)?;
+                        }
+                    }
                     (Staged::CloseCash(id) | Staged::CloseTournament(id), _) => {
                         tx.close_game(&id.to_string())?;
                     }
                     _ => return Err(StoreError::Invariant("staged game without asset".into())),
+                }
+                for hand in &p.hands {
+                    tx.insert_hand(hand)?;
                 }
             }
             Ok(())
@@ -317,7 +359,9 @@ impl Games {
                     hub.publish(&Topic::Table(e.id));
                     let before = reg.cash.get(&e.id).map(CashEntry::members);
                     publish_membership(hub, before.unwrap_or_default(), e.members());
-                    let e = *e;
+                    let mut e = *e;
+                    // The hands are in the history now.
+                    e.pending_hands.clear();
                     reg.cash.insert(e.id, e.clone());
                     let cash_outs = moves.iter().filter_map(|m| match *m {
                         Move::CashOut(player, chips) => Some((player, chips)),
@@ -335,7 +379,9 @@ impl Games {
                     let registering = e.tournament.phase() == Phase::Registering;
                     reg.fair
                         .sync_entrants(e.id, registering, |p| e.tournament.contains(p));
-                    reg.tournaments.insert(e.id, *e);
+                    let mut e = *e;
+                    e.pending_hands.clear();
+                    reg.tournaments.insert(e.id, e);
                 }
                 Staged::CloseCash(id) => {
                     hub.publish(&Topic::Table(id));
@@ -485,6 +531,7 @@ impl Games {
             table,
             revision: 1,
             empty_since: Some(now),
+            pending_hands: Vec::new(),
         }
     }
 
@@ -511,6 +558,7 @@ impl Games {
             tournament,
             revision: 1,
             tables: BTreeMap::new(),
+            pending_hands: Vec::new(),
         }
     }
 
@@ -614,6 +662,10 @@ impl Games {
                 e.meta.lobby.clone(),
             );
             let game = games.entry(key).or_insert_with(|| GameInfo {
+                id: match &e.meta.lobby {
+                    Some(preset) => ids::slug(preset),
+                    None => ids::table_game_id(&e.meta.asset, &c),
+                },
                 asset: e.meta.asset.clone(),
                 preset: e.meta.lobby.clone(),
                 seats: c.seats,
@@ -630,6 +682,14 @@ impl Games {
             game.free_seats += s.free;
         }
         games.into_values().take(limit).collect()
+    }
+
+    /// One cash game by id (see [`GameInfo::id`]).
+    pub fn game(&self, id: &str) -> Result<GameInfo, GameError> {
+        self.list_games(None, usize::MAX)
+            .into_iter()
+            .find(|g| g.id == id)
+            .ok_or(GameError::NotFound("game"))
     }
 
     /// One table as seen by `viewer` (hole cards only for the viewer; the
@@ -818,49 +878,36 @@ impl Games {
         ip: Option<IpAddr>,
         now: u64,
     ) -> Result<TableDetail, GameError> {
-        let presets: Vec<&CashPreset> = match (&req.preset, &req.asset) {
-            (Some(_), Some(_)) | (None, None) => {
-                return Err(GameError::Invalid(
-                    "give exactly one of preset or asset".into(),
-                ));
-            }
-            (Some(p), None) => {
-                if req.big_blind.is_some() {
-                    return Err(GameError::Invalid(
-                        "big_blind can only be combined with asset".into(),
-                    ));
-                }
-                let preset = self
-                    .cfg
-                    .lobby
-                    .cash
-                    .iter()
-                    .find(|c| c.name == *p)
-                    .ok_or(GameError::NotFound("preset"))?;
-                vec![preset]
-            }
-            (None, Some(a)) => {
-                self.asset(a)?;
-                self.cfg
-                    .lobby
-                    .cash
-                    .iter()
-                    .filter(|c| c.asset == *a && req.big_blind.is_none_or(|bb| c.big_blind == bb))
-                    .collect()
-            }
+        let mut reg = self.lock();
+        let target = self.quick_seat_target(&reg, req)?;
+        let presets: Vec<&CashPreset> = match target {
+            Target::Preset(name) => self
+                .cfg
+                .lobby
+                .cash
+                .iter()
+                .filter(|c| c.name == name)
+                .collect(),
+            Target::Asset { asset, big_blind } => self
+                .cfg
+                .lobby
+                .cash
+                .iter()
+                .filter(|c| c.asset == asset && big_blind.is_none_or(|bb| c.big_blind == bb))
+                .collect(),
+            // Tables users opened have no preset to open more of.
+            Target::UserGame(_) => Vec::new(),
         };
-        let matches = |e: &CashEntry| match (&req.preset, &req.asset) {
-            (Some(p), _) => e.meta.lobby.as_deref() == Some(p.as_str()),
-            (None, Some(a)) => {
-                e.meta.asset == *a
-                    && req
-                        .big_blind
-                        .is_none_or(|bb| e.table.config().big_blind == bb)
+        let matches = |e: &CashEntry| match target {
+            Target::Preset(name) => e.meta.lobby.as_deref() == Some(name),
+            Target::Asset { asset, big_blind } => {
+                e.meta.asset == asset && big_blind.is_none_or(|bb| e.table.config().big_blind == bb)
             }
-            (None, None) => false,
+            Target::UserGame(id) => {
+                e.meta.lobby.is_none() && ids::table_game_id(&e.meta.asset, e.table.config()) == id
+            }
         };
         let buy_in = req.buy_in;
-        let mut reg = self.lock();
         self.check_table_limit(&reg, player)?;
         let in_range = |reg: &Registry, e: &CashEntry| {
             self.allowed_buy_in(reg, e, player, now).contains(&buy_in)
@@ -927,6 +974,10 @@ impl Games {
             } else {
                 presets.iter().map(|c| preset_range(&reg, c)).collect()
             };
+            if presets.is_empty() && ranges.iter().any(|r| r.contains(&buy_in)) {
+                // Tables of this game exist and take the buy-in, but are full.
+                return Err(RuleError::TableFull.into());
+            }
             return Err(buy_in_error(&ranges));
         }
         let preset = eligible[rng::below(eligible.len())];
@@ -943,6 +994,67 @@ impl Games {
         )?;
         self.note_seat(&mut reg, id, player, ip);
         self.detail_of(&reg, id, Some(player), now)
+    }
+
+    /// Resolves what a quick seat request asks for, checking that it names
+    /// exactly one of `game`, `preset` or `asset`.
+    fn quick_seat_target<'a>(
+        &'a self,
+        reg: &Registry,
+        req: &'a QuickSeat,
+    ) -> Result<Target<'a>, GameError> {
+        match (&req.game, &req.preset, &req.asset) {
+            (Some(game), None, None) => {
+                if req.big_blind.is_some() {
+                    return Err(GameError::Invalid(
+                        "big_blind can only be combined with asset".into(),
+                    ));
+                }
+                if let Some(preset) = self
+                    .cfg
+                    .lobby
+                    .cash
+                    .iter()
+                    .find(|c| ids::slug(&c.name) == *game)
+                {
+                    return Ok(Target::Preset(&preset.name));
+                }
+                let exists = reg.cash.values().any(|e| {
+                    e.meta.lobby.is_none()
+                        && ids::table_game_id(&e.meta.asset, e.table.config()) == *game
+                });
+                if exists {
+                    Ok(Target::UserGame(game))
+                } else {
+                    Err(GameError::NotFound("game"))
+                }
+            }
+            (None, Some(preset), None) => {
+                if req.big_blind.is_some() {
+                    return Err(GameError::Invalid(
+                        "big_blind can only be combined with asset".into(),
+                    ));
+                }
+                let preset = self
+                    .cfg
+                    .lobby
+                    .cash
+                    .iter()
+                    .find(|c| c.name == *preset)
+                    .ok_or(GameError::NotFound("preset"))?;
+                Ok(Target::Preset(&preset.name))
+            }
+            (None, None, Some(asset)) => {
+                self.asset(asset)?;
+                Ok(Target::Asset {
+                    asset,
+                    big_blind: req.big_blind,
+                })
+            }
+            _ => Err(GameError::Invalid(
+                "give exactly one of game, preset or asset".into(),
+            )),
+        }
     }
 
     // ---- tournaments ------------------------------------------------------
@@ -1004,6 +1116,7 @@ impl Games {
             tournament: id,
             turn_deadline: turn_deadline(view.turn_started_at, &self.timing),
             revision,
+            last_hand: e.tournament.last_hand(table),
             names: e.meta.names.clone(),
             table: view,
         })
@@ -1249,6 +1362,20 @@ fn write_game(
     tx.check_escrow(game, escrow)
 }
 
+/// What a quick seat request is for.
+#[derive(Clone, Copy)]
+enum Target<'a> {
+    /// The tables of the lobby preset with this name.
+    Preset(&'a str),
+    /// Any table of an asset, optionally of one big blind.
+    Asset {
+        asset: &'a str,
+        big_blind: Option<u64>,
+    },
+    /// The tables users opened with the stakes of this game id.
+    UserGame(&'a str),
+}
+
 /// Groups the lobby's cash games: asset, big blind, seats, small blind,
 /// buy-in range and preset (the order of the game list).
 type GameKey = (String, u64, usize, u64, u64, u64, Option<String>);
@@ -1304,6 +1431,7 @@ pub(super) fn table_detail(
     let table = e.table.view(viewer);
     TableDetail {
         turn_deadline: turn_deadline(table.turn_started_at, timing),
+        last_hand: e.table.last_hand(),
         id: e.id,
         name: e.meta.name.clone(),
         asset: e.meta.asset.clone(),

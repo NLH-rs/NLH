@@ -2,7 +2,9 @@
 
 .lobby {
   height: 100%; min-height: 0;
-  display: grid; grid-template-rows: auto auto auto 1fr;
+  /* A column, not rows by number: a hidden block (the filters while a game is
+     open) must not move the list into a row that is not the tall one. */
+  display: flex; flex-direction: column;
   gap: 12px;
   padding: calc(12px + var(--safe-t)) calc(12px + var(--safe-r)) 0 calc(12px + var(--safe-l));
   max-width: 1400px; margin: 0 auto;
@@ -17,14 +19,25 @@
 .me-capsule { display: inline-flex; align-items: center; gap: 8px; padding: 3px 12px 3px 3px; border-radius: var(--r-pill); background: var(--surface); border: 1px solid var(--line); font-weight: 650; font-size: 13px; max-width: 160px; }
 .me-capsule span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: none; }
 .me-capsule .avatar { width: 32px; height: 32px; font-size: 11px; }
-.lobby-tools { display: grid; gap: 10px; }
-.lobby-main { min-height: 0; display: grid; grid-template-columns: 1fr; position: relative; }
+.mine-slot:empty { display: none; }
+/* Filters: the search box and (on short screens) the toggle share a row; the
+   network chips and the size or status track follow. */
+.lobby-tools { display: grid; gap: 8px; flex: none; }
+.tools-bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tools-bar > .search { flex: 1; min-width: 0; }
+.tools-bar .search-input { min-height: var(--h-sm); font-size: 16px; }
+.tools-bar .search > svg { width: 18px; height: 18px; }
+.tools-toggle { display: none; flex: none; }
+.tools-toggle[aria-expanded="true"] { border-color: var(--gold); color: var(--gold-text); background: var(--sel-bg); }
+.tools-more { display: grid; gap: 8px; min-width: 0; }
+.tools-more > .chips { min-width: 0; }
+.lobby-main { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr); position: relative; }
 .lobby-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 2px calc(var(--dock-h) + 28px + var(--safe-b)); display: flex; flex-direction: column; }
 /* Every tile in the grid has the height of the tallest one. */
 .lobby-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); grid-auto-rows: 1fr; gap: 12px; flex: none; }
 /* Nothing to list: the message fills the panel and sits in its middle. */
 .lobby-grid:has(> .empty) { flex: 1 0 auto; grid-auto-rows: auto; min-height: 260px; }
-.lobby-grid > .empty { height: 100%; border-radius: var(--r-lg); background: var(--surface); border: 1px dashed var(--line-strong); }
+.lobby-grid > .empty { height: 100%; }
 .lobby-pane { display: none; }
 .lobby.has-detail .lobby-pane { display: block; position: absolute; inset: 0; z-index: 5; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(var(--dock-h) + 30px + var(--safe-b)); animation: slide-in .28s var(--ease); }
 .lobby.has-detail .lobby-list { visibility: hidden; }
@@ -99,7 +112,7 @@
 .section-row h3 { font-size: 15px; }
 .detail-action { display: grid; gap: 10px; }
 .detail-action:not(:empty) { margin-top: var(--sp-1); }
-.pane-hint { height: 100%; display: grid; place-content: center; justify-items: center; gap: 14px; color: var(--muted); text-align: center; padding: 30px; border-radius: var(--r-lg); border: 1px dashed var(--line-strong); background: color-mix(in srgb, var(--surface) 60%, transparent); }
+.pane-hint { height: 100%; display: grid; place-content: center; justify-items: center; gap: 14px; color: var(--text-2); text-align: center; padding: 30px; }
 .pane-hint p { max-width: 28ch; }
 .pane-hint .brand-mark { width: 84px; height: 84px; opacity: .55; }
 
@@ -115,13 +128,26 @@
   .lobby[data-section="cash"] .lobby-pane { display: block; position: static; overflow-y: auto; padding: 2px 2px 24px; animation: none; }
   .lobby.has-detail .lobby-list { visibility: visible; }
   .detail-close { display: none; }
-  .lobby-tools { grid-template-columns: minmax(220px, 320px) 1fr; align-items: center; }
-  .lobby-tools > .chips:last-child { grid-column: 2; }
-  .lobby-tools > .search { grid-row: span 2; align-self: start; }
-  .lobby-tools > .chips-seg { justify-self: start; }
+  /* One row: search, networks, then the size or status track. */
+  .lobby-tools { grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); align-items: center; gap: 12px; }
+  .tools-more { grid-auto-flow: column; grid-auto-columns: auto; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 12px; }
+  .tools-more > .chips-seg { justify-self: end; }
 }
 
 @media (max-width: 899px) {
   .lobby.has-detail .lobby-tools, .lobby.has-detail .mine-slot { display: none; }
+  /* The dock holds Profile (or Join) on phones: no second copy up here. */
+  .lobby-head > .lobby-profile { display: none; }
+}
+
+/* Short screens (a phone in landscape, a small browser window): the
+   secondary filters hide behind a toggle that sits beside the search, and the
+   head and dock shrink, so the list gets the height. */
+@media (max-height: 700px) and (max-width: 899px) {
+  .lobby { gap: 8px; padding-top: calc(8px + var(--safe-t)); }
+  .tools-toggle { display: inline-flex; }
+  .lobby-tools:not(.open) > .tools-more { display: none; }
+  .lobby-head .lobby-brand .brand-mark { width: 30px; height: 30px; }
+  .lobby-switch [role="tab"] { min-height: 32px; }
 }
 .tile-top > .sk-row { flex: 1; }

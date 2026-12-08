@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
-    MAX_SEATS, TableTiming,
+    CompletedHand, MAX_SEATS, TableTiming,
     engine::{Action, Hand, HandView, Rake},
     error::RuleError,
     rng,
@@ -171,8 +171,10 @@ pub struct CashView {
     pub turn_started_at: Option<u64>,
     /// When the previous hand ended (Unix ms).
     pub hand_ended_at: Option<u64>,
-    /// The latest hand (live, or finished until the next deal). Seat numbers
-    /// match `seats`; a viewer sees hole cards only if dealt into it.
+    /// The latest hand: live, or finished and still within its display window
+    /// (`hand_delay_ms` after it ended, or until the next deal if that comes
+    /// first). Seat numbers match `seats`; a viewer sees hole cards only if
+    /// dealt into it.
     pub hand: Option<HandView>,
 }
 
@@ -192,7 +194,9 @@ pub struct CashTable {
     seats: Vec<Option<Seat>>,
     button: Option<usize>,
     last_big_blind: Option<Uuid>,
-    /// Latest hand; stays after it finishes so clients can see the result.
+    /// Latest hand. It stays after it finishes so clients can see the result,
+    /// but only for `hand_delay_ms`: [`CashTable::tick`] drops it then if no
+    /// next hand was dealt, so an idle table never shows an old board.
     hand: Option<Hand>,
     /// `hand` is in progress (its chips are not yet back in the seats).
     hand_live: bool,
@@ -206,6 +210,19 @@ pub struct CashTable {
     /// runtime books the growth of this counter as house revenue in the
     /// transaction that persists the table.
     rake_taken: u64,
+    /// Id of the latest dealt hand.
+    #[serde(default)]
+    hand_id: Option<Uuid>,
+    /// When the latest hand was dealt (Unix ms).
+    #[serde(default)]
+    hand_started_at: u64,
+    /// Id of the latest finished hand that was queued for the history.
+    #[serde(default)]
+    last_hand: Option<Uuid>,
+    /// Finished hands the runtime has not collected yet; always empty in a
+    /// snapshot because the runtime drains it before persisting.
+    #[serde(skip)]
+    completed: Vec<CompletedHand>,
 }
 
 impl CashTable {
@@ -224,6 +241,10 @@ impl CashTable {
             turn_started_at: 0,
             hand_ended_at: None,
             rake_taken: 0,
+            hand_id: None,
+            hand_started_at: 0,
+            last_hand: None,
+            completed: Vec::new(),
         })
     }
 
@@ -306,6 +327,31 @@ impl CashTable {
     /// Total rake the house took from finished hands since the table opened.
     pub fn rake_taken(&self) -> u64 {
         self.rake_taken
+    }
+
+    /// Id of the latest finished hand that went to the history.
+    pub fn last_hand(&self) -> Option<Uuid> {
+        self.last_hand
+    }
+
+    /// Removes and returns the hands that finished since the last call, oldest
+    /// first. The runtime stores them with the table.
+    pub fn take_completed(&mut self) -> Vec<CompletedHand> {
+        std::mem::take(&mut self.completed)
+    }
+
+    /// Whether the table still shows a hand (live, or finished and waiting
+    /// out its display window).
+    pub fn shows_hand(&self) -> bool {
+        self.hand.is_some()
+    }
+
+    /// Forgets a finished hand. Used when a table is restored from a snapshot:
+    /// a table nobody has played at since the restart shows no hand.
+    pub fn clear_finished_hand(&mut self) {
+        if !self.hand_live {
+            self.hand = None;
+        }
     }
 
     /// Lobby summary.
@@ -438,7 +484,7 @@ impl CashTable {
         self.hand
             .as_mut()
             .expect("live hand exists")
-            .act(index, action)?;
+            .act_at(index, action, now)?;
         self.seats[index]
             .as_mut()
             .expect("seat exists")
@@ -493,12 +539,13 @@ impl CashTable {
                 .find(|&idx| stacks[idx] > 0)
                 .expect("at least two funded seats")
         });
-        let hand = Hand::with_rake(
+        let hand = Hand::with_rake_at(
             &stacks,
             button,
             self.config.small_blind,
             self.config.big_blind,
             self.config.rake,
+            now,
         )?;
         for (index, seat) in self.seats.iter_mut().enumerate() {
             self.dealt[index] = None;
@@ -509,6 +556,8 @@ impl CashTable {
         }
         self.hand = Some(hand);
         self.hand_live = true;
+        self.hand_id = Some(Uuid::new_v4());
+        self.hand_started_at = now;
         self.hand_number += 1;
         self.button = Some(button);
         self.turn_started_at = now;
@@ -538,6 +587,10 @@ impl CashTable {
                 }
                 Err(err) => debug_assert!(false, "ready table failed to deal: {err}"),
             }
+        } else if self.result_expired(now, timing.hand_delay_ms) {
+            // Nobody to deal to: the result has been on show long enough.
+            self.hand = None;
+            out.changed = true;
         }
         out.rake = self.rake_taken - rake_before;
         out
@@ -574,6 +627,16 @@ impl CashTable {
         }
     }
 
+    /// A finished hand is still shown although its display window of
+    /// `hand_delay_ms` is over.
+    fn result_expired(&self, now: u64, hand_delay_ms: u64) -> bool {
+        !self.hand_live
+            && self.hand.is_some()
+            && self
+                .hand_ended_at
+                .is_none_or(|ended| now >= ended.saturating_add(hand_delay_ms))
+    }
+
     fn funded(&self) -> usize {
         self.seats
             .iter()
@@ -605,7 +668,7 @@ impl CashTable {
         if !self.hand_live || now.saturating_sub(self.turn_started_at) < timing.turn_timeout_ms {
             return None;
         }
-        let (index, _) = self.hand.as_mut()?.act_on_timeout()?;
+        let (index, _) = self.hand.as_mut()?.act_on_timeout_at(now)?;
         self.turn_started_at = now;
         let seat = self.seats[index].as_mut().expect("actor is seated");
         seat.missed_turns += 1;
@@ -632,7 +695,7 @@ impl CashTable {
             if !leaving {
                 break;
             }
-            hand.act(actor, Action::Fold)
+            hand.act_at(actor, Action::Fold, now)
                 .expect("the actor may always fold");
             self.turn_started_at = now;
             changed = true;
@@ -658,6 +721,19 @@ impl CashTable {
         self.rake_taken = self.rake_taken.saturating_add(hand.rake());
         self.hand_live = false;
         self.hand_ended_at = Some(now);
+        if let Some(record) = hand.record() {
+            let id = self.hand_id.unwrap_or_else(Uuid::new_v4);
+            self.last_hand = Some(id);
+            self.completed.push(CompletedHand {
+                id,
+                number: self.hand_number,
+                table: None,
+                started_at: self.hand_started_at,
+                ended_at: now,
+                players: self.dealt.clone(),
+                record,
+            });
+        }
         for slot in &mut self.seats {
             let Some(seat) = slot else { continue };
             let reason = seat
@@ -1279,5 +1355,103 @@ mod tests {
         let stacks: u64 = table.players().filter_map(|p| table.stack_of(p)).sum();
         assert_eq!(stacks + rake, 200);
         assert_eq!(table.chips_in_play() + table.rake_taken(), 200);
+    }
+
+    #[test]
+    fn a_finished_hand_is_shown_for_its_display_window_only() {
+        let t = timing();
+        let mut table = table_with(3, &[(1, 100), (2, 100)]);
+        assert!(table.tick(0, &t).dealt);
+        let actor = table.actor().expect("a live hand");
+        table
+            .act(actor, Action::Fold, 10)
+            .expect("fold ends the hand");
+        assert!(!table.hand_live() && table.view(None).hand.is_some());
+        // One player leaves between hands, so no next hand can be dealt.
+        let other = if actor == id(1) { id(2) } else { id(1) };
+        table.leave(other, 11).expect("leave");
+        assert!(table.shows_hand());
+
+        let quiet = table.tick(10 + t.hand_delay_ms - 1, &t);
+        assert!(
+            !quiet.changed && table.shows_hand(),
+            "still within the window"
+        );
+        let cleared = table.tick(10 + t.hand_delay_ms, &t);
+        assert!(cleared.changed && !cleared.dealt);
+        let view = table.view(None);
+        assert!(view.hand.is_none() && !view.hand_live);
+        assert_eq!(view.hand_number, 1, "the hand count is kept");
+        assert!(
+            !table.tick(10 + 10 * t.hand_delay_ms, &t).changed,
+            "nothing left to clear"
+        );
+    }
+
+    #[test]
+    fn the_next_deal_replaces_the_result_before_it_expires() {
+        let t = timing();
+        let mut table = table_with(3, &[(1, 100), (2, 100)]);
+        table.tick(0, &t);
+        let actor = table.actor().expect("actor");
+        table.act(actor, Action::Fold, 10).unwrap();
+        let out = table.tick(10 + t.hand_delay_ms, &t);
+        assert!(out.dealt && table.hand_live());
+        assert_eq!(table.view(None).hand_number, 2);
+    }
+
+    #[test]
+    fn a_restored_table_shows_no_finished_hand() {
+        let t = timing();
+        let mut table = table_with(3, &[(1, 100), (2, 100)]);
+        table.tick(0, &t);
+        let actor = table.actor().expect("actor");
+        table.act(actor, Action::Fold, 10).unwrap();
+        let mut restored: CashTable =
+            serde_json::from_str(&serde_json::to_string(&table).unwrap()).unwrap();
+        restored.clear_finished_hand();
+        assert!(restored.view(None).hand.is_none());
+        assert_eq!(
+            restored.last_hand(),
+            table.last_hand(),
+            "the history link survives"
+        );
+        // A live hand is never dropped.
+        let mut live = table_with(3, &[(1, 100), (2, 100)]);
+        live.tick(0, &t);
+        live.clear_finished_hand();
+        assert!(live.view(None).hand.is_some());
+    }
+
+    #[test]
+    fn finished_hands_are_queued_once_for_the_history() {
+        let t = timing();
+        let mut table = table_with(3, &[(1, 100), (2, 100)]);
+        assert_eq!(table.last_hand(), None);
+        table.tick(1_000, &t);
+        assert!(
+            table.take_completed().is_empty(),
+            "a live hand is not complete"
+        );
+        let actor = table.actor().expect("actor");
+        table.act(actor, Action::Fold, 1_200).unwrap();
+        let done = table.take_completed();
+        assert_eq!(done.len(), 1);
+        let hand = &done[0];
+        assert_eq!(table.last_hand(), Some(hand.id));
+        assert_eq!((hand.number, hand.table), (1, None));
+        assert_eq!((hand.started_at, hand.ended_at), (1_000, 1_200));
+        assert_eq!(hand.players, [Some(id(1)), Some(id(2)), None]);
+        assert_eq!(hand.record.actions.last().map(|a| a.at), Some(1_200));
+        assert!(table.take_completed().is_empty(), "taken means gone");
+        // Hand ids are unique, and what was taken is not part of a snapshot.
+        table.tick(1_200 + t.hand_delay_ms, &t);
+        let actor = table.actor().expect("actor");
+        table.act(actor, Action::Fold, 2_000).unwrap();
+        let json = serde_json::to_string(&table).unwrap();
+        assert!(!json.contains("completed"));
+        let second = table.take_completed();
+        assert_ne!(second[0].id, hand.id);
+        assert_eq!(second[0].number, 2);
     }
 }

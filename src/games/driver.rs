@@ -37,7 +37,13 @@ impl Games {
         let mut reg = self.lock();
         self.expire_cash_outs(&mut reg, now);
         let mut staged = Vec::new();
-        for e in reg.cash.values().filter(|e| !e.table.is_empty()) {
+        // Empty tables are skipped, unless one still shows a finished hand that
+        // is due to be cleared.
+        for e in reg
+            .cash
+            .values()
+            .filter(|e| !e.table.is_empty() || e.table.shows_hand())
+        {
             let mut next = e.clone();
             let rake_before = next.table.rake_taken();
             let out = next.table.tick(now, &self.timing);

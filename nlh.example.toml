@@ -6,6 +6,10 @@
 #   NLH_PAYROOF_TOKEN           Payroof API bearer token (needed with on-chain assets)
 #   NLH_PAYROOF_WEBHOOK_SECRET  "whsec_" + base64url of 32 bytes (needed with on-chain assets)
 #   NLH_PAYOUT_PRIVATE_KEY      hot wallet key, 0x + 64 hex (without it payouts are disabled)
+#   NLH_ALTCHA_HMAC_KEY         optional, at least 32 bytes; signs the proof-of-work challenges of [altcha].
+#                               Without it every process uses a random key of its own: set it when several
+#                               instances serve one site (a challenge must verify on any of them) and to keep
+#                               challenges valid across a restart
 # Other environment: NLH_CONFIG (config path), NLH_BIND (overrides server.bind) and
 # RUST_LOG (log filter, default "info").
 
@@ -26,7 +30,9 @@ busy_timeout_ms = 5000
 
 [accounts]
 max_accounts = 100000
-max_name_bytes = 32            # 1..=256
+max_name_bytes = 32            # 1..=256; names are unique case-insensitively (409 name_taken)
+max_notes = 5000               # private player notes (PUT /v1/me/notes/{player}) one account may keep
+max_note_bytes = 2000          # longest note, 1..=65536
 
 [games]
 max_tables = 1000              # user-created + lobby cash tables
@@ -72,6 +78,21 @@ ping_interval_secs = 20        # server pings; any client frame counts as a sign
 max_missed_pongs = 2           # pings that may go unanswered; the next silent interval closes the connection (4000)
 ticket_ttl_secs = 30           # a ticket is single-use and valid this long
 max_message_bytes = 4096       # largest client frame; bigger ones close with 1009
+
+# Proof of work (Altcha v1, https://altcha.org) in front of the endpoints that create load:
+# POST /v1/accounts, POST /v1/tables and POST /v1/tournaments need an `Altcha` header holding a
+# solved challenge from GET /v1/altcha. The per-IP signups_per_minute limit still applies.
+[altcha]
+enabled = true                 # false removes GET /v1/altcha and the requirement
+max_number = 100000            # the secret number is uniform in 0..=max_number (1000..=10000000); ~half that many hashes to solve
+expires_secs = 300             # a challenge is valid this long (10..=86400) and works once
+max_pending = 100000           # solved challenges remembered against replay (1..=1000000); when full, 503 busy
+
+# Hand history (GET /v1/hands). Hole cards of finished hands are shown to their owner, when tabled
+# at showdown, and to everybody once the hand is old enough.
+[history]
+reveal_after_secs = 86400      # at least 60; a tournament's hands count from the end of the tournament
+reveal_hole_cards = true       # false: folded and mucked cards stay private for good (own and tabled cards are always shown)
 
 # At least one [[chains]] entry and [payroof] are REQUIRED when any native/erc20
 # asset is configured. Every chain is an EVM network; one Payroof deposit address

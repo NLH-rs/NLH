@@ -6,11 +6,15 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::poker::{
-    cash::{CashConfig, CashTable, CashView},
-    engine::{Action, Rake},
-    tournament::{
-        Phase, Tournament, TournamentConfig, TournamentSummary, TournamentTableView, TournamentView,
+use crate::{
+    history::{HandOrigin, StoredHand},
+    poker::{
+        cash::{CashConfig, CashTable, CashView},
+        engine::{Action, Rake},
+        tournament::{
+            Phase, Tournament, TournamentConfig, TournamentSummary, TournamentTableView,
+            TournamentView,
+        },
     },
 };
 
@@ -72,6 +76,10 @@ pub(super) struct CashEntry {
     pub revision: u64,
     /// Since when nobody sits here (runtime only; reset on restart).
     pub empty_since: Option<u64>,
+    /// Hands that finished with the change being prepared, to be stored in
+    /// the transaction that commits it (see [`CashEntry::settle`]). Empty in
+    /// the registry: publishing clears it.
+    pub pending_hands: Vec<StoredHand>,
 }
 
 /// A tournament in the registry.
@@ -84,6 +92,8 @@ pub(super) struct TournamentEntry {
     /// When each table's view last changed (runtime only; see
     /// [`TournamentEntry::stamp_tables`]).
     pub tables: BTreeMap<u32, TableStamp>,
+    /// Like [`CashEntry::pending_hands`].
+    pub pending_hands: Vec<StoredHand>,
 }
 
 /// The spectator view digest of one tournament table and the tournament
@@ -95,8 +105,19 @@ pub(super) struct TableStamp {
 }
 
 impl CashEntry {
-    /// Forgets the names of players who left and refreshes the idle marker.
+    /// Queues the hands that finished (with the names their players had) for
+    /// the history, forgets the names of players who left and refreshes the
+    /// idle marker.
     pub fn settle(&mut self, now: u64) {
+        let origin = HandOrigin {
+            table: Some(self.id),
+            tournament: None,
+            asset: &self.meta.asset,
+        };
+        for hand in self.table.take_completed() {
+            self.pending_hands
+                .push(StoredHand::new(origin, hand, &self.meta.names));
+        }
         let table = &self.table;
         self.meta.names.retain(|player, _| table.contains(*player));
         self.empty_since = if self.table.is_empty() {
@@ -111,6 +132,15 @@ impl TournamentEntry {
     /// Marks the end time once the tournament is over and re-stamps the
     /// tables' revisions.
     pub fn settle(&mut self, now: u64) {
+        let origin = HandOrigin {
+            table: None,
+            tournament: Some(self.id),
+            asset: &self.meta.asset,
+        };
+        for hand in self.tournament.take_completed() {
+            self.pending_hands
+                .push(StoredHand::new(origin, hand, &self.meta.names));
+        }
         self.stamp_tables();
         if matches!(self.tournament.phase(), Phase::Finished | Phase::Cancelled) {
             self.meta.ended_at.get_or_insert(now);
@@ -235,6 +265,11 @@ impl TournamentEntry {
 /// tables are open, so clients browse games and quick-seat into them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct GameInfo {
+    /// URL-safe id (`[a-z0-9-]+`) of the game, for `GET /v1/games/{id}` and
+    /// quick seat: the slugified preset name (`play-5-10`), or for the games
+    /// of user-created tables the stakes spelled out
+    /// (`usdc-base-1-2-6max-40-200`, see [`super::ids`]).
+    pub id: String,
     /// Asset id the chips are denominated in.
     pub asset: String,
     /// Lobby preset that opens these tables; `None` for user-created tables.
@@ -309,6 +344,9 @@ pub struct TableDetail {
     pub revision: u64,
     /// When the current actor times out (Unix ms); `None` between hands.
     pub turn_deadline: Option<u64>,
+    /// The latest finished hand of this table, as stored in the hand history
+    /// (`GET /v1/hands/{id}`); `None` before the first.
+    pub last_hand: Option<Uuid>,
     /// Display names of the seated players.
     pub names: BTreeMap<Uuid, String>,
     /// What the viewer may bring when joining: the table's limits, widened
@@ -369,6 +407,9 @@ pub struct TournamentTableDetail {
     pub revision: u64,
     /// When the current actor times out (Unix ms); `None` between hands.
     pub turn_deadline: Option<u64>,
+    /// The latest finished hand of this table, as stored in the hand history
+    /// (`GET /v1/hands/{id}`); `None` before the first.
+    pub last_hand: Option<Uuid>,
     /// Display names of the entrants.
     pub names: BTreeMap<Uuid, String>,
     /// Seats, hand and (for the viewer only) hole cards.
@@ -449,11 +490,15 @@ impl CreateTournament {
     }
 }
 
-/// Body of `POST /v1/tables/seat` (random matching): name a lobby `preset`
-/// or an `asset` (optionally narrowed by `big_blind`).
+/// Body of `POST /v1/tables/seat` (random matching): name a `game` by its id
+/// (see [`GameInfo::id`]), or a lobby `preset`, or an `asset` (optionally
+/// narrowed by `big_blind`). Exactly one of the three.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QuickSeat {
+    /// Game id from `GET /v1/games`.
+    #[serde(default)]
+    pub game: Option<String>,
     /// Lobby preset name.
     #[serde(default)]
     pub preset: Option<String>,

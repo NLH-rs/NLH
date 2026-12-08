@@ -6,6 +6,8 @@ import * as api from '../core/api.js';
 import { h, render } from '../core/dom.js';
 import { fmtDateTime } from '../core/format.js';
 import { felts, prefs, prefsChanged, setPref } from '../core/prefs.js';
+import { allNotes, notesChanged } from '../core/players.js';
+import { href } from '../core/router.js';
 import { room } from '../core/room.js';
 import { session, sessionChanged } from '../core/session.js';
 import { account, refreshAccount } from '../core/store.js';
@@ -14,6 +16,7 @@ import { brandMark, roomName } from '../ui/brand.js';
 import { avatar, busy, confirmButton, copyButton, notify, segmented, sk, skeleton, skRow, toggle } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
+import { handList } from '../ui/hands.js';
 
 const FAIR_PLAY = [
   ['shield', 'One seat per player', 'An account sits at a table once, and plays a limited number of tables at a time.'],
@@ -28,6 +31,8 @@ export function mountProfile(root) {
   const page = h('div', { class: 'page profile' });
   render(root, page);
   let revealed = null;
+  let myHands = null; // kept across repaints: a balance push must not reload the list
+  let handsFor = null;
 
   function paint() {
     if (!session.signedIn) {
@@ -41,7 +46,7 @@ export function mountProfile(root) {
       return;
     }
     const me = account.value?.me;
-    render(page, identity(me), keyCard(), me ? payoutCard(me) : payoutSkeleton(), preferences(), fairPlay(), about());
+    render(page, identity(me), handsCard(), notesCard(), keyCard(), me ? payoutCard(me) : payoutSkeleton(), preferences(), fairPlay(), about());
   }
 
   function payoutSkeleton() {
@@ -54,6 +59,32 @@ export function mountProfile(root) {
       { class: 'card identity' },
       avatar(session.name, session.id, 'xl'),
       h('div', null, h('h1', null, session.name), me ? h('p', { class: 'muted' }, `Playing since ${fmtDateTime(me.created_at)}`) : sk('line', 'w-60'), h('code', { class: 'muted small' }, session.id)),
+    );
+  }
+
+  function handsCard() {
+    if (handsFor !== session.id) {
+      myHands?.destroy();
+      myHands = handList({ player: session.id, empty: 'Your hands will be listed here, with a replay of each.' });
+      handsFor = session.id;
+    }
+    return h('section', { class: 'card' }, h('h2', null, icon('history'), 'My hands'), myHands.el);
+  }
+
+  function notesCard() {
+    const notes = allNotes();
+    if (!notes.length) return null;
+    return h(
+      'section',
+      { class: 'card' },
+      h('h2', null, icon('info'), 'Player notes'),
+      h(
+        'ul',
+        { class: 'note-list' },
+        notes.map((n) =>
+          h('li', null, h('a', { href: href('player', n.player) }, h('i', { class: 'note-dot', dataset: { label: n.label ?? 'none' }, 'aria-hidden': 'true' }), h('span', { class: 'nl-text' }, h('strong', null, n.name), n.text ? h('small', null, n.text) : null), icon('chevron'))),
+        ),
+      ),
     );
   }
 
@@ -148,9 +179,10 @@ export function mountProfile(root) {
   }
 
   paint();
-  const releases = [sessionChanged.on(() => ((revealed = null), paint())), account.changed.on(() => !page.contains(document.activeElement) && paint()), prefsChanged.on((key) => key !== 'sound' && key !== 'haptics' && paint())];
+  const releases = [notesChanged.on(() => !page.contains(document.activeElement) && paint()), sessionChanged.on(() => ((revealed = null), paint())), account.changed.on(() => !page.contains(document.activeElement) && paint()), prefsChanged.on((key) => key !== 'sound' && key !== 'haptics' && paint())];
   return {
     destroy() {
+      myHands?.destroy();
       for (const release of releases) release();
     },
   };

@@ -10,10 +10,10 @@ import { avatar } from './components.js';
 import { icon } from './icons.js';
 
 const ITEMS = [
-  { key: 'cash', label: 'Cash', icon: 'cash', href: '#/cash' },
-  { key: 'tournaments', label: 'Tourneys', icon: 'trophy', href: '#/tournaments' },
-  { key: 'cashier', label: 'Cashier', icon: 'cashier', href: '#/cashier' },
-  { key: 'profile', label: 'Profile', icon: 'profile', href: '#/profile' },
+  { key: 'cash', label: 'Cash', icon: 'cash', href: '/cash' },
+  { key: 'tournaments', label: 'Tourneys', icon: 'trophy', href: '/tournaments' },
+  { key: 'cashier', label: 'Cashier', icon: 'cashier', href: '/cashier' },
+  { key: 'profile', label: 'Profile', icon: 'profile', href: '/profile' },
 ];
 
 function activeKey(route) {
@@ -31,7 +31,7 @@ export function paintDock(dock, route) {
   const badges = { cash: seated, tournaments: entered, cashier: pending };
   render(
     dock,
-    h('a', { class: 'dock-brand', href: '#/cash', 'aria-label': `${roomName()} lobby` }, brandMark()),
+    h('a', { class: 'dock-brand', href: '/', 'aria-label': `${roomName()} lobby` }, brandMark()),
     h(
       'ul',
       { class: 'dock-items' },

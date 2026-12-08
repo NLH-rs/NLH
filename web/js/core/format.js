@@ -134,3 +134,13 @@ export function hue(text) {
   for (const ch of String(text)) x = Math.imul(x ^ ch.codePointAt(0), 16777619);
   return (x >>> 0) % 360;
 }
+
+const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+/** "in 23 hours", "5 minutes ago": a time relative to `now`, in the largest fitting unit. */
+export function fmtRelative(ms, now = Date.now()) {
+  const seconds = (ms - now) / 1000;
+  for (const [unit, size] of [['day', 86400], ['hour', 3600], ['minute', 60]]) {
+    if (Math.abs(seconds) >= size) return relative.format(Math.round(seconds / size), unit);
+  }
+  return relative.format(Math.round(seconds), 'second');
+}

@@ -4,6 +4,91 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-08
+
+### Added
+
+- Proof of work in front of the endpoints that create load: `POST
+  /v1/accounts`, `POST /v1/tables` and `POST /v1/tournaments` need a solved
+  Altcha v1 challenge in the `Altcha` header (`403 altcha_required`,
+  `403 altcha_invalid`), served by the new public `GET /v1/altcha`. Challenges
+  expire, work once (an in-memory replay set bounded by `max_pending`, `503
+  busy` when full) and are signed with `NLH_ALTCHA_HMAC_KEY` (random per
+  process without it). Configured by `[altcha]`: `enabled`, `max_number`,
+  `expires_secs`, `max_pending`. The per-IP sign-up limit still applies, and
+  `Altcha` is a CORS allowed header.
+- Player names are unique case-insensitively (`409 name_taken`), enforced by a
+  unique index. Migration 0005 keeps the oldest account's name and renames
+  later duplicates by appending `-` and a few characters of their id.
+- `GET /v1/players/{id}`: a player's public profile (`id`, `name`,
+  `created_at`, `hands_played`) by account id or name; `404 player_not_found`.
+- Private player notes: `GET /v1/me/notes`, `PUT` and `DELETE
+  /v1/me/notes/{player}` with a text and a colour label; `[accounts]
+  max_notes` and `max_note_bytes`.
+- Cash games have URL-safe ids: `id` in `GET /v1/games` (`play-5-10` for a
+  preset, `usdc-base-1-2-6max-40-200` for user-created tables), the new
+  `GET /v1/games/{id}` (`404 game_not_found`) and `{"game": id}` in quick
+  seat. Presets whose ids collide are refused at start-up.
+- Hand history and replays: every finished hand, cash and tournament, is
+  stored with the game commit that ended it (seats, starting stacks, hole
+  cards, the ordered action log with blinds, board by street, pots and
+  winners, rake, showdown). `GET /v1/hands` (filter by table, tournament or
+  player, cursor paging) and `GET /v1/hands/{id}`. Hole cards are shown to
+  their owner, when tabled at showdown, and to everybody after `[history]
+  reveal_after_secs` (a tournament's hands: after the tournament ended);
+  `reveal_hole_cards = false` keeps folded cards private. Table and
+  tournament-table views carry `last_hand`. The engine now keeps an action
+  log, and never stores the undealt deck.
+
+- Web: clean, indexable URLs with the History API (`/cash/play-5-10`,
+  `/tournament/<id>`, `/table/<id>`, `/hand/<id>`, `/player/<id>`, …) instead
+  of `#/` routes, per-route titles, descriptions and canonical links, a 404
+  screen and `robots.txt`. Static hosts must fall back to `index.html` (Caddy:
+  `try_files {path} /index.html`).
+- Web: a hand replay screen (`/hand/<id>`) for recording and sharing: step,
+  play at 1×/2×/4×, scrub, keyboard control, a synced action log, winners and
+  the reveal state; "Last hand" on every table, hand lists for tables,
+  tournaments, players and "My hands".
+- Web: player pages, and private notes with a colour label from any seat
+  name; noted players carry a coloured dot.
+- Web: the Altcha proof is solved in a Web Worker while the sign-up form is
+  open.
+- `examples/agent`: a zero-dependency Node reference runtime for AI agents
+  (WebSocket push as the trigger, an OpenAI-compatible model or rules as the
+  policy, a safe fallback before the shot clock, notes per opponent), and the
+  [AI agents](https://nlh-rs.github.io/NLH/guide/agents) guide.
+
+### Changed
+
+- `POST /v1/tables/seat` accepts `game` (a game id) as the way to name a game;
+  `preset` and `asset` keep working. A full user-created game answers `409
+  table_full`.
+- The end-to-end simulator and the integration tests solve the new proof of
+  work themselves.
+
+- Web: light-theme primary buttons use light text on a deeper brass (AA
+  contrast); buttons share one set of heights, a refined fill, a focus ring
+  and pressed and disabled states.
+- Web: compact lobby tools on short screens (search and a Filters toggle on
+  one row), glass empty states, and a withdraw token picker that is a real
+  combobox (search, keyboard, balances and networks per token).
+- Web: the Profile shortcut in the top corner is gone on phones, where the
+  dock already has it.
+
+### Fixed
+
+- A table nobody was playing at kept showing its last hand for ever: a
+  face-up river board, or a winner who had left. A finished hand now stays in
+  the table view for `games.hand_delay_ms` only; if no hand follows, the
+  driver clears it with a new revision (so polls and pushes update), and a
+  table restored after a restart shows none. Tournament tables always deal
+  again or are dissolved while the tournament runs.
+- Web: after creating an account every screen stayed a skeleton until a
+  reload; a new account is now pending until its key is acknowledged, and
+  signing in with a pasted key no longer cuts it to 32 characters.
+- Web: a cash game's details are no longer cut off on phones, and the
+  cashier's last block clears the bottom dock.
+
 ## [0.5.0] - 2026-12-08
 
 ### Added

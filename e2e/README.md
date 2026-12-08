@@ -23,6 +23,9 @@ Arguments are passed to `nlh-e2e simulate` (`--help` lists them: `--seed`, `--pl
 first; reuse it with `--seed` (task scheduling and server randomness are not reproducible, only the
 players' choices are).
 
+The simulator solves nlh's own Altcha proof of work (`GET /v1/altcha`) before every sign-up, table and
+tournament creation, so `nlh.e2e.toml` keeps `[altcha]` at its defaults.
+
 Prerequisites: `docker` with the compose plugin, a Rust toolchain (`cargo`), `openssl`, and the
 Payroof image `payroof:local` (`docker build -t payroof:local <payroof checkout>`; override the
 name with `PAYROOF_IMAGE`). The Foundry image `ghcr.io/foundry-rs/foundry:latest` is pulled if

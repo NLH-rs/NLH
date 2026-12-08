@@ -21,6 +21,12 @@ const FRIENDLY = {
   tournament_full: 'The tournament is full.',
   wrong_phase: 'Registration for this tournament is closed.',
   capacity: 'The room is at capacity right now. Try again shortly.',
+  name_taken: 'That name is taken. Try another one.',
+  altcha_required: 'Verification is needed. Try again.',
+  altcha_invalid: 'The verification expired. Try again.',
+  busy: 'The room is busy right now. Try again in a moment.',
+  notes_limit: 'You have reached the most notes one account may keep. Delete one first.',
+  player_not_found: 'That player does not exist.',
 };
 
 export function errorText(error) {
@@ -190,12 +196,12 @@ export class VirtualList {
   #first = -1;
   #last = -1;
 
-  constructor({ rowHeight, renderRow, className = '', label, empty = null }) {
+  constructor({ rowHeight, renderRow, className = '', label, empty = null, role = 'list' }) {
     this.rowHeight = rowHeight;
     this.renderRow = renderRow;
     this.empty = empty;
     this.spacer = h('div', { class: 'vl-spacer' });
-    this.window = h('div', { class: 'vl-window', role: 'list' });
+    this.window = h('div', { class: 'vl-window', role });
     this.el = h('div', { class: `vlist ${className}`, 'aria-label': label }, this.spacer, this.window);
     this.el.addEventListener('scroll', () => this.#paint(), { passive: true });
     new ResizeObserver(() => this.#paint(true)).observe(this.el);
@@ -243,8 +249,30 @@ export class VirtualList {
 
 // ----- token combobox -----------------------------------------------------------------
 
+const COMBO_ROW = 56;
+const COMBO_MAX = COMBO_ROW * 6.5; // the half row says the list scrolls
+
+/** Pixels at the bottom of the viewport covered by a floating dock. */
+function bottomObstruction() {
+  const dock = document.querySelector('.dock');
+  if (!dock || getComputedStyle(dock).position !== 'fixed') return 0;
+  return Math.max(0, window.innerHeight - dock.getBoundingClientRect().top);
+}
+
+/** A token with its network as a small chip. */
+const networkChip = (asset) => h('span', { class: 'net-chip', vars: { hue: hue(networkOf(asset)) } }, networkOf(asset));
+
+/** The token's balance as a person reads it: token units, with chips below. */
+function balanceText(asset, chipsHeld) {
+  return isOnchain(asset) ? [tokenAmount(chipsHeld, asset), `${fmtInt(chipsHeld)} chips`] : [fmtInt(chipsHeld), 'play chips'];
+}
+
 /**
- * An inline, searchable asset chooser (ARIA combobox over a virtual list).
+ * An inline, searchable asset chooser: an ARIA combobox (typing filters,
+ * arrows move, Enter picks, Escape closes) over a virtual listbox. Each
+ * option shows the token, its network and the balance. The list is sized to
+ * fit the space left in the viewport above the dock, opening upwards when
+ * there is more room there, and closes on an outside tap.
  * `assets`: candidates; `balanceOf(id)` orders and annotates them.
  */
 export function assetCombobox({ assets, value, onPick, balanceOf = () => 0, label = 'Token', placeholder = 'Search token or network' }) {
@@ -258,26 +286,31 @@ export function assetCombobox({ assets, value, onPick, balanceOf = () => 0, labe
       .sort((a, b) => (balanceOf(b.id) > 0) - (balanceOf(a.id) > 0) || a.symbol.localeCompare(b.symbol) || networkOf(a).localeCompare(networkOf(b)));
 
   const list = new VirtualList({
-    rowHeight: 52,
+    rowHeight: COMBO_ROW,
     className: 'cb-list',
     label,
-    renderRow: (asset, index) =>
-      h(
+    role: 'presentation',
+    renderRow: (asset, index) => {
+      const chipsHeld = balanceOf(asset.id);
+      const [amount, sub] = balanceText(asset, chipsHeld);
+      return h(
         'div',
         {
-          class: `cb-option${index === active ? ' active' : ''}${asset.id === value ? ' chosen' : ''}`,
+          class: `cb-option${index === active ? ' active' : ''}${asset.id === value ? ' chosen' : ''}${chipsHeld > 0 ? '' : ' zero'}`,
           role: 'option',
           id: `${id}-${index}`,
           'aria-selected': String(asset.id === value),
-          onpointerdown: (event) => {
-            event.preventDefault();
-            choose(asset);
-          },
+          'aria-setsize': String(list.items.length),
+          'aria-posinset': String(index + 1),
+          onclick: () => choose(asset, { keepFocus: false }),
+          onpointermove: (event) => event.pointerType === 'mouse' && index !== active && setActive(index),
         },
         tokenMark(asset),
-        h('span', { class: 'cb-name' }, h('strong', null, asset.symbol), h('small', null, networkOf(asset))),
-        h('span', { class: 'cb-balance' }, fmtInt(balanceOf(asset.id))),
-      ),
+        h('span', { class: 'cb-name' }, h('strong', null, asset.symbol), networkChip(asset)),
+        h('span', { class: 'cb-balance' }, h('strong', null, amount), h('small', null, sub)),
+        h('span', { class: 'cb-check' }, asset.id === value ? icon('check') : null),
+      );
+    },
     empty: () => h('div', { class: 'cb-empty' }, 'No token matches.'),
   });
 
@@ -285,54 +318,105 @@ export function assetCombobox({ assets, value, onPick, balanceOf = () => 0, labe
   const input = h('input', {
     type: 'text',
     role: 'combobox',
+    'aria-haspopup': 'listbox',
     'aria-expanded': 'false',
     'aria-controls': `${id}-list`,
     'aria-autocomplete': 'list',
     'aria-label': label,
     placeholder,
     autocomplete: 'off',
+    autocapitalize: 'off',
     spellcheck: 'false',
+    enterkeyhint: 'search',
   });
   list.el.id = `${id}-list`;
   list.el.setAttribute('role', 'listbox');
   const shown = h('span', { class: 'cb-current' });
   const panel = h('div', { class: 'cb-panel', hidden: true }, list.el);
-  const root = h('div', { class: 'combobox' }, h('div', { class: 'cb-field' }, shown, input, icon('down')), panel);
+  const field = h('div', { class: 'cb-field' }, shown, input, icon('down'));
+  const root = h('div', { class: 'combobox' }, field, panel);
+  // Dragging the list's scrollbar or tapping its padding must not blur the input.
+  panel.addEventListener('mousedown', (event) => event.preventDefault());
 
   function paintCurrent() {
     const asset = current();
-    render(shown, asset ? [tokenMark(asset), h('span', null, assetLabel(asset))] : h('span', { class: 'muted' }, 'Choose a token'));
+    render(
+      shown,
+      asset
+        ? [tokenMark(asset), h('span', { class: 'cb-name' }, h('strong', null, asset.symbol), networkChip(asset)), h('span', { class: 'cb-balance' }, h('strong', null, balanceText(asset, balanceOf(asset.id))[0]))]
+        : h('span', { class: 'muted' }, 'Choose a token'),
+    );
+    input.setAttribute('aria-label', asset ? `${label}: ${assetLabel(asset)}` : label);
     root.classList.toggle('has-value', Boolean(asset));
+  }
+
+  /** Sizes the list to the room in the viewport and picks the side with more. */
+  function place() {
+    const rect = field.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const top = viewport?.offsetTop ?? 0;
+    const bottom = top + (viewport?.height ?? window.innerHeight) - bottomObstruction();
+    const below = bottom - rect.bottom - 12;
+    const above = rect.top - top - 12;
+    const wanted = Math.max(1, list.items.length) * COMBO_ROW;
+    const up = below < Math.min(wanted, COMBO_ROW * 3) && above > below;
+    const room = Math.max(COMBO_ROW * 2, Math.min(up ? above : below, COMBO_MAX));
+    panel.classList.toggle('up', up);
+    panel.style.setProperty('--cb-h', `${Math.round(Math.min(wanted, room))}px`);
   }
 
   function refresh() {
     const items = ordered();
     active = Math.min(active, Math.max(0, items.length - 1));
     list.setItems(items);
+    place();
     input.setAttribute('aria-activedescendant', items.length ? `${id}-${active}` : '');
   }
 
+  function setActive(index) {
+    active = index;
+    list.scrollToIndex(active);
+    input.setAttribute('aria-activedescendant', `${id}-${active}`);
+    for (const row of list.window.children) row.classList.toggle('active', row.id === `${id}-${active}`);
+  }
+
+  const outside = (event) => {
+    if (!root.contains(event.target)) setOpen(false);
+  };
+
   function setOpen(next) {
+    if (next === open) return;
     open = next;
     panel.hidden = !next;
     root.classList.toggle('open', next);
     input.setAttribute('aria-expanded', String(next));
-    if (next) refresh();
-    else {
+    if (next) {
+      const chosen = ordered().findIndex((a) => a.id === value);
+      active = Math.max(0, chosen);
+      refresh();
+      list.scrollToIndex(active);
+      input.setAttribute('aria-activedescendant', `${id}-${active}`);
+      document.addEventListener('pointerdown', outside, true);
+      window.addEventListener('resize', place);
+    } else {
       input.value = '';
       query = '';
+      input.removeAttribute('aria-activedescendant');
+      document.removeEventListener('pointerdown', outside, true);
+      window.removeEventListener('resize', place);
     }
   }
 
-  function choose(asset) {
+  function choose(asset, { keepFocus }) {
     value = asset.id;
     paintCurrent();
     setOpen(false);
-    input.blur();
+    if (!keepFocus) input.blur();
     onPick(asset);
   }
 
   input.addEventListener('focus', () => setOpen(true));
+  input.addEventListener('click', () => setOpen(true));
   input.addEventListener('blur', () => setOpen(false));
   input.addEventListener('input', () => {
     query = input.value.trim().toLowerCase();
@@ -340,19 +424,22 @@ export function assetCombobox({ assets, value, onPick, balanceOf = () => 0, labe
     refresh();
   });
   input.addEventListener('keydown', (event) => {
-    const items = list.items;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    const count = list.items.length;
+    const move = { ArrowDown: 1, ArrowUp: -1, PageDown: 5, PageUp: -5 }[event.key];
+    if (move !== undefined) {
       event.preventDefault();
       if (!open) setOpen(true);
-      active = (active + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % Math.max(1, items.length);
-      list.scrollToIndex(active);
-      input.setAttribute('aria-activedescendant', `${id}-${active}`);
-    } else if (event.key === 'Enter' && items[active]) {
+      else if (count) setActive(Math.abs(move) === 1 ? (active + move + count) % count : Math.min(count - 1, Math.max(0, active + move)));
+    } else if ((event.key === 'Home' || event.key === 'End') && open && count) {
       event.preventDefault();
-      choose(items[active]);
-    } else if (event.key === 'Escape') {
+      setActive(event.key === 'Home' ? 0 : count - 1);
+    } else if (event.key === 'Enter' && open) {
+      event.preventDefault();
+      if (list.items[active]) choose(list.items[active], { keepFocus: true });
+    } else if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      event.stopPropagation();
       setOpen(false);
-      input.blur();
     }
   });
   paintCurrent();

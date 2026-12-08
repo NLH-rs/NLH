@@ -13,6 +13,9 @@ const SUITS = [
   { symbol: '♠', name: 'spades', key: 's' },
 ];
 
+/** "A♣": rank and suit symbol, for captions. */
+export const cardText = (card) => `${RANKS[card % 13]}${SUITS[Math.floor(card / 13)].symbol}`;
+
 export const cardName = (card) => `${RANK_NAMES[card % 13]} of ${SUITS[Math.floor(card / 13)].name}`;
 
 /** A face-up card, or a card back for null/undefined. */

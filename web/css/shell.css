@@ -63,6 +63,14 @@
   .netbar { bottom: 20px; }
 }
 
+/* A phone held sideways: a lower dock of icons, so the screens keep their height. */
+@media (max-height: 500px) and (max-width: 899px) {
+  :root { --dock-h: 52px; }
+  .dock { bottom: calc(6px + var(--safe-b)); }
+  .dock-label { display: none; }
+  .dock-item { gap: 0; }
+}
+
 /* Brand mark colours (also used on the felt and card backs). */
 .brand-mark .bm-frame { fill: var(--surface-solid); stroke: var(--gold); stroke-width: 3; }
 .brand-mark .bm-inner { fill: none; stroke: var(--gold); stroke-opacity: .45; stroke-width: 1.5; }

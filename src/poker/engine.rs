@@ -9,7 +9,13 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{error::RuleError, evaluator::rank, rng};
+use super::{
+    error::RuleError,
+    evaluator::{category, rank},
+    rng,
+};
+
+pub use super::evaluator::HandCategory;
 
 /// A player decision. Wire format: `{"type":"fold"|"check"|"call"|"all_in"}`
 /// or `{"type":"raise","to":N}`; there is no separate `bet` action because an
@@ -231,6 +237,125 @@ pub struct UncalledReturn {
     pub amount: u64,
 }
 
+/// What a [`LoggedAction`] was. Blind posts are logged like voluntary actions
+/// so the log alone replays the betting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoggedKind {
+    /// The forced small blind.
+    SmallBlind,
+    /// The forced big blind.
+    BigBlind,
+    /// A forced ante. The engine plays without antes today, so it never logs
+    /// one; the kind exists so stored hands and the API need not change when
+    /// antes arrive.
+    Ante,
+    /// [`Action::Fold`].
+    Fold,
+    /// [`Action::Check`].
+    Check,
+    /// [`Action::Call`].
+    Call,
+    /// A raise on a street nobody has wagered on yet.
+    Bet,
+    /// A raise over an existing wager.
+    Raise,
+    /// [`Action::AllIn`].
+    AllIn,
+}
+
+/// One entry of a hand's action log: a blind post or a player action.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct LoggedAction {
+    /// Street the action was taken on.
+    pub street: Street,
+    /// Acting seat.
+    pub seat: usize,
+    /// What was done.
+    pub kind: LoggedKind,
+    /// Chips this action moved from the stack into the pot.
+    pub amount: u64,
+    /// The seat's total wager on the street after the action.
+    pub to: u64,
+    /// Chips in the pot after the action (uncalled bets are returned only
+    /// when the street ends, so this is the plain sum of all wagers).
+    pub pot: u64,
+    /// When the action happened (Unix ms; 0 for hands played without a clock).
+    pub at: u64,
+}
+
+/// A dealt-in seat of a finished hand.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct RecordedSeat {
+    /// Seat index.
+    pub seat: usize,
+    /// Chips behind when the hand was dealt (blinds not yet posted).
+    pub stack: u64,
+    /// The two hole cards.
+    pub cards: [u8; 2],
+    /// The cards were tabled at showdown. Everybody still live at a showdown
+    /// shows; players who folded, or won because everybody else folded, did not.
+    pub shown: bool,
+}
+
+/// One winner of a [`RecordedPot`].
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct RecordedWinner {
+    /// Winning seat.
+    pub seat: usize,
+    /// Chips won from this pot.
+    pub amount: u64,
+    /// Category of the winning hand; only for a hand that was shown.
+    pub hand: Option<HandCategory>,
+}
+
+/// One awarded pot of a finished hand.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct RecordedPot {
+    /// Chips awarded, after the rake.
+    pub amount: u64,
+    /// The winners, in odd-chip order.
+    pub winners: Vec<RecordedWinner>,
+}
+
+/// Everything worth keeping of a finished hand: what the hand history stores.
+///
+/// It holds the hole cards of every dealt-in seat, because the history's
+/// reveal policy decides per viewer what to show. It never holds the undealt
+/// deck or any other randomness state.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct HandRecord {
+    /// Seat holding the dealer button.
+    pub button: usize,
+    /// Small blind.
+    pub small_blind: u64,
+    /// Big blind.
+    pub big_blind: u64,
+    /// Ante per player; always zero until the engine supports antes.
+    pub ante: u64,
+    /// Dealt-in seats in seat order.
+    pub seats: Vec<RecordedSeat>,
+    /// Blind posts and actions in the order they happened.
+    pub actions: Vec<LoggedAction>,
+    /// The community cards dealt (3, 4 or 5; empty if the hand ended preflop).
+    pub board: Vec<u8>,
+    /// Awarded pots, main pot first.
+    pub pots: Vec<RecordedPot>,
+    /// Uncalled wagers handed back.
+    pub returns: Vec<UncalledReturn>,
+    /// Chips the house took from the hand.
+    pub rake: u64,
+    /// The hand went to a showdown.
+    pub showdown: bool,
+}
+
+/// Chips of one winner out of a pot of `amount` shared by `winners` players:
+/// an even split, the odd chips going to the first winners in order.
+fn share(amount: u64, winners: usize, index: usize) -> u64 {
+    let count = winners as u64;
+    amount / count + u64::from((index as u64) < amount % count)
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 struct Player {
     stack: u64,
@@ -286,6 +411,12 @@ pub struct Hand {
     returns: Vec<UncalledReturn>,
     rake_policy: Rake,
     rake: u64,
+    // Chips behind per seat when the hand was dealt. Empty in hands saved
+    // before the action log existed; such a hand cannot be recorded.
+    #[serde(default)]
+    initial: Vec<u64>,
+    #[serde(default)]
+    log: Vec<LoggedAction>,
 }
 
 impl std::fmt::Debug for Hand {
@@ -321,6 +452,19 @@ impl Hand {
         big_blind: u64,
         rake: Rake,
     ) -> Result<Self, RuleError> {
+        Self::with_rake_at(stacks, button, small_blind, big_blind, rake, 0)
+    }
+
+    /// [`Hand::with_rake`] stamping the blind posts of the action log with
+    /// `now` (Unix ms), as the tables do.
+    pub fn with_rake_at(
+        stacks: &[u64],
+        button: usize,
+        small_blind: u64,
+        big_blind: u64,
+        rake: Rake,
+        now: u64,
+    ) -> Result<Self, RuleError> {
         Self::deal_raked(
             stacks,
             button,
@@ -328,6 +472,7 @@ impl Hand {
             big_blind,
             rake,
             rng::shuffled_deck(),
+            now,
         )
     }
 
@@ -340,7 +485,7 @@ impl Hand {
         big_blind: u64,
         deck: [u8; 52],
     ) -> Result<Self, RuleError> {
-        Self::deal_raked(stacks, button, small_blind, big_blind, Rake::NONE, deck)
+        Self::deal_raked(stacks, button, small_blind, big_blind, Rake::NONE, deck, 0)
     }
 
     /// Deals from an explicit deck.
@@ -351,6 +496,7 @@ impl Hand {
         big_blind: u64,
         rake: Rake,
         deck: [u8; 52],
+        now: u64,
     ) -> Result<Self, RuleError> {
         rake.validate()?;
         if !(2..=9).contains(&stacks.len()) || stacks.iter().filter(|&&stack| stack > 0).count() < 2
@@ -408,6 +554,8 @@ impl Hand {
             returns: Vec::new(),
             rake_policy: rake,
             rake: 0,
+            initial: stacks.to_vec(),
+            log: Vec::new(),
         };
         // The deal starts left of the button (the big blind heads-up).
         let count = occupied.len();
@@ -415,9 +563,13 @@ impl Hand {
             hand.players[seat].hole = Some([hand.deck[i], hand.deck[i + count]]);
         }
         hand.next_card = count * 2;
-        for (seat, blind) in [(small_blind_seat, small_blind), (big_blind_seat, big_blind)] {
+        for (seat, blind, kind) in [
+            (small_blind_seat, small_blind, LoggedKind::SmallBlind),
+            (big_blind_seat, big_blind, LoggedKind::BigBlind),
+        ] {
             let player = &mut hand.players[seat];
             player.commit(player.stack.min(blind));
+            hand.log_action(seat, kind, 0, now);
         }
         hand.advance(big_blind_seat);
         Ok(hand)
@@ -426,6 +578,11 @@ impl Hand {
     /// Applies `action` for `seat`, which must be [`Hand::actor`]. A rejected
     /// action leaves the hand untouched.
     pub fn act(&mut self, seat: usize, action: Action) -> Result<(), RuleError> {
+        self.act_at(seat, action, 0)
+    }
+
+    /// [`Hand::act`] stamping the action log with `now` (Unix ms).
+    pub fn act_at(&mut self, seat: usize, action: Action, now: u64) -> Result<(), RuleError> {
         if self.finished {
             return Err(RuleError::HandFinished);
         }
@@ -437,19 +594,22 @@ impl Hand {
         let player = &self.players[seat];
         let all_in_to = player.bet + player.stack;
         let owed = price.saturating_sub(player.bet);
-        let target = match action {
+        let bet_before = player.bet;
+        let (target, kind) = match action {
             Action::Fold => {
                 self.players[seat].folded = true;
+                self.log_action(seat, LoggedKind::Fold, bet_before, now);
                 self.advance(seat);
                 return Ok(());
             }
-            Action::Check if owed == 0 => player.bet,
+            Action::Check if owed == 0 => (player.bet, LoggedKind::Check),
             Action::Check => return Err(RuleError::CannotCheck),
-            Action::Call if owed > 0 => price.min(all_in_to),
+            Action::Call if owed > 0 => (price.min(all_in_to), LoggedKind::Call),
             Action::Call => return Err(RuleError::NothingToCall),
             Action::Raise { to } if to <= price => return Err(RuleError::RaiseNotAboveBet),
-            Action::Raise { to } => to,
-            Action::AllIn => all_in_to,
+            Action::Raise { to } if price == 0 => (to, LoggedKind::Bet),
+            Action::Raise { to } => (to, LoggedKind::Raise),
+            Action::AllIn => (all_in_to, LoggedKind::AllIn),
         };
         if target > all_in_to {
             return Err(RuleError::BetExceedsStack);
@@ -468,20 +628,103 @@ impl Hand {
         let player = &mut self.players[seat];
         player.commit(target - player.bet);
         player.acted_at = Some(price.max(target));
+        self.log_action(seat, kind, bet_before, now);
         self.advance(seat);
         Ok(())
+    }
+
+    /// Appends the action just applied to `seat` to the log. `bet_before` is
+    /// the seat's street wager before it (zero for a blind post).
+    fn log_action(&mut self, seat: usize, kind: LoggedKind, bet_before: u64, at: u64) {
+        let player = &self.players[seat];
+        self.log.push(LoggedAction {
+            street: self.street,
+            seat,
+            kind,
+            amount: player.bet - bet_before,
+            to: player.bet,
+            pot: self.players.iter().map(|p| p.committed).sum(),
+            at,
+        });
     }
 
     /// The timeout action: check when that is legal, otherwise fold. Returns
     /// the acting seat and what was done, or `None` when nobody is to act.
     pub fn act_on_timeout(&mut self) -> Option<(usize, Action)> {
+        self.act_on_timeout_at(0)
+    }
+
+    /// [`Hand::act_on_timeout`] stamping the action log with `now` (Unix ms).
+    pub fn act_on_timeout_at(&mut self, now: u64) -> Option<(usize, Action)> {
         let seat = self.actor?;
-        if self.act(seat, Action::Check).is_ok() {
+        if self.act_at(seat, Action::Check, now).is_ok() {
             return Some((seat, Action::Check));
         }
-        self.act(seat, Action::Fold)
+        self.act_at(seat, Action::Fold, now)
             .expect("the actor may always fold");
         Some((seat, Action::Fold))
+    }
+
+    #[cfg(test)]
+    fn record_for_test(&self) -> &[LoggedAction] {
+        &self.log
+    }
+
+    /// The record of a finished hand for the hand history; `None` while the
+    /// hand is live and for a hand saved before the action log existed.
+    pub fn record(&self) -> Option<HandRecord> {
+        if !self.finished || self.initial.len() != self.players.len() {
+            return None;
+        }
+        let shown = |seat: usize| self.showdown && self.players[seat].live();
+        let category_of = |seat: usize| {
+            let [a, b] = self.players[seat].hole?;
+            let board: [u8; 5] = self.board.as_slice().try_into().ok()?;
+            Some(category(rank([
+                a, b, board[0], board[1], board[2], board[3], board[4],
+            ])))
+        };
+        Some(HandRecord {
+            button: self.button,
+            small_blind: self.small_blind,
+            big_blind: self.big_blind,
+            ante: 0,
+            seats: self
+                .players
+                .iter()
+                .enumerate()
+                .filter_map(|(seat, player)| {
+                    Some(RecordedSeat {
+                        seat,
+                        stack: self.initial[seat],
+                        cards: player.hole?,
+                        shown: shown(seat),
+                    })
+                })
+                .collect(),
+            actions: self.log.clone(),
+            board: self.board.clone(),
+            pots: self
+                .pots
+                .iter()
+                .map(|pot| RecordedPot {
+                    amount: pot.amount,
+                    winners: pot
+                        .winners
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &seat)| RecordedWinner {
+                            seat,
+                            amount: share(pot.amount, pot.winners.len(), i),
+                            hand: shown(seat).then(|| category_of(seat)).flatten(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+            returns: self.returns.clone(),
+            rake: self.rake,
+            showdown: self.showdown,
+        })
     }
 
     /// Whether all pots have been awarded.
@@ -810,10 +1053,8 @@ impl Hand {
                     .copied()
                     .filter(|&seat| ranks[seat] == Some(best)),
             );
-            let split = pot.amount / pot.winners.len() as u64;
-            let remainder = pot.amount % pot.winners.len() as u64;
             for (i, &seat) in pot.winners.iter().enumerate() {
-                self.payouts[seat] += split + u64::from((i as u64) < remainder);
+                self.payouts[seat] += share(pot.amount, pot.winners.len(), i);
             }
         }
         for (player, &payout) in self.players.iter_mut().zip(&self.payouts) {
@@ -1307,7 +1548,7 @@ mod tests {
             .copied()
             .chain((0..52).filter(|card| !prefix.contains(card)))
             .collect();
-        Hand::deal_raked(stacks, button, 5, 10, rake, deck.try_into().unwrap()).unwrap()
+        Hand::deal_raked(stacks, button, 5, 10, rake, deck.try_into().unwrap(), 0).unwrap()
     }
 
     #[test]
@@ -1508,7 +1749,7 @@ mod tests {
             for i in (1..deck.len()).rev() {
                 deck.swap(i, sample(i as u64 + 1) as usize);
             }
-            let mut h = Hand::deal_raked(&stacks, button, sb, bb, policy, deck).unwrap();
+            let mut h = Hand::deal_raked(&stacks, button, sb, bb, policy, deck, 0).unwrap();
             for _ in 0..256 {
                 // Stacks + pots + rake taken always equal the chips dealt in.
                 assert_eq!(h.total_chips(), total, "{context}");
@@ -1561,5 +1802,139 @@ mod tests {
             }
         }
         assert!(raked_hands > 200, "the generator must exercise the rake");
+    }
+
+    #[test]
+    fn the_action_log_replays_the_betting() {
+        let mut h = hand(&[100, 100], 0);
+        assert!(h.record().is_none(), "a live hand has no record");
+        play(
+            &mut h,
+            &[
+                (0, Action::Call),
+                (1, Action::Check),
+                (1, Action::Raise { to: 20 }),
+                (0, Action::Fold),
+            ],
+        );
+        let record = h.record().expect("finished hands are recorded");
+        let log: Vec<_> = record
+            .actions
+            .iter()
+            .map(|a| (a.street, a.seat, a.kind, a.amount, a.to, a.pot))
+            .collect();
+        use LoggedKind::*;
+        use Street::*;
+        assert_eq!(
+            log,
+            [
+                (Preflop, 0, SmallBlind, 5, 5, 5),
+                (Preflop, 1, BigBlind, 10, 10, 15),
+                (Preflop, 0, Call, 5, 10, 20),
+                (Preflop, 1, Check, 0, 10, 20),
+                (Flop, 1, Bet, 20, 20, 40),
+                (Flop, 0, Fold, 0, 0, 40),
+            ]
+        );
+        assert_eq!(record.board.len(), 3);
+        assert_eq!(
+            (record.button, record.small_blind, record.big_blind),
+            (0, 5, 10)
+        );
+        assert_eq!(record.returns.len(), 1, "the unmatched 20 went back");
+        assert!(!record.showdown && record.seats.iter().all(|s| !s.shown));
+        assert_eq!(
+            record.seats.iter().map(|s| s.stack).collect::<Vec<_>>(),
+            [100, 100]
+        );
+        // The winner of an uncontested pot shows no hand category.
+        assert_eq!(
+            record.pots,
+            [RecordedPot {
+                amount: 20,
+                winners: vec![RecordedWinner {
+                    seat: 1,
+                    amount: 20,
+                    hand: None
+                }]
+            }]
+        );
+    }
+
+    #[test]
+    fn timed_actions_are_stamped_and_raises_are_told_from_bets() {
+        let deck: Vec<u8> = (0..52).collect();
+        let mut h = Hand::deal_raked(
+            &[100, 100, 100],
+            0,
+            5,
+            10,
+            Rake::NONE,
+            deck.try_into().unwrap(),
+            7,
+        )
+        .unwrap();
+        assert_eq!(h.actor(), Some(0));
+        h.act_at(0, Action::Raise { to: 30 }, 11).unwrap();
+        h.act_at(1, Action::AllIn, 12).unwrap();
+        assert_eq!(h.act_on_timeout_at(13), Some((2, Action::Fold)));
+        let kinds: Vec<_> = h.record_for_test().iter().map(|a| (a.kind, a.at)).collect();
+        use LoggedKind::*;
+        assert_eq!(
+            kinds,
+            [
+                (SmallBlind, 7),
+                (BigBlind, 7),
+                (Raise, 11),
+                (AllIn, 12),
+                (Fold, 13)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_showdown_record_shows_cards_and_names_the_winning_hand() {
+        // Seat 1 is dealt the royal flush in spades, seat 0 rags.
+        let prefix = [51, 0, 50, 14, 20, 49, 48, 47, 21, 1, 22, 5];
+        let mut h = with_deck_prefix(&[100, 100], 0, &prefix);
+        play(&mut h, &[(0, Action::AllIn), (1, Action::Call)]);
+        let record = h.record().expect("recorded");
+        assert!(record.showdown);
+        assert_eq!(record.board, [49, 48, 47, 1, 5]);
+        let seats: Vec<_> = record
+            .seats
+            .iter()
+            .map(|s| (s.seat, s.cards, s.shown))
+            .collect();
+        assert_eq!(seats, [(0, [0, 14], true), (1, [51, 50], true)]);
+        assert_eq!(record.pots.len(), 1);
+        let winner = &record.pots[0].winners[0];
+        assert_eq!((winner.seat, winner.amount), (1, 200));
+        assert_eq!(winner.hand, Some(HandCategory::StraightFlush));
+        // What is kept never contains the undealt cards.
+        let json = serde_json::to_string(&record).unwrap();
+        assert!(!json.contains("deck") && !json.contains("next_card"));
+        assert_eq!(serde_json::from_str::<HandRecord>(&json).unwrap(), record);
+    }
+
+    #[test]
+    fn a_hand_saved_before_the_log_existed_cannot_be_recorded() {
+        let mut h = hand(&[100, 100], 0);
+        play(&mut h, &[(0, Action::Fold)]);
+        let mut json = serde_json::to_value(&h).unwrap();
+        let fields = json.as_object_mut().unwrap();
+        fields.remove("initial");
+        fields.remove("log");
+        let old: Hand = serde_json::from_value(json).unwrap();
+        assert!(old.is_finished() && old.record().is_none());
+    }
+
+    #[test]
+    fn odd_chips_go_to_the_first_winners() {
+        assert_eq!(
+            (0..3).map(|i| share(10, 3, i)).collect::<Vec<_>>(),
+            [4, 3, 3]
+        );
+        assert_eq!((0..2).map(|i| share(9, 2, i)).sum::<u64>(), 9);
     }
 }

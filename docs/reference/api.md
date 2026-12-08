@@ -31,19 +31,19 @@ Match on the HTTP status and on `error` (a stable snake_case code), never on `me
 
 | Status | Codes | Meaning |
 |---|---|---|
-| 400 | `malformed_json`, `invalid_path`, `invalid_query`, `malformed_event` | The request cannot be parsed (bad JSON, bad UUID, unknown or mistyped query parameter, bad webhook body). |
+| 400 | `malformed_json`, `invalid_path`, `invalid_query`, `invalid_cursor`, `malformed_event` | The request cannot be parsed (bad JSON, bad UUID, unknown or mistyped query parameter, bad webhook body). |
 | 401 | `unauthorized`, `bad_signature` | Missing or invalid token; webhook signature, timestamp or id check failed. |
-| 403 | `forbidden` | Authenticated but not allowed (not the owner). |
-| 404 | `not_found`, `unknown_table`, `admin_disabled` | Unknown route or resource; unknown tournament table; admin API disabled; deposits or webhooks disabled (no on-chain assets). |
+| 403 | `forbidden`, `altcha_required`, `altcha_invalid` | Authenticated but not allowed (not the owner); a guarded endpoint without a proof of work, or with a bad, expired or already used one. |
+| 404 | `not_found`, `unknown_table`, `admin_disabled`, `game_not_found`, `player_not_found`, `hand_not_found` | Unknown route or resource; unknown tournament table; admin API disabled; deposits or webhooks disabled (no on-chain assets); unknown game id, player or hand. |
 | 405 | `method_not_allowed` | Known route, wrong method. |
 | 408 | `timeout` | The request exceeded `server.request_timeout_secs`. |
-| 409 | `stale_revision`, `conflict`, rule conflicts (below) | The request conflicts with the current state. |
+| 409 | `stale_revision`, `conflict`, `name_taken`, `notes_limit`, rule conflicts (below) | The request conflicts with the current state; the name is taken (case-insensitively); the account keeps as many notes as allowed. |
 | 413 | `payload_too_large` | Body larger than `server.max_body_bytes`. |
 | 415 | `unsupported_media_type` | Body is not `application/json`. |
 | 422 | `invalid_body` (also for a field a client may not set, such as `rake` or `fee`), `invalid_request`, `insufficient_funds`, `amount_too_large`, rule violations (below) | Well-formed but unacceptable: missing, unknown or mistyped field, out-of-range value, not enough chips, illegal action. |
 | 429 | `rate_limited` | Per-IP budget exhausted; see the `retry-after` header (seconds). |
 | 502 | `upstream_error` | Payroof answered with something unusable (deposit address allocation). |
-| 503 | `capacity`, `busy`, `overloaded`, `not_ready`, `upstream_unavailable` | A configured limit is reached (accounts, tables, tournaments, games per account), the database is busy, too many requests in flight, `/readyz` failing, or Payroof unreachable. `busy`, `overloaded` and `upstream_unavailable` carry `retry-after: 1`. |
+| 503 | `capacity`, `busy`, `overloaded`, `not_ready`, `upstream_unavailable` | A configured limit is reached (accounts, tables, tournaments, games per account), the database is busy or too many proofs of work are pending, too many requests in flight, `/readyz` failing, or Payroof unreachable. `busy`, `overloaded` and `upstream_unavailable` carry `retry-after: 1`. |
 
 Rule codes. Conflicts with the state of the game (409): `hand_finished`, `not_your_turn`, `no_hand`, `hand_in_progress`, `not_enough_players`, `already_seated`, `not_seated`, `seat_unavailable`, `table_full`, `player_leaving`, `wrong_phase`, `already_registered`, `not_registered`, `tournament_full`, `too_few_entrants`, `not_at_table`, `table_limit` (the account sits at `fair_play.max_cash_tables` tables), `same_address` (another account from the same client address is already at that table or tournament; only with `fair_play.one_address_per_table`). Rejected values (422): `invalid_config`, `invalid_hand`, `cannot_check`, `nothing_to_call`, `raise_not_above_bet`, `bet_exceeds_stack`, `betting_closed`, `raise_below_minimum`, `buy_in_out_of_range`, `rebuy_out_of_range`, `chip_overflow`. `unknown_table` is 404.
 
@@ -59,10 +59,15 @@ Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent w
 | `GET /v1/room` | none | The room's name, logo, links and look (`[room]`). |
 | `GET /v1/ws` | none, user | WebSocket push of tables, tournaments, lobby and account; see [WebSocket API](./websocket). |
 | `POST /v1/ws/ticket` | user | Single-use ticket for browser WebSockets. |
-| `POST /v1/accounts` | none | Create an account. Rate limited by `signups_per_minute`. |
+| `GET /v1/altcha` | none | A proof-of-work challenge (absent with `[altcha] enabled = false`). |
+| `POST /v1/accounts` | none, `Altcha` header | Create an account. Rate limited by `signups_per_minute`. |
+| `GET /v1/players/{id}` | none | A player's public profile, by account id or name. |
 | `GET /v1/me` | user | Profile and balances. |
 | `POST /v1/me/token` | user | Rotate the token. |
 | `PUT /v1/me/payout` | user | Payout address and auto-withdraw. |
+| `GET /v1/me/notes` | user | The notes you keep about other players. |
+| `PUT /v1/me/notes/{player}`, `DELETE /v1/me/notes/{player}` | user | Write or remove a note. |
+| `GET /v1/hands`, `GET /v1/hands/{id}` | none, optional | Hand history and replays. |
 | `GET /v1/deposit-address` | user | The account's deposit address. |
 | `GET /v1/deposits` | user | Credited deposits. |
 | `POST /v1/withdrawals` | user | Request a withdrawal. |
@@ -71,14 +76,15 @@ Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent w
 | `DELETE /v1/withdrawals/{id}` | user | Cancel a pending withdrawal. |
 | `POST /v1/payroof/webhook` | signature | Payroof deliveries. |
 | `GET /v1/games` | none | Cash games: tables grouped by asset, stakes, size and preset, with counts. |
+| `GET /v1/games/{id}` | none | One cash game by its id. |
 | `GET /v1/tables` | none | Cash table lobby. |
-| `POST /v1/tables` | user | Open a table you own. |
+| `POST /v1/tables` | user, `Altcha` header | Open a table you own. |
 | `POST /v1/tables/seat` | user | Random quick-seat. |
 | `GET /v1/tables/{id}` | optional | Table view. |
 | `DELETE /v1/tables/{id}` | user, owner | Delete an empty table. |
 | `POST /v1/tables/{id}/join`, `/rebuy`, `/leave`, `/actions` | user | Play. |
 | `GET /v1/tournaments` | none | Tournament lobby. |
-| `POST /v1/tournaments` | user | Open a tournament you own. |
+| `POST /v1/tournaments` | user, `Altcha` header | Open a tournament you own. |
 | `GET /v1/tournaments/{id}` | optional | Tournament overview. |
 | `POST /v1/tournaments/{id}/register`, `/unregister` | user | Enter or leave before the start. |
 | `POST /v1/tournaments/{id}/start`, `/cancel` | user, owner | Start early or cancel. |
@@ -127,10 +133,28 @@ curl -s $BASE/v1/room
              "light": {} } }
 ```
 
+### Proof of work
+
+`POST /v1/accounts`, `POST /v1/tables` and `POST /v1/tournaments` need a solved [Altcha](https://altcha.org) v1 challenge in the `Altcha` request header (unless the server runs with `[altcha] enabled = false`, in which case `GET /v1/altcha` is a `404` and nothing is required). Fetch a challenge:
+
+```sh
+curl -s $BASE/v1/altcha
+```
+
+```json
+{ "algorithm": "SHA-256",
+  "challenge": "5d3c…(64 hex)",
+  "maxnumber": 100000,
+  "salt": "9f1e…(32 hex)?expires=1767225900",
+  "signature": "a07b…(64 hex)" }
+```
+
+Find the integer `number` in `0..=maxnumber` for which `sha256(salt + number)` (the salt as given, then the number in decimal) equals `challenge`, and send `Altcha: <base64 of the JSON {"algorithm","challenge","number","salt","signature"}>` with the request (the fields as served, plus your `number`; extra fields such as `took` are ignored). The `altcha` widget does exactly this. A challenge is valid until the Unix time in `expires` (`altcha.expires_secs` after it was issued) and works once, whether or not the request it accompanied succeeded afterwards. Errors: `403 altcha_required` (no header), `403 altcha_invalid` (malformed, wrong solution, forged or altered challenge, expired, already used), `503 busy` with `retry-after: 1` while the server holds as many unexpired solved challenges as `altcha.max_pending`. The rate limit answers first (`429`), a request that is not authenticated is `401` before its proof is looked at, and for sign-up a malformed name is `422` without spending the proof. Browsers may send the header cross-origin (`Altcha` is in the CORS allowed headers).
+
 ## Accounts
 
 ```sh
-curl -s -X POST $BASE/v1/accounts -H 'content-type: application/json' -d '{"name":"alice"}'
+curl -s -X POST $BASE/v1/accounts -H 'content-type: application/json' -H "altcha: $PROOF" -d '{"name":"alice"}'
 ```
 
 `201`:
@@ -139,7 +163,36 @@ curl -s -X POST $BASE/v1/accounts -H 'content-type: application/json' -d '{"name
 { "id": "6f1c0f0e-5d0e-4b43-9d6a-2c1d5a4b7e10", "name": "alice", "token": "nlh_…" }
 ```
 
-The name is trimmed and must be 1 to `accounts.max_name_bytes` bytes without control characters (`422 invalid_request`). Each play asset's `starting_balance` is credited. `503 capacity` when `accounts.max_accounts` is reached.
+The name is trimmed and must be 1 to `accounts.max_name_bytes` bytes without control characters (`422 invalid_request`). Names are unique case-insensitively: they are compared trimmed, lowercased (Unicode) and with runs of whitespace collapsed, so `Alice`, ` alice ` and `ALICE` are one name, and a taken one is `409 name_taken`. Each play asset's `starting_balance` is credited. `503 capacity` when `accounts.max_accounts` is reached. Needs the [proof of work](#proof-of-work).
+
+The account id (a UUID) is the stable public identity of a player: seats, `names` maps and hand histories name players by it.
+
+### Players
+
+`GET /v1/players/{id}` is public. `{id}` is an account id, or else a name (matched like names are made unique: case-insensitively, percent-encode spaces):
+
+```json
+{ "id": "6f1c0f0e-5d0e-4b43-9d6a-2c1d5a4b7e10", "name": "alice", "created_at": 1767225600000, "hands_played": 412 }
+```
+
+`created_at` is the sign-up time in Unix ms. `hands_played` counts the hands the player was dealt into since the hand history began. `404 player_not_found` for an unknown player.
+
+### Player notes
+
+Private notes about other players, kept per account and never shown to anyone else. All three endpoints need a token.
+
+```sh
+curl -s $BASE/v1/me/notes -H "authorization: Bearer $TOKEN"
+curl -s -X PUT $BASE/v1/me/notes/$PLAYER -H "authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' -d '{"text":"calls too much","label":"green"}'
+curl -s -X DELETE $BASE/v1/me/notes/$PLAYER -H "authorization: Bearer $TOKEN"
+```
+
+```json
+{ "notes": [ { "player": "2a77…", "name": "bob", "text": "calls too much", "label": "green", "updated_at": 1767225700000 } ] }
+```
+
+Notes are listed most recently changed first; `name` is the player's current name. `PUT` creates or replaces the note about `{player}` (an account id) and answers `200` with that note. Body: `text` (required, at most `accounts.max_note_bytes` bytes, may be empty when there is a label) and `label` (`null`, the default, or `red`, `orange`, `yellow`, `green`, `blue`, `purple`); unknown fields and labels are `422 invalid_body`. A note with empty (or blank) text and a `null` label is deleted instead (`204`); `DELETE` removes the note (`204`, also when there was none). Errors: `404 player_not_found` for an unknown player, `422 invalid_request` for a note about yourself or a text over the limit, `409 notes_limit` when a new note would exceed `accounts.max_notes`.
 
 ```sh
 curl -s $BASE/v1/me -H "authorization: Bearer $TOKEN"
@@ -231,11 +284,13 @@ curl -s "$BASE/v1/games?asset=play"
 The cash games: every open table counted under its asset, preset, seat count, blinds and buy-in range, ordered by asset, big blind and size. The list stays short however many tables are open, so a lobby shows games and seats players with quick-seat (`preset`, or `asset` and `big_blind`) instead of listing thousands of tables. `asset` filters, `limit` (default 50, at most 200) caps the list.
 
 ```json
-[{ "asset": "play", "preset": "PLAY 5/10", "seats": 6, "small_blind": 5, "big_blind": 10,
+[{ "id": "play-5-10", "asset": "play", "preset": "PLAY 5/10", "seats": 6, "small_blind": 5, "big_blind": 10,
    "min_buy_in": 400, "max_buy_in": 2000, "tables": 12, "players": 57, "free_seats": 15 }]
 ```
 
-`preset` is `null` for games made of user-created tables.
+`preset` is `null` for games made of user-created tables. `id` is URL-safe (`[a-z0-9-]+`): the slugified preset name (`PLAY 5/10` is `play-5-10`), or for user-created tables the stakes spelled out, `{asset}-{small_blind}-{big_blind}-{seats}max-{min_buy_in}-{max_buy_in}` (`usdc-base-1-2-6max-40-200`). Ids are stable while the game exists and never collide: the configuration is refused if two presets slugify alike or a preset's slug looks like a user-created game's.
+
+`GET /v1/games/{id}` returns one game as above, `404 game_not_found` if no table of it is open.
 
 ### Tables
 
@@ -253,16 +308,20 @@ Public lobby, lobby preset tables first, then oldest first:
 
 `owner` is the creating account (null for lobby tables); `lobby` is the preset name. `rake` is the table's house rake policy, `{"bps":500,"cap":30,"no_flop_no_drop":true}` (`cap` in chips, `0` = no cap); see [Revenue](../guide/revenue).
 
-Create (`201`, returns the table view):
+Create (`201`, returns the table view; needs the [proof of work](#proof-of-work)):
 
 ```sh
-curl -s -X POST $BASE/v1/tables -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+curl -s -X POST $BASE/v1/tables -H "authorization: Bearer $TOKEN" -H "altcha: $PROOF" -H 'content-type: application/json' \
   -d '{"name":"Friends","asset":"play","seats":6,"small_blind":1,"big_blind":2,"min_buy_in":40,"max_buy_in":200}'
 ```
 
 All seven fields are required; the rake is not one of them. It is always the server default from `[rake]`, and a `rake` or `rake_bps` field is `422 invalid_body`. Rules: `2 <= seats <= 9`, `0 < small_blind < big_blind`, `big_blind <= min_buy_in <= max_buy_in`. The name is trimmed (1 to `accounts.max_name_bytes` bytes). `503 capacity` when `games.max_tables` or `games.max_games_per_account` is reached. `DELETE /v1/tables/{id}` removes an empty table you own (`204`; `403 forbidden` for others, `409 conflict` when someone is seated).
 
 Quick-seat, `POST /v1/tables/seat`, returns the view of the table you were seated at:
+
+```json
+{ "game": "play-5-10", "buy_in": 800 }
+```
 
 ```json
 { "preset": "PLAY 5/10", "buy_in": 800 }
@@ -272,7 +331,7 @@ Quick-seat, `POST /v1/tables/seat`, returns the view of the table you were seate
 { "asset": "play", "big_blind": 10, "buy_in": 800 }
 ```
 
-Give exactly one of `preset` or `asset`; `big_blind` is only allowed with `asset`. `buy_in` is required. Errors: `422 invalid_request` (both or neither, `big_blind` with `preset`, unknown asset), `404 not_found` (unknown preset, or nothing matches), `422 buy_in_out_of_range` (the message names the range allowed for you, which anti-ratholing may have raised), `409 already_seated`, `409 table_limit`, `422 insufficient_funds`. Tables where another account from your address sits are skipped when `fair_play.one_address_per_table` is on. See [Games](../guide/games#random-quick-seat).
+Give exactly one of `game` (an `id` from `GET /v1/games`, a preset's or a user-created game's), `preset` or `asset`; `big_blind` is only allowed with `asset`. `buy_in` is required. A user-created game has no preset to open tables from, so only its existing tables are used. Errors: `422 invalid_request` (more than one or none of them, `big_blind` with `game` or `preset`, unknown asset), `404 game_not_found` (unknown game id), `404 not_found` (unknown preset, or nothing matches), `409 table_full` (a user-created game whose tables are all full), `422 buy_in_out_of_range` (the message names the range allowed for you, which anti-ratholing may have raised), `409 already_seated`, `409 table_limit`, `422 insufficient_funds`. Tables where another account from your address sits are skipped when `fair_play.one_address_per_table` is on. See [Games](../guide/games#random-quick-seat).
 
 Join, top up and leave (each returns the table view):
 
@@ -291,7 +350,7 @@ curl -s -X POST $BASE/v1/tables/$T/leave -H "authorization: Bearer $TOKEN"
 ```json
 {
   "id": "9d2e…", "name": "PLAY 5/10", "asset": "play", "owner": null, "lobby": "PLAY 5/10",
-  "revision": 13, "turn_deadline": 1767225631234,
+  "revision": 13, "turn_deadline": 1767225631234, "last_hand": "5b0d…",
   "names": { "6f1c0f0e-…": "alice", "2a77…": "bob" },
   "buy_in": { "min": 400, "max": 2000 },
   "table": {
@@ -324,7 +383,8 @@ curl -s -X POST $BASE/v1/tables/$T/leave -H "authorization: Bearer $TOKEN"
 
 * `revision` changes with every state change of the table (joins, actions, timeouts, deals); send it back with an action.
 * `seats` has one entry per seat, `null` when empty; `you` is your seat index (or `null`); `stack` counts chips behind, including chips not yet in the live hand.
-* `hand` is the latest hand, live or finished (kept until the next deal). `actor` is the seat to act, `legal` describes what that seat may do; `min_raise_to`/`max_raise_to` bound a full raise as a total street wager and `all_in_to` also covers short calls and raises.
+* `last_hand` is the id of the latest finished hand of this table in the [hand history](#hand-history) (`null` before the first).
+* `hand` is the latest hand: live, or finished and on show for `games.hand_delay_ms` (until the next deal if that comes first). When no hand follows (a player left, nobody is funded) the server clears it to `null` with a new `revision`, so an idle table shows no board or winner; so does a table nobody has played at since a restart. The hand itself stays in the history. `actor` is the seat to act, `legal` describes what that seat may do; `min_raise_to`/`max_raise_to` bound a full raise as a total street wager and `all_in_to` also covers short calls and raises.
 * Cards are integers `0..51`: `card / 13` is the suit and `card % 13` the rank, `0` = deuce, `12` = ace. `hole_cards` is `null` for everyone but you, except at showdown where every live hand is revealed.
 * After the hand: `payouts` (winnings per seat, after the rake and excluding uncalled returns), `rake` (chips the house took from the hand), `pots` (`amount` awarded after the rake, `rake` taken from that pot, `eligible`, `winners`) and `returns` (`street`, `seat`, `amount`) describe the result. The rake is taken main pot first. `turn_started_at` is `null` between hands. The top-level `turn_deadline` (Unix ms) is when the actor times out (`turn_started_at + games.turn_timeout_secs`), also `null` between hands; browsers can read the `Date` response header cross-origin to correct their clock.
 
@@ -351,14 +411,14 @@ The response is the new table view. A stale `revision` is `409 stale_revision`: 
 ## Tournaments
 
 ```sh
-curl -s -X POST $BASE/v1/tournaments -H "authorization: Bearer $TOKEN" \
+curl -s -X POST $BASE/v1/tournaments -H "authorization: Bearer $TOKEN" -H "altcha: $PROOF" \
   -H 'content-type: application/json' -d '{
     "name":"Sunday","asset":"play","entry_fee":100,"min_entrants":2,"max_entrants":18,
     "starting_stack":1500,"level_secs":120,
     "blinds":[[10,20],[15,30],[25,50]],"payouts_bps":[5000,3000,2000]}'
 ```
 
-All nine fields are required (`entry_fee` may be 0). The house `fee` is not one of them: the server sets `fee = floor(entry_fee * fee_bps / 10000)` from `[tournaments]`, and a `fee` field is `422 invalid_body`. The same rules as the lobby templates apply (see [Configuration](../guide/configuration#lobby-tournaments)), `max_entrants` at most 10000, with one difference: here a level only needs `0 < small < big` and the validation of increasing levels is not applied. Returns `201` with the overview. `503 capacity` at `games.max_tournaments` or `games.max_games_per_account`.
+All nine fields are required (`entry_fee` may be 0). The house `fee` is not one of them: the server sets `fee = floor(entry_fee * fee_bps / 10000)` from `[tournaments]`, and a `fee` field is `422 invalid_body`. The same rules as the lobby templates apply (see [Configuration](../guide/configuration#lobby-tournaments)), `max_entrants` at most 10000, with one difference: here a level only needs `0 < small < big` and the validation of increasing levels is not applied. Returns `201` with the overview. Needs the [proof of work](#proof-of-work). `503 capacity` at `games.max_tournaments` or `games.max_games_per_account`.
 
 `GET /v1/tournaments` lists (lobby templates first, then oldest first):
 
@@ -404,8 +464,51 @@ Lifecycle (all return the overview):
 
 Tables and actions:
 
-* `GET /v1/tournaments/{id}/tables/{table}` returns `{ "tournament", "revision", "turn_deadline", "names", "table" }`. `table` has `id`, `seats` (entries `{player, stack, in_hand}` or `null`; always 9 slots), `you`, `button`, `hand_number`, `hand_live`, `turn_started_at`, `hand_ended_at` and `hand` (the same hand object as above). The `revision` here belongs to this table alone: it is the tournament revision at which something visible at this table last changed. Play at other tables never makes it stale, and like every revision it only grows, so a client can drop any view older than the one it shows. `404 unknown_table` for a table that does not exist.
+* `GET /v1/tournaments/{id}/tables/{table}` returns `{ "tournament", "revision", "turn_deadline", "last_hand", "names", "table" }` (`last_hand` is the latest finished hand of this table in the [hand history](#hand-history), `null` before the first). `table` has `id`, `seats` (entries `{player, stack, in_hand}` or `null`; always 9 slots), `you`, `button`, `hand_number`, `hand_live`, `turn_started_at`, `hand_ended_at` and `hand` (the same hand object as above). The `revision` here belongs to this table alone: it is the tournament revision at which something visible at this table last changed. Play at other tables never makes it stale, and like every revision it only grows, so a client can drop any view older than the one it shows. `404 unknown_table` for a table that does not exist.
 * `POST /v1/tournaments/{id}/tables/{table}/actions` takes the same body as cash tables (`revision` is the table's own) and returns the tournament overview. Errors as for cash actions, plus `409 not_at_table`.
+
+## Hand history
+
+Every finished hand, cash or tournament, is recorded with the game that played it. Both endpoints are public; with a token the viewer's own hole cards are included. Cards use the encoding of the table view (integers `0..51`, `card / 13` the suit, `card % 13` the rank with `0` a deuce and `12` an ace; `[12, 25]` is the ace of clubs and the ace of diamonds). Times are Unix ms.
+
+```sh
+curl -s "$BASE/v1/hands?table=$T&limit=20"
+curl -s "$BASE/v1/hands/$HAND" -H "authorization: Bearer $TOKEN"
+```
+
+`GET /v1/hands` lists summaries, newest first (by end time), with at most one filter: `table=<uuid>` (a cash table), `tournament=<uuid>` (every table of it) or `player=<uuid>` (hands the account was dealt into); no filter lists recent hands of everyone. `limit` is `1..=100` (default 20, out-of-range values are clamped); `before` takes the `next` of the previous page (`400 invalid_cursor` for anything else).
+
+```json
+{ "hands": [ { "id": "5b0d…", "table": "9d2e…", "tournament": null, "table_number": null,
+               "hand_number": 4, "asset": "play", "small_blind": 5, "big_blind": 10, "ante": 0,
+               "started_at": 1767225590000, "ended_at": 1767225612000,
+               "players": [ { "player": "6f1c…", "name": "alice", "seat": 0 }, { "player": "2a77…", "name": "bob", "seat": 2 } ],
+               "pot": 120, "board": [3, 17, 40, 8, 51],
+               "winners": [ { "player": "2a77…", "name": "bob", "amount": 114 } ] } ],
+  "next": "MTc2NzIyNTU5MDAwMDo1YjBk…" }
+```
+
+`table` is the cash table id and `null` for a tournament hand, which has `tournament` and `table_number` instead. `pot` is what was contested: the awarded pots plus the rake. `winners` aggregates what each player won over all pots, most first. `ante` is always `0`: the game has no antes yet. `names` are as the players were called when the hand was played. `next` is `null` on the last page. A summary never contains hole cards.
+
+`GET /v1/hands/{id}` returns the summary fields and the whole hand (`404 hand_not_found`):
+
+```json
+{ "id": "5b0d…", "table": "9d2e…", "…": "…summary fields…", "button": 2, "rake": 6,
+  "seats": [ { "seat": 0, "player": "6f1c…", "name": "alice", "stack": 790, "cards": [12, 25], "shown": false },
+             { "seat": 2, "player": "2a77…", "name": "bob", "stack": 2000, "cards": null, "shown": false } ],
+  "actions": [ { "street": "preflop", "seat": 0, "player": "6f1c…", "type": "small_blind", "amount": 5, "to": 5, "pot": 5, "at": 1767225590000 },
+               { "street": "preflop", "seat": 2, "player": "2a77…", "type": "big_blind", "amount": 10, "to": 10, "pot": 15, "at": 1767225590000 },
+               { "street": "preflop", "seat": 0, "player": "6f1c…", "type": "raise", "amount": 25, "to": 30, "pot": 40, "at": 1767225596000 },
+               { "street": "preflop", "seat": 2, "player": "2a77…", "type": "call", "amount": 20, "to": 30, "pot": 60, "at": 1767225601000 } ],
+  "streets": { "flop": [3, 17, 40], "turn": [8], "river": [51] },
+  "pots": [ { "amount": 114, "winners": [ { "seat": 2, "player": "2a77…", "amount": 114, "hand": "pair" } ] } ],
+  "reveal": "partial", "reveal_at": 1767312012000 }
+```
+
+* `seats` lists everyone dealt in; `stack` is the chips behind when the hand was dealt (before the blinds), and `shown` says the cards were tabled at showdown (a player who folded, or won because everyone else folded, did not show).
+* `actions` are the blind posts and actions in order. `type` is `small_blind`, `big_blind`, `ante` (not used yet), `fold`, `check`, `call`, `bet` (the first wager of a street), `raise` or `all_in` (the action was "all in", whatever it amounted to). `amount` is the chips this action put in, `to` the seat's total wager on the street afterwards, `pot` the chips in the pot afterwards (uncalled bets are returned only when the street ends, so `pot` is the plain sum of what was put in). A timed-out player appears as a `check` or `fold`.
+* `streets` has the board cards by street, `null` for a street not reached. `pots` lists the pots, main pot first, each with its winners; `amount` is after the rake and `hand` names the winner's made hand (`high_card`, `pair`, `two_pair`, `three_of_a_kind`, `straight`, `flush`, `full_house`, `four_of_a_kind`, `straight_flush`) when it was shown, otherwise `null`. Uncalled bets go back to their owner and are in neither.
+* **Reveal.** `cards` is the viewer's own cards if they were dealt in, the cards of seats with `shown: true`, and for everybody once `reveal_at` has passed, `null` otherwise. `reveal` is `all` when every card is public and `partial` before. `reveal_at` is `ended_at + history.reveal_after_secs` for a cash hand and, for a tournament hand, the time the tournament finished plus that delay, or `null` while it is still running; it is also `null` for good with `history.reveal_hole_cards = false`. Undealt cards are never stored or returned. See [Hand history and replays](../guide/games#hand-history-and-replays) for the reasoning.
 
 ## Admin
 

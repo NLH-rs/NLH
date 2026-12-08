@@ -2,9 +2,10 @@
 // (taking a seat, registering, the cashier). Never a modal: it replaces the
 // action it guards and continues it when done.
 
+import { Proof } from '../core/altcha.js';
 import { h, render } from '../core/dom.js';
 import { session } from '../core/session.js';
-import { busy, copyButton } from './components.js';
+import { copyButton, errorText } from './components.js';
 import { icon } from './icons.js';
 
 /**
@@ -14,24 +15,55 @@ import { icon } from './icons.js';
 export function joinPanel({ intro = 'Pick a table name to play. No e-mail, no password: your device keeps a private key.', onReady = () => {} } = {}) {
   const root = h('div', { class: 'join' });
   let mode = 'new';
+  // Solved in a worker while the visitor types, so submitting rarely waits.
+  const proof = new Proof();
+  let offProof = () => {};
 
   function paintForm() {
+    const isNew = mode === 'new';
     const field = h('input', {
-      type: mode === 'new' ? 'text' : 'password',
+      type: isNew ? 'text' : 'password',
       class: 'input',
-      maxlength: '32',
-      autocomplete: mode === 'new' ? 'nickname' : 'current-password',
-      placeholder: mode === 'new' ? 'Your table name' : 'nlh_…',
-      'aria-label': mode === 'new' ? 'Table name' : 'Account key',
+      // The name is short; a pasted account key is longer and must not be cut.
+      maxlength: isNew ? '32' : null,
+      autocomplete: isNew ? 'nickname' : 'current-password',
+      placeholder: isNew ? 'Your table name' : 'nlh_…',
+      'aria-label': isNew ? 'Table name' : 'Account key',
+      'aria-describedby': 'join-problem',
       spellcheck: 'false',
       enterkeyhint: 'go',
     });
-    const submit = h('button', { type: 'submit', class: 'btn btn-primary btn-block' }, mode === 'new' ? 'Create my player' : 'Sign in');
+    const label = h('span', null, isNew ? 'Create my player' : 'Sign in');
+    const submit = h('button', { type: 'submit', class: 'btn btn-primary btn-block' }, label);
+    const problem = h('p', { class: 'field-error', id: 'join-problem', role: 'alert', hidden: true });
+    const verifying = h('p', { class: 'join-verify', role: 'status', hidden: true }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Verifying you’re human…');
+    let submitting = false;
+
+    const showProblem = (message) => {
+      problem.textContent = message ?? '';
+      problem.hidden = !message;
+      field.setAttribute('aria-invalid', String(Boolean(message)));
+    };
+    // The proof is usually done before the visitor submits; if it is not, the
+    // button says what it is waiting for.
+    const paintProof = () => {
+      const solving = proof.state === 'solving' || proof.state === 'idle';
+      verifying.hidden = !isNew || !solving || submitting;
+      if (!isNew) return;
+      submit.classList.toggle('is-working', submitting);
+      label.textContent = submitting ? (solving ? 'Verifying you’re human…' : 'Creating your player…') : 'Create my player';
+    };
+    offProof();
+    offProof = isNew ? proof.changed.on(paintProof) : () => {};
+    if (isNew) proof.start();
+
     const form = h(
       'form',
       { class: 'join-form', novalidate: true },
-      h('p', { class: 'join-intro' }, mode === 'new' ? intro : 'Paste the key you saved when you created your player.'),
+      h('p', { class: 'join-intro' }, isNew ? intro : 'Paste the key you saved when you created your player.'),
       field,
+      problem,
+      verifying,
       submit,
       h(
         'button',
@@ -39,29 +71,43 @@ export function joinPanel({ intro = 'Pick a table name to play. No e-mail, no pa
           type: 'button',
           class: 'btn btn-link',
           onclick: () => {
-            mode = mode === 'new' ? 'key' : 'new';
+            mode = isNew ? 'key' : 'new';
             paintForm();
           },
         },
-        mode === 'new' ? 'I already have a key' : 'Create a new player instead',
+        isNew ? 'I already have a key' : 'Create a new player instead',
       ),
     );
-    form.addEventListener('submit', (event) => {
+    form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const value = field.value.trim();
       if (!value) {
         field.focus();
         return;
       }
-      busy(submit, async () => {
-        if (mode === 'new') paintKey(await session.register(value));
+      if (submitting) return;
+      submitting = true;
+      showProblem(null);
+      submit.disabled = true;
+      paintProof();
+      try {
+        if (isNew) paintKey(await session.register(value, proof));
         else {
           await session.signIn(value);
           onReady();
         }
-      });
+        return;
+      } catch (error) {
+        showProblem(errorText(error));
+        field.focus();
+      }
+      submitting = false;
+      submit.disabled = false;
+      paintProof();
     });
+    field.addEventListener('input', () => !problem.hidden && showProblem(null));
     render(root, form);
+    paintProof();
     queueMicrotask(() => field.focus({ preventScroll: true }));
   }
 
@@ -89,7 +135,10 @@ export function joinPanel({ intro = 'Pick a table name to play. No e-mail, no pa
     );
   }
 
-  paintForm();
+  // A repaint of the screen (or leaving and coming back) must not lose the
+  // key of an account that was created but not acknowledged yet.
+  if (session.pendingKey) paintKey(session.pendingKey);
+  else paintForm();
   return root;
 }
 

@@ -23,7 +23,9 @@
 
 mod accounts;
 mod deposits;
+mod hands;
 mod ledger;
+mod notes;
 mod revenue;
 mod treasury;
 mod withdrawals;
@@ -43,13 +45,16 @@ use crate::{
 };
 
 pub use accounts::{
-    Account, NewAccount, TOKEN_PREFIX, generate_token, hash_token, token_well_formed,
+    Account, NewAccount, TOKEN_PREFIX, generate_token, hash_token, name_key, token_well_formed,
+    validate_name,
 };
 pub use deposits::{
     DepositAddress, DepositInput, DepositOutcome, DepositReceipt, ReceiptStatus,
     account_id_from_reference, reference_for_account,
 };
+pub use hands::{HandFilter, HandRow};
 pub use ledger::Snapshot;
+pub use notes::{Note, NoteLabel};
 pub use revenue::{AssetRevenue, RevenueKind, RevenueTotals};
 pub use treasury::{AssetTreasury, TreasuryReport};
 pub use withdrawals::{Withdrawal, WithdrawalStatus};
@@ -72,10 +77,16 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
         "0004_games",
         include_str!("../../migrations/0004_games.sql"),
     ),
+    (
+        "0005_players",
+        include_str!("../../migrations/0005_players.sql"),
+    ),
 ];
 
 /// Store failures. The API maps them onto HTTP statuses: `NotFound` 404,
-/// `Invalid`, `InsufficientFunds` and `AmountTooLarge` 422, `Conflict` 409,
+/// `UnknownPlayer` 404 `player_not_found`, `Invalid`, `InsufficientFunds` and
+/// `AmountTooLarge` 422, `Conflict` 409, `NameTaken` 409 `name_taken`,
+/// `NotesLimit` 409 `notes_limit`,
 /// `LimitReached` 503, and lock contention (`Db` busy or locked) 503 with
 /// `Retry-After`. Everything else (`Db`, `InsufficientEscrow`, `Invariant`,
 /// `Setup`, `Random`) is a server fault and answers 500: an escrow shortfall
@@ -106,6 +117,15 @@ pub enum StoreError {
     /// A configured capacity is exhausted.
     #[error("limit reached: {0}")]
     LimitReached(&'static str),
+    /// Another account already has this name (compared case-insensitively).
+    #[error("this name is already taken")]
+    NameTaken,
+    /// The account already keeps as many player notes as allowed.
+    #[error("the account already has {0} notes, the most it may keep")]
+    NotesLimit(u64),
+    /// No account has this id or name.
+    #[error("player not found")]
+    UnknownPlayer,
     /// An accounting invariant does not hold.
     #[error("invariant violated: {0}")]
     Invariant(String),
@@ -251,6 +271,10 @@ fn migrate(conn: &mut Connection) -> Result<()> {
     for (name, sql) in &MIGRATIONS[applied..] {
         tx.execute_batch(sql)
             .map_err(|e| StoreError::Setup(format!("migration {name}: {e}")))?;
+        // Data work SQL cannot express runs in the same transaction.
+        if *name == accounts::NAME_KEYS_MIGRATION {
+            accounts::backfill_name_keys(&tx)?;
+        }
         tracing::info!(migration = name, "applied database migration");
     }
     if applied < MIGRATIONS.len() {

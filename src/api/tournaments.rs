@@ -4,6 +4,7 @@ use axum::{Json, extract::State, http::StatusCode};
 use uuid::Uuid;
 
 use super::{
+    altcha::Proof,
     auth::{Authed, MaybeAuthed},
     error::{ApiError, ApiJson, ApiPath, ApiQuery},
     guard::ClientIp,
@@ -26,12 +27,15 @@ pub async fn list(
 }
 
 /// `POST /v1/tournaments`: opens a tournament you own (201). It starts by
-/// itself when `max_entrants` have registered, or when you start it.
+/// itself when `max_entrants` have registered, or when you start it. Needs a
+/// proof of work (the `Altcha` header).
 pub async fn create(
     State(state): State<AppState>,
     auth: Authed,
+    proof: Proof,
     ApiJson(body): ApiJson<CreateTournament>,
 ) -> Result<(StatusCode, Json<TournamentDetail>), ApiError> {
+    proof.require(&state)?;
     let detail = state
         .blocking(move |s| {
             s.games()

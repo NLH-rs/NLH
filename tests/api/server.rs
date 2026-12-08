@@ -26,11 +26,19 @@ async fn http(addr: std::net::SocketAddr, request: &str) -> (u16, String) {
     (status, body)
 }
 
-fn post(path: &str, body: &str) -> String {
+fn post(path: &str, body: &str, proof: &str) -> String {
     format!(
-        "POST {path} HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "POST {path} HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nAltcha: {proof}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
+}
+
+/// A solved challenge fetched over the socket.
+async fn proof(addr: std::net::SocketAddr) -> String {
+    let request = "GET /v1/altcha HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
+    let (status, body) = http(addr, request).await;
+    assert_eq!(status, 200, "{body}");
+    solve_altcha(&serde_json::from_str(&body).expect("challenge json"))
 }
 
 #[tokio::test]
@@ -70,13 +78,25 @@ async fn serves_limits_peers_drives_games_and_shuts_down_cleanly() {
     }
     assert!(opened, "the driver maintains the lobby");
 
-    let (status, body) = http(addr, &post("/v1/accounts", r#"{"name":"alice"}"#)).await;
+    let (status, body) = http(
+        addr,
+        &post("/v1/accounts", r#"{"name":"alice"}"#, &proof(addr).await),
+    )
+    .await;
     assert_eq!(status, 201, "{body}");
     assert!(body.contains("\"token\":\"nlh_"));
-    let (status, _) = http(addr, &post("/v1/accounts", r#"{"name":"bob"}"#)).await;
+    let (status, _) = http(
+        addr,
+        &post("/v1/accounts", r#"{"name":"bob"}"#, &proof(addr).await),
+    )
+    .await;
     assert_eq!(status, 201);
     // The third sign-up from the same peer is over budget: ConnectInfo reaches the guard.
-    let (status, body) = http(addr, &post("/v1/accounts", r#"{"name":"carol"}"#)).await;
+    let (status, body) = http(
+        addr,
+        &post("/v1/accounts", r#"{"name":"carol"}"#, &proof(addr).await),
+    )
+    .await;
     assert_eq!(status, 429, "{body}");
     assert!(body.contains("rate_limited"));
 

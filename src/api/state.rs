@@ -9,6 +9,7 @@ use alloy_primitives::Address;
 
 use super::{error::ApiError, ws::WsShared};
 use crate::{
+    altcha::Altcha,
     chain::{HttpRpc, tx::parse_private_key},
     clock::Clock,
     config::{Config, ConfigErrors, Secret, Secrets},
@@ -52,6 +53,7 @@ struct Inner {
     hot_wallet: Option<Address>,
     allocations: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     ws: Arc<WsShared>,
+    altcha: Option<Altcha>,
 }
 
 /// Everything a request handler needs; cheap to clone.
@@ -113,6 +115,12 @@ impl AppState {
             })
             .transpose()?;
         let ws = Arc::new(WsShared::new(&cfg.websocket));
+        let altcha = cfg
+            .altcha
+            .enabled
+            .then(|| Altcha::new(&cfg.altcha, secrets.altcha_hmac_key.as_ref()))
+            .transpose()
+            .map_err(|e| StartupError::Secret(format!("altcha key: {e}")))?;
         Ok(Self(Arc::new(Inner {
             cfg,
             store,
@@ -125,6 +133,7 @@ impl AppState {
             hot_wallet,
             allocations: Mutex::new(HashMap::new()),
             ws,
+            altcha,
         })))
     }
 
@@ -172,6 +181,11 @@ impl AppState {
 
     pub(super) fn hot_wallet(&self) -> Option<Address> {
         self.0.hot_wallet
+    }
+
+    /// The proof-of-work service; `None` when `[altcha]` is disabled.
+    pub(super) fn altcha(&self) -> Option<&Altcha> {
+        self.0.altcha.as_ref()
     }
 
     pub(super) fn ws(&self) -> &Arc<WsShared> {

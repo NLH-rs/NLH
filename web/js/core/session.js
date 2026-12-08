@@ -2,6 +2,7 @@
 // header only (never in a URL, never logged).
 
 import * as api from './api.js';
+import { withProof } from './altcha.js';
 import { Emitter } from './emitter.js';
 
 const KEY = 'nlh.session';
@@ -26,6 +27,10 @@ function save(value) {
 }
 
 let current = load();
+// An account created in this tab whose key was not acknowledged yet. It is
+// stored (a reload keeps it) but is not the session: nothing in the app acts
+// as that account, so no screen can show it signed in while no feed follows it.
+let pending = null;
 api.setToken(current?.token ?? null);
 
 /** Emits whenever the account changes (sign-up, sign-in, sign-out, rename). */
@@ -45,22 +50,27 @@ export const session = {
     return current?.token ?? null;
   },
 
+  /** The key of a new account that was not acknowledged yet, or null. */
+  get pendingKey() {
+    return pending?.token ?? null;
+  },
+
   /**
-   * Creates an account and stores its session at once (a reload keeps it),
-   * but tells the app only on `announce()`, so the one-time key can be shown
-   * before screens react to the new account. Returns the key.
+   * Creates an account and keeps it aside, stored (a reload keeps it) but not
+   * yet the session: the app switches to it only on `announce()`, so the
+   * one-time key can be shown first, however often screens repaint meanwhile.
+   * Needs a `proof` (see altcha.js). Returns the key.
    */
-  async register(name) {
-    const created = await api.post('/v1/accounts', { name }, { auth: false });
-    current = { token: created.token, id: created.id, name: created.name };
-    api.setToken(created.token);
-    save(current);
+  async register(name, proof) {
+    const created = await withProof(proof, (headers) => api.post('/v1/accounts', { name }, { auth: false, headers }));
+    pending = { token: created.token, id: created.id, name: created.name };
+    save(pending);
     return created.token;
   },
 
-  /** Announces a session stored by `register`. */
+  /** Makes the account created by `register` the session. */
   announce() {
-    sessionChanged.emit();
+    if (pending) this.adopt(pending);
   },
 
   /** Verifies a token and signs in with it. */
@@ -77,6 +87,7 @@ export const session = {
   },
 
   adopt({ token, id, name }) {
+    pending = null;
     current = { token, id, name };
     api.setToken(token);
     save(current);
@@ -84,6 +95,7 @@ export const session = {
   },
 
   signOut() {
+    pending = null;
     current = null;
     api.setToken(null);
     save(null);

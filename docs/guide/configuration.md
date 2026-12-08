@@ -46,6 +46,7 @@ Secrets are never read from the TOML file. Each one comes from the variable `NAM
 | `NLH_PAYROOF_TOKEN` | with an on-chain asset | Payroof API bearer token (needs the `references` permission). |
 | `NLH_PAYROOF_WEBHOOK_SECRET` | with an on-chain asset | `whsec_` followed by base64url of exactly 32 bytes. |
 | `NLH_PAYOUT_PRIVATE_KEY` | no | Hot wallet key, `0x` + 64 hex digits, used on every chain. Without it (or without `[[chains]]`, or with `payout.enabled = false`) the payout workers are off: withdrawals are accepted and held `pending`, but nothing is paid. |
+| `NLH_ALTCHA_HMAC_KEY` | no | At least 32 bytes of any string (for example `openssl rand -hex 32`). Signs the proof-of-work challenges of [`[altcha]`](#altcha). Without it each process generates a random key at start-up. Set it when several instances serve one site (a challenge issued by one must verify on another) and to keep challenges valid across a restart; a key shorter than 32 bytes is refused. |
 
 ```sh
 docker run … -e NLH_PAYROOF_TOKEN_FILE=/run/secrets/payroof_token …
@@ -79,7 +80,9 @@ The limits are per client address (IPv6 per /64): the TCP peer, or, for requests
 | Key | Default | Description |
 |---|---|---|
 | `max_accounts` | `100000` | Sign-up cap (`503 capacity` beyond it). Must be greater than 0. |
-| `max_name_bytes` | `32` | Maximum display name length in bytes, `1..=256`. |
+| `max_name_bytes` | `32` | Maximum display name length in bytes, `1..=256`. Names are unique case-insensitively (compared trimmed, lowercased, with inner whitespace collapsed); a taken name is `409 name_taken`. |
+| `max_notes` | `5000` | Most [player notes](../reference/api#player-notes) one account may keep (`409 notes_limit` beyond it). Must be greater than 0. |
+| `max_note_bytes` | `2000` | Longest player note in bytes, `1..=65536`. |
 
 ## `[games]`
 
@@ -142,6 +145,28 @@ Push updates over `GET /v1/ws`; see the [WebSocket reference](../reference/webso
 | `max_message_bytes` | `4096` | Largest client frame; bigger ones close the connection with `1009`. |
 
 Each connection may also send at most `server.requests_per_minute` operations per minute.
+
+## `[altcha]`
+
+A proof of work ([Altcha](https://altcha.org) v1) in front of the endpoints that create load: `POST /v1/accounts`, `POST /v1/tables` and `POST /v1/tournaments` need an `Altcha` header holding a solved challenge from `GET /v1/altcha` (see the [API](../reference/api#proof-of-work)). It complements `server.signups_per_minute`, which still applies: the rate limit answers first, then the proof is checked, and checking one costs the server a SHA-256 and an HMAC while solving it costs the client up to `max_number` hashes. Challenges are signed with `NLH_ALTCHA_HMAC_KEY` (see [Secrets](#secrets)).
+
+| Key | Default | Description |
+|---|---|---|
+| `enabled` | `true` | `false` removes `GET /v1/altcha` (404) and the requirement. |
+| `max_number` | `100000` | The secret number of a challenge is uniform in `0..=max_number`; a client needs about half that many hashes (a fraction of a second in a browser). `1000..=10000000`. |
+| `expires_secs` | `300` | A challenge is valid this long and works once. `10..=86400`. |
+| `max_pending` | `100000` | Solved challenges remembered to refuse replays (about 100 bytes each, dropped when they expire). When that many unexpired ones are held, the protected endpoints answer `503 busy` instead of growing the set. `1..=1000000`. |
+
+The replay memory is per process and in RAM: behind several instances a solved challenge could be replayed once per instance within `expires_secs`, so keep the budgets (`signups_per_minute`, `max_games_per_account`) in place.
+
+## `[history]`
+
+Who may see the hole cards of finished hands (`GET /v1/hands`); see [Hand history](./games#hand-history-and-replays) for the reasoning.
+
+| Key | Default | Description |
+|---|---|---|
+| `reveal_after_secs` | `86400` | Seconds after a cash hand ended, or after its tournament finished for a tournament hand, before every dealt-in seat's cards become public. At least `60`. |
+| `reveal_hole_cards` | `true` | `false` never reveals folded or mucked cards to anyone but their owner; only cards tabled at showdown are public. |
 
 ## `[[chains]]`
 

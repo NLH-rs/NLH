@@ -54,8 +54,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
-    MAX_SEATS, TableTiming,
-    engine::{Action, BASIS_POINTS, Hand, HandView},
+    CompletedHand, MAX_SEATS, TableTiming,
+    engine::{Action, BASIS_POINTS, Hand, HandView, Rake},
     error::RuleError,
     rng,
 };
@@ -230,6 +230,15 @@ struct Table {
     hand_number: u64,
     turn_started_at: u64,
     hand_ended_at: u64,
+    /// Id of the latest dealt hand.
+    #[serde(default)]
+    hand_id: Option<Uuid>,
+    /// When the latest hand was dealt (Unix ms).
+    #[serde(default)]
+    hand_started_at: u64,
+    /// Id of the latest finished hand that was queued for the history.
+    #[serde(default)]
+    last_hand: Option<Uuid>,
 }
 
 impl Table {
@@ -304,6 +313,10 @@ pub struct Tournament {
     /// books the growth of this counter as house revenue in the transaction
     /// that persists the start.
     fees_collected: u64,
+    /// Finished hands the runtime has not collected yet; always empty in a
+    /// snapshot because the runtime drains it before persisting.
+    #[serde(skip)]
+    completed: Vec<CompletedHand>,
 }
 
 /// A player in the tournament as shown to clients.
@@ -420,7 +433,32 @@ impl Tournament {
             eliminated: Vec::new(),
             pending_busts: Vec::new(),
             fees_collected: 0,
+            completed: Vec::new(),
         })
+    }
+
+    /// Removes and returns the hands that finished since the last call, oldest
+    /// first. The runtime stores them with the tournament.
+    pub fn take_completed(&mut self) -> Vec<CompletedHand> {
+        std::mem::take(&mut self.completed)
+    }
+
+    /// Forgets the finished hands the tables still show. Used when a
+    /// tournament is restored from a snapshot: nothing has been played since
+    /// the restart, so no table shows an old result.
+    pub fn clear_finished_hands(&mut self) {
+        for t in self.tables.iter_mut().filter(|t| !t.hand_live) {
+            t.hand = None;
+        }
+    }
+
+    /// Id of the latest finished hand of table `table` that went to the
+    /// history.
+    pub fn last_hand(&self, table: u32) -> Option<Uuid> {
+        self.tables
+            .iter()
+            .find(|t| t.id == table)
+            .and_then(|t| t.last_hand)
     }
 
     /// The static parameters.
@@ -599,6 +637,9 @@ impl Tournament {
                 hand_number: 0,
                 turn_started_at: now,
                 hand_ended_at: now,
+                hand_id: None,
+                hand_started_at: 0,
+                last_hand: None,
             });
         }
         self.started_at = Some(now);
@@ -645,7 +686,7 @@ impl Tournament {
         t.hand
             .as_mut()
             .expect("live hand exists")
-            .act(seat, action)?;
+            .act_at(seat, action, now)?;
         t.turn_started_at = now;
         self.settle_table(ti, now);
         let settlement = self.after_change();
@@ -665,7 +706,11 @@ impl Tournament {
         for ti in 0..self.tables.len() {
             let t = &mut self.tables[ti];
             if t.hand_live && now.saturating_sub(t.turn_started_at) >= timing.turn_timeout_ms {
-                let acted = t.hand.as_mut().and_then(Hand::act_on_timeout).is_some();
+                let acted = t
+                    .hand
+                    .as_mut()
+                    .and_then(|hand| hand.act_on_timeout_at(now))
+                    .is_some();
                 if acted {
                     t.turn_started_at = now;
                     update.changed = true;
@@ -846,7 +891,14 @@ impl Tournament {
             .map(|seat| seat.map_or(0, |e| self.entrants[e].stack))
             .collect();
         let button = t.next_button();
-        let hand = match Hand::new(&stacks, button, level.small_blind, level.big_blind) {
+        let hand = match Hand::with_rake_at(
+            &stacks,
+            button,
+            level.small_blind,
+            level.big_blind,
+            Rake::NONE,
+            now,
+        ) {
             Ok(hand) => hand,
             Err(err) => {
                 debug_assert!(false, "validated table failed to deal: {err}");
@@ -857,6 +909,8 @@ impl Tournament {
         t.dealt = t.seats.clone();
         t.hand = Some(hand);
         t.hand_live = true;
+        t.hand_id = Some(Uuid::new_v4());
+        t.hand_started_at = now;
         t.hand_number += 1;
         t.button = Some(button);
         t.turn_started_at = now;
@@ -874,6 +928,23 @@ impl Tournament {
         t.hand_live = false;
         t.hand_ended_at = now;
         t.last_big_blind = t.dealt[hand.big_blind_seat()];
+        if let Some(record) = hand.record() {
+            let id = t.hand_id.unwrap_or_else(Uuid::new_v4);
+            t.last_hand = Some(id);
+            self.completed.push(CompletedHand {
+                id,
+                number: t.hand_number,
+                table: Some(t.id),
+                started_at: t.hand_started_at,
+                ended_at: now,
+                players: t
+                    .dealt
+                    .iter()
+                    .map(|dealt| dealt.map(|e| self.entrants[e].player))
+                    .collect(),
+                record,
+            });
+        }
         for (seat, stack) in hand.stack_iter().enumerate() {
             let Some(entrant) = t.dealt[seat] else {
                 continue;
@@ -1622,5 +1693,45 @@ mod tests {
             let n = 2 + (seed as usize * 7) % 59;
             play_random_tournament(n, seed * 77 + 5);
         }
+    }
+
+    #[test]
+    fn finished_hands_are_queued_with_their_table_and_players() {
+        let mut t = running(config(), 18);
+        t.tick(1_500, &timing());
+        assert!(t.take_completed().is_empty(), "live hands are not complete");
+        let table = t.tables[0].id;
+        assert_eq!(t.last_hand(table), None);
+        // Fold around until the hand at that table ends.
+        let mut now = 2_000;
+        while t.tables[0].hand_live {
+            let seat = t.tables[0].hand.as_ref().unwrap().actor().unwrap();
+            let player = t.entrants[t.tables[0].seats[seat].unwrap()].player;
+            t.act(table, player, Action::Fold, now).unwrap();
+            now += 10;
+        }
+        let done = t.take_completed();
+        assert_eq!(done.len(), 1);
+        let hand = &done[0];
+        assert_eq!((hand.table, hand.number), (Some(table), 1));
+        assert_eq!(t.last_hand(table), Some(hand.id));
+        assert_eq!(hand.players.iter().flatten().count(), 9);
+        assert_eq!(hand.started_at, 1_500);
+        assert_eq!(hand.ended_at, now - 10);
+        assert_eq!(hand.record.big_blind, 20);
+        assert!(t.take_completed().is_empty());
+        // Restoring forgets what the tables still show, not the history link.
+        let mut restored: Tournament =
+            serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
+        restored.clear_finished_hands();
+        assert!(restored.table_view(table, None).unwrap().hand.is_none());
+        assert!(
+            restored
+                .table_view(t.tables[1].id, None)
+                .unwrap()
+                .hand
+                .is_some()
+        );
+        assert_eq!(restored.last_hand(table), Some(hand.id));
     }
 }

@@ -14,11 +14,16 @@ Anyone can open a table (`POST /v1/tables`) or use the lobby presets. Seats (2 t
 * **Busting**: a seat that ends a hand with no chips is removed; join again to continue.
 * **Actions** carry the table `revision` (see [Actions](../reference/api#actions)). Raising uses `{"type":"raise","to":N}` with `N` the total wager on the street; an opening bet is a raise. A raise must increase the wager by at least the previous full raise (or be all-in); a short all-in does not reopen betting for players who already acted (`betting_closed`).
 * **Rake**: the house takes a capped share of the pot of each hand that reaches the flop, main pot first, before the pot is awarded; winners receive `pot - rake`, and odd chips are split from that post-rake amount, starting with the winner closest to the left of the button. User-created tables always use the server's `[rake]` defaults; lobby presets may override them. See [Revenue](./revenue#cash-game-rake).
+* **Results**: a finished hand stays in the table view for `hand_delay_ms`, long enough to see the board and the winner. If the next hand is not dealt by then (a player left, nobody is funded), the server clears it, with a new `revision`, so an idle table never shows an old board; a table nobody has played at since a restart shows no hand. Every finished hand stays available in the [hand history](#hand-history-and-replays) (`last_hand` of the table view names the latest).
 * **Idle cleanup**: an empty user-created table is removed after `idle_table_secs`, and so are surplus empty lobby tables; the owner may also delete an empty table at once (`DELETE /v1/tables/{id}`). An account may own at most `max_games_per_account` tables plus active tournaments.
 
 ### Lobby presets
 
 `[[lobby.cash]]` presets are kept open by the server: it always maintains at least `min_open` tables of each preset that have a free seat, opening more as they fill and retiring idle empty extras.
+
+### Game ids
+
+`GET /v1/games` groups tables into games, each with an `id` made of `[a-z0-9-]`. A preset's id is its name slugified (`PLAY 5/10` is `play-5-10`, `ETH 1/2` is `eth-1-2`); the configuration is refused when two presets slugify alike. The games of user-created tables spell out the stakes: `{asset}-{small_blind}-{big_blind}-{seats}max-{min_buy_in}-{max_buy_in}`, for example `usdc-base-1-2-6max-40-200`. A preset whose slug has that shape is refused too, so the two kinds never collide. `GET /v1/games/{id}` returns one game and quick-seat accepts `{"game": "<id>", "buy_in": N}`.
 
 ### Random quick-seat
 
@@ -28,7 +33,7 @@ curl -s -X POST localhost:8080/v1/tables/seat -H "authorization: Bearer $TOKEN" 
 # or: {"asset":"eth","big_blind":2,"buy_in":100}
 ```
 
-Give exactly one of `preset` (a lobby preset name) or `asset` (optionally narrowed with `big_blind`). Among all matching tables that have a free seat, do not already seat you and accept the `buy_in` for you (anti-ratholing can raise your minimum) and, with `fair_play.one_address_per_table`, do not seat another account from your address, the server picks one **uniformly at random** and puts you on a random free seat; user-created tables count too. If there is none, it opens a new table from a matching lobby preset whose buy-in range contains your `buy_in` (random among eligible presets). If you already sit at a matching table that still has a free seat, you get `409 already_seated` instead of a second table. See the [API](../reference/api#cash-tables) for errors.
+Give exactly one of `game` (an id from `GET /v1/games`, preset or user-created), `preset` (a lobby preset name) or `asset` (optionally narrowed with `big_blind`). Among all matching tables that have a free seat, do not already seat you and accept the `buy_in` for you (anti-ratholing can raise your minimum) and, with `fair_play.one_address_per_table`, do not seat another account from your address, the server picks one **uniformly at random** and puts you on a random free seat; user-created tables count too. If there is none, it opens a new table from a matching lobby preset whose buy-in range contains your `buy_in` (random among eligible presets). If you already sit at a matching table that still has a free seat, you get `409 already_seated` instead of a second table. See the [API](../reference/api#cash-tables) for errors.
 
 ## Fair play
 
@@ -51,6 +56,18 @@ The server enforces the rules of fair play itself; no client cooperation is need
 * **One address per table** (`one_address_per_table`, default `false`). When on, two accounts whose requests come from the same client address cannot sit at the same cash table at once (`409 same_address`) nor register for the same tournament. Quick-seat skips such tables and opens or finds another one. This makes it harder for several accounts of one person to sit together and share information or soft-play. It is off by default because many honest players share an address: households and offices behind NAT, mobile carriers and universities behind carrier-grade NAT, VPN exits. Turn it on when collusion matters more than excluding those players. It needs the real client address: list your reverse proxy in `server.trusted_proxies`. Seat addresses are kept in RAM only; after a restart earlier seats are unknown and do not conflict.
 
 None of these replace monitoring: the journal and revenue ledgers keep every chip movement for audit.
+
+## Hand history and replays
+
+Every finished hand, at cash tables and in tournaments, is stored in the same database transaction that commits the table, so the history can neither miss a hand the game played nor contain one it did not commit. A hand keeps its seats with name, starting stack and hole cards, every blind post and action in order (street, seat, type, chips put in, the seat's total bet on the street, the pot afterwards, time), the board by street, the pots with their winners, the rake and who showed at showdown. Names are the names the players had then. The undealt deck and the shuffle are never stored. Read it with `GET /v1/hands` and `GET /v1/hands/{id}` (see the [API](../reference/api#hand-history)); the history grows with play and is never pruned by the server.
+
+**Who sees which hole cards.** Computed for each request, so the policy can change later:
+
+* the viewer's own cards (with their token);
+* cards tabled at showdown, which were public at the table anyway;
+* every other dealt-in seat's cards once the hand is public: `reveal_after_secs` after a cash hand ended, and `reveal_after_secs` after the *tournament* finished for a tournament hand (until then `reveal_at` is `null`). With `reveal_hole_cards = false` that never happens.
+
+**Why a delay.** What a player folded or mucked is strategy information. Published in real time it would let a colluding player at another seat, or a bot reading the public feed, see what opponents folded while the same game goes on, and would turn the history into a hand-reading aid. After a delay (a day by default) the cards only help review, which is what replays are for. A tournament's hands depend on each other for hours (stacks, blinds, who is left), so they open only after the whole tournament is over. Cards that were never dealt are not stored, so no setting can reveal what the next street would have been.
 
 ## Tournaments
 

@@ -12,17 +12,21 @@ import { h, render, vars } from '../core/dom.js';
 import { fmtClock, fmtInt, money } from '../core/format.js';
 import { felts, prefs, prefsChanged, setPref } from '../core/prefs.js';
 import { go, href } from '../core/router.js';
+import { setMeta } from '../core/meta.js';
+import { notesChanged } from '../core/players.js';
 import { session, sessionChanged } from '../core/session.js';
 import { account, assetById, refreshAccount, tableFeed, tournamentFeed, tournamentTableFeed } from '../core/store.js';
 import { card, cardSlot } from '../poker/cards.js';
-import { feltPath, layoutTable } from '../poker/geometry.js';
 import { bestHand, describe, handLabel } from '../poker/handrank.js';
-import { roomSite } from '../core/room.js';
-import { brandMark, ENGINE_NAME, roomName, roomTagline } from '../ui/brand.js';
+import { roomName } from '../ui/brand.js';
 import { amountControl, avatar, busy, confirmButton, fail, sk, toast } from '../ui/components.js';
 import { hurry, yourTurn } from '../ui/feedback.js';
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
+import { handList } from '../ui/hands.js';
+import { playerPanel } from '../ui/playerpanel.js';
+import { playerSeat } from '../ui/seat.js';
+import { betChips, chipStack, createStage, dealerButton } from '../ui/stage.js';
 
 const STREETS = { preflop: 'Pre-flop', flop: 'Flop', turn: 'Turn', river: 'River', showdown: 'Showdown' };
 
@@ -42,6 +46,7 @@ function normalize(kind, view, tournament) {
     name: kind === 'cash' ? view.name : `${tournament?.name ?? 'Tournament'} · Table ${t.id + 1}`,
     asset: assetById(kind === 'cash' ? view.asset : tournament?.asset),
     revision: view.revision,
+    lastHand: view.last_hand ?? null,
     deadline: view.turn_deadline ?? null,
     names: view.names ?? {},
     seats: t.seats,
@@ -98,7 +103,7 @@ export function mountTable(root, route) {
   const tournamentId = kind === 'tournament' ? route.id : null;
   const tableNo = kind === 'tournament' ? route.table : null;
   const feed = kind === 'cash' ? tableFeed(route.id) : tournamentTableFeed(route.id, route.table);
-  const back = kind === 'cash' ? '#/cash' : href('tournament', tournamentId);
+  const back = kind === 'cash' ? '/' : href('tournament', tournamentId);
 
   let model = null;
   let prev = null;
@@ -109,17 +114,16 @@ export function mountTable(root, route) {
   let preKey = '';
   let dockMode = null; // null | 'topup'
   let menuOpen = false;
+  let panel = null; // { key, el, destroy }: the player or history pane over the felt
   let alertedFor = '';
   let rafId = 0;
   let gone = false;
 
   const bar = h('header', { class: 'tbar' });
   const switcher = h('nav', { class: 'tswitch', 'aria-label': 'Your other tables' });
-  const feltSvg = h('div', { class: 'felt-layer', 'aria-hidden': 'true' });
-  const center = h('div', { class: 'felt-center' });
-  const seatsLayer = h('div', { class: 'seats-layer' });
-  const chipsLayer = h('div', { class: 'chips-layer', 'aria-hidden': 'true' });
-  const stage = h('section', { class: 'stage', 'aria-label': 'Poker table' }, feltSvg, center, chipsLayer, seatsLayer);
+  const stageView = createStage({ scene: () => buildScene(), label: 'Poker table' });
+  const stage = stageView.el;
+  const paintStage = () => stageView.paint();
   const actions = h('footer', { class: 'actions', 'aria-label': 'Your actions' });
   const menu = h('div', { class: 'tmenu', hidden: true, role: 'menu' });
   const announcer = h('p', { class: 'sr-only', 'aria-live': 'assertive' });
@@ -153,6 +157,7 @@ export function mountTable(root, route) {
             )
           : sk('line'),
       ),
+      m?.lastHand ? h('a', { class: 'tbar-last', href: href('hand', m.lastHand), 'aria-label': 'Replay the last hand' }, icon('history'), h('span', null, 'Last hand')) : null,
       h('button', { type: 'button', class: 'icon-btn tbar-menu', 'aria-label': 'Table menu', 'aria-expanded': String(menuOpen), onclick: toggleMenu }, icon('more')),
     );
   }
@@ -180,6 +185,10 @@ export function mountTable(root, route) {
             h('hr'),
           ]
         : null,
+      item('history', 'Hand history', () => {
+        closeMenu();
+        openHistory();
+      }),
       item('cash', 'Show amounts in', () => {
         const order = ['chips', 'coin', 'bb'];
         setPref('amounts', order[(order.indexOf(prefs.amounts) + 1) % order.length]);
@@ -217,149 +226,36 @@ export function mountTable(root, route) {
     return [...shown.slice(start), ...shown.slice(0, start)];
   }
 
-  function paintStage() {
+  /** What the stage paints for the current model. */
+  function buildScene() {
     const m = model;
-    if (!m) return;
-    const w = stage.clientWidth;
-    const hgt = stage.clientHeight;
-    if (w < 50 || hgt < 50) return;
+    if (!m) return null;
     const order = seatOrder(m);
-    const geo = layoutTable(w, hgt, Math.max(2, order.length), { hero: m.you !== null });
-    const { felt, board } = geo;
     const fmt = (chips) => money(chips, m.asset, { mode: prefs.amounts, bigBlind: m.config.big_blind, compact: true });
-
-    // Felt, rail and the room's mark in the middle.
-    const rail = Math.max(10, Math.min(22, Math.min(w, hgt) * 0.035));
-    render(
-      feltSvg,
-      svgFelt(w, hgt, felt, rail),
-    );
-
-    // Board, pot and result.
     const { bets, collected } = wagers(m);
     const hand = m.hand;
     const showBoard = hand && (hand.board.length || !hand.finished);
     const boardCards = [];
     for (let i = 0; i < 5; i += 1) boardCards.push(hand?.board?.[i] !== undefined ? card(hand.board[i], 'board-card') : cardSlot());
     const winners = hand?.finished ? hand.payouts.map((p, i) => ({ seat: i, amount: p })).filter((x) => x.amount > 0) : [];
-    const resultText = winners.length ? winnersText(m, winners) : '';
-    const brand = feltBrand(felt);
-    render(
-      center,
-      brand,
-      h(
-        'div',
-        { class: 'board-wrap', vars: { x: `${board.x}px`, y: `${board.y}px`, cw: `${board.cardW}px` } },
-        h('div', { class: 'pot-line' }, hand && !hand.finished && hand.pot ? h('span', { class: 'pot', title: collected !== hand.pot ? `${fmt(collected)} in the middle` : null }, chipStack(hand.pot), h('small', null, 'Pot'), fmt(hand.pot)) : null),
-        showBoard ? h('div', { class: 'board', role: 'group', 'aria-label': 'Board' }, boardCards) : null,
-        resultText ? h('p', { class: 'result', role: 'status' }, resultText) : null,
-      ),
-    );
-
-    fitBrand(brand, geo);
-    stage.classList.toggle('hand-on', Boolean(hand && !hand.finished));
-
-    // Seats.
-    const deadline = m.deadline;
-    render(
-      seatsLayer,
-      order.map((seat, k) => seatEl(m, seat, geo.seats[k], { winners, fmt, deadline })),
-    );
-
-    // Bets and the dealer button.
-    const chipEls = [];
-    order.forEach((seat, k) => {
-      const spot = geo.seats[k];
-      const bet = bets[seat] ?? 0;
-      const won = winners.find((x) => x.seat === seat);
-      if (bet > 0) chipEls.push(h('div', { class: 'bet', vars: { x: `${spot.bet.x}px`, y: `${spot.bet.y}px` } }, chipStack(bet), h('span', null, fmt(bet))));
-      else if (won) chipEls.push(h('div', { class: 'bet bet-won', vars: { x: `${spot.bet.x}px`, y: `${spot.bet.y}px` } }, chipStack(won.amount), h('span', null, `+${fmt(won.amount)}`)));
-      if (m.button === seat && m.seats[seat]) chipEls.push(h('div', { class: 'dealer', vars: { x: `${spot.button.x}px`, y: `${spot.button.y}px` }, title: 'Dealer' }, 'D'));
-    });
-    render(chipsLayer, chipEls);
-    vars(stage, { sw: `${geo.seatW}px`, cw: `${board.cardW}px` });
-    stage.classList.toggle('portrait', geo.portrait);
-  }
-
-  /** The room's brand for the middle of the felt: mark, name, site and the engine. */
-  function feltBrand(felt) {
-    const name = roomName();
-    const site = roomSite();
-    const credit = name.trim().toUpperCase() === ENGINE_NAME ? roomTagline() : `Powered by ${ENGINE_NAME}`;
-    return h(
-      'div',
-      { class: 'felt-brand measuring', 'aria-hidden': 'true', vars: { x: `${felt.cx}px`, y: `${felt.cy}px` } },
-      brandMark(),
-      h('span', { class: 'fb-name' }, name),
-      site ? h('span', { class: 'fb-site' }, site) : null,
-      credit ? h('span', { class: 'fb-tag' }, credit) : null,
-    );
-  }
-
-  /** The free rectangle around the felt's centre that no seat box reaches. */
-  function brandArea({ felt, seats }) {
-    let halfW = felt.a * 0.78;
-    let halfH = felt.b * 0.64;
-    for (const seat of seats) {
-      const dx = Math.abs(seat.x - felt.cx) - seat.w / 2 - 10;
-      const dy = Math.abs(seat.y - felt.cy) - seat.h / 2 - 10;
-      if (dx >= halfW || dy >= halfH) continue;
-      // Give up whichever side keeps the larger area.
-      if (Math.max(0, dx) * halfH >= halfW * Math.max(0, dy)) halfW = Math.max(0, dx);
-      else halfH = Math.max(0, dy);
-    }
-    return { w: halfW * 2, h: halfH * 2 };
-  }
-
-  /** Scales the brand (its unit --u) to fill the free area without crossing the rail. */
-  function fitBrand(el, geo) {
-    const area = brandArea(geo);
-    const w = el.offsetWidth;
-    const hh = el.offsetHeight;
-    if (!w || !hh) return;
-    const u = 10 * Math.min(area.w / w, area.h / hh);
-    el.hidden = u < 2.6;
-    vars(el, { u: `${Math.min(15, u).toFixed(2)}px` });
-    el.classList.remove('measuring');
-  }
-
-  function svgFelt(w, hgt, felt, rail) {
-    const outer = feltPath(felt.cx, felt.cy, felt.a + rail * 0.55, felt.b + rail * 0.55, felt.n);
-    const inner = feltPath(felt.cx, felt.cy, felt.a - rail * 0.5, felt.b - rail * 0.5, felt.n);
-    const line = feltPath(felt.cx, felt.cy, (felt.a - rail * 0.5) * 0.8, (felt.b - rail * 0.5) * 0.74, felt.n);
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', `0 0 ${w} ${hgt}`);
-    svg.setAttribute('class', 'felt-svg');
-    const defs = document.createElementNS(ns, 'defs');
-    const grad = document.createElementNS(ns, 'radialGradient');
-    grad.setAttribute('id', 'felt-grad');
-    grad.setAttribute('cx', '50%');
-    grad.setAttribute('cy', '45%');
-    grad.setAttribute('r', '65%');
-    for (const [offset, cls] of [['0%', 'felt-stop-hi'], ['70%', 'felt-stop-mid'], ['100%', 'felt-stop-lo']]) {
-      const stop = document.createElementNS(ns, 'stop');
-      stop.setAttribute('offset', offset);
-      stop.setAttribute('class', cls);
-      grad.append(stop);
-    }
-    defs.append(grad);
-    svg.append(defs);
-    const path = (d, cls, extra = {}) => {
-      const p = document.createElementNS(ns, 'path');
-      p.setAttribute('d', d);
-      p.setAttribute('class', cls);
-      for (const [k, v] of Object.entries(extra)) p.setAttribute(k, v);
-      return p;
+    return {
+      count: order.length,
+      hero: m.you !== null,
+      live: Boolean(hand && !hand.finished),
+      board: showBoard ? boardCards : null,
+      pot: hand && !hand.finished && hand.pot ? h('span', { class: 'pot', title: collected !== hand.pot ? `${fmt(collected)} in the middle` : null }, chipStack(hand.pot), h('small', null, 'Pot'), fmt(hand.pot)) : null,
+      result: winners.length ? winnersText(m, winners) : '',
+      seat: (k, spot) => seatEl(m, order[k], spot, { winners, fmt, deadline: m.deadline }),
+      chips: (k, spot) => {
+        const seat = order[k];
+        const bet = bets[seat] ?? 0;
+        const won = winners.find((x) => x.seat === seat);
+        return [
+          bet > 0 ? betChips(spot, fmt(bet), bet) : won ? betChips(spot, `+${fmt(won.amount)}`, won.amount, 'bet-won') : null,
+          m.button === seat && m.seats[seat] ? dealerButton(spot) : null,
+        ];
+      },
     };
-    svg.append(
-      path(outer, 'rail-shadow'),
-      path(outer, 'rail', { 'stroke-width': String(rail * 1.1) }),
-      path(outer, 'rail-shine', { 'stroke-width': String(Math.max(1, rail * 0.12)) }),
-      path(inner, 'felt'),
-      path(line, 'felt-line'),
-    );
-    return svg;
   }
 
   function seatEl(m, seat, spot, { winners, fmt, deadline }) {
@@ -405,25 +301,24 @@ export function mountTable(root, route) {
     const showdown = Boolean(m.hand?.finished && p?.hole_cards && !hero);
     const label = hero && p?.hole_cards && m.hand ? handLabel(p.hole_cards, m.hand.board) : showdown ? handLabel(p.hole_cards, m.hand.board) : '';
     const timer = acting && deadline ? h('span', { class: 'timer', dataset: { deadline: String(deadline), start: String(m.turnStartedAt ?? deadline - 30000) } }) : null;
-    return h(
-      'div',
-      {
-        class: `seat${hero ? ' hero' : ''}${acting ? ' acting' : ''}${folded ? ' folded' : ''}${won ? ' winner' : ''}${!inHand && m.handLive ? ' sitting-out' : ''}${showdown ? ' showdown' : ''}`,
-        vars: base,
-        role: 'group',
-        'aria-label': `${name}${hero ? ' (you)' : ''}, ${fmtInt(stack)} chips${acting ? ', to act' : ''}${tag ? `, ${tag}` : ''}`,
-      },
-      holeCards ? h('div', { class: `seat-cards${hero ? ' hero-cards' : ''}` }, holeCards.map((c) => card(c, 'hole'))) : null,
-      h(
-        'div',
-        { class: 'seat-plate' },
-        h('span', { class: 'seat-avatar' }, avatar(name, s.player)),
-        h('span', { class: 'seat-info' }, h('span', { class: 'seat-name' }, name), h('span', { class: 'seat-stack' }, fmt(stack))),
-        timer,
-      ),
-      tag ? h('span', { class: `seat-tag tag-${tag.toLowerCase().replace(/[^a-z]/g, '')}` }, tag) : null,
-      label ? h('span', { class: 'seat-hand' }, label) : null,
-    );
+    return playerSeat({
+      spot,
+      id: s.player,
+      name,
+      stack: fmt(stack),
+      label: `${name}${hero ? ' (you)' : ''}, ${fmtInt(stack)} chips${acting ? ', to act' : ''}${tag ? `, ${tag}` : ''}`,
+      hero,
+      acting,
+      folded,
+      winner: Boolean(won),
+      sittingOut: !inHand && m.handLive,
+      showdown,
+      cards: holeCards,
+      tag,
+      handLabel: label,
+      timer,
+      onOpen: () => openPlayer(s.player, name),
+    });
   }
 
   function winnersText(m, winners) {
@@ -443,9 +338,46 @@ export function mountTable(root, route) {
     return 'Next hand shortly…';
   }
 
-  function chipStack(amount) {
-    const count = Math.min(4, Math.max(1, Math.floor(Math.log10(Math.max(1, amount)))));
-    return h('span', { class: 'chipstack', dataset: { n: String(count) } }, Array.from({ length: count }, () => h('i')));
+  // ----- side pane: a player, or the hand history -----
+  // An inline pane over the felt (a sheet from the bottom on phones, a column
+  // on the right on wide screens), never a modal: the table stays live and
+  // the action dock stays usable.
+
+  function openPane(key, build, title) {
+    if (panel?.key === key) return closePanel();
+    panel?.destroy();
+    const content = build();
+    const el = h(
+      'aside',
+      { class: 'pane', 'aria-label': title },
+      h('div', { class: 'pane-bar' }, h('strong', null, title), h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: closePanel }, icon('close'))),
+      h('div', { class: 'pane-body' }, content.el),
+    );
+    stage.append(el);
+    panel = { key, el, destroy: () => (content.destroy?.(), el.remove()) };
+  }
+
+  function closePanel() {
+    if (!panel) return false;
+    panel.destroy();
+    panel = null;
+    return true;
+  }
+
+  function openPlayer(id, name) {
+    openPane(`player:${id}`, () => playerPanel({ id, name }), name);
+  }
+
+  let history = null;
+  function openHistory() {
+    openPane(
+      'history',
+      () => {
+        history = handList({ table: kind === 'cash' ? route.id : undefined, tournament: kind === 'tournament' ? tournamentId : undefined, empty: 'No hands finished here yet.' });
+        return { el: history.el, destroy: () => ((history.destroy?.()), (history = null)) };
+      },
+      kind === 'cash' ? 'Hand history' : 'Tournament hands',
+    );
   }
 
   // ----- action dock -----
@@ -899,6 +831,8 @@ export function mountTable(root, route) {
         }
       }
     }
+    if (!prev || prev.name !== model.name) setMeta({ title: model.name, description: `${model.name}: No-Limit Hold’em, ${money(model.config.small_blind, model.asset)}/${money(model.config.big_blind, model.asset)} blinds. Watch live or take a seat.`, path: route.canonical });
+    if (history && prev?.lastHand !== model.lastHand) history.reload();
     paintBar();
     paintActions();
     paintStage();
@@ -970,18 +904,18 @@ export function mountTable(root, route) {
 
   releases.push(account.changed.on(() => paintActions()));
   releases.push(sessionChanged.on(() => paintActions(true)));
+  // A note's colour shows on the seat at once.
+  releases.push(notesChanged.on(paintStage));
   releases.push(prefsChanged.on(() => (paintStage(), paintActions(true), paintMenu())));
   // Rotating a phone or resizing a window can move sizing between the tray and the dock.
   const onWide = () => paintActions(true);
   WIDE.addEventListener('change', onWide);
   releases.push(() => WIDE.removeEventListener('change', onWide));
 
-  const resize = new ResizeObserver(() => paintStage());
-  resize.observe(stage);
 
   function onKey(event) {
     if (event.target.closest?.('input, textarea') || event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.key === 'Escape') return closeTray() || closeMenu();
+    if (event.key === 'Escape') return closeTray() || closePanel() || closeMenu();
     if (!model || !myTurn(model)) return;
     const key = event.key.toLowerCase();
     const pick = { f: '.act-fold', c: '.act-call', r: '.act-raise' }[key];
@@ -996,7 +930,7 @@ export function mountTable(root, route) {
   document.addEventListener('keydown', onKey);
   document.addEventListener('pointerdown', onOutside);
 
-  if (!model) render(center, h('div', { class: 'stage-skeleton', role: 'status', 'aria-label': 'Opening the table' }, sk('circle', 'sk-felt'), h('div', { class: 'sk-board' }, Array.from({ length: 5 }, () => sk('box')))));
+  if (!model) render(stageView.center, h('div', { class: 'stage-skeleton', role: 'status', 'aria-label': 'Opening the table' }, sk('circle', 'sk-felt'), h('div', { class: 'sk-board' }, Array.from({ length: 5 }, () => sk('box')))));
   paintBar();
   paintActions();
   rafId = requestAnimationFrame(tick);
@@ -1005,7 +939,8 @@ export function mountTable(root, route) {
     destroy() {
       for (const release of releases) release();
       for (const entry of others.values()) entry.release();
-      resize.disconnect();
+      stageView.destroy();
+      panel?.destroy();
       cancelAnimationFrame(rafId);
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', onOutside);

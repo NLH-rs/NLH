@@ -1,49 +1,122 @@
-// Hash routes, so any static file server works without rewrite rules.
-//   #/                          cash games
-//   #/cash/<game>               one cash game (quick seat)
-//   #/tournaments               tournaments
-//   #/tournament/<id>           one tournament
-//   #/tournament/<id>/table/<n> a tournament table
-//   #/table/<id>                a cash table
-//   #/cashier[/<tab>]           balances, deposit, withdraw, history
-//   #/profile                   account and settings
+// Path routes on the History API: clean, indexable URLs. The host serves
+// index.html for every path that is not a file (see the README), and this
+// module turns the path into a route and keeps links, back/forward and the
+// address bar in step.
+//
+//   /                           cash games (also /cash)
+//   /cash/<game>                one cash game (quick seat); <game> is GameInfo.id
+//   /tournaments                tournaments
+//   /tournament/<id>            one tournament
+//   /tournament/<id>/table/<n>  a tournament table
+//   /table/<id>                 a cash table
+//   /hand/<id>                  a hand replay
+//   /player/<id>                a player
+//   /cashier[/<tab>]            balances, deposit, withdraw, history
+//   /profile                    account and settings
+//   anything else               the "not found" screen
 
 import { Emitter } from './emitter.js';
 
 export const routeChanged = new Emitter();
 
-export function parse(hash = location.hash) {
-  const [path, query = ''] = hash.replace(/^#\/?/, '').split('?');
-  const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
-  const params = new URLSearchParams(query);
-  const [head = 'cash', a, b, c] = parts;
+/** Private pages: not for search engines. */
+const PRIVATE = new Set(['cashier', 'profile']);
+
+/** Parses a path (and query) into a route. `canonical` is the path search engines should index. */
+export function parse(location_ = location) {
+  const parts = location_.pathname.split('/').filter(Boolean).map(safeDecode);
+  const params = new URLSearchParams(location_.search);
+  const [head = 'cash', a, b, c, ...rest] = parts;
+  const base = { params, path: location_.pathname };
+  const lobby = (section, game = null) => ({ ...base, name: 'lobby', section, game, canonical: section === 'tournaments' ? '/tournaments' : game ? href('cash', game) : '/' });
+  const one = (name, id) => ({ ...base, name, id, canonical: href(name, id) });
+  const notFound = { ...base, name: 'notfound', canonical: null };
+  if (rest.length) return notFound;
   switch (head) {
     case 'cash':
-      return { name: 'lobby', section: 'cash', game: a ?? null, params };
+      return b === undefined ? lobby('cash', a ?? null) : notFound;
     case 'tournaments':
-      return { name: 'lobby', section: 'tournaments', game: null, params };
+      return a === undefined ? lobby('tournaments') : notFound;
     case 'tournament':
-      if (a && b === 'table' && c !== undefined) return { name: 'tournament-table', id: a, table: Number(c), params };
-      return a ? { name: 'tournament', id: a, params } : { name: 'lobby', section: 'tournaments', params };
+      if (a === undefined) return notFound;
+      if (b === undefined) return one('tournament', a);
+      if (b === 'table' && /^\d+$/.test(c ?? '')) return { ...base, name: 'tournament-table', id: a, table: Number(c), canonical: href('tournament', a, 'table', c) };
+      return notFound;
     case 'table':
-      return a ? { name: 'table', id: a, params } : { name: 'lobby', section: 'cash', params };
+    case 'hand':
+    case 'player':
+      return a !== undefined && b === undefined ? one(head, a) : notFound;
     case 'cashier':
-      return { name: 'cashier', tab: a ?? 'balances', params };
+      return c === undefined && b === undefined ? { ...base, name: 'cashier', tab: a ?? 'balances', canonical: null } : notFound;
     case 'profile':
-      return { name: 'profile', params };
+      return a === undefined ? { ...base, name: 'profile', canonical: null } : notFound;
     default:
-      return { name: 'lobby', section: 'cash', game: null, params };
+      return notFound;
   }
 }
 
-/** Builds a hash: href('cash', key) -> '#/cash/<key>'. */
-export const href = (...parts) => `#/${parts.filter((p) => p !== null && p !== undefined).map((p) => encodeURIComponent(p)).join('/')}`;
+export const isPrivate = (route) => PRIVATE.has(route.name);
 
-export function go(hash, { replace = false } = {}) {
-  if (location.hash === hash) return;
-  if (replace) history.replaceState(null, '', hash);
-  else location.hash = hash;
-  if (replace) routeChanged.emit(parse());
+function safeDecode(part) {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
 }
 
-window.addEventListener('hashchange', () => routeChanged.emit(parse()));
+/** Builds a path: href('cash', id) -> '/cash/<id>'. */
+export const href = (...parts) => `/${parts.filter((p) => p !== null && p !== undefined).map((p) => encodeURIComponent(p)).join('/')}`;
+
+/** The absolute URL of a path on this site. */
+export const absolute = (path) => new URL(path, location.origin).href;
+
+let navigated = false;
+
+/** True once the visitor has moved inside the app (the first paint is not a navigation). */
+export const hasNavigated = () => navigated;
+
+/** Moves to `path` (with an optional query) without reloading the page. */
+export function go(path, { replace = false } = {}) {
+  const target = new URL(path, location.href);
+  if (target.origin !== location.origin) {
+    location.assign(target.href);
+    return;
+  }
+  const next = target.pathname + target.search + target.hash;
+  if (next === location.pathname + location.search + location.hash) return;
+  navigated = true;
+  if (replace) history.replaceState(null, '', next);
+  else history.pushState(null, '', next);
+  routeChanged.emit(parse(), { navigation: true });
+}
+
+/** Whether a click on `link` is an ordinary same-page navigation the app handles itself. */
+function ownsClick(event, link) {
+  if (event.defaultPrevented || event.button !== 0) return false;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
+  if (link.target && link.target !== '_self') return false;
+  if (link.hasAttribute('download') || link.getAttribute('rel')?.split(/\s+/).includes('external')) return false;
+  const url = new URL(link.href, location.href);
+  if (url.origin !== location.origin) return false;
+  // Other files of this site (a room's own pages) are the server's to serve.
+  if (parse(url).name === 'notfound') return false;
+  // A fragment on the current page (the skip link) is the browser's job.
+  return !(url.hash && url.pathname === location.pathname && url.search === location.search);
+}
+
+document.addEventListener('click', (event) => {
+  const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+  if (!link || !ownsClick(event, link)) return;
+  event.preventDefault();
+  go(link.getAttribute('href'));
+});
+
+// The screens scroll inside their own panels, so the browser's scroll
+// restoration has nothing to restore; each screen starts at its top.
+history.scrollRestoration = 'manual';
+
+window.addEventListener('popstate', () => {
+  navigated = true;
+  routeChanged.emit(parse(), { navigation: true });
+});

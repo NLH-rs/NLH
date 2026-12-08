@@ -7,6 +7,7 @@
 import * as api from '../core/api.js';
 import { h, keyed, render, s } from '../core/dom.js';
 import { assetLabel, fmtCompact, fmtInt, isOnchain, money, networkOf, PLAY_NETWORK, plural, tokenAmount } from '../core/format.js';
+import { setMeta } from '../core/meta.js';
 import { go, href } from '../core/router.js';
 import { session, sessionChanged } from '../core/session.js';
 import { account, allAssets, assetById, lobbyFeed, refreshAccount, tableFeed } from '../core/store.js';
@@ -17,6 +18,8 @@ import { joinPanel } from '../ui/join.js';
 
 // Filters survive navigation within the session.
 const filters = { network: 'all', format: 'any', query: '', sort: 'stakes', status: 'open' };
+// On short screens the secondary filters sit behind a toggle (see lobby.css).
+let filtersOpen = false;
 
 const FORMATS = [
   { key: 'any', label: 'Any size' },
@@ -32,11 +35,7 @@ const STATUSES = [
   { key: 'all', label: 'All', test: () => true },
 ];
 
-/** A stable route key for a cash game. */
-export function gameKey(g) {
-  return g.preset ? `p:${g.preset}` : `a:${g.asset}:${g.small_blind}:${g.big_blind}:${g.seats}:${g.min_buy_in}:${g.max_buy_in}`;
-}
-
+const gameTitle = (g) => g.preset ?? `${assetById(g.asset)?.symbol ?? g.asset} ${fmtCompact(g.small_blind)}/${fmtCompact(g.big_blind)}`;
 const formatLabel = (seats) => (seats === 2 ? 'Heads-up' : `${seats}-max`);
 
 function networks() {
@@ -70,7 +69,7 @@ function gameTile(g, selected) {
   const perTable = g.tables ? Math.round(g.players / g.tables) : 0;
   return h(
     'a',
-    { class: `tile game-tile${selected ? ' selected' : ''}`, href: href('cash', gameKey(g)), role: 'listitem', 'aria-current': selected ? 'true' : null },
+    { class: `tile game-tile${selected ? ' selected' : ''}`, href: href('cash', g.id), role: 'listitem', 'aria-current': selected ? 'true' : null },
     h('div', { class: 'tile-top' }, tokenMark(asset), h('span', { class: 'tile-asset' }, h('strong', null, asset?.symbol ?? g.asset), h('small', null, networkOf(asset))), h('span', { class: 'pill' }, formatLabel(g.seats))),
     h(
       'div',
@@ -179,7 +178,7 @@ function gameDetail(g, { onClose }) {
       { class: 'detail-head' },
       h('button', { type: 'button', class: 'icon-btn detail-close', 'aria-label': 'Back to games', onclick: onClose }, icon('back')),
       tokenMark(asset, 'lg'),
-      h('div', { class: 'detail-title' }, h('h2', null, g.preset ?? `${asset?.symbol ?? g.asset} ${fmtCompact(g.small_blind)}/${fmtCompact(g.big_blind)}`), h('p', null, `${assetLabel(asset)} · No-Limit Hold’em · ${formatLabel(g.seats)}`)),
+      h('div', { class: 'detail-title' }, h('h2', null, gameTitle(g)), h('p', null, `${assetLabel(asset)} · No-Limit Hold’em · ${formatLabel(g.seats)}`)),
     ),
     factsEl,
     body,
@@ -231,8 +230,7 @@ function gameDetail(g, { onClose }) {
       const sit = h('button', { type: 'button', class: 'btn btn-primary btn-block btn-lg' }, icon('seat'), 'Take a seat');
       sit.addEventListener('click', () =>
         busy(sit, async () => {
-          const body2 = g.preset ? { preset: g.preset, buy_in: control.value } : { asset: g.asset, big_blind: g.big_blind, buy_in: control.value };
-          const view = await api.post('/v1/tables/seat', body2);
+          const view = await api.post('/v1/tables/seat', { game: g.id, buy_in: control.value });
           tableFeed(view.id).offer(view);
           refreshAccount();
           go(href('table', view.id));
@@ -286,7 +284,7 @@ export function mountLobby(root, route) {
   function paintHead() {
     render(
       head,
-      h('a', { class: 'lobby-brand', href: '#/cash', 'aria-label': `${roomName()} lobby` }, brandMark(), h('span', null, roomName())),
+      h('a', { class: 'lobby-brand', href: '/', 'aria-label': `${roomName()} lobby` }, brandMark(), h('span', null, roomName())),
       segmented({
         label: 'Game type',
         className: 'lobby-switch',
@@ -295,11 +293,11 @@ export function mountLobby(root, route) {
           { key: 'cash', label: 'Cash games', icon: 'cash' },
           { key: 'tournaments', label: 'Tournaments', icon: 'trophy' },
         ],
-        onChange: (key) => go(key === 'cash' ? '#/cash' : '#/tournaments'),
+        onChange: (key) => go(key === 'cash' ? '/' : '/tournaments'),
       }),
       session.signedIn
-        ? h('a', { class: 'me-capsule', href: '#/profile', 'aria-label': 'Your profile' }, avatar(session.name, session.id), h('span', null, session.name))
-        : h('a', { class: 'btn btn-primary btn-sm', href: '#/profile' }, 'Join'),
+        ? h('a', { class: 'me-capsule lobby-profile', href: '/profile', 'aria-label': 'Your profile' }, avatar(session.name, session.id), h('span', null, session.name))
+        : h('a', { class: 'btn btn-primary btn-sm lobby-profile', href: '/profile' }, 'Join'),
     );
   }
 
@@ -307,49 +305,76 @@ export function mountLobby(root, route) {
     const nets = networks();
     const source = section === 'cash' ? data?.games ?? [] : data?.tournaments ?? [];
     const count = (n) => source.filter((x) => networkOf(assetById(x.asset)) === n).length;
+    const narrowed = (filters.network !== 'all') + (section === 'cash' ? filters.format !== 'any' : filters.status !== 'all');
+    const toggleFilters = h(
+      'button',
+      {
+        type: 'button',
+        class: 'btn btn-ghost btn-sm tools-toggle',
+        'aria-expanded': String(filtersOpen),
+        'aria-controls': 'lobby-filters',
+        onclick: () => {
+          filtersOpen = !filtersOpen;
+          paintTools();
+        },
+      },
+      icon('filter'),
+      'Filters',
+      narrowed ? h('span', { class: 'chip-count' }, String(narrowed)) : null,
+    );
+    tools.classList.toggle('open', filtersOpen);
     render(
       tools,
-      searchField({
-        placeholder: section === 'cash' ? 'Search token, network or stakes' : 'Search tournaments',
-        value: filters.query,
-        onInput: (q) => {
-          filters.query = q;
-          paintGrid();
-        },
-      }),
-      chips({
-        label: 'Network',
-        value: filters.network,
-        items: [{ key: 'all', label: 'All networks', count: source.length }, ...nets.map((n) => ({ key: n, label: n, count: count(n) }))],
-        onChange: (key) => {
-          filters.network = key;
-          paintTools();
-          paintGrid();
-        },
-      }),
-      section === 'cash'
-        ? chips({
-            label: 'Table size',
-            className: 'chips-seg',
-            value: filters.format,
-            items: FORMATS,
-            onChange: (key) => {
-              filters.format = key;
-              paintTools();
-              paintGrid();
-            },
-          })
-        : chips({
-            label: 'Status',
-            className: 'chips-seg',
-            value: filters.status,
-            items: STATUSES,
-            onChange: (key) => {
-              filters.status = key;
-              paintTools();
-              paintGrid();
-            },
-          }),
+      h(
+        'div',
+        { class: 'tools-bar' },
+        searchField({
+          placeholder: section === 'cash' ? 'Search token, network or stakes' : 'Search tournaments',
+          value: filters.query,
+          onInput: (q) => {
+            filters.query = q;
+            paintGrid();
+          },
+        }),
+        toggleFilters,
+      ),
+      h(
+        'div',
+        { class: 'tools-more', id: 'lobby-filters' },
+        chips({
+          label: 'Network',
+          value: filters.network,
+          items: [{ key: 'all', label: 'All networks', count: source.length }, ...nets.map((n) => ({ key: n, label: n, count: count(n) }))],
+          onChange: (key) => {
+            filters.network = key;
+            paintTools();
+            paintGrid();
+          },
+        }),
+        section === 'cash'
+          ? chips({
+              label: 'Table size',
+              className: 'chips-seg',
+              value: filters.format,
+              items: FORMATS,
+              onChange: (key) => {
+                filters.format = key;
+                paintTools();
+                paintGrid();
+              },
+            })
+          : chips({
+              label: 'Status',
+              className: 'chips-seg',
+              value: filters.status,
+              items: STATUSES,
+              onChange: (key) => {
+                filters.status = key;
+                paintTools();
+                paintGrid();
+              },
+            }),
+      ),
     );
   }
 
@@ -411,7 +436,7 @@ export function mountLobby(root, route) {
       render(
         grid,
         games.length
-          ? games.map((g) => gameTile(g, gameKey(g) === selected))
+          ? games.map((g) => gameTile(g, g.id === selected))
           : emptyState({ iconName: 'cash', title: 'No games match', text: 'Try another network, size or search.', action: clearFilters() }),
       );
     } else {
@@ -425,8 +450,36 @@ export function mountLobby(root, route) {
     }
   }
 
+  // A game that is not in the (capped) list is looked up by its id, so a
+  // shared link opens it however many games the room runs.
+  let lookup = { id: null, game: null, missing: false };
+  function lookUp(id) {
+    if (lookup.id === id) return;
+    lookup = { id, game: null, missing: false };
+    api.fetchGame(id).then(
+      (game) => {
+        if (lookup.id !== id) return;
+        lookup.game = game;
+        paintDetail();
+      },
+      (error) => {
+        if (lookup.id !== id) return;
+        lookup.missing = error.status === 404;
+        paintDetail();
+      },
+    );
+  }
+
+  function currentGame() {
+    if (section !== 'cash' || !selected) return null;
+    const listed = (data?.games ?? []).find((g) => g.id === selected);
+    if (listed) return listed;
+    if (data) lookUp(selected);
+    return lookup.id === selected ? lookup.game : null;
+  }
+
   function paintDetail() {
-    const game = section === 'cash' && selected ? (data?.games ?? []).find((g) => gameKey(g) === selected) : null;
+    const game = currentGame();
     layout.classList.toggle('has-detail', Boolean(game));
     if (game) {
       if (pane.dataset.key === selected) {
@@ -435,13 +488,14 @@ export function mountLobby(root, route) {
       }
       pane.dataset.key = selected;
       detail?.destroy();
-      detail = gameDetail(game, { onClose: () => go('#/cash') });
+      detail = gameDetail(game, { onClose: () => go('/') });
       render(pane, detail.el);
+      setMeta({ title: gameTitle(game), description: `${gameTitle(game)}: ${formatLabel(game.seats)} No-Limit Hold’em, blinds ${fmtInt(game.small_blind)}/${fmtInt(game.big_blind)}. ${fmtInt(game.players)} playing now.`, path: `/cash/${encodeURIComponent(game.id)}` });
     } else {
       pane.dataset.key = '';
       detail?.destroy();
       detail = null;
-      render(pane, section === 'cash' ? h('div', { class: 'pane-hint' }, brandMark(), h('p', null, data && selected ? 'This game is not running any more.' : 'Choose a game to see its stakes and take a seat.')) : null);
+      render(pane, section === 'cash' ? h('div', { class: 'pane-hint' }, brandMark(), h('p', null, data && selected && lookup.missing ? 'This game is not running any more.' : 'Choose a game to see its stakes and take a seat.')) : null);
     }
   }
 

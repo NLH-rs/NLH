@@ -5,6 +5,7 @@
 //!   ([`cash::CashTable`]).
 //! * [`tournament`] - a multi-table tournament with blind levels, rebalancing
 //!   and prizes ([`tournament::Tournament`]).
+//! * [`CompletedHand`] - what a table hands to the runtime when a hand ends.
 //! * [`rng`] - the single source of randomness (OS entropy).
 //! * [`timing`] - pacing parameters passed in by the runtime.
 //! * [`error`] - the typed [`RuleError`].
@@ -21,6 +22,7 @@
 //! * Revisions/versioning belong to the runtime; views carry no revision.
 
 pub mod cash;
+mod completed;
 pub mod engine;
 pub mod error;
 mod evaluator;
@@ -30,6 +32,7 @@ mod test_util;
 pub mod timing;
 pub mod tournament;
 
+pub use completed::CompletedHand;
 pub use error::RuleError;
 pub use timing::TableTiming;
 

@@ -32,10 +32,15 @@ export function yourTurn() {
     tone(880, 0, 0.18, 0.08);
     tone(1320, 0.11, 0.22, 0.06);
   }
-  if (prefs.haptics) navigator.vibrate?.([40, 60, 40]);
+  buzz([40, 60, 40]);
+}
+
+/** Vibrates when allowed: browsers refuse (and log) it before the visitor has touched the page. */
+function buzz(pattern) {
+  if (prefs.haptics && (navigator.userActivation?.hasBeenActive ?? true)) navigator.vibrate?.(pattern);
 }
 
 export function hurry() {
   if (prefs.sound && context) tone(660, 0, 0.12, 0.05);
-  if (prefs.haptics) navigator.vibrate?.(25);
+  buzz(25);
 }

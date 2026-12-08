@@ -27,8 +27,8 @@ export function setToken(value) {
 
 export const hasToken = () => token !== null;
 
-async function request(method, path, { body, auth = true, bearer } = {}) {
-  const headers = {};
+async function request(method, path, { body, auth = true, bearer, headers: extra } = {}) {
+  const headers = { ...extra };
   const credential = bearer ?? (auth ? token : null);
   if (credential) headers.authorization = `Bearer ${credential}`;
   if (body !== undefined) headers['content-type'] = 'application/json';
@@ -86,6 +86,17 @@ export async function fetchAccount() {
   ]);
   return { me, deposits, withdrawals };
 }
+
+/** Hand history: `query` is one of `table=<id>`, `tournament=<id>`, `player=<id>`; `before` is a page cursor. */
+export function fetchHands({ table, tournament, player, before, limit = 20 } = {}) {
+  const query = new URLSearchParams({ limit: String(limit) });
+  for (const [key, value] of Object.entries({ table, tournament, player, before })) if (value) query.set(key, value);
+  return get(`/v1/hands?${query}`);
+}
+
+export const fetchHand = (id) => get(`/v1/hands/${encodeURIComponent(id)}`);
+export const fetchPlayer = (id) => get(`/v1/players/${encodeURIComponent(id)}`, { auth: false });
+export const fetchGame = (id) => get(`/v1/games/${encodeURIComponent(id)}`);
 
 export const fetchTable = (id) => get(`/v1/tables/${encodeURIComponent(id)}`);
 export const fetchTournament = (id) => get(`/v1/tournaments/${encodeURIComponent(id)}`);

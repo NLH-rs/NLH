@@ -23,7 +23,9 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   rows, the deposit QR, the withdrawal form, the felt and board) until data
   arrives.
 - **No header, no modals.** Navigation is a floating dock at the bottom of
-  phones and a slim rail on wide screens; it hides at the table. A game opens
+  phones and a slim rail on wide screens; it hides at the table. Profile (or
+  Join) lives in the dock on phones and in the lobby's top bar only on wide
+  screens. A game opens
   in place (a side pane on desktop, the whole panel on phones). Sign-up,
   buy-in, top-up, leaving and confirmations happen inline, in the panel or in
   the table's action dock, never in a dialog.
@@ -37,9 +39,15 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   grouped by asset, stakes and size) and seats players with quick seat, so
   10,000 tables cost one tile per game. Networks are filter chips; tokens are
   found with search, and long lists (balances, players) are virtual, so
-  1,000 tokens render only the rows in view. There is no `<select>`.
+  1,000 tokens render only the rows in view. There is no `<select>`. The
+  withdrawal token picker is an ARIA combobox over a virtual listbox: each
+  option shows the token, a network chip and the balance, arrows, Home/End,
+  Enter and Escape work, an outside tap closes it, and it is sized to the room
+  above the dock (opening upwards when there is more room there). On short
+  phone screens (up to 700 px high) the lobby keeps only the search box and a
+  Filters toggle, and the network and size filters open on demand.
 - **Casino look.** An art-deco brass-on-midnight floor (ivory in the light
-  theme) drawn with CSS gradients, glass panels, a wooden rail, four felt
+  theme) drawn with CSS gradients, glass panels (empty states are glass too), a wooden rail, four felt
   colours, the room's mark on the felt and on the card backs, two- or
   four-colour decks, and amounts in chips, tokens or big blinds.
 - **A dock that never jumps.** The action dock has one height in every
@@ -67,6 +75,27 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   a shot clock ring and dock bar; turn chime and vibration; keyboard
   shortcuts F, C, R; the hero's hand strength; showdown hands; winners on the
   felt; a switcher that flashes when it is your turn at another table.
+- **Replays.** Every finished hand has a page, `/hand/<id>`: the table's own
+  felt plays the hand back one event at a time (the deal, each blind and
+  action, each street, the result) with play/pause, first/previous/next/last,
+  1x/2x/4x, a scrubber, the keyboard (arrows, space, Home, End) and an action
+  log that follows the step. Seats show their stacks at the deal, the button,
+  bets and the pot at every step, and the winners with their hand names at the
+  end. It is built for screen recordings: nothing but the felt, a caption and
+  the controls, in portrait and wide. A link button copies (or shares) the
+  address. See "Replays and who sees which cards".
+- **Players and private notes.** Tap a seat's plate, at a table or in a
+  replay, and an inline pane (no modal) shows the player with a link to
+  `/player/<id>` and your private note: free text and a colour. Noted players
+  carry a small dot of that colour on their seats everywhere. The player page
+  shows the member-since date, hands played and recent hands. Notes live on
+  the server (`PUT`/`DELETE /v1/me/notes/{player}`) and are read once per sign-in.
+- **Hand history lists.** A table's menu has *Hand history*, the table bar has a
+  *Last hand* link (also when the table is idle), a tournament has a *Hands*
+  tab and the profile has *My hands*; each pages with the server's `next` cursor.
+- **Proof of work, not a CAPTCHA.** Creating an account (and opening a table or
+  tournament) needs a solved Altcha challenge. It is solved in a Web Worker
+  while the visitor types, so submitting rarely waits. See "Altcha".
 
 ## State
 
@@ -76,7 +105,12 @@ only grows; a feed never goes back to an older revision, so a late push can
 never overwrite the response of a join or an action and the buttons always
 match the server without a reload. Views are rendered per viewer, so the
 socket is replaced and every feed reset when the account changes. A new
-account's key is shown before the app switches to it. Tournament players are
+account's key is shown before the app switches to it: until the key is
+acknowledged the account is only *pending* (stored, so a reload keeps it, but
+not the session), and any join panel opened meanwhile shows the key again, so a
+repaint can never leave the app signed in with no feed following the account.
+Brass surfaces (main buttons, selected tabs) use the `--fill*` tokens and
+`--on-gold` text; the light theme's brass is dark enough for 4.5:1 contrast. Tournament players are
 taken to their table when the tournament starts, follow table moves, and see
 their result when they are knocked out. `GET /v1/me` lists the tables and
 tournaments you are in, so the lobby shows "Playing now" and the table shows
@@ -92,13 +126,66 @@ your other tables.
 | `css/base.css`, `css/shell.css` | Controls, floor, dock |
 | `css/lobby.css`, `css/table.css`, `css/pages.css` | Screens |
 | `js/core/` | `room` (the room's name, logo and look from `GET /v1/room`), `api` (HTTP, server clock), `live` (WebSocket, backoff, polling), `store` (feeds, assets, account), `session`, `router`, `prefs`, `format` (exact BigInt money), `dom` |
-| `js/poker/` | `cards`, `geometry` (seat layout), `handrank` (hand names) |
-| `js/ui/` | `components` (chips, tabs, virtual list, combobox, amount control, toasts), `dock`, `join`, `icons`, `brand`, `qr` (QR encoder), `feedback` (sound, vibration) |
-| `js/screens/` | `lobby`, `table`, `tournament`, `cashier`, `profile` |
+| `css/replay.css` | Replay, hand lists, notes, the table's side pane |
+| `js/workers/` | `altcha` (proof-of-work solver, a module worker) |
+| `js/poker/` | `cards`, `geometry` (seat layout), `handrank` (hand names), `replay` (a recorded hand into steps; pure) |
+| `js/ui/` | `components` (chips, tabs, virtual list, combobox, amount control, toasts), `stage` (the felt, shared by table and replay), `seat`, `hands` (hand lists), `playerpanel`, `notes`, `dock`, `join`, `icons`, `brand`, `qr` (QR encoder), `feedback` (sound, vibration) |
+| `js/screens/` | `lobby`, `table`, `tournament`, `hand` (replay), `player`, `cashier`, `profile`, `notfound` |
 
-Routes are hash based (`#/cash`, `#/cash/<game>`, `#/tournaments`,
-`#/tournament/<id>`, `#/tournament/<id>/table/<n>`, `#/table/<id>`,
-`#/cashier/<tab>`, `#/profile`), so any static file server works.
+## Routes
+
+Paths on the History API, so URLs are clean and indexable. Links are ordinary
+`<a href>`s; the router (`js/core/router.js`) handles same-origin clicks
+(not with a modifier key, `target` or `download`) and `popstate`, starts each
+page at its top and moves keyboard focus to it. A path that is not a route
+shows the "not found" screen. Query strings stay (`/cashier/deposit?asset=usdc`).
+
+| Path | Screen |
+|---|---|
+| `/`, `/cash` | Cash game lobby |
+| `/cash/<game>` | A game in the lobby (`<game>` is `GameInfo.id`, e.g. `play-5-10`); quick seat posts `{"game": id}`. A game that is not in the lobby's list is fetched with `GET /v1/games/{id}`, so shared links open however many games run |
+| `/tournaments` | Tournament lobby |
+| `/tournament/<id>`, `/tournament/<id>/table/<n>` | A tournament, one of its tables |
+| `/table/<id>` | A cash table |
+| `/hand/<id>` | A hand replay (`?step=<n>` opens at a step) |
+| `/player/<id>` | A player (the name works too) |
+| `/cashier`, `/cashier/<tab>` | Balances, deposit, withdraw, history |
+| `/profile` | Account, settings, my hands, notes |
+
+Every route sets `document.title`, a `<meta name="description">` and a
+`<link rel="canonical">` through the DOM (`js/core/meta.js`); the cashier,
+the profile and the not-found screen are `noindex`. `robots.txt` keeps
+crawlers out of the private pages.
+
+## Replays and who sees which cards
+
+`GET /v1/hands/{id}` returns each seat's `cards` only when the viewer may
+see them: their own (sent with their token), those tabled at showdown, and
+everyone's once the hand is public (`reveal: "all"`, `history.reveal_after_secs`
+after a cash hand, after the *tournament* for a tournament hand). The replay
+draws exactly that: your cards from the deal, showdown cards at the result,
+card backs for everything else, and everything from the deal once revealed. A
+note under the felt says when the rest opens ("Folded cards are revealed in 23
+hours"). Signing in or out refetches the hand, since the cards depend on the
+viewer.
+
+## Altcha
+
+`POST /v1/accounts`, `POST /v1/tables` and `POST /v1/tournaments` need a solved
+[Altcha](https://altcha.org) challenge in the `Altcha` header
+(`js/core/altcha.js`). `GET /v1/altcha` answering 404 means the server asks for
+none and requests go without the header. The challenge (SHA-256, up to 100,000
+tries) is solved in a Web Worker (`js/workers/altcha.js`, a module worker from
+the site's own origin, so `script-src 'self'` covers it; `worker-src` falls back
+to it). It starts when the sign-up form appears, so it is usually done before
+the visitor submits; if not, the button says "Verifying you're human…". A
+challenge works once, so a proof is renewed after every use, and one the
+server calls `altcha_invalid` or `altcha_required` is replaced and the request
+retried once. The solver is a compact SHA-256 in plain JavaScript rather than
+`crypto.subtle`: in headless Chromium it finds a worst-case solution in about
+0.15 s against 0.47 s for 100,000 `subtle.digest` calls (each is asynchronous),
+and it also works on pages that are not a secure context. A taken name is
+`409 name_taken` and appears under the name field.
 
 ## Deploy
 
@@ -107,6 +194,9 @@ Copy the directory to the web root of `https://nlhe.top`. Caddy example:
 ```caddy
 nlhe.top {
 	root * /srv/nlhe
+	encode zstd gzip
+	# Every path that is not a file is the app (the History API routes).
+	try_files {path} /index.html
 	file_server
 	header {
 		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.nlhe.top wss://api.nlhe.top; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -122,14 +212,27 @@ so the same policy covers them; put the files next to `index.html`.
 The code needs nothing the policy forbids: no inline scripts or styles, no
 `eval`, no `innerHTML` and no `style` attributes; geometry is set through
 the CSSOM (`element.style.setProperty`), which a CSP does not restrict.
-Serve `.js` as `text/javascript`. The API must allow the site origin:
-`server.cors_origins = ["https://nlhe.top"]`.
+Serve `.js` as `text/javascript`. The API must allow the site origin
+(`server.cors_origins = ["https://nlhe.top"]`; the `Altcha` request header is
+already in its allowed headers).
+
+`worker-src` is not listed on purpose: the proof-of-work worker is a module
+from the site's own origin, which `script-src 'self'` covers (a worker falls
+back from `worker-src` to `child-src` to `script-src`). If you add a
+`worker-src` or `child-src`, include `'self'`.
+
+The host must answer every path that is not a file with `index.html`
+(`try_files {path} /index.html` above), or deep links such as `/hand/<id>` are
+404s. Missing assets then come back as `index.html` too; a typo in a file name
+shows up as a script or style that does not load. `robots.txt` is a plain file
+next to `index.html`.
 
 ## Configure
 
 `config.js` exports `API_ORIGIN`, `https://api.nlhe.top` by default. Open the
 site once with `?api=http://127.0.0.1:18080` to use another server (kept in
-`localStorage` as `nlh.api`; `?api=` with an empty value resets it).
+`localStorage` as `nlh.api`; `?api=` with an empty value resets it). The
+parameter is removed from the address once read.
 
 ## Behaviour notes
 
@@ -147,7 +250,16 @@ site once with `?api=http://127.0.0.1:18080` to use another server (kept in
 
 ```sh
 nlh --config nlh.toml                      # cors_origins includes http://127.0.0.1:18081
-python3 -m http.server 18081 --bind 127.0.0.1 --directory web
+caddy run --adapter caddyfile --config - <<'CADDY'
+http://127.0.0.1:18081 {
+	root * web
+	try_files {path} /index.html
+	file_server
+}
+CADDY
 ```
+
+Any static server that falls back to `index.html` for paths without a file
+works; `python3 -m http.server` does not (deep links would be 404s).
 
 Then open `http://127.0.0.1:18081/?api=http://127.0.0.1:18080`.

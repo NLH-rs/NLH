@@ -19,6 +19,9 @@ NLH is a headless poker backend: players, bots and front ends talk to a JSON HTT
 
 - **Cash tables** that run themselves: auto-deal, leave mid-hand, turn timeouts that check or fold and remove absent players, buy-in and rebuy limits.
 - **Random quick-seat**: ask for a preset or an asset and blind size and get a uniformly random table with a free seat.
+- **Hand history and replays**: every finished hand, cash and tournament, with the full action log, board, pots and showdown, at `GET /v1/hands`. Hole cards are private to their owner until the hand is old enough (a day by default; tournaments: after they finish), so history cannot feed live collusion. See [Games](docs/guide/games.md#hand-history-and-replays).
+- **Unique names, player profiles and private notes**: names are unique case-insensitively, `GET /v1/players/{id}` is public, and each player keeps colour-labelled notes about others.
+- **Proof of work against abuse**: sign-up and table or tournament creation need a solved [Altcha](https://altcha.org) challenge, checked in process on top of the per-IP rate limits.
 - **Fair play**: one seat per account and table, a cap on simultaneous tables, anti-ratholing, optional one client address per table and tournament, random seating, a CSPRNG shuffle and shot clocks. See [Games](docs/guide/games.md#fair-play).
 - **Multi-table tournaments** with random seating, time-based blind levels, independent tables, rebalancing and prize splits in basis points; recurring lobby templates.
 - **Crypto bankrolls on several EVM chains** (e.g. Base and Arbitrum): play chips, native coins and ERC-20 tokens side by side, each with its own chip unit; deposit remainders are kept as dust.
@@ -36,22 +39,22 @@ NLH is a headless poker backend: players, bots and front ends talk to a JSON HTT
 ### Docker, play chips
 
 ```sh
-docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.5.0
+docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.6.0
 
 curl -s localhost:8080/healthz
-curl -s -X POST localhost:8080/v1/accounts \
+curl -s -X POST localhost:8080/v1/accounts -H "altcha: $(proof)" \
   -H 'content-type: application/json' -d '{"name":"alice"}'
 # {"id":"…","name":"alice","token":"nlh_…"}   <- shown once
 ```
 
-Every new account gets 10,000 `play` chips. See [Getting started](docs/guide/getting-started.md) for the first hand.
+Sign-up is guarded by a small proof of work (`GET /v1/altcha`); [Getting started](docs/guide/getting-started.md) has the three-line `proof` helper used above, and `[altcha] enabled = false` switches it off for local experiments. Every new account gets 10,000 `play` chips; Getting started walks through the first hand.
 
 ### Docker Compose, with a config file and secrets
 
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.5.0
+    image: ghcr.io/nlh-rs/nlh:0.6.0
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -112,11 +115,13 @@ Bearer tokens (`Authorization: Bearer nlh_…`), JSON bodies, errors as `{"error
 
 | Area | Endpoints |
 |---|---|
-| Service | `GET /healthz`, `GET /readyz`, `GET /v1/assets` |
-| Account | `POST /v1/accounts`, `GET /v1/me`, `POST /v1/me/token`, `PUT /v1/me/payout` |
+| Service | `GET /healthz`, `GET /readyz`, `GET /v1/assets`, `GET /v1/room`, `GET /v1/altcha` |
+| Account | `POST /v1/accounts` (with an `Altcha` header), `GET /v1/me`, `POST /v1/me/token`, `PUT /v1/me/payout` |
+| Players | `GET /v1/players/{id}` (id or name), `GET /v1/me/notes`, `PUT` `DELETE /v1/me/notes/{player}` |
+| Hand history | `GET /v1/hands` (`?table=` `?tournament=` `?player=` `before` `limit`), `GET /v1/hands/{id}` |
 | Payments | `GET /v1/deposit-address`, `GET /v1/deposits`, `POST` `GET` `DELETE /v1/withdrawals[/{id}]`, `POST /v1/payroof/webhook` |
-| Cash tables | `GET /v1/games`, `GET` `POST /v1/tables`, `POST /v1/tables/seat`, `GET` `DELETE /v1/tables/{id}`, `POST /v1/tables/{id}/join` `rebuy` `leave` `actions` |
-| Tournaments | `GET` `POST /v1/tournaments`, `GET /v1/tournaments/{id}`, `POST …/register` `unregister` `start` `cancel`, `GET …/tables/{table}`, `POST …/tables/{table}/actions` |
+| Cash tables | `GET /v1/games`, `GET /v1/games/{id}`, `GET` `POST /v1/tables` (`POST` needs `Altcha`), `POST /v1/tables/seat`, `GET` `DELETE /v1/tables/{id}`, `POST /v1/tables/{id}/join` `rebuy` `leave` `actions` |
+| Tournaments | `GET` `POST /v1/tournaments` (`POST` needs `Altcha`), `GET /v1/tournaments/{id}`, `POST …/register` `unregister` `start` `cancel`, `GET …/tables/{table}`, `POST …/tables/{table}/actions` |
 | Real time | `GET /v1/ws` (upgrade; bearer header or `?ticket=`), `POST /v1/ws/ticket`. Topics: `lobby`, `table:<id>`, `tournament:<id>`, `tournament:<id>:table:<n>`, `account` |
 | Admin | `GET /v1/admin/treasury`, `GET /v1/admin/revenue`, `GET /v1/admin/deposits`, `GET /v1/admin/withdrawals` |
 
@@ -134,6 +139,7 @@ Every key, with its default and constraints, is in [`nlh.example.toml`](nlh.exam
 | `NLH_PAYROOF_TOKEN` | Payroof API token (with on-chain assets) |
 | `NLH_PAYROOF_WEBHOOK_SECRET` | `whsec_…` webhook secret (with on-chain assets) |
 | `NLH_PAYOUT_PRIVATE_KEY` | Hot wallet key; without it payouts are off |
+| `NLH_ALTCHA_HMAC_KEY` | Signs proof-of-work challenges (32+ bytes); random per process without it |
 
 Each also accepts `NAME_FILE=/path/to/secret` (Docker and Kubernetes secrets). Also: `NLH_CONFIG`, `NLH_BIND`, `RUST_LOG`.
 
@@ -182,6 +188,8 @@ The end-to-end harness needs Docker and a Payroof image; see [e2e/README.md](e2e
 │   ├── api/          HTTP handlers, WebSocket push, auth, error mapping, rate limits
 │   ├── poker/        pure rules: hand engine, cash tables, tournaments, RNG
 │   ├── games/        live game registry, auto-dealing driver, lobby
+│   ├── altcha.rs     proof-of-work challenges and verification
+│   ├── history.rs    hand history: stored hands and the reveal policy
 │   ├── store/        SQLite ledger, revenue, accounts, deposits, withdrawals
 │   ├── chain/        EVM JSON-RPC, addresses, transaction signing
 │   ├── payout.rs     hot wallet payout worker

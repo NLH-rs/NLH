@@ -59,6 +59,7 @@ fn expect_or_reset(ctx: &Ctx, case: &str, r: &Resp, want: (u16, &str)) {
 
 const INVALID_BODY: (u16, &str) = (422, "invalid_body");
 const INVALID_REQUEST: (u16, &str) = (422, "invalid_request");
+const NAME_TAKEN: (u16, &str) = (409, "name_taken");
 const UNAUTHORIZED: (u16, &str) = (401, "unauthorized");
 const NOT_FOUND: (u16, &str) = (404, "not_found");
 
@@ -161,9 +162,13 @@ async fn one(ctx: &Ctx, p: &mut Player, rng: &mut ChaCha8Rng, case: u32) {
                     "fuzz_accounts",
                 )
                 .await;
-            // Some of these may be legal names for the server (e.g. a control character in the middle).
+            // Some of these may be legal names for the server (e.g. a control character in the middle),
+            // and a legal one is taken by the time the same name is drawn again.
             ctx.stats.count("fuzz.odd_names");
-            if r.status != 201 && (r.status, r.code()) != INVALID_REQUEST {
+            if r.status != 201
+                && (r.status, r.code()) != INVALID_REQUEST
+                && (r.status, r.code()) != NAME_TAKEN
+            {
                 ctx.stats
                     .fail("fuzz_status", format!("odd name {n:?}: {}", r.brief()));
             }

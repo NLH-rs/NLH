@@ -20,6 +20,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     chain::address,
+    games::ids,
     payroof::WebhookKey,
     poker::{
         RuleError,
@@ -41,6 +42,19 @@ pub const MAX_ENTRANTS_LIMIT: u32 = 10_000;
 /// Default config file name used when no path is given and the file exists.
 pub const DEFAULT_CONFIG_FILE: &str = "nlh.toml";
 
+/// Smallest `altcha.max_number`: below it the proof of work costs nothing.
+pub const ALTCHA_MIN_NUMBER: u32 = 1_000;
+/// Largest `altcha.max_number`: above it a browser takes minutes to solve.
+pub const ALTCHA_MAX_NUMBER: u32 = 10_000_000;
+/// Shortest and longest `altcha.expires_secs`.
+pub const ALTCHA_EXPIRES_SECS: std::ops::RangeInclusive<u64> = 10..=86_400;
+/// Largest `altcha.max_pending` (each entry costs about 100 bytes).
+pub const ALTCHA_MAX_PENDING_LIMIT: usize = 1_000_000;
+/// Smallest `history.reveal_after_secs`.
+pub const MIN_REVEAL_AFTER_SECS: u64 = 60;
+/// Fewest bytes of `NLH_ALTCHA_HMAC_KEY`.
+pub const ALTCHA_KEY_MIN_BYTES: usize = 32;
+
 /// Environment variable naming the config file.
 pub const ENV_CONFIG: &str = "NLH_CONFIG";
 /// Environment variable overriding `server.bind`.
@@ -53,6 +67,8 @@ pub const ENV_PAYROOF_TOKEN: &str = "NLH_PAYROOF_TOKEN";
 pub const ENV_PAYROOF_WEBHOOK_SECRET: &str = "NLH_PAYROOF_WEBHOOK_SECRET";
 /// Secret: hot wallet private key (0x hex).
 pub const ENV_PAYOUT_PRIVATE_KEY: &str = "NLH_PAYOUT_PRIVATE_KEY";
+/// Secret: key signing Altcha challenges (at least 32 bytes).
+pub const ENV_ALTCHA_HMAC_KEY: &str = "NLH_ALTCHA_HMAC_KEY";
 
 /// One validation problem, naming the offending key.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -198,6 +214,10 @@ pub struct AccountsConfig {
     pub max_accounts: u64,
     /// Maximum account name length in bytes.
     pub max_name_bytes: usize,
+    /// Most player notes one account may keep.
+    pub max_notes: u64,
+    /// Longest player note in bytes.
+    pub max_note_bytes: usize,
 }
 
 impl Default for AccountsConfig {
@@ -205,6 +225,57 @@ impl Default for AccountsConfig {
         Self {
             max_accounts: 100_000,
             max_name_bytes: 32,
+            max_notes: 5000,
+            max_note_bytes: 2000,
+        }
+    }
+}
+
+/// `[altcha]` section: proof of work required to sign up and to open tables
+/// and tournaments (see [`crate::altcha`]).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AltchaConfig {
+    /// Require the proof and serve `GET /v1/altcha`.
+    pub enabled: bool,
+    /// The secret number of a challenge is uniform in `0..=max_number`;
+    /// solving takes half that many SHA-256 hashes on average.
+    pub max_number: u32,
+    /// Seconds a challenge stays valid.
+    pub expires_secs: u64,
+    /// Most solved challenges remembered to refuse replays; beyond that the
+    /// protected endpoints answer 503 until entries expire.
+    pub max_pending: usize,
+}
+
+impl Default for AltchaConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_number: 100_000,
+            expires_secs: 300,
+            max_pending: 100_000,
+        }
+    }
+}
+
+/// `[history]` section: who may see the hole cards of finished hands.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HistoryConfig {
+    /// Seconds after a hand (a tournament hand: after its tournament
+    /// finished) before its folded and mucked cards become public.
+    pub reveal_after_secs: u64,
+    /// `false` keeps folded and mucked cards private for good: only the
+    /// player and cards shown at showdown are ever visible.
+    pub reveal_hole_cards: bool,
+}
+
+impl Default for HistoryConfig {
+    fn default() -> Self {
+        Self {
+            reveal_after_secs: 86_400,
+            reveal_hole_cards: true,
         }
     }
 }
@@ -872,6 +943,10 @@ pub struct Config {
     pub tournaments: TournamentsConfig,
     /// `[websocket]`.
     pub websocket: WebsocketConfig,
+    /// `[altcha]`.
+    pub altcha: AltchaConfig,
+    /// `[history]`.
+    pub history: HistoryConfig,
     /// `[[chains]]`, at least one with native/erc20 assets.
     pub chains: Vec<ChainConfig>,
     /// `[payroof]`, required with native/erc20 assets.
@@ -898,6 +973,8 @@ impl Default for Config {
             rake: RakeConfig::default(),
             tournaments: TournamentsConfig::default(),
             websocket: WebsocketConfig::default(),
+            altcha: AltchaConfig::default(),
+            history: HistoryConfig::default(),
             chains: Vec::new(),
             payroof: None,
             payout: PayoutConfig::default(),
@@ -1086,6 +1163,39 @@ impl Config {
         }
         if u64::from(self.tournaments.fee_bps) > BASIS_POINTS {
             e.push("tournaments.fee_bps", "must be at most 10000");
+        }
+        e.positive("accounts.max_notes", self.accounts.max_notes);
+        if !(1..=65_536).contains(&self.accounts.max_note_bytes) {
+            e.push("accounts.max_note_bytes", "must be between 1 and 65536");
+        }
+        let a = &self.altcha;
+        if !(ALTCHA_MIN_NUMBER..=ALTCHA_MAX_NUMBER).contains(&a.max_number) {
+            e.push(
+                "altcha.max_number",
+                format!("must be between {ALTCHA_MIN_NUMBER} and {ALTCHA_MAX_NUMBER}"),
+            );
+        }
+        if !ALTCHA_EXPIRES_SECS.contains(&a.expires_secs) {
+            e.push(
+                "altcha.expires_secs",
+                format!(
+                    "must be between {} and {}",
+                    ALTCHA_EXPIRES_SECS.start(),
+                    ALTCHA_EXPIRES_SECS.end()
+                ),
+            );
+        }
+        if !(1..=ALTCHA_MAX_PENDING_LIMIT).contains(&a.max_pending) {
+            e.push(
+                "altcha.max_pending",
+                format!("must be between 1 and {ALTCHA_MAX_PENDING_LIMIT}"),
+            );
+        }
+        if self.history.reveal_after_secs < MIN_REVEAL_AFTER_SECS {
+            e.push(
+                "history.reveal_after_secs",
+                format!("must be at least {MIN_REVEAL_AFTER_SECS}"),
+            );
         }
         let w = &self.websocket;
         e.positive("websocket.max_connections", w.max_connections as u64);
@@ -1283,6 +1393,7 @@ impl Config {
 
     fn validate_lobby(&self, e: &mut Errs) {
         let mut names = HashSet::new();
+        let mut game_ids = HashSet::new();
         for (i, c) in self.lobby.cash.iter().enumerate() {
             let before = e.0.len();
             let k = |f: &str| format!("lobby.cash[{i}].{f}");
@@ -1290,6 +1401,25 @@ impl Config {
                 e.push(k("name"), "must not be empty");
             } else if !names.insert(c.name.as_str()) {
                 e.push(k("name"), "duplicate name");
+            } else {
+                // The name doubles as the game's URL id (GET /v1/games/{id}).
+                let id = ids::slug(&c.name);
+                if id.is_empty() {
+                    e.push(k("name"), "must contain a letter or digit");
+                } else if ids::is_table_game_id(&id) {
+                    e.push(
+                        k("name"),
+                        format!(
+                            "its game id \"{id}\" looks like the id of a user-created game \
+                             (…-N-N-Nmax-N-N); rename the preset"
+                        ),
+                    );
+                } else if !game_ids.insert(id.clone()) {
+                    e.push(
+                        k("name"),
+                        format!("its game id \"{id}\" is already taken by another preset"),
+                    );
+                }
             }
             if self.asset(&c.asset).is_none() {
                 e.push(k("asset"), format!("unknown asset \"{}\"", c.asset));
@@ -1456,6 +1586,9 @@ pub struct Secrets {
     pub payroof_webhook_secret: Option<Secret>,
     /// `NLH_PAYOUT_PRIVATE_KEY` (validated 0x hex).
     pub payout_private_key: Option<Secret>,
+    /// `NLH_ALTCHA_HMAC_KEY` (at least [`ALTCHA_KEY_MIN_BYTES`] bytes); without
+    /// it every process signs challenges with a random key of its own.
+    pub altcha_hmac_key: Option<Secret>,
 }
 
 /// Reads one secret: `name` directly or the file named by `name_FILE`.
@@ -1500,7 +1633,18 @@ impl Secrets {
                 message: e.to_string(),
             })?;
         }
+        let altcha = read_secret(ENV_ALTCHA_HMAC_KEY, env)?;
+        if altcha
+            .as_ref()
+            .is_some_and(|k| k.expose().len() < ALTCHA_KEY_MIN_BYTES)
+        {
+            return Err(LoadError::Secret {
+                name: ENV_ALTCHA_HMAC_KEY,
+                message: format!("must be at least {ALTCHA_KEY_MIN_BYTES} bytes"),
+            });
+        }
         Ok(Self {
+            altcha_hmac_key: altcha,
             admin_token: read_secret(ENV_ADMIN_TOKEN, env)?,
             payroof_token: read_secret(ENV_PAYROOF_TOKEN, env)?,
             payroof_webhook_secret: webhook,
@@ -1719,6 +1863,12 @@ mod tests {
             "max_missed_pongs",
             "ticket_ttl_secs",
             "max_message_bytes",
+            "max_notes",
+            "max_note_bytes",
+            "max_number",
+            "expires_secs",
+            "reveal_after_secs",
+            "reveal_hole_cards",
         ] {
             assert!(EXAMPLE.contains(key), "example misses {key}");
         }
@@ -1977,6 +2127,78 @@ mod tests {
         let mut cfg = example();
         cfg.lobby.tournaments[0].min_entrants = cfg.lobby.tournaments[0].max_entrants + 1;
         assert!(has(&cfg, "min_entrants"));
+    }
+
+    #[test]
+    fn preset_names_must_give_distinct_game_ids() {
+        let mut cfg = example();
+        let mut dup = cfg.lobby.cash[0].clone();
+        dup.name = cfg.lobby.cash[0].name.to_uppercase().replace(' ', "  ");
+        cfg.lobby.cash.push(dup);
+        assert!(
+            has(&cfg, "already taken by another preset"),
+            "{:?}",
+            keys(&cfg)
+        );
+        let mut cfg = example();
+        cfg.lobby.cash[0].name = "!!!".into();
+        assert!(has(&cfg, "must contain a letter or digit"));
+        let mut cfg = example();
+        cfg.lobby.cash[0].name = "Play 1/2 6max 40-200".into();
+        assert!(has(&cfg, "looks like the id of a user-created game"));
+        let cfg = example();
+        assert!(cfg.validate().is_ok());
+    }
+
+    #[test]
+    fn altcha_and_history_sections_are_validated() {
+        let cfg = example();
+        assert_eq!(cfg.altcha, AltchaConfig::default());
+        assert_eq!(cfg.history, HistoryConfig::default());
+        assert!(cfg.altcha.enabled && cfg.history.reveal_hole_cards);
+        let mut cfg = example();
+        cfg.altcha.max_number = ALTCHA_MIN_NUMBER - 1;
+        cfg.altcha.expires_secs = 0;
+        cfg.altcha.max_pending = 0;
+        cfg.history.reveal_after_secs = MIN_REVEAL_AFTER_SECS - 1;
+        cfg.accounts.max_notes = 0;
+        cfg.accounts.max_note_bytes = 0;
+        for key in [
+            "altcha.max_number",
+            "altcha.expires_secs",
+            "altcha.max_pending",
+            "history.reveal_after_secs",
+            "accounts.max_notes",
+            "accounts.max_note_bytes",
+        ] {
+            assert!(has(&cfg, key), "{key}");
+        }
+        cfg.altcha.max_number = ALTCHA_MAX_NUMBER + 1;
+        assert!(has(&cfg, "altcha.max_number"));
+        assert!(Config::from_toml_str("[altcha]\nbogus = 1").is_err());
+        assert!(Config::from_toml_str("[history]\nbogus = 1").is_err());
+    }
+
+    #[test]
+    fn the_altcha_key_needs_enough_bytes() {
+        let env = |value: &'static str| {
+            move |k: &str| (k == ENV_ALTCHA_HMAC_KEY).then(|| value.to_string())
+        };
+        let err = Secrets::load(&env("short")).expect_err("short key");
+        assert!(err.to_string().contains("NLH_ALTCHA_HMAC_KEY"));
+        let long = "k".repeat(ALTCHA_KEY_MIN_BYTES);
+        let s = Secrets::load(&|k: &str| (k == ENV_ALTCHA_HMAC_KEY).then(|| long.clone()))
+            .expect("long key");
+        assert_eq!(
+            s.altcha_hmac_key.as_ref().map(Secret::expose),
+            Some(long.as_str())
+        );
+        assert!(
+            Secrets::load(&|_: &str| None)
+                .expect("none")
+                .altcha_hmac_key
+                .is_none()
+        );
     }
 
     #[test]

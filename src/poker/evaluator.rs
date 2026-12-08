@@ -1,6 +1,38 @@
 //! Direct best-five-of-seven evaluator for Hold'em.
 
+use serde::{Deserialize, Serialize};
+
 const CATEGORY_SHIFT: u32 = 20;
+
+/// The kind of a made hand, weakest first. A royal flush is a straight flush.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HandCategory {
+    HighCard,
+    Pair,
+    TwoPair,
+    ThreeOfAKind,
+    Straight,
+    Flush,
+    FullHouse,
+    FourOfAKind,
+    StraightFlush,
+}
+
+/// The category of a score returned by [`rank`].
+pub(super) fn category(score: u32) -> HandCategory {
+    match score >> CATEGORY_SHIFT {
+        0 => HandCategory::HighCard,
+        1 => HandCategory::Pair,
+        2 => HandCategory::TwoPair,
+        3 => HandCategory::ThreeOfAKind,
+        4 => HandCategory::Straight,
+        5 => HandCategory::Flush,
+        6 => HandCategory::FullHouse,
+        7 => HandCategory::FourOfAKind,
+        _ => HandCategory::StraightFlush,
+    }
+}
 
 /// Ranks seven distinct cards (0..52, suit-major, deuce first).
 ///

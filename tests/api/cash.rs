@@ -399,14 +399,17 @@ async fn limits_and_validation() {
     let (s, v) = app.post("/v1/tables", &a.token, body("t4")).await;
     assert_error(s, &v, StatusCode::SERVICE_UNAVAILABLE, "capacity");
     // Invalid parameters are 422.
-    for bad in [
+    for (i, bad) in [
         json!({"name":"x","asset":"nope","seats":6,"small_blind":1,"big_blind":2,"min_buy_in":20,"max_buy_in":100}),
         json!({"name":"x","asset":"play","seats":1,"small_blind":1,"big_blind":2,"min_buy_in":20,"max_buy_in":100}),
         json!({"name":"x","asset":"play","seats":6,"small_blind":2,"big_blind":2,"min_buy_in":20,"max_buy_in":100}),
         json!({"name":"x","asset":"play","seats":6,"small_blind":1,"big_blind":2,"min_buy_in":1,"max_buy_in":100}),
         json!({"name":"","asset":"play","seats":6,"small_blind":1,"big_blind":2,"min_buy_in":20,"max_buy_in":100}),
-    ] {
-        let b = app.signup("tmp").await;
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let b = app.signup(&format!("tmp{i}")).await;
         let (s, v) = app.post("/v1/tables", &b.token, bad).await;
         assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
     }
@@ -645,4 +648,151 @@ async fn a_failed_commit_keeps_the_old_state() {
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(app.balance(&a, "play").await, 9900);
     app.assert_books();
+}
+
+/// Seats `players` at the lobby table and returns its id.
+async fn seat_all(app: &App, players: &[&Player]) -> String {
+    app.tick(0);
+    let mut table = String::new();
+    for p in players {
+        let (s, v) = app.post("/v1/tables/seat", &p.token, SEAT()).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        table = v["id"].as_str().expect("id").to_owned();
+    }
+    table
+}
+
+#[tokio::test]
+async fn an_idle_table_stops_showing_the_last_hand() {
+    // Regression: a finished hand used to stay in the table view for good, so
+    // players opening a table nobody played at saw a face-up river board and
+    // the winner of a hand from long ago.
+    let app = App::play("");
+    let (a, b) = (app.signup("a").await, app.signup("b").await);
+    let table = seat_all(&app, &[&a, &b]).await;
+    let done = play_hand(&app, &table, &[&a, &b], Style::AllIn).await;
+    let hand = &done["table"]["hand"];
+    assert_eq!(hand["finished"], true);
+    assert_eq!(
+        hand["board"].as_array().expect("board").len(),
+        5,
+        "an all-in runs out the board"
+    );
+    let last_hand = done["last_hand"].clone();
+    assert!(
+        last_hand.is_string(),
+        "the finished hand is in the history: {done}"
+    );
+
+    // Everybody leaves (the loser of the all-in already went bust); the
+    // result stays up for the length of the hand delay.
+    for p in [&a, &b] {
+        let (s, v) = app
+            .post_empty(&format!("/v1/tables/{table}/leave"), &p.token)
+            .await;
+        assert!(s == StatusCode::OK || v["error"] == "not_seated", "{v}");
+    }
+    assert!(
+        view(&app, &table).await["table"]["seats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(Value::is_null)
+    );
+    let shown = view(&app, &table).await;
+    assert!(
+        shown["table"]["hand"].is_object(),
+        "still within the display window"
+    );
+    app.tick(999);
+    let still = view(&app, &table).await;
+    assert!(still["table"]["hand"].is_object());
+    assert_eq!(still["revision"], shown["revision"], "nothing changed yet");
+
+    // Once the window is over the driver clears it and bumps the revision, so
+    // pollers and WebSocket clients see the change.
+    let report = app.tick(1);
+    assert!(report.changed >= 1, "{report:?}");
+    let cleared = view(&app, &table).await;
+    assert!(cleared["table"]["hand"].is_null(), "{cleared}");
+    assert!(cleared["revision"].as_u64() > shown["revision"].as_u64());
+    assert_eq!(cleared["table"]["hand_live"], false);
+    assert_eq!(
+        cleared["last_hand"], last_hand,
+        "the hand stays in the history"
+    );
+    assert!(cleared["turn_deadline"].is_null());
+    // And it is a one-off: an idle table costs no writes.
+    assert_eq!(app.tick(10_000), nlh::games::TickReport::default());
+    app.assert_books();
+}
+
+#[tokio::test]
+async fn a_lone_player_does_not_keep_an_old_result_on_the_table() {
+    let app = App::play("");
+    let (a, b) = (app.signup("a").await, app.signup("b").await);
+    let table = seat_all(&app, &[&a, &b]).await;
+    play_hand(&app, &table, &[&a, &b], Style::Fold).await;
+    let (s, _) = app
+        .post_empty(&format!("/v1/tables/{table}/leave"), &b.token)
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(view(&app, &table).await["table"]["hand"].is_object());
+    app.tick(1_000);
+    let v = view(&app, &table).await;
+    assert!(v["table"]["hand"].is_null());
+    assert_eq!(v["table"]["hand_live"], false);
+    assert_eq!(
+        v["table"]["seats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| !s.is_null())
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn the_next_hand_replaces_the_result_without_a_gap() {
+    let app = App::play("");
+    let (a, b) = (app.signup("a").await, app.signup("b").await);
+    let table = seat_all(&app, &[&a, &b]).await;
+    play_hand(&app, &table, &[&a, &b], Style::Fold).await;
+    assert_eq!(view(&app, &table).await["table"]["hand"]["finished"], true);
+    app.tick(1_000);
+    let v = view(&app, &table).await;
+    assert_eq!(v["table"]["hand_live"], true);
+    assert_eq!(v["table"]["hand_number"], 2);
+    assert_eq!(v["table"]["hand"]["finished"], false);
+}
+
+#[tokio::test]
+async fn a_restart_shows_no_hand_at_tables_nobody_played_since() {
+    let cfg = nlh::config::Config::from_toml_str(&play_config("")).expect("cfg");
+    let store = nlh::store::Store::open(&cfg.database).expect("store");
+    let app = App::with_store(
+        cfg.clone(),
+        &secrets(false),
+        store.clone(),
+        nlh::Clock::manual(START),
+    );
+    let (a, b) = (app.signup("a").await, app.signup("b").await);
+    let table = seat_all(&app, &[&a, &b]).await;
+    play_hand(&app, &table, &[&a, &b], Style::Fold).await;
+    let live = view(&app, &table).await;
+    assert!(live["table"]["hand"].is_object());
+
+    let restarted = App::with_store(cfg, &secrets(false), store, nlh::Clock::manual(START + 1));
+    let v = view(&restarted, &table).await;
+    assert!(v["table"]["hand"].is_null(), "{v}");
+    assert_eq!(v["table"]["hand_number"], live["table"]["hand_number"]);
+    assert_eq!(v["last_hand"], live["last_hand"]);
+    assert_eq!(
+        v["revision"], live["revision"],
+        "loading changes nothing in the database"
+    );
+    // The seated players are still seated and play on.
+    restarted.tick(1_000);
+    assert_eq!(view(&restarted, &table).await["table"]["hand_live"], true);
 }
