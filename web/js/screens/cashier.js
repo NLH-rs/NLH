@@ -219,7 +219,7 @@ function paintDeposit(body, wanted) {
           h('div', { class: 'accepts' }, h('small', null, 'Send only these tokens, only on this network:'), h('div', { class: 'accept-row' }, assets.map((a) => h('span', { class: 'accept' }, tokenMark(a), a.symbol)))),
         ),
       ),
-      h('p', { class: 'notice' }, icon('shield'), `The same address works on every listed network, but each token is credited only on its own network. Deposits are credited automatically after ${chain.name} confirms them; amounts below one chip stay as dust.`),
+      h('p', { class: 'notice' }, icon('shield'), `The same address works on every listed network, but each token is credited only on its own network. Deposits are credited automatically after ${chain.name} confirms them. Amounts below one chip stay as dust.`),
     );
   }
 
@@ -255,7 +255,7 @@ function paintWithdraw(body, wanted) {
 
   const picker = assetCombobox({ assets, value: asset.id, balanceOf: (id) => account.balance(id), label: 'Token to withdraw', onPick: (a) => ((asset = a), paintForm()) });
   const amountSlot = h('div', { class: 'wd-amount' });
-  const address = h('input', { class: 'input mono', type: 'text', placeholder: '0x…', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Destination address', value: account.value?.me?.payout_address ?? '' });
+  const address = h('input', { class: 'input mono', type: 'text', placeholder: '0x...', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Destination address', value: account.value?.me?.payout_address ?? '' });
   const summary = h('div', { class: 'wd-summary' });
   const submit = h('button', { type: 'submit', class: 'btn btn-primary btn-block btn-lg' }, icon('up_arrow'), 'Withdraw');
 
@@ -286,7 +286,7 @@ function paintWithdraw(body, wanted) {
     render(
       summary,
       h('div', { class: 'wd-line' }, h('span', null, 'Network fee (paid by you)'), h('strong', null, `${tokenAmount(fee, asset)} ${asset.symbol}`)),
-      h('div', { class: 'wd-line total' }, h('span', null, `You receive on ${asset.chain}`), h('strong', null, chipsWanted && !problem ? `${tokenAmount(chipsWanted, asset)} ${asset.symbol}` : '—')),
+      h('div', { class: 'wd-line total' }, h('span', null, `You receive on ${asset.chain}`), h('strong', null, chipsWanted && !problem ? `${tokenAmount(chipsWanted, asset)} ${asset.symbol}` : 'Not available')),
       problem && chipsWanted !== null ? h('p', { class: 'field-error', role: 'alert' }, problem) : null,
     );
   }
@@ -295,7 +295,7 @@ function paintWithdraw(body, wanted) {
     form,
     h('div', { class: 'field' }, h('label', null, 'Token'), picker.el),
     amountSlot,
-    h('div', { class: 'field' }, h('label', null, 'To address'), address, h('small', { class: 'muted' }, 'An address you control on the token’s network. Saved payout address is used by default.')),
+    h('div', { class: 'field' }, h('label', null, 'To address'), address, h('small', { class: 'muted' }, 'Use an address you control on the same network as the token. Your saved payout address is used by default.')),
     summary,
     submit,
   );
@@ -357,7 +357,7 @@ function withdrawalRow(w) {
     'li',
     { class: 'tx out' },
     h('span', { class: 'tx-icon' }, icon('up_arrow')),
-    h('span', { class: 'tx-main' }, h('strong', null, `${asset ? baseAmount(w.amount, asset) : w.amount} ${asset?.symbol ?? w.asset}`), h('small', null, `${networkOf(asset)} · to ${shorten(w.address)}`), h('small', null, fmtWhen(w.created_at)), w.error ? h('small', { class: 'field-error' }, w.error) : null),
+    h('span', { class: 'tx-main' }, h('strong', null, `${asset ? baseAmount(w.amount, asset) : w.amount} ${asset?.symbol ?? w.asset}`), h('small', null, `${networkOf(asset)} | To ${shorten(w.address)}`), h('small', null, fmtWhen(w.created_at)), w.error ? h('small', { class: 'field-error' }, w.error) : null),
     h('span', { class: 'tx-side' }, h('span', { class: `pill pill-${w.status}` }, w.status), url ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', class: 'tx-link' }, shorten(w.tx_hash), icon('external')) : null, cancel),
   );
 }

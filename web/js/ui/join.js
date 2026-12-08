@@ -27,10 +27,10 @@ export function joinPanel({ intro = 'Pick a table name to play. No e-mail, no pa
     const field = h('input', {
       type: isNew ? 'text' : 'password',
       class: 'input',
-      // The name is short; a pasted account key is longer and must not be cut.
+      // Limit names without truncating pasted account keys.
       maxlength: isNew ? '32' : null,
       autocomplete: isNew ? 'nickname' : 'current-password',
-      placeholder: isNew ? 'Your table name' : 'nlh_…',
+      placeholder: isNew ? 'Your table name' : 'nlh_...',
       'aria-label': isNew ? 'Table name' : 'Account key',
       'aria-describedby': 'join-problem',
       spellcheck: 'false',
@@ -64,7 +64,7 @@ export function joinPanel({ intro = 'Pick a table name to play. No e-mail, no pa
       if (isNew) {
         field.readOnly = pending;
         submit.setAttribute('aria-busy', String(pending));
-        submit.textContent = pending ? 'Creating your player…' : 'Create my player';
+        submit.textContent = pending ? 'Creating your player...' : 'Create my player';
         if (pending) {
           // Keep one announcement across proof fetching, solving and retries.
           // The live region is already present when its text is updated.
@@ -155,7 +155,7 @@ export function joinPanel({ intro = 'Pick a table name to play. No e-mail, no pa
         'div',
         { class: 'key-reveal' },
         h('div', { class: 'key-head' }, icon('key'), heading),
-        h('p', null, 'This key is your login on any device. It is shown only now; anyone who has it controls your balance.'),
+        h('p', null, 'Use this key to sign in on any device. Save it now and keep it private. Anyone with the key can access your balance.'),
         h('code', { class: 'key-value', tabindex: '0' }, token),
         copyButton(token, 'Copy key'),
         h('label', { class: 'check' }, ack, h('span', null, 'I stored the key somewhere safe')),

@@ -243,7 +243,7 @@ hr { border: 0; border-top: 1px solid var(--line-2); margin: var(--sp-2) 0; }
 .cb-field input { position: absolute; inset: 0; width: 100%; padding: 0 44px 0 14px; background: transparent; border: 0; outline: none; color: transparent; caret-color: var(--text); cursor: pointer; border-radius: inherit; font-size: 16px; }
 .combobox.open .cb-field input { color: var(--text); background: var(--surface-solid); cursor: text; }
 .combobox.open .cb-current { visibility: hidden; }
-/* Closed, the field shows the chosen token; its search hint must not show through. */
+/* Hide the search hint when the closed field displays a chosen token. */
 .combobox:not(.open) .cb-field input::placeholder { color: transparent; }
 .cb-field > svg { position: relative; margin-left: auto; color: var(--muted); pointer-events: none; transition: rotate .2s var(--ease); }
 .combobox.open .cb-field > svg { rotate: 180deg; }
@@ -314,5 +314,5 @@ hr { border: 0; border-top: 1px solid var(--line-2); margin: var(--sp-2) 0; }
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
 
-/* A two-step button may say more once armed; it wraps instead of spilling. */
+/* Let longer confirmation text wrap inside two-step buttons. */
 .btn.armed { white-space: normal; line-height: 1.2; padding-block: 6px; }

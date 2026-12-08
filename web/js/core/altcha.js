@@ -3,8 +3,8 @@
 // `GET /v1/altcha` hands out a challenge (404: the server asks for none) that
 // a Web Worker solves while the visitor fills in the form, so the proof is
 // usually ready by the time they submit. A challenge works once, so a proof
-// is renewed after every use; one rejected as invalid is renewed and the
-// request retried once.
+// is renewed after every use. If a proof is rejected as invalid, replace it
+// and retry the request once.
 
 import * as api from './api.js';
 import { Emitter } from './emitter.js';
@@ -13,7 +13,7 @@ const WORKER_URL = new URL('../workers/altcha.js', import.meta.url);
 /** A proof this close to its expiry is not worth sending. */
 const MARGIN_MS = 5000;
 
-/** Solves `challenge` in a worker; resolves with the `Altcha` header value. */
+/** Solves `challenge` in a worker and resolves with the `Altcha` header value. */
 function solve(challenge) {
   return new Promise((resolve, reject) => {
     let worker;
@@ -89,7 +89,7 @@ export class Proof {
     this.#attempt = attempt;
   }
 
-  /** Drops the current proof (used, rejected or expired); the next `header()` solves a new one. */
+  /** Drops the current proof so the next `header()` solves a new one. */
   renew() {
     this.#attempt = null;
     this.#set('idle');
@@ -110,7 +110,7 @@ export class Proof {
 
 /**
  * Runs `send(headers)` with a proof. The proof is spent whatever happens, so
- * it is renewed afterwards; an invalid or missing proof is retried once with a fresh one.
+ * it is renewed afterwards. A missing or invalid proof is retried once with a fresh one.
  */
 export async function withProof(proof, send) {
   const attempt = async () => {

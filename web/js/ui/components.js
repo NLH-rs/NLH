@@ -56,7 +56,7 @@ export function toast(message, { kind = 'info', timeout = kind === 'error' ? 600
 export const notify = (message) => toast(message, { kind: 'success' });
 export const fail = (error) => toast(errorText(error), { kind: 'error' });
 
-/** Runs `task` with `button` busy; reports errors as toasts. */
+/** Runs `task` with `button` busy and reports any error as a toast. */
 export async function busy(button, task) {
   if (button) {
     button.disabled = true;
@@ -104,7 +104,7 @@ export function tokenMark(asset, className = '') {
 
 /**
  * A row of filter chips that scrolls sideways. `items`: [{ key, label, count? }].
- * Calls `onChange(key)`; the caller re-renders with the new value.
+ * Calls `onChange(key)`. The caller re-renders with the new value.
  */
 export function chips({ items, value, onChange, label, className = '' }) {
   return h(
@@ -273,7 +273,7 @@ function balanceText(asset, chipsHeld) {
  * option shows the token, its network and the balance. The list is sized to
  * fit the space left in the viewport above the dock, opening upwards when
  * there is more room there, and closes on an outside tap.
- * `assets`: candidates; `balanceOf(id)` orders and annotates them.
+ * `balanceOf(id)` orders and annotates the candidate `assets`.
  */
 export function assetCombobox({ assets, value, onPick, balanceOf = () => 0, label = 'Token', placeholder = 'Search token or network' }) {
   const id = `cb-${Math.random().toString(36).slice(2, 8)}`;
@@ -477,7 +477,7 @@ export function amountControl({ min, max, value, step = 1, asset = null, presets
     if (document.activeElement !== field) field.value = String(current);
     const span = max - min || 1;
     vars(range, { fill: `${((current - min) / span) * 100}%` });
-    token.textContent = isOnchain(asset) ? `≈ ${tokenAmount(current, asset)} ${asset.symbol}` : `${fmtInt(current)} ${unitLabel}`;
+    token.textContent = isOnchain(asset) ? `About ${tokenAmount(current, asset)} ${asset.symbol}` : `${fmtInt(current)} ${unitLabel}`;
     for (const b of presetRow.children) b.setAttribute('aria-pressed', String(Number(b.dataset.value) === current));
   }
 
@@ -578,7 +578,7 @@ export function confirmButton({ label, confirmLabel, onConfirm, className = '', 
   return button;
 }
 
-/** A copy button; the default size matches the buttons next to it. */
+/** A copy button that defaults to the standard control size. */
 export function copyButton(text, label = 'Copy', className = '') {
   const button = h('button', { type: 'button', class: `btn btn-ghost copy ${className}`.trim(), 'aria-label': label }, icon('copy'), h('span', null, label));
   button.addEventListener('click', async () => {

@@ -1,5 +1,5 @@
 // One tournament: status, registration, structure, payouts, players and
-// tables. Registration happens in place; a registered player is taken to
+// tables. Registration happens in place. A registered player is taken to
 // their table the moment the tournament starts.
 
 import * as api from '../core/api.js';
@@ -63,14 +63,14 @@ export function mountTournament(root, route) {
     const pool = t.prize_pool || c.entry_fee * t.entrants.length;
     render(
       hero,
-      h('div', { class: 'th-top' }, tokenMark(asset, 'lg'), h('div', null, h('span', { class: `pill pill-${t.phase}` }, PHASES[t.phase]), h('h1', null, data.name), h('p', null, `${assetLabel(asset)} · No-Limit Hold’em freezeout`))),
+      h('div', { class: 'th-top' }, tokenMark(asset, 'lg'), h('div', null, h('span', { class: `pill pill-${t.phase}` }, PHASES[t.phase]), h('h1', null, data.name), h('p', null, `${assetLabel(asset)} | No-Limit Hold'em freezeout`))),
       h(
         'div',
         { class: 'th-stats' },
         stat('Prize pool', money(pool, asset, { mode: 'coin' }), t.phase === 'registering' ? 'grows with every entry' : `${plural(c.payouts_bps.length, 'place')} paid`),
         stat('Buy-in', c.fee ? `${fmtInt(c.entry_fee)} + ${fmtInt(c.fee)}` : fmtInt(c.entry_fee), c.fee ? 'entry + house fee' : 'all to the prize pool'),
         t.phase === 'running'
-          ? stat('Blinds', level ? `${fmtInt(level.small_blind)}/${fmtInt(level.big_blind)}` : '—', h('span', { class: 'th-next', dataset: { at: String(t.next_level_at ?? '') } }, t.next_level_at ? '' : 'final level'))
+          ? stat('Blinds', level ? `${fmtInt(level.small_blind)}/${fmtInt(level.big_blind)}` : 'Not available', h('span', { class: 'th-next', dataset: { at: String(t.next_level_at ?? '') } }, t.next_level_at ? '' : 'final level'))
           : stat('Players', `${fmtInt(t.entrants.length)} / ${fmtInt(c.max_entrants)}`, t.phase === 'registering' ? (c.min_entrants < c.max_entrants && !data.lobby ? `starts at ${c.min_entrants}+ when the host starts it` : 'starts when full') : `${fmtInt(t.alive)} left`),
         t.phase === 'running' ? stat('Players left', `${fmtInt(t.alive)} / ${fmtInt(t.entrants.length)}`, `${plural(t.tables.length, 'table')}`) : stat('Starting stack', fmtInt(c.starting_stack), `levels every ${fmtSpan(c.level_secs)}`),
       ),
@@ -110,7 +110,7 @@ export function mountTournament(root, route) {
           const start = owner && t.entrants.length >= t.config.min_entrants ? h('button', { type: 'button', class: 'btn btn-primary', onclick: (e) => busy(e.currentTarget, async () => feed.offer(await api.post(`/v1/tournaments/${id}/start`))) }, icon('bolt'), 'Start now') : null;
           return h('div', { class: 'cta-card ok' }, icon('check'), h('div', null, h('strong', null, 'You are registered'), h('p', null, 'We take you to your table as soon as it starts. Keep this page open or come back any time.')), h('div', { class: 'cta-actions' }, leave, start));
         }
-        const register = h('button', { type: 'button', class: 'btn btn-primary btn-lg', disabled: balance < cost }, icon('trophy'), `Register · ${money(cost, asset, { mode: 'coin' })}`);
+        const register = h('button', { type: 'button', class: 'btn btn-primary btn-lg', disabled: balance < cost }, icon('trophy'), `Register for ${money(cost, asset, { mode: 'coin' })}`);
         register.addEventListener('click', () =>
           busy(register, async () => {
             feed.offer(await api.post(`/v1/tournaments/${id}/register`));
@@ -120,7 +120,7 @@ export function mountTournament(root, route) {
         return h(
           'div',
           { class: 'cta-card' },
-          h('div', { class: 'cta-text' }, h('strong', null, 'Seats are open'), h('p', null, balance < cost ? `You need ${money(cost, asset, { mode: 'coin' })}; your balance is ${money(balance, asset, { mode: 'coin' })}.` : `Balance ${money(balance, asset, { mode: 'coin' })}`)),
+          h('div', { class: 'cta-text' }, h('strong', null, 'Seats are open'), h('p', null, balance < cost ? `You need ${money(cost, asset, { mode: 'coin' })}. Your balance is ${money(balance, asset, { mode: 'coin' })}.` : `Balance ${money(balance, asset, { mode: 'coin' })}`)),
           balance < cost && asset?.unit ? h('a', { class: 'btn btn-ghost', href: `${href('cashier', 'deposit')}?asset=${encodeURIComponent(data.asset)}` }, 'Deposit') : register,
         );
       });
@@ -210,7 +210,7 @@ export function mountTournament(root, route) {
           ? h(
               'div',
               { class: 'ttables' },
-              t.tables.map((tb) => h('a', { class: `ttable${tb.id === t.your_table ? ' mine' : ''}`, href: href('tournament', id, 'table', tb.id) }, h('strong', null, `Table ${tb.id + 1}`), h('span', null, `${plural(tb.players, 'player')} · hand #${fmtInt(tb.hand_number)}`), icon('eye'))),
+              t.tables.map((tb) => h('a', { class: `ttable${tb.id === t.your_table ? ' mine' : ''}`, href: href('tournament', id, 'table', tb.id) }, h('strong', null, `Table ${tb.id + 1}`), h('span', null, `${plural(tb.players, 'player')} | Hand #${fmtInt(tb.hand_number)}`), icon('eye'))),
             )
           : emptyState({ iconName: 'felt', title: 'No tables yet' }),
       );
@@ -233,7 +233,7 @@ export function mountTournament(root, route) {
       }
       wasRunning = t.phase === 'running';
       paintHero();
-      setMeta({ title: data.name, description: `${data.name}: ${t.phase} No-Limit Hold’em freezeout, ${t.entrants.length} of ${t.config.max_entrants} players.`, path: `/tournament/${encodeURIComponent(id)}` });
+      setMeta({ title: data.name, description: `${data.name}: ${t.phase} No-Limit Hold'em freezeout, ${t.entrants.length} of ${t.config.max_entrants} players.`, path: `/tournament/${encodeURIComponent(id)}` });
       paintCta();
       paintTabs();
       paintBody();

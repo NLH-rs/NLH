@@ -24,7 +24,7 @@ export function playerPanel({ id, name }) {
   );
   let alive = true;
   loadPlayer(id).then(
-    (player) => alive && render(facts, `Member since ${fmtDateTime(player.created_at)} · ${fmtInt(player.hands_played)} hands played`),
+    (player) => alive && render(facts, `Member since ${fmtDateTime(player.created_at)} | ${fmtInt(player.hands_played)} hands played`),
     (error) => alive && render(facts, errorText(error)),
   );
   return {

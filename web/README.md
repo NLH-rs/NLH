@@ -9,8 +9,8 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
 - **Mobile first, one screen.** The page never scrolls. The table owns the
   whole viewport (bar, felt, action dock) from a 320 px phone to 4K and on
   phones held sideways, where the dock moves to a column on the right. Other
-  screens scroll inside their own panel, and their last block always clears
-  the dock.
+  screens scroll inside their own panel. Content clears the bottom dock,
+  and the desktop rail compacts and scrolls in short windows.
 - **One rhythm.** Every page is one full-width column (`--page-w`) with one
   panel padding and gap (`--pad`, `--gap`) and three control heights
   (`--h-sm` 36, `--h` 44, `--h-lg` 52), so buttons side by side match. Inputs
@@ -22,19 +22,20 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   placeholders shaped like its content (tiles, the tournament hero, balance
   rows, the deposit QR, the withdrawal form, the felt and board) until data
   arrives.
-- **No header, no modals.** Navigation is a floating dock at the bottom of
-  phones and a slim rail on wide screens; it hides at the table. Profile (or
+- **Navigation stays out of the way.** Navigation is a floating dock at the bottom of
+  phones and a slim rail on wide screens. It hides at the table. Profile (or
   Join) lives in the dock on phones and in the lobby's top bar only on wide
   screens. A game opens
   in place (a side pane on desktop, the whole panel on phones). Sign-up,
   buy-in, top-up, leaving and confirmations happen inline, in the panel or in
   the table's action dock, never in a dialog.
-- **Seats never overlap.** The felt is a superellipse fitted to the stage;
+- **Stable table layout.** The felt is a superellipse fitted to the stage.
   seats sit on its rail at equal arc length with the player at the bottom,
   clockwise in the order of play. Seat boxes shrink until no two overlap, the
   board is sized into the band between the seats, and bets are kept off the
-  board (`js/poker/geometry.js`). Tests check 2 to 9 seats from 320×300 up.
-  Playing cards are `.pcard`; `.card` is the page panel.
+  board (`js/poker/geometry.js`). The bottom seat reserves space for the
+  player's cards even before they sit. The felt and board stay in place when
+  the player joins. Playing cards are `.pcard` and page panels are `.card`.
 - **Built for scale.** The lobby lists cash *games* (`GET /v1/games`: tables
   grouped by asset, stakes and size) and seats players with quick seat, so
   10,000 tables cost one tile per game. Networks are filter chips; tokens are
@@ -54,7 +55,7 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   state (watching, buying in, waiting, pre-actions, your turn, top-up): a
   status line and one row of controls, so the felt never resizes when the
   player's situation changes. Bet sizing, the buy-in amount, top-ups and
-  sign-up open in a tray that slides up over the felt; on wide screens and
+  sign-up open in a tray that slides up over the felt. On wide screens and
   phones held sideways, sizing sits inline in the dock. Keyboard focus goes
   to Check/Call, never to Fold.
 - **Seats as one piece.** A seat's plate is one pill: avatar inside its left
@@ -92,10 +93,10 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   the plate to open the player pane. The player page
   shows the member-since date, hands played and recent hands. Notes live on
   the server (`PUT`/`DELETE /v1/me/notes/{player}`) and are read once per sign-in.
-- **Hand history lists.** A table's menu has *Hand history* and, once a hand
-  has been played, *Last hand* (also available when the table is idle). A
-  tournament has a *Hands* tab and the profile has *My hands*; the lists page
-  with the server's `next` cursor.
+- **Hand history lists.** Open *Hand history* from a table menu or *Hands*
+  from a tournament. On Profile, *My hands* opens a dialog and requests only
+  one page of 20 hands at a time. Use *Newer*, *Older*, or *Newest* to browse
+  the history, and select a hand to open its replay.
 - **Proof of work, not a CAPTCHA.** Creating an account (and opening a table or
   tournament) needs a solved Altcha challenge. It is solved in a Web Worker
   while the visitor types, so submitting rarely waits. See "Altcha".
@@ -182,7 +183,7 @@ tries) is solved in a Web Worker (`js/workers/altcha.js`, a module worker from
 the site's own origin, so `script-src 'self'` covers it; `worker-src` falls back
 to it). It starts quietly when the sign-up form appears, so it is usually done
 before the visitor submits. After submission, "Create my player" becomes
-disabled and shows "Creating your player…" until the account is created or
+disabled and shows "Creating your player..." until the account is created or
 an error appears. A screen-reader status announces the same progress.
 A challenge works once, so a proof is renewed after every use, and one the
 server calls `altcha_invalid` or `altcha_required` is replaced and the request

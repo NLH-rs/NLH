@@ -13,17 +13,17 @@ import { session, sessionChanged } from '../core/session.js';
 import { account, refreshAccount } from '../core/store.js';
 import { card } from '../poker/cards.js';
 import { brandMark, roomName } from '../ui/brand.js';
-import { avatar, busy, confirmButton, copyButton, notify, segmented, sk, skeleton, skRow, toggle } from '../ui/components.js';
+import { avatar, busy, confirmButton, copyButton, errorText, notify, segmented, sk, skeleton, skRow, toggle } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
-import { handList } from '../ui/hands.js';
+import { handRow } from '../ui/hands.js';
 
 const FAIR_PLAY = [
   ['shield', 'One seat per player', 'An account sits at a table once, and plays a limited number of tables at a time.'],
   ['spark', 'Random seating', 'Quick seat picks a random table and seat, so friends cannot arrange to sit together.'],
-  ['cards', 'Certified shuffle', 'Every deck is shuffled with the operating system’s cryptographic random generator; hole cards are only ever sent to their owner.'],
+  ['cards', 'Secure shuffle', 'The room uses the operating system\'s cryptographic random generator to shuffle each deck. Other players cannot see your hole cards during play.'],
   ['topup', 'No ratholing', 'Leave a game with a big stack and come back within the hour: you bring at least what you left with.'],
-  ['clock', 'Shot clock', 'Every decision has a timer; players who keep timing out are removed from the table.'],
+  ['clock', 'Shot clock', 'Every decision has a timer. Players who keep timing out are removed from the table.'],
   ['users', 'Network checks', 'The room can keep accounts from the same connection apart at the same table and tournament.'],
 ];
 
@@ -31,11 +31,13 @@ export function mountProfile(root) {
   const page = h('div', { class: 'page profile' });
   render(root, page);
   let revealed = null;
-  let myHands = null; // kept across repaints: a balance push must not reload the list
-  let handsFor = null;
+  let handsDialog = null;
+  let handsButton = null;
 
   function paint() {
+    if (handsDialog && handsDialog.player !== session.id) closeHands(false);
     if (!session.signedIn) {
+      handsButton = null;
       render(
         page,
         h('section', { class: 'welcome' }, brandMark(), h('h1', null, `Welcome to ${roomName()}`), room.description ? h('p', null, room.description) : null, joinPanel({ onReady: paint })),
@@ -46,7 +48,10 @@ export function mountProfile(root) {
       return;
     }
     const me = account.value?.me;
-    render(page, identity(me), handsCard(), notesCard(), keyCard(), me ? payoutCard(me) : payoutSkeleton(), preferences(), fairPlay(), about());
+    const restoreHandsFocus = handsButton && document.activeElement === handsButton;
+    handsButton = h('button', { type: 'button', class: 'btn profile-hands-open', 'aria-haspopup': 'dialog', onclick: openHands }, icon('history'), 'My hands', icon('chevron'));
+    render(page, identity(me), handsButton, notesCard(), keyCard(), me ? payoutCard(me) : payoutSkeleton(), preferences(), fairPlay(), about());
+    if (restoreHandsFocus) handsButton.focus({ preventScroll: true });
   }
 
   function payoutSkeleton() {
@@ -62,13 +67,80 @@ export function mountProfile(root) {
     );
   }
 
-  function handsCard() {
-    if (handsFor !== session.id) {
-      myHands?.destroy();
-      myHands = handList({ player: session.id, empty: 'Your hands will be listed here, with a replay of each.' });
-      handsFor = session.id;
+  function closeHands(restoreFocus = true) {
+    if (!handsDialog) return;
+    const { el } = handsDialog;
+    handsDialog = null;
+    el.close();
+    el.remove();
+    if (restoreFocus) handsButton?.focus({ preventScroll: true });
+  }
+
+  function openHands() {
+    if (handsDialog || !session.signedIn) return;
+    const player = session.id;
+    const status = h('p', { class: 'profile-hands-status muted', role: 'status' });
+    const content = h('div');
+    const results = h('div', { class: 'profile-hands-results', tabindex: '-1', role: 'region', 'aria-label': 'Hand history results' }, status, content);
+    const cursors = [null];
+    const newest = h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => load(null, 1) }, 'Newest');
+    const newer = h('button', { type: 'button', class: 'btn btn-ghost', disabled: true }, 'Newer');
+    const older = h('button', { type: 'button', class: 'btn btn-ghost', disabled: true }, 'Older');
+    const dialog = h(
+      'dialog',
+      {
+        class: 'profile-hands-dialog',
+        'aria-labelledby': 'profile-hands-title',
+        oncancel: (event) => {
+          event.preventDefault();
+          closeHands();
+        },
+      },
+      h('header', null,
+        h('h2', { id: 'profile-hands-title' }, 'My hands'),
+        h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close My hands', autofocus: true, onclick: () => closeHands() }, icon('close')),
+      ),
+      results,
+      h('footer', null, newest, newer, older),
+    );
+    const opened = { el: dialog, player };
+    handsDialog = opened;
+    root.append(dialog);
+    dialog.showModal();
+    load(null, 1, false);
+
+    async function load(before, number, moveFocus = true) {
+      if (moveFocus) results.focus({ preventScroll: true });
+      results.scrollTop = 0;
+      cursors[number - 1] = before;
+      newest.disabled = newer.disabled = older.disabled = true;
+      newer.onclick = null;
+      older.onclick = null;
+      status.textContent = 'Loading hands...';
+      render(content, h('div', { class: 'hand-list', 'aria-hidden': 'true' }, Array.from({ length: 3 }, () =>
+        h('div', { class: 'hand-row sk-hand' }, h('span', { class: 'hr-main' }, sk('line', 'w-50'), sk('line', 'w-70')), sk('box')),
+      )));
+      try {
+        const { hands, next } = await api.fetchHands({ player, before });
+        if (handsDialog !== opened) return;
+        if (hands.length) {
+          render(content, h('ul', { class: 'hand-list', role: 'list' }, hands.map((hand) => h('li', null, handRow(hand, player)))));
+          status.textContent = `Page ${number}. ${hands.length} ${hands.length === 1 ? 'hand' : 'hands'}.`;
+        } else {
+          status.textContent = before ? 'No older hands.' : 'You have not played any hands yet.';
+        }
+        if (next) {
+          older.onclick = () => load(next, number + 1);
+          older.disabled = false;
+        }
+      } catch (error) {
+        if (handsDialog !== opened) return;
+        status.textContent = `Could not load hands. ${errorText(error)}`;
+        render(content, h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => load(before, number) }, 'Try again'));
+      }
+      newest.disabled = newer.disabled = number === 1;
+      if (number > 1) newer.onclick = () => load(cursors[number - 2], number - 1);
     }
-    return h('section', { class: 'card' }, h('h2', null, icon('history'), 'My hands'), myHands.el);
   }
 
   function notesCard() {
@@ -107,7 +179,7 @@ export function mountProfile(root) {
       'section',
       { class: 'card' },
       h('h2', null, icon('key'), 'Account key'),
-      h('p', null, 'Your key is your login on any device. Keep it private; issue a new one if it may have leaked. A new key stops the old one at once.'),
+      h('p', null, 'Your key is your login on any device. Keep it private. If someone else may have it, issue a new key to disable the old one immediately.'),
       revealed ? h('div', { class: 'key-reveal compact' }, h('code', { class: 'key-value' }, revealed), copyButton(revealed, 'Copy new key', 'btn-block')) : null,
       h('div', { class: 'row-actions' }, copyButton(() => session.token, 'Copy my key'), rotate),
       signOut,
@@ -115,7 +187,7 @@ export function mountProfile(root) {
   }
 
   function payoutCard(me) {
-    const address = h('input', { class: 'input mono', type: 'text', placeholder: '0x… (optional)', value: me?.payout_address ?? '', 'aria-label': 'Payout address', autocomplete: 'off', spellcheck: 'false' });
+    const address = h('input', { class: 'input mono', type: 'text', placeholder: '0x... (optional)', value: me?.payout_address ?? '', 'aria-label': 'Payout address', autocomplete: 'off', spellcheck: 'false' });
     let auto = Boolean(me?.auto_withdraw);
     const save = h('button', { type: 'submit', class: 'btn btn-primary btn-block' }, icon('check'), 'Save payout settings');
     const form = h(
@@ -174,7 +246,7 @@ export function mountProfile(root) {
     const links = room.links.filter((l) => /^(https:\/\/|\/(?!\/))/.test(l.url));
     return [
       links.length ? h('section', { class: 'card' }, h('h2', null, icon('info'), `About ${roomName()}`), h('ul', { class: 'room-links' }, links.map((l) => h('li', null, h('a', { href: l.url, target: l.url.startsWith('/') ? null : '_blank', rel: 'noopener noreferrer' }, h('span', null, l.label), icon('external')))))) : null,
-      h('p', { class: 'page-foot' }, `${roomName()} runs on NLH · ${API_ORIGIN}`),
+      h('p', { class: 'page-foot' }, `${roomName()} runs on NLH | ${API_ORIGIN}`),
     ];
   }
 
@@ -182,7 +254,7 @@ export function mountProfile(root) {
   const releases = [notesChanged.on(() => !page.contains(document.activeElement) && paint()), sessionChanged.on(() => ((revealed = null), paint())), account.changed.on(() => !page.contains(document.activeElement) && paint()), prefsChanged.on((key) => key !== 'sound' && key !== 'haptics' && paint())];
   return {
     destroy() {
-      myHands?.destroy();
+      closeHands(false);
       for (const release of releases) release();
     },
   };

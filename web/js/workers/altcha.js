@@ -89,7 +89,7 @@ function words(hex) {
   return out;
 }
 
-/** Finds the number; returns -1 when none in range matches. */
+/** Returns the matching number, or -1 if none in the range matches. */
 export function solve({ challenge, salt, maxnumber }) {
   if (!/^[0-9a-f]{64}$/i.test(challenge)) throw new Error('Malformed challenge.');
   const target = words(challenge);

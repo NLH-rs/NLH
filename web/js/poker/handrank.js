@@ -1,5 +1,5 @@
 // Names the best five-card poker hand in 5 to 7 cards ("Two Pair, Kings and
-// Sevens"). Used to label the hero's hand and showdown winners; the server
+// Sevens"). Used to label the hero's hand and showdown winners. The server
 // remains the only authority on who wins.
 
 const NAMES = ['Twos', 'Threes', 'Fours', 'Fives', 'Sixes', 'Sevens', 'Eights', 'Nines', 'Tens', 'Jacks', 'Queens', 'Kings', 'Aces'];
@@ -80,8 +80,7 @@ export function describe(scoreValue) {
 }
 
 /**
- * A label for what `hole` makes with `board`: the made hand from the flop
- * on; before it, a pocket pair or the two cards.
+ * Labels the made hand from the flop onward. Earlier, shows the pair or ranks.
  */
 export function handLabel(hole, board) {
   if (!hole || hole.length < 2 || hole.some((c) => c === null || c === undefined)) return '';

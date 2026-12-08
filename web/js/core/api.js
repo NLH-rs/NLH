@@ -87,7 +87,7 @@ export async function fetchAccount() {
   return { me, deposits, withdrawals };
 }
 
-/** Hand history: `query` is one of `table=<id>`, `tournament=<id>`, `player=<id>`; `before` is a page cursor. */
+/** Filters hand history by table, tournament or player. `before` is a page cursor. */
 export function fetchHands({ table, tournament, player, before, limit = 20 } = {}) {
   const query = new URLSearchParams({ limit: String(limit) });
   for (const [key, value] of Object.entries({ table, tournament, player, before })) if (value) query.set(key, value);

@@ -1,7 +1,7 @@
 // The lobby: cash games and tournaments. It lists *games* (tables grouped by
 // asset, stakes and size, from GET /v1/games), never thousands of tables:
 // a player picks a game and is seated at a random table with a free seat.
-// Filters are chips and a search box; a game opens in place (a side pane on
+// Filters are chips and a search box. A game opens in place (a side pane on
 // wide screens, the whole panel on phones), never in a modal.
 
 import * as api from '../core/api.js';
@@ -24,7 +24,7 @@ let filtersOpen = false;
 const FORMATS = [
   { key: 'any', label: 'Any size' },
   { key: 'hu', label: 'Heads-up', test: (n) => n === 2 },
-  { key: 'short', label: '3–6 max', test: (n) => n >= 3 && n <= 6 },
+  { key: 'short', label: '3-6 max', test: (n) => n >= 3 && n <= 6 },
   { key: 'full', label: 'Full ring', test: (n) => n >= 7 },
 ];
 
@@ -105,7 +105,7 @@ function tournamentTile(t) {
       'div',
       { class: 'tt-progress' },
       h('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(t.max_entrants), 'aria-valuenow': String(t.entrants), vars: { fill: `${Math.round(fill * 100)}%` } }),
-      h('span', null, t.phase === 'running' ? `${fmtInt(t.alive)} of ${fmtInt(t.entrants)} left · ${plural(t.tables, 'table')}` : `${fmtInt(t.entrants)} / ${fmtInt(t.max_entrants)} players`),
+      h('span', null, t.phase === 'running' ? `${fmtInt(t.alive)} of ${fmtInt(t.entrants)} left | ${plural(t.tables, 'table')}` : `${fmtInt(t.entrants)} / ${fmtInt(t.max_entrants)} players`),
     ),
   );
 }
@@ -163,7 +163,7 @@ function gameDetail(g, { onClose }) {
   function paintFacts() {
     const facts = [
       ['Blinds', `${fmtInt(g.small_blind)} / ${fmtInt(g.big_blind)}`, isOnchain(asset) ? `${tokenAmount(g.small_blind, asset)} / ${tokenAmount(g.big_blind, asset)} ${asset.symbol}` : 'chips'],
-      ['Buy-in', `${fmtInt(g.min_buy_in)} – ${fmtInt(g.max_buy_in)}`, `${Math.round(g.min_buy_in / g.big_blind)}–${Math.round(g.max_buy_in / g.big_blind)} big blinds`],
+      ['Buy-in', `${fmtInt(g.min_buy_in)} to ${fmtInt(g.max_buy_in)}`, `${Math.round(g.min_buy_in / g.big_blind)}-${Math.round(g.max_buy_in / g.big_blind)} big blinds`],
       ['Table', formatLabel(g.seats), `${plural(g.tables, 'table')} running`],
       ['Players', fmtInt(g.players), g.free_seats ? `${plural(g.free_seats, 'seat')} open` : 'A new table opens for you'],
     ];
@@ -178,7 +178,7 @@ function gameDetail(g, { onClose }) {
       { class: 'detail-head' },
       h('button', { type: 'button', class: 'icon-btn detail-close', 'aria-label': 'Back to games', onclick: onClose }, icon('back')),
       tokenMark(asset, 'lg'),
-      h('div', { class: 'detail-title' }, h('h2', null, gameTitle(g)), h('p', null, `${assetLabel(asset)} · No-Limit Hold’em · ${formatLabel(g.seats)}`)),
+      h('div', { class: 'detail-title' }, h('h2', null, gameTitle(g)), h('p', null, `${assetLabel(asset)} | No-Limit Hold'em | ${formatLabel(g.seats)}`)),
     ),
     factsEl,
     body,
@@ -212,7 +212,7 @@ function gameDetail(g, { onClose }) {
           'div',
           { class: 'detail-section notice' },
           icon('info'),
-          h('div', null, h('strong', null, 'Not enough balance'), h('p', null, `The minimum buy-in is ${money(g.min_buy_in, asset, { mode: 'coin' })}; you have ${money(balance, asset, { mode: 'coin' })}.`)),
+          h('div', null, h('strong', null, 'Not enough balance'), h('p', null, `The minimum buy-in is ${money(g.min_buy_in, asset, { mode: 'coin' })}. You have ${money(balance, asset, { mode: 'coin' })}.`)),
         ),
       );
       render(action, isOnchain(asset) ? h('a', { class: 'btn btn-primary btn-block', href: `${href('cashier', 'deposit')}?asset=${encodeURIComponent(g.asset)}` }, icon('down_arrow'), `Deposit ${asset.symbol}`) : null, watchButton());
@@ -403,7 +403,7 @@ export function mountLobby(root, route) {
     });
   }
 
-  /** Resets every filter of the section; shown when filters hide everything. */
+  /** Resets the section filters when none of the results match. */
   function clearFilters() {
     const narrowed = filters.network !== 'all' || filters.query || (section === 'cash' ? filters.format !== 'any' : filters.status !== 'all');
     if (!narrowed) return null;
@@ -490,7 +490,7 @@ export function mountLobby(root, route) {
       detail?.destroy();
       detail = gameDetail(game, { onClose: () => go('/') });
       render(pane, detail.el);
-      setMeta({ title: gameTitle(game), description: `${gameTitle(game)}: ${formatLabel(game.seats)} No-Limit Hold’em, blinds ${fmtInt(game.small_blind)}/${fmtInt(game.big_blind)}. ${fmtInt(game.players)} playing now.`, path: `/cash/${encodeURIComponent(game.id)}` });
+      setMeta({ title: gameTitle(game), description: `${gameTitle(game)}: ${formatLabel(game.seats)} No-Limit Hold'em, blinds ${fmtInt(game.small_blind)}/${fmtInt(game.big_blind)}. ${fmtInt(game.players)} playing now.`, path: `/cash/${encodeURIComponent(game.id)}` });
     } else {
       pane.dataset.key = '';
       detail?.destroy();

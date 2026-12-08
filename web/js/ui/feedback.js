@@ -1,5 +1,5 @@
 // Turn alerts: a short synthesized chime and a vibration, both optional
-// (Profile → Preferences). No audio files are loaded.
+// (Profile > Preferences). No audio files are loaded.
 
 import { prefs } from '../core/prefs.js';
 

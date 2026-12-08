@@ -1,6 +1,6 @@
 // The felt: rail, felt, the room's brand, board, pot, seats and chips, laid
 // out by `poker/geometry.js` so nothing overlaps at any size. Shared by the
-// live table and the hand replay; each supplies a `scene()` that says what to
+// live table and the hand replay. Each supplies a `scene()` that says what to
 // put on it, and the stage paints that whenever it changes size or is asked to.
 //
 // scene() -> null | {
@@ -63,10 +63,10 @@ function feltBrand(felt) {
 }
 
 /** The free rectangle around the felt's centre that no seat box reaches. */
-function brandArea({ felt, seats }) {
+function brandArea({ felt, seatBounds }) {
   let halfW = felt.a * 0.78;
   let halfH = felt.b * 0.64;
-  for (const seat of seats) {
+  for (const seat of seatBounds) {
     const dx = Math.abs(seat.x - felt.cx) - seat.w / 2 - 10;
     const dy = Math.abs(seat.y - felt.cy) - seat.h / 2 - 10;
     if (dx >= halfW || dy >= halfH) continue;

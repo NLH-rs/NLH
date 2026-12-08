@@ -32,7 +32,7 @@ function reset(next, isLoaded) {
   notesChanged.emit();
 }
 
-/** Reads the notes of the signed-in account (once; later calls share the result). */
+/** Reads the signed-in player's notes once and shares the result across callers. */
 export function loadNotes() {
   if (!session.signedIn) return Promise.resolve();
   if (loaded) return Promise.resolve();
@@ -42,14 +42,14 @@ export function loadNotes() {
     .then(({ notes: list }) => {
       if (viewer === viewerVersion) reset(list, true);
     })
-    .catch(() => {}) // Seats simply show no dots; the editor reports its own errors.
+    .catch(() => {}) // Seats show no notes if this request fails.
     .finally(() => {
       if (viewer === viewerVersion) loading = null;
     });
   return loading;
 }
 
-/** Saves a note; an empty text with no label removes it (the server answers 204). */
+/** Saves a note. Empty text and no label remove it (HTTP 204). */
 export async function saveNote(player, name, { text, label }) {
   const viewer = viewerVersion;
   const saved = await api.put(`/v1/me/notes/${encodeURIComponent(player)}`, { text, label });
@@ -80,7 +80,7 @@ if (session.signedIn) loadNotes();
 
 const profiles = new Map();
 
-/** A player's public profile (by id or name); cached for the page's lifetime. */
+/** Caches a public player profile by ID or name for the page's lifetime. */
 export function loadPlayer(id) {
   let entry = profiles.get(id);
   if (!entry) {

@@ -1,5 +1,5 @@
 // A page-by-page list of finished hands (GET /v1/hands), newest first, each a
-// link to its replay. Filter by `table`, `tournament` or `player`; the
+// link to its replay. Filter by `table`, `tournament` or `player`. The
 // server's `next` cursor pages it, so a long history costs one request per
 // screenful.
 
@@ -14,12 +14,12 @@ import { icon } from './icons.js';
 
 const PAGE = 20;
 
-function row(hand, focus) {
+export function handRow(hand, focus, role) {
   const asset = assetById(hand.asset);
   const winners = hand.winners ?? [];
   const mine = focus ? winners.find((w) => w.player === focus) : null;
   const played = focus ? hand.players.some((p) => p.player === focus) : false;
-  const place = hand.tournament ? `Table ${hand.table_number + 1} · ` : '';
+  const place = hand.tournament ? `Table ${hand.table_number + 1} | ` : '';
   const result = focus
     ? mine
       ? h('span', { class: 'hr-result won' }, `+${fmtCompact(mine.amount)}`)
@@ -31,12 +31,12 @@ function row(hand, focus) {
       : null;
   return h(
     'a',
-    { class: 'hand-row', href: href('hand', hand.id), role: 'listitem' },
+    { class: 'hand-row', href: href('hand', hand.id), role },
     h(
       'span',
       { class: 'hr-main' },
       h('strong', null, `${place}Hand #${hand.hand_number}`),
-      h('small', null, `${fmtWhen(hand.ended_at)} · ${fmtCompact(hand.small_blind)}/${fmtCompact(hand.big_blind)}${asset ? ` ${asset.symbol}` : ''} · pot ${fmtCompact(hand.pot)}`),
+      h('small', null, `${fmtWhen(hand.ended_at)} | ${fmtCompact(hand.small_blind)}/${fmtCompact(hand.big_blind)}${asset ? ` ${asset.symbol}` : ''} | Pot ${fmtCompact(hand.pot)}`),
     ),
     hand.board?.length ? h('span', { class: 'hr-board', 'aria-label': 'Board' }, hand.board.map((c) => card(c))) : h('span', { class: 'hr-board muted small' }, 'No board'),
     result,
@@ -74,7 +74,7 @@ export function handList({ table, tournament, player, focus = player, empty = 'N
       const page = await api.fetchHands({ table, tournament, player, before: cursor, limit: PAGE });
       if (destroyed || mine !== generation) return;
       cursor = page.next;
-      const rows = page.hands.map((x) => row(x, focus));
+      const rows = page.hands.map((x) => handRow(x, focus, 'listitem'));
       if (first) render(list, rows.length ? rows : h('p', { class: 'hand-empty' }, empty));
       else list.append(...rows);
       render(more, cursor ? h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: () => load(false) }, 'Show more') : null);

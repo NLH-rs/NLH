@@ -5,7 +5,7 @@
 // The last answer is kept in localStorage so the next visit paints with the
 // room's look at once (theme-init.js reads the default theme and felt from
 // it). Colours are applied as CSS custom properties through the CSSOM, which
-// the strict Content Security Policy allows; nothing here writes markup.
+// the strict Content Security Policy allows. No markup is written here.
 
 import * as api from './api.js';
 import { Emitter } from './emitter.js';
@@ -14,8 +14,8 @@ const KEY = 'nlh.room';
 
 export const DEFAULT_ROOM = Object.freeze({
   name: 'NLH',
-  tagline: 'No-Limit Hold’em',
-  description: 'No-Limit Hold’em cash games and tournaments with play chips and crypto on many networks.',
+  tagline: 'No-Limit Hold\'em',
+  description: 'No-Limit Hold\'em cash games and tournaments with play chips and crypto on many networks.',
   logo: null,
   website: null,
   links: [],
@@ -81,7 +81,7 @@ function safeAsset(url, images) {
   return images && url.startsWith('data:image/') ? url : null;
 }
 
-/** Sets the theme's colours and fonts (`theme`: dark or light; `felt`: the chosen felt). */
+/** Sets the colours and fonts for the chosen light or dark theme and felt. */
 export function applyRoomTheme(theme, felt) {
   const style = document.documentElement.style;
   const colors = room.theme[theme] ?? {};
@@ -136,7 +136,7 @@ export function applyRoomDocument() {
 /** The logo to show instead of the built-in mark, or null. */
 export const roomLogo = () => safeAsset(room.logo, true);
 
-/** Fetches the room; older servers without `/v1/room` keep the defaults. */
+/** Loads branding, falling back to the defaults if `/v1/room` is unavailable. */
 export async function loadRoom() {
   let next;
   try {

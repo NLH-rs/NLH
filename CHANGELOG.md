@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.5] - 2026-12-08
+
+### Changed
+
+- Profile opens **My hands** on demand in a dialog with 20 hands per page.
+- Removed the **Last hand** shortcut. Replays are still available from **Hand history**.
+- Use plain punctuation in browser copy and comments while preserving card suit symbols.
+
+### Fixed
+
+- Navigation and page content stay reachable in short windows. The landscape sign-up tray is no longer clipped.
+- Taking a seat no longer resizes the felt or moves the board.
+
 ## [0.6.4] - 2026-12-08
 
 ### Fixed

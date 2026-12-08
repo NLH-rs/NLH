@@ -39,7 +39,7 @@ const PAGE_TITLES = { lobby: null, tournament: 'Tournament', table: 'Cash table'
 /** The route's title, description and canonical link, until its screen knows more. */
 function routeMeta(route) {
   const title = route.name === 'lobby' ? (route.section === 'tournaments' ? 'Tournaments' : route.game ? 'Cash game' : 'Cash games') : PAGE_TITLES[route.name];
-  const description = route.name === 'lobby' ? (route.section === 'tournaments' ? 'Freezeout poker tournaments, from heads-up sit and go to multi-table events.' : 'No-Limit Hold’em cash games: pick your stakes and take a seat in seconds.') : null;
+  const description = route.name === 'lobby' ? (route.section === 'tournaments' ? 'Freezeout poker tournaments, from heads-up sit and go to multi-table events.' : 'No-Limit Hold\'em cash games: pick your stakes and take a seat in seconds.') : null;
   setMeta({ title, description, path: route.canonical, noindex: isPrivate(route) || route.name === 'notfound' });
 }
 
@@ -87,7 +87,7 @@ function paintNetbar(status) {
   netbar.hidden = status === 'live';
   netbar.dataset.status = status;
   netbar.textContent =
-    status === 'connecting' ? 'Connecting to the room…' : 'Live updates paused: reconnecting. The table refreshes every few seconds.';
+    status === 'connecting' ? 'Connecting to the room...' : 'Live updates paused: reconnecting. The table refreshes every few seconds.';
 }
 
 async function start() {
@@ -104,7 +104,7 @@ async function start() {
   render(screenEl, bootSkeleton(first));
   applyRoomDocument();
   routeMeta(first);
-  // The room's look and the assets load together; the room never blocks start-up.
+  // Load room branding and assets in parallel so branding cannot delay startup.
   const roomReady = loadRoom();
   try {
     await loadAssets();

@@ -1,15 +1,19 @@
 /* App shell: the screen area and the dock (bottom on phones, rail on wide screens). */
 
-.app { position: fixed; inset: 0; display: grid; grid-template: "screen" 1fr / 1fr; }
-.screen { grid-area: screen; position: relative; min-height: 0; overflow: hidden; outline: none; }
+.app {
+  --dock-edge: calc(10px + var(--safe-b));
+  --dock-space: calc(var(--dock-h) + var(--dock-edge));
+  position: fixed; inset: 0; display: grid; grid-template: "screen" minmax(0, 1fr) / minmax(0, 1fr);
+}
+.screen { grid-area: screen; position: relative; min-width: 0; min-height: 0; overflow: hidden; outline: none; }
 .screen-host { height: 100%; min-height: 0; }
 
 .dock {
   position: fixed; z-index: 40;
-  left: 50%; translate: -50% 0;
-  bottom: calc(10px + var(--safe-b));
+  left: calc(10px + var(--safe-l)); right: calc(10px + var(--safe-r)); margin-inline: auto;
+  bottom: var(--dock-edge);
   height: var(--dock-h);
-  width: min(440px, calc(100vw - 20px));
+  max-width: 440px;
   display: flex; align-items: center;
   padding: 0 6px;
   border-radius: 24px;
@@ -27,14 +31,13 @@
 .dock-avatar { width: 24px; height: 24px; font-size: 9px; }
 .dock-badge { position: absolute; top: 4px; left: calc(50% + 8px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 10px; font-weight: 800; display: grid; place-items: center; box-shadow: 0 0 0 2px var(--surface-solid); }
 
+.app.immersive { --dock-space: var(--safe-b); }
 .app.immersive .dock { display: none; }
 
-/* Pages that scroll inside the screen, leaving room for the dock. */
-/* Every page: one column, one width, one rhythm. It scrolls on its own and
-   keeps its last block clear of the floating dock. */
 .page {
   height: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
-  padding: calc(16px + var(--safe-t)) calc(14px + var(--safe-r)) calc(var(--dock-h) + 28px + var(--safe-b)) calc(14px + var(--safe-l));
+  padding: calc(16px + var(--safe-t)) calc(14px + var(--safe-r)) calc(18px + var(--dock-space)) calc(14px + var(--safe-l));
+  scroll-padding-block-end: calc(8px + var(--dock-space));
   display: grid; align-content: start; grid-auto-rows: max-content; gap: var(--gap);
   width: 100%; max-width: calc(var(--page-w) + 28px); margin: 0 auto;
   scrollbar-gutter: stable;
@@ -46,28 +49,40 @@
 .page > .page-back { justify-self: start; width: auto; padding-left: 10px; }
 
 @media (min-width: 900px) {
-  .app { grid-template: "dock screen" 1fr / var(--rail-w) 1fr; }
+  .app { --dock-space: var(--safe-b); grid-template: "dock screen" minmax(0, 1fr) / calc(var(--rail-w) + var(--safe-l)) minmax(0, 1fr); }
   .dock {
-    position: relative; grid-area: dock; left: auto; bottom: auto; translate: none;
-    width: auto; height: auto; margin: 12px 0 12px 12px;
+    --rail-item-h: 68px;
+    position: relative; grid-area: dock; inset: auto;
+    height: auto; min-height: 0; margin: calc(12px + var(--safe-t)) 0 calc(12px + var(--safe-b)) calc(12px + var(--safe-l));
     flex-direction: column; justify-content: flex-start; gap: 18px; padding: 16px 6px;
-    border-radius: 26px;
+    border-radius: 26px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   }
-  .dock-brand { display: grid; place-items: center; width: 52px; height: 52px; }
+  .dock-brand { display: grid; place-items: center; width: 52px; height: 52px; flex: none; }
   .dock-brand .brand-mark { width: 44px; height: 44px; }
-  .dock-items { grid-auto-flow: row; grid-auto-rows: 68px; gap: 6px; }
-  .dock-item { height: 68px; font-size: 11px; }
-  .app.immersive { grid-template: "screen" 1fr / 1fr; }
-  .page { padding: 28px 28px 40px; max-width: calc(var(--page-w) + 56px); }
+  .dock-items { flex: none; grid-auto-flow: row; grid-auto-rows: var(--rail-item-h); gap: 6px; }
+  .dock-item { height: var(--rail-item-h); }
+  .app.immersive { grid-template: "screen" minmax(0, 1fr) / minmax(0, 1fr); }
+  .page { padding: calc(28px + var(--safe-t)) calc(28px + var(--safe-r)) calc(40px + var(--dock-space)) 28px; max-width: calc(var(--page-w) + 56px); }
   :root { --pad: 20px; }
-  .netbar { bottom: 20px; }
+  .netbar { bottom: calc(20px + var(--safe-b)); }
+}
+
+@media (min-width: 900px) and (max-height: 440px) {
+  .dock { --rail-item-h: 48px; gap: 8px; padding-block: 8px; }
+  .dock-brand { height: 44px; }
+  .dock-brand .brand-mark { width: 36px; height: 36px; }
+}
+
+@media (min-width: 900px) and (max-height: 320px) {
+  .dock-brand { display: none; }
 }
 
 /* A phone held sideways: a lower dock of icons, so the screens keep their height. */
-@media (max-height: 500px) and (max-width: 899px) {
+@media (max-height: 500px) and (width < 900px) {
   :root { --dock-h: 52px; }
-  .dock { bottom: calc(6px + var(--safe-b)); }
-  .dock-label { display: none; }
+  .app { --dock-edge: calc(6px + var(--safe-b)); }
+  .app:not(.immersive) .screen { margin-bottom: calc(var(--dock-h) + var(--dock-edge)); --dock-space: 0px; }
+  .dock-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .dock-item { gap: 0; }
 }
 

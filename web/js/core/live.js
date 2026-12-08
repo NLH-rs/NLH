@@ -28,7 +28,7 @@ class Live {
 
   /**
    * Follows `topic`. `deliver(data, revision)` receives every snapshot,
-   * update and poll result; `gone()` is called when the game no longer
+   * update and poll result. `gone()` is called when the game no longer
    * exists. One subscriber per topic (feeds multiplex).
    */
   follow(topic, { poll, deliver, gone }) {
@@ -60,8 +60,7 @@ class Live {
     const socket = this.#socket;
     this.#socket = null;
     if (!socket) return;
-    // Closing a socket that is still connecting logs a browser error; close
-    // it as soon as it opens instead.
+    // Wait for a connecting socket to open before closing it normally.
     if (socket.readyState === WebSocket.CONNECTING) socket.addEventListener('open', () => socket.close(1000), { once: true });
     else socket.close(1000);
   }

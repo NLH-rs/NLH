@@ -43,7 +43,7 @@ function normalize(kind, view, tournament) {
   return {
     kind,
     id: view.id,
-    name: kind === 'cash' ? view.name : `${tournament?.name ?? 'Tournament'} · Table ${t.id + 1}`,
+    name: kind === 'cash' ? view.name : `${tournament?.name ?? 'Tournament'} | Table ${t.id + 1}`,
     asset: assetById(kind === 'cash' ? view.asset : tournament?.asset),
     revision: view.revision,
     lastHand: view.last_hand ?? null,
@@ -144,15 +144,15 @@ export function mountTable(root, route) {
       h(
         'div',
         { class: 'tbar-title' },
-        h('strong', null, m?.name ?? 'Loading table…'),
+        h('strong', null, m?.name ?? 'Loading table...'),
         m
           ? h(
               'span',
               null,
               kind === 'cash'
-                ? `${asset?.chain ?? 'Play money'} · NLH ${stakes} · ${m.config.seats === 2 ? 'Heads-up' : `${m.config.seats}-max`}`
+                ? `${asset?.chain ?? 'Play money'} | NLH ${stakes} | ${m.config.seats === 2 ? 'Heads-up' : `${m.config.seats}-max`}`
                 : level
-                  ? h('span', { class: 'level' }, `Level ${level.level} · ${stakes}`, next ? h('span', { class: 'next-level', dataset: { at: String(next) } }, '') : null)
+                  ? h('span', { class: 'level' }, `Level ${level.level} | ${stakes}`, next ? h('span', { class: 'next-level', dataset: { at: String(next) } }, '') : null)
                   : stakes,
             )
           : sk('line'),
@@ -183,9 +183,6 @@ export function mountTable(root, route) {
             }),
             h('hr'),
           ]
-        : null,
-      m?.lastHand
-        ? h('a', { class: 'tmenu-item', role: 'menuitem', href: href('hand', m.lastHand) }, icon('history'), h('span', null, 'Last hand'))
         : null,
       item('history', 'Hand history', () => {
         closeMenu();
@@ -333,17 +330,17 @@ export function mountTable(root, route) {
     const fmt = (c) => money(c, m.asset, { mode: prefs.amounts === 'bb' ? 'chips' : prefs.amounts });
     const parts = winners.map(({ seat, amount }) => {
       const p = playerOf(m, seat);
-      const made = m.hand.showdown && p?.hole_cards && m.hand.board.length >= 3 ? ` · ${describe(bestHand([...p.hole_cards, ...m.hand.board]))}` : '';
+      const made = m.hand.showdown && p?.hole_cards && m.hand.board.length >= 3 ? ` (${describe(bestHand([...p.hole_cards, ...m.hand.board]))})` : '';
       return `${m.you === seat ? 'You win' : `${nameOf(m, seat) || 'A player who left'} wins`} ${fmt(amount)}${made}`;
     });
-    return parts.join(' · ');
+    return parts.join(' | ');
   }
 
   function waitingText(m) {
     const seated = m.seats.filter(Boolean).length;
-    if (kind === 'tournament') return tournament?.tournament?.phase === 'finished' ? 'The tournament is over.' : 'Next hand shortly…';
-    if (seated < 2) return seated === 0 ? 'Waiting for players. Take a seat to start.' : 'Waiting for one more player…';
-    return 'Next hand shortly…';
+    if (kind === 'tournament') return tournament?.tournament?.phase === 'finished' ? 'The tournament is over.' : 'Next hand shortly...';
+    if (seated < 2) return seated === 0 ? 'Waiting for players. Take a seat to start.' : 'Waiting for one more player...';
+    return 'Next hand shortly...';
   }
 
   // ----- side pane: a player, or the hand history -----
@@ -390,11 +387,11 @@ export function mountTable(root, route) {
 
   // ----- action dock -----
   // One fixed height in every state: a status line and one row of controls.
-  // Sizing and forms open in a tray over the felt, so the felt never moves;
-  // on wide screens and phones held sideways, sizing sits inline instead.
+  // Forms float over the felt to preserve its size. Wide and landscape layouts
+  // put sizing controls inline instead.
 
   const FINE_POINTER = window.matchMedia('(pointer: fine)');
-  const WIDE = window.matchMedia('(min-width: 1000px) and (min-height: 640px), (orientation: landscape) and (max-height: 560px)');
+  const WIDE = window.matchMedia('(min-width: 1000px) and (min-height: 640px), (orientation: landscape) and (min-width: 560px) and (max-height: 560px)');
   let trayWanted = null; // the tray the player opened: 'raise' | 'amount' | 'join'
   let trayEl = null;
   let trayDef = null;
@@ -423,7 +420,7 @@ export function mountTable(root, route) {
     actions.dataset.key = key;
     actions.className = 'actions';
     const m = model;
-    if (!m) return dock({ status: [h('span', { class: 'spinner' }), h('span', null, 'Opening the table…')], row: skeletonRow() });
+    if (!m) return dock({ status: [h('span', { class: 'spinner' }), h('span', null, 'Opening the table...')], row: skeletonRow() });
     if (gone) return dock({ status: status('info', 'This table has closed.'), row: [h('a', { class: 'btn btn-primary', href: back }, kind === 'cash' ? 'Back to the lobby' : 'Back to the tournament')] });
     if (m.you === null) return paintOutside(m);
     if (dockMode === 'topup') return paintTopUp(m);
@@ -510,7 +507,7 @@ export function mountTable(root, route) {
       });
     }
     if (!free) return dock({ status: status('users', 'This table is full.'), row: [lobby(), h('a', { class: 'btn btn-primary grow', href: back }, 'Find another table')] });
-    if (!account.value) return dock({ status: [h('span', { class: 'spinner' }), h('span', null, 'Loading your balance…')], row: skeletonRow() });
+    if (!account.value) return dock({ status: [h('span', { class: 'spinner' }), h('span', null, 'Loading your balance...')], row: skeletonRow() });
     const range = m.buyIn ?? { min: m.config.min_buy_in, max: m.config.max_buy_in };
     const balance = account.balance(m.asset?.id);
     const max = Math.min(range.max, balance);
@@ -557,7 +554,7 @@ export function mountTable(root, route) {
       }),
     );
     return dock({
-      status: status('seat', chosenSeat !== null ? `Seat ${chosenSeat + 1} · buy in to sit down` : m.handLive ? 'Pick a seat, or sit anywhere' : waitingText(m)),
+      status: status('seat', chosenSeat !== null ? `Seat ${chosenSeat + 1}: buy in to sit down` : m.handLive ? 'Pick a seat, or sit anywhere' : waitingText(m)),
       meta: `Balance ${money(balance, m.asset, { mode: 'coin' })}`,
       side: wide ? control.el : null,
       row: wide ? [sit] : [amount.el, sit],
@@ -571,7 +568,7 @@ export function mountTable(root, route) {
     const minAdd = Math.max(1, m.config.min_buy_in - s.stack);
     const maxAdd = Math.min(m.config.max_buy_in - s.stack, balance);
     const cancel = h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => ((dockMode = null), paintActions(true)) }, 'Cancel');
-    const meta = `Stack ${fmtInt(s.stack)} · balance ${money(balance, m.asset, { mode: 'coin' })}`;
+    const meta = `Stack ${fmtInt(s.stack)} | Balance ${money(balance, m.asset, { mode: 'coin' })}`;
     if (maxAdd < minAdd) {
       return dock({ status: status('info', s.stack >= m.config.max_buy_in ? 'Your stack is at the table maximum.' : 'Not enough balance to top up.'), meta, row: [cancel] });
     }
@@ -618,8 +615,8 @@ export function mountTable(root, route) {
       const fraction = (f) => Math.round(street + legal.to_call + f * potAfterCall);
       const presets = [
         { label: 'Min', value: legal.min_raise_to },
-        { label: '½ pot', value: fraction(0.5) },
-        { label: '¾ pot', value: fraction(0.75) },
+        { label: '1/2 pot', value: fraction(0.5) },
+        { label: '3/4 pot', value: fraction(0.75) },
         { label: 'Pot', value: fraction(1) },
         { label: 'All-in', value: legal.max_raise_to },
       ].filter((x, i, arr) => x.value >= legal.min_raise_to && x.value <= legal.max_raise_to && arr.findIndex((y) => y.value === x.value) === i);
@@ -644,7 +641,7 @@ export function mountTable(root, route) {
     }
     const toCall = legal.can_call ? Math.min(legal.to_call, p.stack) : 0;
     dock({
-      status: [h('span', null, h('strong', null, 'Your turn'), ` · ${STREETS[m.hand.street] ?? ''}${toCall ? ` · ${fmt(toCall)} to call` : ''}`)],
+      status: [h('span', null, h('strong', null, 'Your turn'), ` | ${STREETS[m.hand.street] ?? ''}${toCall ? ` | ${fmt(toCall)} to call` : ''}`)],
       meta: ['Pot ', h('strong', null, fmt(m.hand.pot))],
       side,
       row: [fold, passive, raiseBtn],
@@ -652,7 +649,7 @@ export function mountTable(root, route) {
     });
     actions.classList.add('turn');
     actions.prepend(h('div', { class: 'turn-clock', 'aria-hidden': 'true' }, h('span', { class: 'turn-bar' })));
-    // With a keyboard, Check/Call takes the focus (never Fold); touch screens get no ring.
+    // Focus Check or Call, not Fold, when the player uses a keyboard.
     if (FINE_POINTER.matches) actions.querySelector('.act-call')?.focus({ preventScroll: true });
   }
 
@@ -670,7 +667,7 @@ export function mountTable(root, route) {
       return dock({ status: status('topup', 'Out of chips. Top up to keep playing.'), row: [leaveButton(), topUp(true)] });
     }
     if (!live) {
-      const note = !m.handLive ? waitingText(m) : m.hand?.finished ? 'Next hand shortly…' : p?.folded ? 'Folded. Waiting for the next hand.' : p?.all_in ? 'All-in. Good luck!' : 'You are dealt in from the next hand.';
+      const note = !m.handLive ? waitingText(m) : m.hand?.finished ? 'Next hand shortly...' : p?.folded ? 'Folded. Waiting for the next hand.' : p?.all_in ? 'All-in. Good luck!' : 'You are dealt in from the next hand.';
       return dock({
         status: status(p?.all_in && m.handLive ? 'bolt' : 'clock', note),
         meta: stack,
@@ -692,7 +689,7 @@ export function mountTable(root, route) {
         ];
     const chosen = preAction ? (preAction.call ? `call:${preAction.call}` : preAction.kind) : null;
     dock({
-      status: [icon('clock'), h('span', null, `${STREETS[m.hand.street] ?? ''} · ${nameOf(m, m.hand.actor) || 'the next player'} to act`)],
+      status: [icon('clock'), h('span', null, `${STREETS[m.hand.street] ?? ''} | ${nameOf(m, m.hand.actor) || 'The next player'} to act`)],
       meta: stack,
       row: options.map((o) =>
         h(
@@ -809,7 +806,7 @@ export function mountTable(root, route) {
       }
     }
     const next = bar.querySelector('.next-level');
-    if (next) next.textContent = ` · next in ${fmtClock((Number(next.dataset.at) - now) / 1000)}`;
+    if (next) next.textContent = ` | Next in ${fmtClock((Number(next.dataset.at) - now) / 1000)}`;
     rafId = requestAnimationFrame(tick);
   }
 
@@ -839,7 +836,7 @@ export function mountTable(root, route) {
         }
       }
     }
-    if (!prev || prev.name !== model.name) setMeta({ title: model.name, description: `${model.name}: No-Limit Hold’em, ${money(model.config.small_blind, model.asset)}/${money(model.config.big_blind, model.asset)} blinds. Watch live or take a seat.`, path: route.canonical });
+    if (!prev || prev.name !== model.name) setMeta({ title: model.name, description: `${model.name}: No-Limit Hold'em, ${money(model.config.small_blind, model.asset)}/${money(model.config.big_blind, model.asset)} blinds. Watch live or take a seat.`, path: route.canonical });
     if (history && prev?.lastHand !== model.lastHand) history.reload();
     paintBar();
     paintActions();

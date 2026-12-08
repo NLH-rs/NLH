@@ -53,7 +53,7 @@ const ICONS = {
   wifi_off: ['M3 3l18 18', 'M8.5 16.5a5 5 0 0 1 7 0', 'M5 12.5a10 10 0 0 1 5-2.6', 'M14 9.9a10 10 0 0 1 5 2.6', 'M12 20h.01'],
 };
 
-/** An inline SVG icon; decorative unless `label` is given. */
+/** An inline SVG icon that is decorative unless `label` is given. */
 export function icon(name, label) {
   const paths = ICONS[name] ?? ICONS.info;
   return s(

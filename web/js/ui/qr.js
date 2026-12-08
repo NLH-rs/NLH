@@ -1,6 +1,6 @@
 // A compact QR code encoder (ISO/IEC 18004): byte mode, error correction
 // level M, versions 1 to 10 (up to 213 bytes), automatic mask selection.
-// Enough for addresses and EIP-681 payment links; rendered as one SVG path.
+// Supports addresses and EIP-681 payment links. Renders one SVG path.
 
 import { s } from '../core/dom.js';
 

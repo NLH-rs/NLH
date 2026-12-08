@@ -9,18 +9,19 @@
   padding: calc(12px + var(--safe-t)) calc(12px + var(--safe-r)) 0 calc(12px + var(--safe-l));
   max-width: 1400px; margin: 0 auto;
 }
-.lobby-head { display: flex; align-items: center; gap: 10px; }
+.lobby-head { display: flex; align-items: center; gap: 10px; flex: none; }
 .lobby-brand { display: inline-flex; align-items: center; gap: 8px; font: 800 20px/1 var(--font-display); letter-spacing: .08em; color: var(--gold-hi); }
 [data-theme="light"] .lobby-brand { color: var(--gold-lo); }
 .lobby-brand .brand-mark { width: 34px; height: 34px; }
 .lobby-brand span { display: none; }
-.lobby-switch { flex: 1; justify-content: center; margin: 0 auto; max-width: 340px; }
+.lobby-switch { flex: 1; justify-content: center; margin: 0 auto; max-width: 340px; min-width: 0; }
 .lobby-switch [role="tab"] { flex: 1; justify-content: center; }
 .me-capsule { display: inline-flex; align-items: center; gap: 8px; padding: 3px 12px 3px 3px; border-radius: var(--r-pill); background: var(--surface); border: 1px solid var(--line); font-weight: 650; font-size: 13px; max-width: 160px; }
 .me-capsule span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: none; }
 .me-capsule .avatar { width: 32px; height: 32px; font-size: 11px; }
+.mine-slot { flex: none; }
 .mine-slot:empty { display: none; }
-/* Filters: the search box and (on short screens) the toggle share a row; the
+/* Filters: the search box and (on short screens) the toggle share a row. The
    network chips and the size or status track follow. */
 .lobby-tools { display: grid; gap: 8px; flex: none; }
 .tools-bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -31,15 +32,16 @@
 .tools-toggle[aria-expanded="true"] { border-color: var(--gold); color: var(--gold-text); background: var(--sel-bg); }
 .tools-more { display: grid; gap: 8px; min-width: 0; }
 .tools-more > .chips { min-width: 0; }
-.lobby-main { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr); position: relative; }
-.lobby-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 2px calc(var(--dock-h) + 28px + var(--safe-b)); display: flex; flex-direction: column; }
+.lobby-main { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); position: relative; }
+.lobby-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 2px calc(18px + var(--dock-space)); display: flex; flex-direction: column; }
+.lobby-list, .lobby-pane { scroll-padding-block-end: calc(8px + var(--dock-space)); }
 /* Every tile in the grid has the height of the tallest one. */
-.lobby-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); grid-auto-rows: 1fr; gap: 12px; flex: none; }
+.lobby-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); grid-auto-rows: 1fr; gap: 12px; flex: none; }
 /* Nothing to list: the message fills the panel and sits in its middle. */
 .lobby-grid:has(> .empty) { flex: 1 0 auto; grid-auto-rows: auto; min-height: 260px; }
 .lobby-grid > .empty { height: 100%; }
 .lobby-pane { display: none; }
-.lobby.has-detail .lobby-pane { display: block; position: absolute; inset: 0; z-index: 5; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(var(--dock-h) + 30px + var(--safe-b)); animation: slide-in .28s var(--ease); }
+.lobby.has-detail .lobby-pane { display: block; position: absolute; inset: 0; z-index: 5; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(20px + var(--dock-space)); animation: slide-in .28s var(--ease); }
 .lobby.has-detail .lobby-list { visibility: hidden; }
 @keyframes slide-in { from { opacity: 0; translate: 24px 0; } }
 
@@ -118,36 +120,52 @@
 
 @media (min-width: 560px) {
   .lobby-brand span, .me-capsule span:last-child { display: inline; }
-  .lobby { padding-left: 18px; padding-right: 18px; }
+  .lobby { padding-left: calc(18px + var(--safe-l)); padding-right: calc(18px + var(--safe-r)); }
 }
 
 @media (min-width: 900px) {
-  .lobby { padding: 20px 20px 0 12px; }
-  .lobby-list { padding-bottom: 24px; }
-  .lobby[data-section="cash"] .lobby-main { grid-template-columns: minmax(0, 1fr) minmax(320px, 380px); gap: 16px; }
-  .lobby[data-section="cash"] .lobby-pane { display: block; position: static; overflow-y: auto; padding: 2px 2px 24px; animation: none; }
-  .lobby.has-detail .lobby-list { visibility: visible; }
-  .detail-close { display: none; }
+  .lobby { padding: calc(20px + var(--safe-t)) calc(20px + var(--safe-r)) 0 12px; }
+  .lobby-list { padding-bottom: calc(24px + var(--dock-space)); }
   /* One row: search, networks, then the size or status track. */
   .lobby-tools { grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); align-items: center; gap: 12px; }
   .tools-more { grid-auto-flow: column; grid-auto-columns: auto; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 12px; }
   .tools-more > .chips-seg { justify-self: end; }
 }
 
-@media (max-width: 899px) {
+@media (min-width: 900px) and (height > 320px) {
+  .lobby[data-section="cash"] .lobby-main { grid-template-columns: minmax(0, 1fr) minmax(320px, 380px); gap: 16px; }
+  .lobby[data-section="cash"] .lobby-pane { display: block; position: static; overflow-y: auto; padding: 2px 2px calc(24px + var(--dock-space)); animation: none; }
+  .lobby.has-detail .lobby-list { visibility: visible; }
+  .detail-close { display: none; }
+}
+
+@media (width < 900px), (max-height: 320px) {
   .lobby.has-detail .lobby-tools, .lobby.has-detail .mine-slot { display: none; }
+}
+
+@media (width < 900px) {
   /* The dock holds Profile (or Join) on phones: no second copy up here. */
   .lobby-head > .lobby-profile { display: none; }
 }
 
-/* Short screens (a phone in landscape, a small browser window): the
-   secondary filters hide behind a toggle that sits beside the search, and the
-   head and dock shrink, so the list gets the height. */
-@media (max-height: 700px) and (max-width: 899px) {
+/* On short screens the secondary filters open on demand beside search. */
+@media (max-height: 700px) and (width < 900px), (max-height: 320px) {
   .lobby { gap: 8px; padding-top: calc(8px + var(--safe-t)); }
   .tools-toggle { display: inline-flex; }
   .lobby-tools:not(.open) > .tools-more { display: none; }
   .lobby-head .lobby-brand .brand-mark { width: 30px; height: 30px; }
   .lobby-switch [role="tab"] { min-height: 32px; }
+}
+
+/* On the shortest screens, let the filters and tiles scroll together. */
+@media (max-height: 500px) and (width < 900px), (max-height: 320px) {
+  .lobby:not(.has-detail) { overflow-y: auto; overscroll-behavior: contain; scroll-padding-block-end: calc(8px + var(--dock-space)); }
+  .lobby:not(.has-detail) .lobby-main { flex: 1 0 auto; grid-template-rows: auto; }
+  .lobby:not(.has-detail) .lobby-list { overflow: visible; }
+  .lobby.has-detail { overflow: clip; }
+}
+
+@media (max-width: 360px) {
+  .lobby-switch [role="tab"] { padding-inline: 8px; }
 }
 .tile-top > .sk-row { flex: 1; }

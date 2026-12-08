@@ -91,7 +91,7 @@ export function buildReplay(hand) {
  * The hole cards to draw for `seat` in `frame`: two cards, two backs (null),
  * or null for nothing. The server returns cards only when the viewer may see
  * them (their own, those tabled at showdown, everyone's once `reveal` is
- * 'all'); the replay keeps what was tabled for the showdown frame, as it was
+ * 'all'). The replay keeps tabled cards for the showdown frame, as they were
  * at the table, and shows everything else from the deal.
  */
 export function holeCards(hand, seat, frame, me) {

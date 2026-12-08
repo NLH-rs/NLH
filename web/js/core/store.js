@@ -1,7 +1,7 @@
 // Shared client state.
 //
 // A Feed is the latest state of one push topic, shared by every screen that
-// shows it. Game views carry a `revision` that grows with every change; a
+// shows it. Game views carry a `revision` that grows with every change. A
 // feed never goes back to an older revision, so a late push or poll cannot
 // overwrite the response of a join or an action (which would hide the
 // buttons until a reload). Command responses are offered to the same feed.
@@ -29,7 +29,7 @@ export class Feed {
     this.gated = gated;
   }
 
-  /** Offers a newer state; returns whether it was taken. */
+  /** Offers a newer state and returns whether it was accepted. */
   offer(data) {
     if (data == null) return false;
     if (this.gated) {

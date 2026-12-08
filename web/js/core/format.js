@@ -1,4 +1,4 @@
-// Numbers, money and assets. Chips are integers; token amounts are exact
+// Numbers, money and assets. Chips are integers. Token amounts are exact
 // (chips * unit / 10^decimals in BigInt), never floating point.
 
 const intFormat = new Intl.NumberFormat('en-US');
@@ -56,10 +56,10 @@ export function money(chips, asset, { mode = 'chips', bigBlind = 0, compact = fa
   return compact ? fmtCompact(chips) : fmtInt(chips);
 }
 
-/** "2,000 chips · 0.000002 ETH". */
+/** Formats both units, for example "2,000 chips (0.000002 ETH)". */
 export function amountLine(chips, asset) {
   const token = tokenAmount(chips, asset);
-  return token === null ? `${fmtInt(chips)} chips` : `${fmtInt(chips)} chips · ${token} ${asset.symbol}`;
+  return token === null ? `${fmtInt(chips)} chips` : `${fmtInt(chips)} chips (${token} ${asset.symbol})`;
 }
 
 export const PLAY_NETWORK = 'Play money';
@@ -67,7 +67,7 @@ export const networkOf = (asset) => asset?.chain ?? PLAY_NETWORK;
 
 export function assetLabel(asset) {
   if (!asset) return '';
-  return asset.chain ? `${asset.symbol} · ${asset.chain}` : asset.symbol;
+  return asset.chain ? `${asset.symbol} (${asset.chain})` : asset.symbol;
 }
 
 /** Lower-case text a search box matches against. */
@@ -94,7 +94,7 @@ export function txUrl(chainId, hash) {
 }
 
 export const shorten = (value, head = 6, tail = 4) =>
-  value && value.length > head + tail + 1 ? `${value.slice(0, head)}…${value.slice(-tail)}` : value ?? '';
+  value && value.length > head + tail + 3 ? `${value.slice(0, head)}...${value.slice(-tail)}` : value ?? '';
 
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const monthDayTime = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });

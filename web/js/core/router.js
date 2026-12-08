@@ -113,7 +113,7 @@ document.addEventListener('click', (event) => {
 });
 
 // The screens scroll inside their own panels, so the browser's scroll
-// restoration has nothing to restore; each screen starts at its top.
+// restoration has nothing to restore. Each screen starts at its top.
 history.scrollRestoration = 'manual';
 
 window.addEventListener('popstate', () => {

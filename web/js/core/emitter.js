@@ -3,7 +3,7 @@
 export class Emitter {
   #handlers = new Set();
 
-  /** Adds `handler`; returns a function that removes it. */
+  /** Adds `handler` and returns its unsubscribe function. */
   on(handler) {
     this.#handlers.add(handler);
     return () => this.#handlers.delete(handler);

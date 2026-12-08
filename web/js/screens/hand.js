@@ -68,7 +68,7 @@ export function mountHand(root, route) {
   const scrub = h('input', { type: 'range', class: 'rscrub ac-range', min: '0', max: '0', step: '1', value: '0', 'aria-label': 'Step through the hand', oninput: () => seek(Number(scrub.value)) });
   const count = h('span', { class: 'rcount' });
   const play = h('button', { type: 'button', class: 'rplay', 'aria-label': 'Play', onclick: toggle });
-  const speedButton = h('button', { type: 'button', class: 'rspeed', 'aria-label': 'Playback speed 1x', onclick: cycleSpeed }, '1×');
+  const speedButton = h('button', { type: 'button', class: 'rspeed', 'aria-label': 'Playback speed 1x', onclick: cycleSpeed }, '1x');
   const logToggle = h('button', { type: 'button', class: 'rbtn rlog-toggle', 'aria-label': 'Show the log', 'aria-expanded': 'false', onclick: () => ((logOpen = !logOpen), paintPane()) }, icon('list'));
   const controls = h(
     'footer',
@@ -119,9 +119,9 @@ export function mountHand(root, route) {
   }
 
   function describeFrame(frame) {
-    if (frame.kind === 'deal') return `Cards are dealt · blinds ${fmt(hand.small_blind)}/${fmt(hand.big_blind)}`;
+    if (frame.kind === 'deal') return `Cards are dealt | Blinds ${fmt(hand.small_blind)}/${fmt(hand.big_blind)}`;
     if (frame.kind === 'street') return `${STREET_NAMES[frame.street]}: ${frame.board.slice(-(frame.street === 'flop' ? 3 : 1)).map(cardText).join(' ')}`;
-    if (frame.kind === 'result') return `Hand complete · pot ${fmt(hand.pot)}`;
+    if (frame.kind === 'result') return `Hand complete | Pot ${fmt(hand.pot)}`;
     const a = frame.action;
     const who = nameOf(a.seat);
     switch (a.type) {
@@ -164,7 +164,7 @@ export function mountHand(root, route) {
       live: frame.kind !== 'result',
       board,
       pot: frame.pot ? h('span', { class: 'pot' }, chipStack(frame.pot), h('small', null, 'Pot'), fmtShort(frame.pot)) : null,
-      result: result ? resultLines(frame).map((l) => (l.made ? `${l.text} · ${l.made}` : l.text)).join(' · ') : '',
+      result: result ? resultLines(frame).map((l) => (l.made ? `${l.text} (${l.made})` : l.text)).join(' | ') : '',
       seat: (k, spot) => {
         const entry = order[k];
         const st = frame.seats[entry.seat];
@@ -174,7 +174,6 @@ export function mountHand(root, route) {
         const won = (result?.payouts[entry.seat] ?? 0) > 0;
         let tag = TAGS[st.last] ?? null;
         if (st.allIn && !st.folded && st.last !== null) tag = 'All-in';
-        // The result frame shows who won by the glow, the chips and the banner; actions are history by then.
         if (result) tag = st.folded ? 'Fold' : null;
         return playerSeat({
           spot,
@@ -345,7 +344,7 @@ export function mountHand(root, route) {
 
   function cycleSpeed() {
     speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
-    speedButton.textContent = `${speed}×`;
+    speedButton.textContent = `${speed}x`;
     speedButton.setAttribute('aria-label', `Playback speed ${speed}x`);
     if (playing) schedule();
   }
@@ -386,7 +385,7 @@ export function mountHand(root, route) {
   // ----- data -----
 
   function paintReveal() {
-    const note = hand.reveal === 'all' ? 'Every player’s cards are revealed.' : revealNote();
+    const note = hand.reveal === 'all' ? 'All cards are revealed.' : revealNote();
     reveal.hidden = !note;
     reveal.textContent = note;
   }
@@ -399,8 +398,8 @@ export function mountHand(root, route) {
 
   function paintHeader() {
     const stakes = `${fmt(hand.small_blind)}/${fmt(hand.big_blind)}`;
-    const where = hand.tournament ? `Tournament · table ${hand.table_number + 1}` : `NLH ${stakes}`;
-    render(title, h('strong', null, `Hand #${fmtInt(hand.hand_number)}`), h('span', null, `${where} · ${fmtWhen(hand.ended_at)}`));
+    const where = hand.tournament ? `Tournament table ${hand.table_number + 1}` : `NLH ${stakes}`;
+    render(title, h('strong', null, `Hand #${fmtInt(hand.hand_number)}`), h('span', null, `${where} | ${fmtWhen(hand.ended_at)}`));
     const to = hand.tournament ? href('tournament', hand.tournament) : href('table', hand.table);
     backLink.setAttribute('href', to);
     backLink.setAttribute('aria-label', hasNavigated() ? 'Back' : hand.tournament ? 'Back to the tournament' : 'Back to the table');

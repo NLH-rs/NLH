@@ -82,8 +82,8 @@ impl Default for RoomConfig {
     fn default() -> Self {
         Self {
             name: "NLH".into(),
-            tagline: "No-Limit Hold’em".into(),
-            description: "No-Limit Hold’em cash games and tournaments with play chips and crypto on many networks.".into(),
+            tagline: "No-Limit Hold'em".into(),
+            description: "No-Limit Hold'em cash games and tournaments with play chips and crypto on many networks.".into(),
             logo: None,
             website: None,
             links: Vec::new(),

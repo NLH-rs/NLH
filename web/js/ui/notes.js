@@ -13,7 +13,7 @@ const labelName = (label) => (label ? label[0].toUpperCase() + label.slice(1) : 
 export function noteDot(note, fallback = false) {
   if (!note) return null;
   const title = fallback && !('showPopover' in HTMLElement.prototype)
-    ? [`Private note · ${labelName(note.label)}`, note.text].filter(Boolean).join('\n')
+    ? [`Private note: ${labelName(note.label)}`, note.text].filter(Boolean).join('\n')
     : null;
   return h('i', { class: 'note-dot', dataset: { label: note.label ?? 'none' }, title, 'aria-hidden': 'true' });
 }
@@ -25,7 +25,7 @@ export function seatNote(plate, note) {
   const tooltip = h(
     'div',
     { class: 'note-preview', id: `seat-note-${++tooltipId}`, role: 'tooltip', popover: 'auto' },
-    h('strong', null, noteDot(note), `Private note · ${labelName(note.label)}`),
+    h('strong', null, noteDot(note), `Private note: ${labelName(note.label)}`),
     note.text || null,
   );
   // Keep the accessible description even in browsers without the Popover API.
@@ -151,8 +151,7 @@ export function noteEditor({ player, name }) {
         const restoreFocus = focused && (form.contains(document.activeElement) || document.activeElement === document.body);
         paint();
         if (restoreFocus) {
-          // Return to Save after a save; after removal, go to the cleared
-          // field unless doing so would bring up a touch keyboard.
+          // After deletion, focus the cleared field unless that opens a touch keyboard.
           const target = button === remove && !matchMedia('(pointer: coarse)').matches ? '.note-text' : 'button[type="submit"]';
           root.querySelector(target)?.focus({ preventScroll: true });
         }

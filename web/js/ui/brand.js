@@ -29,7 +29,7 @@ export function brandMark({ label = null, className = 'brand-mark' } = {}) {
   return h('img', { class: `${className} brand-logo`, src: logo, alt: label ?? '', decoding: 'async', draggable: 'false' });
 }
 
-/** The room's name (configurable; NLH by default). */
+/** The configured room name, or NLH by default. */
 export const roomName = () => room.name;
 /** The room's tagline. */
 export const roomTagline = () => room.tagline;

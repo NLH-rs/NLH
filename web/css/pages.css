@@ -52,7 +52,7 @@
 .ttable svg { position: absolute; right: var(--pad); top: var(--pad); color: var(--gold); }
 
 /* Cashier */
-/* The body takes the rest of the screen; an empty state fills it and sits
+/* The body takes the rest of the screen. An empty state fills it and sits
    in its middle instead of floating at the top. */
 /* The body is never shrunk below its content (no `min-height: 0`): a track
    narrower than its content would let the content overflow past the page's
@@ -124,6 +124,28 @@
 .identity h1 { font-size: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .identity p { font-size: 14px; }
 .identity code { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-hands-open { --btn-bg: var(--surface); justify-content: flex-start; min-height: var(--h-lg); padding-inline: var(--pad); border-radius: var(--r-lg); }
+.profile-hands-open > svg:first-child { color: var(--gold); }
+.profile-hands-open > svg:last-child { margin-inline-start: auto; color: var(--muted); }
+.profile-hands-dialog {
+  position: fixed; inset: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l); margin: auto;
+  width: min(640px, calc(100vw - 24px - var(--safe-l) - var(--safe-r)));
+  max-height: min(680px, calc(100dvh - 24px - var(--safe-t) - var(--safe-b)));
+  overflow: hidden; padding: 0;
+  border: 1px solid var(--line-strong); border-radius: var(--r-lg);
+  background: var(--surface-solid); color: var(--text); box-shadow: var(--shadow-2);
+}
+.profile-hands-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.profile-hands-dialog::backdrop { background: rgba(0, 0, 0, .6); }
+.profile-hands-dialog > header, .profile-hands-dialog > footer { display: flex; align-items: center; gap: 8px; padding: 8px var(--pad); }
+.profile-hands-dialog > header { justify-content: space-between; border-bottom: 1px solid var(--line-2); }
+.profile-hands-dialog > header h2 { font-size: 18px; }
+.profile-hands-dialog > footer { border-top: 1px solid var(--line-2); }
+.profile-hands-dialog > footer .btn { flex: 1; }
+.profile-hands-results { overflow-y: auto; overscroll-behavior: contain; padding: var(--pad); }
+.profile-hands-results:focus-visible { outline-offset: -2px; }
+.profile-hands-results .hand-list { list-style: none; margin: 0; padding: 0; }
+.profile-hands-status { margin-bottom: 8px; font-size: 14px; }
 /* Buttons side by side share one size and split the row evenly. */
 .row-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .row-actions > .btn { width: 100%; }

@@ -1,4 +1,4 @@
-// API origin. Production is https://api.nlhe.top; open the site once with
+// The production API is https://api.nlhe.top. Open the site once with
 // `?api=http://127.0.0.1:18080` to point it elsewhere (kept in localStorage,
 // `?api=` with an empty value resets it).
 
