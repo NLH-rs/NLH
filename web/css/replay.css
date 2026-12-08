@@ -36,12 +36,7 @@ button.seat-plate:focus-visible { outline: 2px solid var(--ring); outline-offset
   .join-submit[aria-busy="true"]::before { animation: none; }
 }
 
-/* ----- the table bar's last-hand link, and the side pane ------------------------- */
-
-.tbar-last { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 9px; border-radius: var(--r-pill); background: var(--surface); border: 1px solid var(--line); color: var(--text-2); font-size: 12px; font-weight: 650; white-space: nowrap; flex: none; transition: border-color .2s, color .2s; }
-.tbar-last:hover { color: var(--text); border-color: var(--line-strong); }
-.tbar-last svg { width: 16px; height: 16px; color: var(--gold); }
-@media (max-width: 380px) { .tbar-last span { display: none; } .tbar-last { padding: 0 8px; } }
+/* ----- the table's side pane -------------------------------------------------- */
 
 /* A pane over the felt: a sheet from the bottom on phones, a column on the right on wide screens. */
 .pane, .rside { display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--surface-solid); border: 1px solid var(--line-strong); box-shadow: var(--shadow-2); }

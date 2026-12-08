@@ -23,7 +23,13 @@
 @keyframes pulse { 50% { opacity: .3; transform: scale(1.5); } }
 
 /* Menu */
-.tmenu { position: absolute; z-index: 20; right: calc(10px + var(--safe-r)); top: calc(54px + var(--safe-t)); width: min(290px, calc(100vw - 20px)); padding: 6px; border-radius: var(--r); background: var(--surface-solid); border: 1px solid var(--line-strong); box-shadow: var(--shadow-2); animation: drop .2s var(--ease); }
+.tmenu {
+  position: absolute; z-index: 20; right: calc(10px + var(--safe-r)); top: calc(54px + var(--safe-t));
+  width: min(290px, calc(100vw - 20px)); max-height: calc(100% - 64px - var(--safe-t) - var(--safe-b));
+  padding: 6px; overflow-y: auto; overscroll-behavior: contain;
+  border-radius: var(--r); background: var(--surface-solid); border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-2); animation: drop .2s var(--ease);
+}
 .tmenu[hidden] { display: none; }
 .tmenu-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 12px; border-radius: var(--r-sm); text-align: left; font-weight: 600; }
 .tmenu-item:hover, .tmenu-item:focus-visible { background: var(--surface-2); }

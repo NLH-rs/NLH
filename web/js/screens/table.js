@@ -157,7 +157,6 @@ export function mountTable(root, route) {
             )
           : sk('line'),
       ),
-      m?.lastHand ? h('a', { class: 'tbar-last', href: href('hand', m.lastHand), 'aria-label': 'Replay the last hand' }, icon('history'), h('span', null, 'Last hand')) : null,
       h('button', { type: 'button', class: 'icon-btn tbar-menu', 'aria-label': 'Table menu', 'aria-expanded': String(menuOpen), onclick: toggleMenu }, icon('more')),
     );
   }
@@ -185,6 +184,9 @@ export function mountTable(root, route) {
             h('hr'),
           ]
         : null,
+      m?.lastHand
+        ? h('a', { class: 'tmenu-item', role: 'menuitem', href: href('hand', m.lastHand) }, icon('history'), h('span', null, 'Last hand'))
+        : null,
       item('history', 'Hand history', () => {
         closeMenu();
         openHistory();
@@ -204,17 +206,23 @@ export function mountTable(root, route) {
     );
   }
 
-  function toggleMenu() {
-    menuOpen = !menuOpen;
+  function toggleMenu(event) {
+    if (menuOpen) {
+      closeMenu(event.detail === 0);
+      return;
+    }
+    menuOpen = true;
     paintMenu();
     paintBar();
+    if (event.detail === 0) menu.querySelector('.tmenu-item')?.focus();
   }
 
-  function closeMenu() {
+  function closeMenu(restoreFocus = menu.contains(document.activeElement)) {
     if (!menuOpen) return;
     menuOpen = false;
     paintMenu();
     paintBar();
+    if (restoreFocus) bar.querySelector('.tbar-menu')?.focus();
   }
 
   /** Seat indices in screen order: the viewer (or seat 0) at the bottom, then clockwise. */
@@ -925,7 +933,7 @@ export function mountTable(root, route) {
     }
   }
   function onOutside(event) {
-    if (menuOpen && !menu.contains(event.target) && !event.target.closest('.tbar-menu')) closeMenu();
+    if (menuOpen && !menu.contains(event.target) && !event.target.closest('.tbar-menu')) closeMenu(false);
   }
   document.addEventListener('keydown', onKey);
   document.addEventListener('pointerdown', onOutside);

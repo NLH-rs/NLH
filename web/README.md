@@ -92,9 +92,10 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   the plate to open the player pane. The player page
   shows the member-since date, hands played and recent hands. Notes live on
   the server (`PUT`/`DELETE /v1/me/notes/{player}`) and are read once per sign-in.
-- **Hand history lists.** A table's menu has *Hand history*, the table bar has a
-  *Last hand* link (also when the table is idle), a tournament has a *Hands*
-  tab and the profile has *My hands*; each pages with the server's `next` cursor.
+- **Hand history lists.** A table's menu has *Hand history* and, once a hand
+  has been played, *Last hand* (also available when the table is idle). A
+  tournament has a *Hands* tab and the profile has *My hands*; the lists page
+  with the server's `next` cursor.
 - **Proof of work, not a CAPTCHA.** Creating an account (and opening a table or
   tournament) needs a solved Altcha challenge. It is solved in a Web Worker
   while the visitor types, so submitting rarely waits. See "Altcha".
