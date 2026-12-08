@@ -36,7 +36,7 @@ NLH is a headless poker backend: players, bots and front ends talk to a JSON HTT
 ### Docker, play chips
 
 ```sh
-docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.4.0
+docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.4.1
 
 curl -s localhost:8080/healthz
 curl -s -X POST localhost:8080/v1/accounts \
@@ -51,7 +51,7 @@ Every new account gets 10,000 `play` chips. See [Getting started](docs/guide/get
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.4.0
+    image: ghcr.io/nlh-rs/nlh:0.4.1
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]

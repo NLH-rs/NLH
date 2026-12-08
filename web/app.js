@@ -6,10 +6,10 @@ import './js/core/prefs.js';
 import { parse, routeChanged } from './js/core/router.js';
 import { sessionChanged } from './js/core/session.js';
 import { account, loadAssets, startSync } from './js/core/store.js';
-import { fail } from './js/ui/components.js';
+import { fail, sk, skeleton, skRow } from './js/ui/components.js';
 import { paintDock } from './js/ui/dock.js';
 import { mountCashier } from './js/screens/cashier.js';
-import { mountLobby } from './js/screens/lobby.js';
+import { mountLobby, tileSkeleton } from './js/screens/lobby.js';
 import { mountProfile } from './js/screens/profile.js';
 import { mountTable } from './js/screens/table.js';
 import { mountTournament } from './js/screens/tournament.js';
@@ -42,6 +42,25 @@ function show(route) {
   screenEl.scrollTop = 0;
 }
 
+/** The first paint, while the room's assets load: the screen's shape, not a blank floor. */
+function bootSkeleton(route) {
+  if (route.name === 'lobby') {
+    return skeleton('Opening the lobby', [
+      h(
+        'div',
+        { class: 'lobby' },
+        h('header', { class: 'lobby-head' }, sk('circle'), sk('btn', 'lobby-switch'), sk('circle')),
+        h('div', { class: 'lobby-tools' }, sk('btn'), h('div', { class: 'sk-row' }, sk('pill'), sk('pill'), sk('pill')), sk('btn')),
+        h('div', { class: 'lobby-main' }, h('div', { class: 'lobby-list' }, h('div', { class: 'lobby-grid' }, Array.from({ length: 6 }, () => tileSkeleton(route.section))))),
+      ),
+    ], 'boot-skeleton');
+  }
+  if (route.name === 'table' || route.name === 'tournament-table') {
+    return skeleton('Opening the table', [h('div', { class: 'stage-skeleton' }, sk('circle', 'sk-felt'))], 'boot-skeleton');
+  }
+  return skeleton('Loading', [h('div', { class: 'page' }, h('div', { class: 'sk-stack' }, sk('line', 'xl w-40'), sk('line', 'w-70')), sk('btn'), h('div', { class: 'card' }, Array.from({ length: 4 }, () => skRow())))], 'boot-skeleton');
+}
+
 function paintNetbar(status) {
   netbar.hidden = status === 'live';
   netbar.dataset.status = status;
@@ -57,6 +76,10 @@ async function start() {
     if (status === 'live') paintNetbar(status);
     else netTimer = setTimeout(() => paintNetbar(live.status), 2500);
   });
+  const first = parse();
+  app.classList.toggle('immersive', first.name === 'table' || first.name === 'tournament-table');
+  paintDock(dock, first);
+  render(screenEl, bootSkeleton(first));
   try {
     await loadAssets();
   } catch (error) {

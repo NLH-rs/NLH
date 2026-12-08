@@ -8,7 +8,7 @@ import { assetLabel, fmtClock, fmtInt, fmtSpan, money, plural } from '../core/fo
 import { go, href } from '../core/router.js';
 import { session, sessionChanged } from '../core/session.js';
 import { account, assetById, refreshAccount, tournamentFeed } from '../core/store.js';
-import { avatar, busy, confirmButton, emptyState, everySecond, segmented, tokenMark, VirtualList } from '../ui/components.js';
+import { avatar, busy, confirmButton, emptyState, everySecond, segmented, sk, skeleton, skRow, tokenMark, VirtualList } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
 
@@ -232,7 +232,12 @@ export function mountTournament(root, route) {
       if (el?.dataset.at) el.textContent = `next level in ${fmtClock((Number(el.dataset.at) - api.serverNow()) / 1000)}`;
     }),
   ];
-  render(hero, h('div', { class: 'skeleton block' }));
+  if (!data) {
+    render(hero, skeleton('Loading the tournament', [h('div', { class: 'th-top' }, sk('circle', 'lg'), h('div', { class: 'sk-stack' }, sk('pill'), sk('line', 'xl w-70'), sk('line', 'w-50'))), h('div', { class: 'th-stats' }, sk('box'), sk('box'), sk('box'), sk('box'))]));
+    render(cta, h('div', { class: 'cta-card' }, h('div', { class: 'sk-stack' }, sk('line', 'w-40'), sk('line', 'w-70')), sk('btn', 'lg w-40')));
+    render(tabsEl, sk('btn'));
+    render(body, h('div', { class: 'levels' }, Array.from({ length: 5 }, () => h('div', { class: 'level-row' }, sk('line', 'w-30'), sk('line', 'w-50'), sk('line', 'w-40')))));
+  }
 
   return {
     destroy() {

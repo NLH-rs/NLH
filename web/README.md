@@ -9,7 +9,19 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
 - **Mobile first, one screen.** The page never scrolls. The table owns the
   whole viewport (bar, felt, action dock) from a 320 px phone to 4K and on
   phones held sideways, where the dock moves to a column on the right. Other
-  screens scroll inside their own panel.
+  screens scroll inside their own panel, and their last block always clears
+  the dock.
+- **One rhythm.** Every page is one full-width column (`--page-w`) with one
+  panel padding and gap (`--pad`, `--gap`) and three control heights
+  (`--h-sm` 36, `--h` 44, `--h-lg` 52), so buttons side by side match. Inputs
+  use 16 px text so phones do not zoom on focus. Text is set in the system UI
+  face, whose balanced metrics centre labels in buttons and pills. An empty
+  list fills its panel and centres its message.
+- **Skeletons, not spinners.** The first paint is the shape of the screen
+  being opened (lobby tiles, a page, the felt), and each screen shows
+  placeholders shaped like its content (tiles, the tournament hero, balance
+  rows, the deposit QR, the withdrawal form, the felt and board) until data
+  arrives.
 - **No header, no modals.** Navigation is a floating dock at the bottom of
   phones and a slim rail on wide screens; it hides at the table. A game opens
   in place (a side pane on desktop, the whole panel on phones). Sign-up,
@@ -20,6 +32,7 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   clockwise in the order of play. Seat boxes shrink until no two overlap, the
   board is sized into the band between the seats, and bets are kept off the
   board (`js/poker/geometry.js`). Tests check 2 to 9 seats from 320×300 up.
+  Playing cards are `.pcard`; `.card` is the page panel.
 - **Built for scale.** The lobby lists cash *games* (`GET /v1/games`: tables
   grouped by asset, stakes and size) and seats players with quick seat, so
   10,000 tables cost one tile per game. Networks are filter chips; tokens are

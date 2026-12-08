@@ -18,7 +18,7 @@ import { card, cardSlot } from '../poker/cards.js';
 import { feltPath, layoutTable } from '../poker/geometry.js';
 import { bestHand, describe, handLabel } from '../poker/handrank.js';
 import { brandMark, ROOM_NAME, ROOM_TAGLINE } from '../ui/brand.js';
-import { amountControl, avatar, busy, confirmButton, fail, toast } from '../ui/components.js';
+import { amountControl, avatar, busy, confirmButton, fail, sk, toast } from '../ui/components.js';
 import { hurry, yourTurn } from '../ui/feedback.js';
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
@@ -140,15 +140,17 @@ export function mountTable(root, route) {
         'div',
         { class: 'tbar-title' },
         h('strong', null, m?.name ?? 'Loading table…'),
-        h(
-          'span',
-          null,
-          kind === 'cash'
-            ? `${asset?.chain ?? 'Play money'} · NLH ${stakes} · ${m?.config.seats === 2 ? 'Heads-up' : `${m?.config.seats ?? ''}-max`}`
-            : level
-              ? h('span', { class: 'level' }, `Level ${level.level} · ${stakes}`, next ? h('span', { class: 'next-level', dataset: { at: String(next) } }, '') : null)
-              : stakes,
-        ),
+        m
+          ? h(
+              'span',
+              null,
+              kind === 'cash'
+                ? `${asset?.chain ?? 'Play money'} · NLH ${stakes} · ${m.config.seats === 2 ? 'Heads-up' : `${m.config.seats}-max`}`
+                : level
+                  ? h('span', { class: 'level' }, `Level ${level.level} · ${stakes}`, next ? h('span', { class: 'next-level', dataset: { at: String(next) } }, '') : null)
+                  : stakes,
+            )
+          : sk('line'),
       ),
       h('button', { type: 'button', class: 'icon-btn tbar-menu', 'aria-label': 'Table menu', 'aria-expanded': String(menuOpen), onclick: toggleMenu }, icon('more')),
     );
@@ -859,6 +861,7 @@ export function mountTable(root, route) {
   document.addEventListener('keydown', onKey);
   document.addEventListener('pointerdown', onOutside);
 
+  if (!model) render(center, h('div', { class: 'stage-skeleton', role: 'status', 'aria-label': 'Opening the table' }, sk('circle', 'sk-felt'), h('div', { class: 'sk-board' }, Array.from({ length: 5 }, () => sk('box')))));
   paintBar();
   paintActions();
   rafId = requestAnimationFrame(tick);

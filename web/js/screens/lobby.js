@@ -11,7 +11,7 @@ import { go, href } from '../core/router.js';
 import { session, sessionChanged } from '../core/session.js';
 import { account, allAssets, assetById, lobbyFeed, refreshAccount, tableFeed } from '../core/store.js';
 import { brandMark, ROOM_NAME } from '../ui/brand.js';
-import { amountControl, avatar, busy, chips, emptyState, fail, searchField, segmented, tokenMark } from '../ui/components.js';
+import { amountControl, avatar, busy, chips, emptyState, fail, searchField, segmented, sk, skeleton, skRow, tokenMark } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
 
@@ -111,6 +111,16 @@ function tournamentTile(t) {
   );
 }
 
+/** A placeholder shaped like a cash or tournament tile. */
+export function tileSkeleton(section) {
+  const mid =
+    section === 'cash'
+      ? h('div', { class: 'tile-mid' }, h('div', { class: 'sk-stack' }, sk('line', 'xl w-50'), sk('line', 'w-40')), sk('circle', 'sk-mini'))
+      : h('div', { class: 'tile-mid tourney-mid' }, h('div', { class: 'sk-stack' }, sk('line', 'w-60'), sk('line', 'lg w-80')), h('div', { class: 'sk-stack' }, sk('line', 'w-60'), sk('line', 'lg w-80')));
+  const foot = section === 'cash' ? h('div', { class: 'sk-row' }, sk('line', 'w-20'), sk('line', 'w-20'), sk('line', 'w-30')) : h('div', { class: 'sk-stack' }, sk('line'), sk('line', 'w-40'));
+  return h('div', { class: 'tile tile-skeleton', role: 'listitem', 'aria-hidden': 'true' }, h('div', { class: 'tile-top' }, skRow('circle', ['w-40', 'w-60']), sk('pill')), mid, foot);
+}
+
 // ----- my games strip ------------------------------------------------------------------
 
 function mineStrip() {
@@ -191,7 +201,7 @@ function gameDetail(g, { onClose }) {
       return;
     }
     if (!account.value) {
-      keyed(body, 'loading', () => h('div', { class: 'skeleton block' }));
+      keyed(body, 'loading', () => skeleton('Loading your balance', [h('div', { class: 'section-row' }, sk('line', 'lg w-30'), sk('line', 'w-40')), h('div', { class: 'sk-row' }, sk('btn', 'w-30'), sk('btn', 'w-30'), sk('btn', 'w-30')), sk('line'), sk('btn', 'lg')]));
       return;
     }
     const balance = account.balance(g.asset);
@@ -320,6 +330,7 @@ export function mountLobby(root, route) {
       section === 'cash'
         ? chips({
             label: 'Table size',
+            className: 'chips-seg',
             value: filters.format,
             items: FORMATS,
             onChange: (key) => {
@@ -330,6 +341,7 @@ export function mountLobby(root, route) {
           })
         : chips({
             label: 'Status',
+            className: 'chips-seg',
             value: filters.status,
             items: STATUSES,
             onChange: (key) => {
@@ -368,7 +380,7 @@ export function mountLobby(root, route) {
 
   function paintGrid() {
     if (!data) {
-      render(grid, Array.from({ length: 6 }, () => h('div', { class: 'tile skeleton', role: 'listitem' })));
+      render(grid, Array.from({ length: 6 }, () => tileSkeleton(section)));
       return;
     }
     if (section === 'cash') {

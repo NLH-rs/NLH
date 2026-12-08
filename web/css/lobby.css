@@ -17,10 +17,14 @@
 .me-capsule { display: inline-flex; align-items: center; gap: 8px; padding: 3px 12px 3px 3px; border-radius: var(--r-pill); background: var(--surface); border: 1px solid var(--line); font-weight: 650; font-size: 13px; max-width: 160px; }
 .me-capsule span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: none; }
 .me-capsule .avatar { width: 32px; height: 32px; font-size: 11px; }
-.lobby-tools { display: grid; gap: 8px; }
+.lobby-tools { display: grid; gap: 10px; }
 .lobby-main { min-height: 0; display: grid; grid-template-columns: 1fr; position: relative; }
-.lobby-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 2px calc(var(--dock-h) + 30px + var(--safe-b)); }
-.lobby-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.lobby-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 2px calc(var(--dock-h) + 28px + var(--safe-b)); display: flex; flex-direction: column; }
+/* Every tile in the grid has the height of the tallest one. */
+.lobby-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); grid-auto-rows: 1fr; gap: 12px; flex: none; }
+/* Nothing to list: the message fills the panel and sits in its middle. */
+.lobby-grid:has(> .empty) { flex: 1 0 auto; grid-auto-rows: auto; min-height: 260px; }
+.lobby-grid > .empty { height: 100%; border-radius: var(--r-lg); background: var(--surface); border: 1px dashed var(--line-strong); }
 .lobby-pane { display: none; }
 .lobby.has-detail .lobby-pane { display: block; position: absolute; inset: 0; z-index: 5; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(var(--dock-h) + 30px + var(--safe-b)); animation: slide-in .28s var(--ease); }
 .lobby.has-detail .lobby-list { visibility: hidden; }
@@ -28,7 +32,7 @@
 
 /* My games */
 .mine { display: grid; gap: 6px; }
-.mine-label { font-size: 11px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; color: var(--gold); }
+.mine-label { font-size: 11px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; color: var(--gold-text); }
 .mine-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 .mine-chip { display: inline-flex; align-items: center; gap: 10px; padding: 6px 10px 6px 6px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--gold) 12%, var(--surface)); border: 1px solid var(--line-strong); white-space: nowrap; }
 .mine-chip > span { display: grid; line-height: 1.15; font-size: 13px; }
@@ -38,9 +42,9 @@
 
 /* Tiles */
 .tile {
-  position: relative; display: grid; gap: 12px; padding: 14px;
+  position: relative; display: grid; grid-template-rows: auto 1fr auto; align-content: stretch; gap: 12px; padding: var(--pad);
   border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line);
-  box-shadow: var(--shadow-1); min-height: 172px;
+  box-shadow: var(--shadow-1); min-height: 172px; min-width: 0;
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   transition: transform .18s var(--ease), border-color .2s, box-shadow .2s;
   overflow: hidden;
@@ -50,17 +54,18 @@
 .tile.selected { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold), var(--shadow-2); }
 .tile-top { display: flex; align-items: center; gap: 10px; }
 .tile-asset { display: grid; flex: 1; min-width: 0; line-height: 1.2; }
-.tile-asset strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-asset strong, .tile-asset small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile-asset small { color: var(--muted); font-size: 12px; }
-.tile-mid { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tile-mid { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
 .stakes { display: grid; }
 .stakes-blinds { font: 800 30px/1 var(--font-display); letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
-.stakes-label { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.stakes { min-width: 0; }
+.stakes-label { color: var(--muted); font-size: 12px; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mini-table { width: 96px; height: 58px; flex: none; }
 .mt-felt { fill: var(--felt-mid); stroke: var(--rail-a); stroke-width: 4; }
 .mt-dot { fill: var(--surface-3); stroke: var(--surface-solid); stroke-width: 1.5; }
 .mt-dot.taken { fill: var(--gold); }
-.tile-foot { display: flex; gap: 14px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.tile-foot { display: flex; align-items: center; gap: 14px; min-height: 20px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .tile-foot span { display: inline-flex; align-items: center; gap: 5px; }
 .tile-foot svg { width: 15px; height: 15px; color: var(--muted); }
 .tile-foot .ok { color: var(--ok); margin-left: auto; }
@@ -69,13 +74,18 @@
 .tourney-mid { justify-content: flex-start; gap: 28px; }
 .tt-figure { display: grid; line-height: 1.15; }
 .tt-figure small { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
-.tt-figure strong { font: 800 22px/1.15 var(--font-display); font-variant-numeric: tabular-nums; }
-.tt-progress { display: grid; gap: 6px; font-size: 12px; color: var(--text-2); }
-.tile.skeleton { min-height: 172px; }
+.tt-figure { min-width: 0; }
+.tt-figure strong { font: 800 22px/1.15 var(--font-display); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-progress { display: grid; gap: 6px; align-self: end; font-size: 12px; color: var(--text-2); }
+/* Placeholder tile while the lobby loads. */
+.tile-skeleton { pointer-events: none; }
+.tile-skeleton:hover { transform: none; border-color: var(--line); box-shadow: var(--shadow-1); }
+.tile-skeleton .sk-mini { width: 96px; height: 58px; border-radius: 50%; }
 
 /* Detail pane */
-.detail { display: grid; gap: 14px; padding: 16px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-2); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+.detail { display: grid; gap: var(--gap); padding: var(--pad); border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-2); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
 .detail-head { display: flex; align-items: center; gap: 12px; }
+.detail-title { min-width: 0; }
 .detail-title h2 { font-size: 22px; }
 .detail-title p { color: var(--muted); font-size: 13px; }
 .facts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 0; }
@@ -87,8 +97,10 @@
 .detail-section.notice { display: flex; }
 .section-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 13px; }
 .section-row h3 { font-size: 15px; }
-.detail-action { display: grid; gap: 8px; }
-.pane-hint { height: 100%; display: grid; place-content: center; justify-items: center; gap: 14px; color: var(--muted); text-align: center; padding: 30px; }
+.detail-action { display: grid; gap: 10px; }
+.detail-action:not(:empty) { margin-top: var(--sp-1); }
+.pane-hint { height: 100%; display: grid; place-content: center; justify-items: center; gap: 14px; color: var(--muted); text-align: center; padding: 30px; border-radius: var(--r-lg); border: 1px dashed var(--line-strong); background: color-mix(in srgb, var(--surface) 60%, transparent); }
+.pane-hint p { max-width: 28ch; }
 .pane-hint .brand-mark { width: 84px; height: 84px; opacity: .55; }
 
 @media (min-width: 560px) {
@@ -111,3 +123,4 @@
 @media (max-width: 899px) {
   .lobby.has-detail .lobby-tools, .lobby.has-detail .mine-slot { display: none; }
 }
+.tile-top > .sk-row { flex: 1; }

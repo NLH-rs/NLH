@@ -491,8 +491,9 @@ export function confirmButton({ label, confirmLabel, onConfirm, className = '', 
   return button;
 }
 
-export function copyButton(text, label = 'Copy') {
-  const button = h('button', { type: 'button', class: 'btn btn-ghost btn-sm copy', 'aria-label': label }, icon('copy'), h('span', null, label));
+/** A copy button; the default size matches the buttons next to it. */
+export function copyButton(text, label = 'Copy', className = '') {
+  const button = h('button', { type: 'button', class: `btn btn-ghost copy ${className}`.trim(), 'aria-label': label }, icon('copy'), h('span', null, label));
   button.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(typeof text === 'function' ? text() : text);
@@ -507,6 +508,23 @@ export function copyButton(text, label = 'Copy') {
     }
   });
   return button;
+}
+
+// ----- skeletons ---------------------------------------------------------------------------
+
+/** One placeholder bone: `sk('line', 'w-60')`, `sk('circle', 'lg')`, `sk('btn')`. */
+export function sk(kind = 'line', extra = '') {
+  return h('span', { class: `sk sk-${kind} ${extra}`.trim(), 'aria-hidden': 'true' });
+}
+
+/** A loading placeholder for screen readers and eyes: bones in a busy region. */
+export function skeleton(label, children, className = '') {
+  return h('div', { class: `skeleton-panel ${className}`.trim(), role: 'status', 'aria-busy': 'true', 'aria-label': label }, children);
+}
+
+/** An avatar or token mark with two lines of text beside it. */
+export function skRow(mark = 'circle', widths = ['w-50', 'w-30']) {
+  return h('div', { class: 'sk-row' }, sk(mark), h('div', { class: 'sk-stack' }, widths.map((w) => sk('line', w))));
 }
 
 export function emptyState({ iconName = 'spark', title, text, action }) {

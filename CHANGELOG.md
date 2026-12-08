@@ -4,6 +4,39 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2026-12-08
+
+### Fixed
+
+- Web: the profile and cashier scroll again and show every block in full in
+  both themes. Page panels shared the `.card` class with playing cards, which
+  gave them the card face's colour and clipped them to the screen height;
+  playing cards are now `.pcard`.
+- Web: the token picker no longer shows its search hint over the chosen
+  token.
+
+### Changed
+
+- Web: one layout rhythm on every page: full-width blocks (the withdrawal
+  form included), one panel padding and gap, three button heights so buttons
+  side by side match, room between a form and its main action, and 16 px
+  inputs so phones do not zoom on focus. Text uses the system UI font, which
+  centres labels in buttons.
+- Web: skeletons shaped like each screen: the first paint, lobby tiles,
+  the game pane, the tournament page, every cashier tab, the profile and the
+  table.
+- Web: empty lists (cashier history, deposits, lobby filters with no match)
+  fill their panel and centre the message.
+- Web: lobby tiles in a row have the same height, and long network names stay
+  on one line; table size and tournament status filters are a single
+  segmented control; network filters show their counts as badges.
+- Web: cashier tabs always fit on a phone (icons above labels on narrow
+  screens); profile buttons share one size and the theme, deck and amount
+  pickers span the card.
+- Web: clearer dark and light themes: higher-contrast text, a dedicated
+  gold text colour that stays readable on the ivory theme, gold selection
+  states for chips and presets, and a neutral disabled main button.
+
 ## [0.4.0] - 2026-12-07
 
 ### Added
@@ -106,6 +139,7 @@ First public release.
 - The end-to-end harness's `bootstrap-payroof` works against HTTPS Payroof
   deployments.
 
+[0.4.1]: https://github.com/NLH-rs/NLH/releases/tag/v0.4.1
 [0.4.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.4.0
 [0.3.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.3.0
 [0.2.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.2.0

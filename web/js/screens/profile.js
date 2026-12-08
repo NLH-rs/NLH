@@ -10,7 +10,7 @@ import { session, sessionChanged } from '../core/session.js';
 import { account, refreshAccount } from '../core/store.js';
 import { card } from '../poker/cards.js';
 import { brandMark, ROOM_NAME } from '../ui/brand.js';
-import { avatar, busy, confirmButton, copyButton, notify, segmented, toggle } from '../ui/components.js';
+import { avatar, busy, confirmButton, copyButton, notify, segmented, sk, skeleton, skRow, toggle } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
 
@@ -39,7 +39,11 @@ export function mountProfile(root) {
       return;
     }
     const me = account.value?.me;
-    render(page, identity(me), keyCard(), payoutCard(me), preferences(), fairPlay(), about());
+    render(page, identity(me), keyCard(), me ? payoutCard(me) : payoutSkeleton(), preferences(), fairPlay(), about());
+  }
+
+  function payoutSkeleton() {
+    return h('section', { class: 'card' }, h('h2', null, icon('up_arrow'), 'Payouts'), skeleton('Loading payout settings', [sk('line', 'w-30'), sk('btn'), skRow('pill', ['w-60', 'w-80']), sk('btn', 'lg')]));
   }
 
   function identity(me) {
@@ -47,14 +51,14 @@ export function mountProfile(root) {
       'section',
       { class: 'card identity' },
       avatar(session.name, session.id, 'xl'),
-      h('div', null, h('h1', null, session.name), h('p', { class: 'muted' }, me ? `Playing since ${fmtDateTime(me.created_at)}` : '…'), h('code', { class: 'muted small' }, session.id)),
+      h('div', null, h('h1', null, session.name), me ? h('p', { class: 'muted' }, `Playing since ${fmtDateTime(me.created_at)}`) : sk('line', 'w-60'), h('code', { class: 'muted small' }, session.id)),
     );
   }
 
   function keyCard() {
     const rotate = confirmButton({
       label: 'Issue a new key',
-      confirmLabel: 'Tap again: the old key stops working',
+      confirmLabel: 'Tap again to replace',
       iconName: 'key',
       className: 'btn-ghost',
       onConfirm: (b) =>
@@ -65,28 +69,29 @@ export function mountProfile(root) {
           paint();
         }),
     });
-    const signOut = confirmButton({ label: 'Sign out', confirmLabel: 'Tap again: you need your key to come back', iconName: 'logout', className: 'btn-ghost danger', onConfirm: () => session.signOut() });
+    const signOut = confirmButton({ label: 'Sign out', confirmLabel: 'Tap again: you need your key to come back', iconName: 'logout', className: 'btn-ghost btn-block danger', onConfirm: () => session.signOut() });
     return h(
       'section',
       { class: 'card' },
       h('h2', null, icon('key'), 'Account key'),
-      h('p', { class: 'muted' }, 'Your key is your login on any device. Keep it private; issue a new one if it may have leaked.'),
-      revealed ? h('div', { class: 'key-reveal compact' }, h('code', { class: 'key-value' }, revealed), copyButton(revealed, 'Copy new key')) : null,
-      h('div', { class: 'row-actions' }, h('span', null, copyButton(() => session.token, 'Copy my key')), rotate, signOut),
+      h('p', null, 'Your key is your login on any device. Keep it private; issue a new one if it may have leaked. A new key stops the old one at once.'),
+      revealed ? h('div', { class: 'key-reveal compact' }, h('code', { class: 'key-value' }, revealed), copyButton(revealed, 'Copy new key', 'btn-block')) : null,
+      h('div', { class: 'row-actions' }, copyButton(() => session.token, 'Copy my key'), rotate),
+      signOut,
     );
   }
 
   function payoutCard(me) {
     const address = h('input', { class: 'input mono', type: 'text', placeholder: '0x… (optional)', value: me?.payout_address ?? '', 'aria-label': 'Payout address', autocomplete: 'off', spellcheck: 'false' });
     let auto = Boolean(me?.auto_withdraw);
-    const save = h('button', { type: 'submit', class: 'btn btn-primary' }, 'Save');
+    const save = h('button', { type: 'submit', class: 'btn btn-primary btn-block' }, icon('check'), 'Save payout settings');
     const form = h(
       'form',
       { class: 'card', novalidate: true },
       h('h2', null, icon('up_arrow'), 'Payouts'),
-      h('div', { class: 'field' }, h('label', null, 'Payout address'), address, h('small', { class: 'muted' }, 'Used by default for withdrawals on every network.')),
+      h('div', { class: 'field' }, h('label', null, 'Payout address'), address, h('small', null, 'Used by default for withdrawals on every network.')),
       toggle({ label: 'Auto-withdraw', hint: 'Send cash-outs and prizes on chain automatically', checked: auto, onChange: (v) => (auto = v) }),
-      h('div', { class: 'row-actions' }, save),
+      save,
     );
     form.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -128,7 +133,7 @@ export function mountProfile(root) {
   }
 
   function about() {
-    return h('section', { class: 'card about' }, h('p', { class: 'muted small' }, `Server ${API_ORIGIN}`));
+    return h('p', { class: 'page-foot' }, `Server ${API_ORIGIN}`);
   }
 
   paint();

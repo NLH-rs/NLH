@@ -18,17 +18,17 @@ export const cardName = (card) => `${RANK_NAMES[card % 13]} of ${SUITS[Math.floo
 /** A face-up card, or a card back for null/undefined. */
 export function card(value, className = '') {
   if (value === null || value === undefined) {
-    return h('span', { class: `card card-back ${className}`, role: 'img', 'aria-label': 'Face-down card' }, brandMark({ className: 'card-back-mark' }));
+    return h('span', { class: `pcard pcard-back ${className}`, role: 'img', 'aria-label': 'Face-down card' }, brandMark({ className: 'pcard-back-mark' }));
   }
   const suit = SUITS[Math.floor(value / 13)];
   const rank = RANKS[value % 13];
   return h(
     'span',
-    { class: `card suit-${suit.key} ${className}`, role: 'img', 'aria-label': cardName(value), dataset: { card: String(value) } },
-    h('span', { class: 'card-index', 'aria-hidden': 'true' }, h('b', null, rank), h('i', null, suit.symbol)),
-    h('span', { class: 'card-pip', 'aria-hidden': 'true' }, suit.symbol),
+    { class: `pcard suit-${suit.key} ${className}`, role: 'img', 'aria-label': cardName(value), dataset: { card: String(value) } },
+    h('span', { class: 'pcard-index', 'aria-hidden': 'true' }, h('b', null, rank), h('i', null, suit.symbol)),
+    h('span', { class: 'pcard-pip', 'aria-hidden': 'true' }, suit.symbol),
   );
 }
 
 /** An empty place on the board. */
-export const cardSlot = () => h('span', { class: 'card card-slot', 'aria-hidden': 'true' });
+export const cardSlot = () => h('span', { class: 'pcard pcard-slot', 'aria-hidden': 'true' });

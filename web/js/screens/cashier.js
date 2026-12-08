@@ -8,7 +8,7 @@ import { assetLabel, baseAmount, fmtDateTime, fmtInt, isOnchain, networkOf, PLAY
 import { go, href } from '../core/router.js';
 import { session, sessionChanged } from '../core/session.js';
 import { account, allAssets, assetById, refreshAccount } from '../core/store.js';
-import { assetCombobox, busy, chips, confirmButton, copyButton, emptyState, notify, searchField, segmented, toggle, tokenAmountField, tokenMark, VirtualList } from '../ui/components.js';
+import { assetCombobox, busy, chips, confirmButton, copyButton, emptyState, notify, searchField, segmented, sk, skeleton, skRow, toggle, tokenAmountField, tokenMark, VirtualList } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
 import { qrSvg } from '../ui/qr.js';
@@ -42,7 +42,12 @@ export function mountCashier(root, route) {
     for (const c of cleanup) c();
     cleanup = [];
     if (!session.signedIn) {
-      render(body, h('div', { class: 'card narrow' }, h('h2', null, 'Your bankroll lives here'), joinPanel({ intro: 'Create your player to get a balance in every token, a deposit address and withdrawals.' })));
+      render(body, h('div', { class: 'card' }, h('h2', null, icon('cashier'), 'Your bankroll lives here'), joinPanel({ intro: 'Create your player to get a balance in every token, a deposit address and withdrawals.' })));
+      return;
+    }
+    if (!account.value) {
+      render(body, cashierSkeleton(tab));
+      cleanup.push(account.changed.on(() => account.value && paintBody()));
       return;
     }
     const painter = { balances: paintBalances, deposit: paintDeposit, withdraw: paintWithdraw, history: paintHistory }[tab];
@@ -73,6 +78,30 @@ export function mountCashier(root, route) {
       offSession();
     },
   };
+}
+
+// ----- skeletons ------------------------------------------------------------------
+
+const skRows = (n, mark = 'circle') => Array.from({ length: n }, (_, i) => skRow(mark, [i % 2 ? 'w-40' : 'w-60', 'w-30']));
+
+function depositSkeleton() {
+  return skeleton('Loading your deposit address', [h('div', { class: 'sk-row' }, sk('pill'), sk('pill'), sk('pill')), h('div', { class: 'deposit-main' }, sk('square', 'sk-qr'), h('div', { class: 'sk-stack' }, sk('line', 'w-50'), sk('line', 'lg'), sk('btn', 'w-50'), sk('line', 'w-70')))]);
+}
+
+function cashierSkeleton(tab) {
+  if (tab === 'balances') {
+    return skeleton('Loading balances', [
+      h('div', { class: 'bal-summary' }, sk('box'), sk('box')),
+      sk('btn'),
+      h('div', { class: 'sk-row' }, sk('pill'), sk('pill'), sk('pill')),
+      h('div', { class: 'card' }, skRows(5)),
+    ]);
+  }
+  if (tab === 'deposit') return h('div', { class: 'card' }, depositSkeleton());
+  if (tab === 'withdraw') {
+    return h('div', { class: 'card' }, skeleton('Loading the withdrawal form', [sk('line', 'w-20'), sk('btn', 'lg'), sk('line', 'w-40'), sk('btn', 'lg'), sk('line', 'w-30'), sk('btn'), sk('box'), sk('btn', 'lg')]));
+  }
+  return h('div', { class: 'card' }, skeleton('Loading history', skRows(5), 'skeleton-history'));
 }
 
 // ----- balances -------------------------------------------------------------------
@@ -154,7 +183,7 @@ function paintDeposit(body, wanted) {
     render(body, emptyState({ iconName: 'cash', title: 'Play chips only', text: 'This room runs on play money. Every new player starts with free chips.' }));
     return () => {};
   }
-  const card = h('div', { class: 'card deposit' }, h('div', { class: 'skeleton block' }));
+  const card = h('div', { class: 'card deposit' }, depositSkeleton());
   const recent = h('div', { class: 'recent' });
   render(body, card, recent);
   let chainId = assetById(wanted)?.chain_id ?? null;
