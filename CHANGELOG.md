@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.4] - 2026-12-08
+
+### Fixed
+
+- The healthcheck test server reads the entire HTTP request header before replying, preventing connection resets when TCP splits the request across reads.
+
 ## [0.6.3] - 2026-12-08
 
 ### Fixed
