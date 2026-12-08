@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.3] - 2026-12-08
+
+### Fixed
+
+- The end-to-end dropout check no longer treats completed hands as missed turns. A seat must actually reach the inactivity timeout threshold before the harness expects removal.
+
 ## [0.6.2] - 2026-12-08
 
 ### Changed

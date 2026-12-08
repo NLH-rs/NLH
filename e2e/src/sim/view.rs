@@ -20,6 +20,7 @@ pub struct Legal {
 #[derive(Clone, Debug, Default)]
 pub struct TableInfo {
     pub revision: u64,
+    pub turn_deadline: Option<u64>,
     pub my_seat: Option<usize>,
     pub actor: Option<usize>,
     pub legal: Option<Legal>,
@@ -56,6 +57,7 @@ fn legal_of(v: &Value) -> Option<Legal> {
 pub fn parse_table(v: &Value) -> TableInfo {
     // Wire shape: `{id, revision, names, table: {config, seats, you, hand, ..}}`; `revision` is top-level.
     let revision = u64_at(v, &["revision"]).unwrap_or(0);
+    let turn_deadline = u64_at(v, &["turn_deadline"]);
     let v = v.get("table").filter(|t| t.is_object()).unwrap_or(v);
     let hand = v.get("hand").filter(|h| h.is_object());
     let my_seat = v.get("you").and_then(Value::as_u64).map(|s| s as usize);
@@ -65,6 +67,7 @@ pub fn parse_table(v: &Value) -> TableInfo {
         .filter(|x| x.is_object());
     TableInfo {
         revision,
+        turn_deadline,
         my_seat,
         actor: hand
             .and_then(|h| h.get("actor"))

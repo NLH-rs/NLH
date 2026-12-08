@@ -8,7 +8,10 @@ use super::{
 };
 use rand::{Rng, RngExt};
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::{
+    sync::atomic::Ordering,
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Debug)]
 pub enum Loc {
@@ -360,7 +363,7 @@ async fn cash_loop(
 
         // Connection drop: stop acting entirely; the server must time us out and eventually remove the seat.
         if drop_at.is_some_and(|d| elapsed >= d) {
-            return drop_connection(ctx, p, rng, loc, info, feed).await;
+            return drop_connection(ctx, p, rng, loc).await;
         }
 
         let leave_now = !ctx.active()
@@ -456,65 +459,131 @@ async fn check_auto_withdraw(
     }
 }
 
-/// Stop acting. With >= max_missed_turns timeouts the server must remove the seat while the
-/// table keeps dealing; we only blame the server when hands demonstrably continued.
-async fn drop_connection(
-    ctx: &Ctx,
-    p: &Player,
-    rng: &mut impl Rng,
-    loc: &Loc,
-    start: TableInfo,
-    feed: &mut Feed,
-) -> SessionEnd {
+fn drop_turn(info: &TableInfo) -> Option<(u64, u64)> {
+    // Revision can change during a turn (e.g. another seat joins or rebuys). The
+    // clock distinguishes successive turns of the same actor, even in one hand.
+    (info.hand_live && !info.leaving && info.my_seat.is_some() && info.actor == info.my_seat)
+        .then_some((info.hand_number, info.turn_deadline?))
+}
+
+fn drop_failure(before: Option<&TableInfo>, now: &TableInfo, limit: u64) -> Option<&'static str> {
+    now.my_seat?;
+    if let Some(before) = before
+        && let Some(turn) = drop_turn(before)
+        && Some(turn) != drop_turn(now)
+        && now.missed_turns <= before.missed_turns
+    {
+        // We didn't act and the engine moved past our observed turn. Other
+        // players folding, all-in runouts, and blind posts can skip us, but
+        // cannot advance a turn once we are the actor.
+        return Some("drop_not_timed_out");
+    }
+    if (now.missed_turns >= limit && !now.leaving)
+        || (now.leaving && !now.hand_live)
+        || before.is_some_and(|before| {
+            before.leaving && (before.hand_number != now.hand_number || !now.leaving)
+        })
+    {
+        // The threshold marks the seat leaving immediately. The actual cash-out
+        // is deferred until settlement, which may take arbitrarily many turns.
+        return Some("drop_seat_not_removed");
+    }
+    None
+}
+
+const DROP_CLOCK_GRACE: Duration = Duration::from_secs(10);
+
+#[derive(Default)]
+struct DropClock {
+    // The observed turn, its first observation, and the most recent fresh observation.
+    seen: Option<((u64, u64), Duration, Duration)>,
+}
+
+impl DropClock {
+    fn stalled(&mut self, info: Option<&TableInfo>, at: Duration, timeout: Duration) -> bool {
+        let Some(turn) = info.and_then(drop_turn) else {
+            self.seen = None;
+            return false;
+        };
+        let since = match self.seen {
+            Some((prev, since, last)) if prev == turn && at - last < DROP_CLOCK_GRACE => since,
+            _ => at,
+        };
+        self.seen = Some((turn, since, at));
+        // Neither host clock skew nor time before the first observation counts.
+        at - since > timeout.saturating_add(DROP_CLOCK_GRACE)
+    }
+}
+
+/// Stop acting, and observe real turn opportunities without making any assumptions about how
+/// many hands it takes to get one. Unobserved turns and a hand still settling are inconclusive.
+async fn drop_connection(ctx: &Ctx, p: &Player, rng: &mut impl Rng, loc: &Loc) -> SessionEnd {
     ctx.stats.count("drop.started");
     let per_turn = ctx.args.turn_timeout_secs + 2;
     let window = Duration::from_secs(per_turn * (ctx.args.max_missed_turns + 4) + 20);
+    let timeout = Duration::from_secs(ctx.args.turn_timeout_secs);
     let begin = Instant::now();
-    let mut last = start.clone();
+    let mut last: Option<TableInfo> = None;
+    let mut clock = DropClock::default();
+    let mut failed = false;
     while begin.elapsed() < window {
-        if !feed.is_ws() {
-            tokio::time::sleep(Duration::from_millis(rng.random_range(700..1200))).await;
-        }
-        let r = feed
-            .table_view(ctx, p, rng, loc, Duration::from_millis(1200))
-            .await;
+        // Fresh sequential reads: a cached push at drop entry could still show
+        // a turn that our last voluntary action already advanced.
+        let restarting = ctx.api.restarting.load(Ordering::Relaxed);
+        let r = fetch(ctx, p, loc).await;
         if r.status == 404 {
             return SessionEnd::Gone;
         }
-        if !r.ok() {
-            continue;
+        if r.ok() {
+            let info = view::parse_table(&r.body);
+            if info.my_seat.is_none() {
+                ctx.stats.count("drop.removed");
+                return SessionEnd::Dropped;
+            }
+            let clock_view =
+                (!restarting && !ctx.api.restarting.load(Ordering::Relaxed)).then_some(&info);
+            let elapsed = begin.elapsed();
+            let stalled = clock.stalled(clock_view, elapsed, timeout);
+            if let Some(code) = drop_failure(last.as_ref(), &info, ctx.args.max_missed_turns)
+                .or(stalled.then_some("drop_turn_stalled"))
+            {
+                ctx.stats.fail(
+                    code,
+                    format!(
+                        "{} {} after {:?}: previous (hand, turn, misses, leaving)={:?}, \
+                         now=({}, {:?}, {}, {}), live={}",
+                        p.name,
+                        loc.label(),
+                        elapsed,
+                        last.as_ref().map(|t| (
+                            t.hand_number,
+                            drop_turn(t),
+                            t.missed_turns,
+                            t.leaving
+                        )),
+                        info.hand_number,
+                        drop_turn(&info),
+                        info.missed_turns,
+                        info.leaving,
+                        info.hand_live,
+                    ),
+                );
+                failed = true;
+                break;
+            }
+            if last
+                .as_ref()
+                .is_some_and(|t| info.missed_turns > t.missed_turns)
+            {
+                ctx.stats.count("drop.timeout_observed");
+            }
+            last = Some(info);
+        } else {
+            clock.stalled(None, begin.elapsed(), timeout);
         }
-        let info = view::parse_table(&r.body);
-        if info.my_seat.is_none() {
-            ctx.stats.count("drop.removed");
-            return SessionEnd::Dropped;
-        }
-        last = info;
+        tokio::time::sleep(Duration::from_millis(rng.random_range(700..1200))).await;
     }
-    let hands = last.hand_number.saturating_sub(start.hand_number);
-    if hands >= ctx.args.max_missed_turns + 3 && last.missed_turns == 0 && !last.leaving {
-        ctx.stats.fail(
-            "drop_not_timed_out",
-            format!(
-                "{} {} dealt {hands} hands while we were silent but missed_turns=0 stack={:?}",
-                p.name,
-                loc.label(),
-                last.stack
-            ),
-        );
-    } else if hands >= ctx.args.max_missed_turns + 3 && !last.leaving {
-        ctx.stats.fail(
-            "drop_seat_not_removed",
-            format!(
-                "{} {} still seated after {:?}: hands +{hands}, missed_turns={}, leaving={}",
-                p.name,
-                loc.label(),
-                window,
-                last.missed_turns,
-                last.leaving
-            ),
-        );
-    } else {
+    if !failed {
         ctx.stats.count("drop.inconclusive");
     }
     // Come back: resume as a normal session by leaving cleanly.
@@ -529,4 +598,102 @@ async fn drop_connection(
         )
         .await;
     SessionEnd::Dropped
+}
+
+#[cfg(test)]
+mod drop_tests {
+    use super::*;
+
+    fn snapshot(hand: u64, actor: Option<u64>, misses: u64, leaving: bool) -> TableInfo {
+        view::parse_table(&json!({
+            "revision": 1, "turn_deadline": actor.map(|_| 42_000),
+            "table": {
+                "you": 0, "hand_number": hand, "hand_live": actor.is_some(),
+                "seats": [{"missed_turns": misses, "leaving": leaving, "in_hand": true}, {}],
+                "hand": {"actor": actor, "legal": {"can_check": true}},
+            },
+        }))
+    }
+
+    #[test]
+    fn seven_hands_can_have_only_one_timeout() {
+        let mut before = snapshot(10, Some(0), 0, false);
+        for hand in 11..=17 {
+            let after = snapshot(hand, Some(1), 1, false);
+            assert_eq!(drop_failure(Some(&before), &after, 2), None);
+            before = after;
+        }
+    }
+
+    #[test]
+    fn a_completed_silent_turn_must_increment_even_below_the_limit() {
+        let turn = snapshot(10, Some(0), 0, false);
+        let other_actor = snapshot(10, Some(1), 0, false);
+        assert_eq!(
+            drop_failure(Some(&turn), &other_actor, 2),
+            Some("drop_not_timed_out")
+        );
+        let previous_miss = snapshot(10, Some(0), 1, false);
+        let same_counter = snapshot(11, Some(1), 1, false);
+        assert_eq!(
+            drop_failure(Some(&previous_miss), &same_counter, 2),
+            Some("drop_not_timed_out")
+        );
+    }
+
+    #[test]
+    fn turn_clock_not_revision_distinguishes_successive_turns_in_a_hand() {
+        let turn = snapshot(10, Some(0), 0, false);
+        let mut later = turn.clone();
+        later.revision += 1;
+        assert_eq!(drop_failure(Some(&turn), &later, 2), None);
+        later.turn_deadline = Some(48_000);
+        assert_eq!(
+            drop_failure(Some(&turn), &later, 2),
+            Some("drop_not_timed_out")
+        );
+        later.missed_turns = 1;
+        assert_eq!(drop_failure(Some(&turn), &later, 2), None);
+    }
+
+    #[test]
+    fn a_stalled_turn_needs_continuous_observations_past_grace() {
+        let turn = snapshot(10, Some(0), 0, false);
+        let mut clock = DropClock::default();
+        let timeout = Duration::from_secs(6);
+        let mut stalled = |info, secs| clock.stalled(info, Duration::from_secs(secs), timeout);
+        assert!(!stalled(Some(&turn), 0));
+        assert!(!stalled(Some(&turn), 8));
+        assert!(!stalled(Some(&turn), 16));
+        assert!(stalled(Some(&turn), 17));
+        assert!(!stalled(Some(&turn), 30)); // Long sampling gap: start again.
+        assert!(!stalled(Some(&turn), 38));
+        assert!(!stalled(None, 39)); // Failed fetch or restart.
+        assert!(!stalled(Some(&turn), 40));
+        assert!(!stalled(Some(&turn), 48));
+        assert!(!stalled(Some(&turn), 56));
+        let mut next = turn.clone();
+        next.turn_deadline = Some(48_000);
+        assert!(!stalled(Some(&next), 57));
+    }
+
+    #[test]
+    fn threshold_marks_leaving_and_settlement_requires_removal() {
+        let turn = snapshot(10, Some(0), 1, false);
+        let unmarked = snapshot(10, Some(1), 2, false);
+        assert_eq!(
+            drop_failure(Some(&turn), &unmarked, 2),
+            Some("drop_seat_not_removed")
+        );
+        let leaving = snapshot(10, Some(1), 2, true);
+        assert_eq!(drop_failure(Some(&turn), &leaving, 2), None);
+        assert_eq!(drop_failure(Some(&leaving), &leaving, 2), None);
+        for still_seated in [snapshot(10, None, 2, true), snapshot(11, Some(1), 2, true)] {
+            assert_eq!(
+                drop_failure(Some(&leaving), &still_seated, 2),
+                Some("drop_seat_not_removed")
+            );
+        }
+        assert_eq!(drop_failure(Some(&leaving), &TableInfo::default(), 2), None);
+    }
 }
