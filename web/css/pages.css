@@ -106,7 +106,8 @@
 .tx.in .tx-icon { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
 .tx.out .tx-icon { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
 .tx-main { flex: 1; display: grid; line-height: 1.25; min-width: 0; }
-.tx-main small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.tx-main small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tx-main small.field-error { color: var(--danger); white-space: normal; }
 .tx-side { display: grid; justify-items: end; gap: 6px; }
 .tx-link { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--gold-text); font-family: var(--mono); }
 .tx-link svg { width: 14px; height: 14px; }

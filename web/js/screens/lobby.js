@@ -378,6 +378,29 @@ export function mountLobby(root, route) {
     });
   }
 
+  /** Resets every filter of the section; shown when filters hide everything. */
+  function clearFilters() {
+    const narrowed = filters.network !== 'all' || filters.query || (section === 'cash' ? filters.format !== 'any' : filters.status !== 'all');
+    if (!narrowed) return null;
+    return h(
+      'button',
+      {
+        type: 'button',
+        class: 'btn btn-ghost',
+        onclick: () => {
+          filters.network = 'all';
+          filters.query = '';
+          if (section === 'cash') filters.format = 'any';
+          else filters.status = 'all';
+          paintTools();
+          paintGrid();
+        },
+      },
+      icon('close'),
+      'Clear filters',
+    );
+  }
+
   function paintGrid() {
     if (!data) {
       render(grid, Array.from({ length: 6 }, () => tileSkeleton(section)));
@@ -389,7 +412,7 @@ export function mountLobby(root, route) {
         grid,
         games.length
           ? games.map((g) => gameTile(g, gameKey(g) === selected))
-          : emptyState({ iconName: 'cash', title: 'No games match', text: 'Try another network, size or search.' }),
+          : emptyState({ iconName: 'cash', title: 'No games match', text: 'Try another network, size or search.', action: clearFilters() }),
       );
     } else {
       const ts = visibleTournaments();
@@ -397,7 +420,7 @@ export function mountLobby(root, route) {
         grid,
         ts.length
           ? ts.map(tournamentTile)
-          : emptyState({ iconName: 'trophy', title: 'No tournaments here', text: 'Lobby tournaments reopen as soon as one starts. Try another filter.' }),
+          : emptyState({ iconName: 'trophy', title: 'No tournaments here', text: 'Lobby tournaments reopen as soon as one starts. Try another filter.', action: clearFilters() }),
       );
     }
   }

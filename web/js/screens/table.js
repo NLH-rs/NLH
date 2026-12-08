@@ -607,7 +607,7 @@ export function mountTable(root, route) {
     const fmt = (c) => money(c, m.asset, { mode: prefs.amounts, bigBlind: m.config.big_blind });
     const options = toCall === 0
       ? [
-          { key: 'check_fold', label: 'Check / Fold' },
+          { key: 'check_fold', label: 'Check/Fold' },
           { key: 'check', label: 'Check' },
           { key: 'call_any', label: 'Call any' },
         ]

@@ -43,7 +43,7 @@
 .page-head { display: grid; gap: 4px; }
 .page-head h1 { font-size: 28px; }
 .page-head p { color: var(--muted); font-size: 14px; }
-.page-back { justify-self: start; }
+.page > .page-back { justify-self: start; width: auto; padding-left: 10px; }
 
 @media (min-width: 900px) {
   .app { grid-template: "dock screen" 1fr / var(--rail-w) 1fr; }

@@ -118,6 +118,7 @@
   .lobby-tools { grid-template-columns: minmax(220px, 320px) 1fr; align-items: center; }
   .lobby-tools > .chips:last-child { grid-column: 2; }
   .lobby-tools > .search { grid-row: span 2; align-self: start; }
+  .lobby-tools > .chips-seg { justify-self: start; }
 }
 
 @media (max-width: 899px) {

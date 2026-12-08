@@ -4,7 +4,7 @@
 
 import * as api from '../core/api.js';
 import { h, keyed, render } from '../core/dom.js';
-import { assetLabel, baseAmount, fmtDateTime, fmtInt, isOnchain, networkOf, PLAY_NETWORK, shorten, tokenAmount, txUrl } from '../core/format.js';
+import { assetLabel, baseAmount, fmtInt, fmtWhen, isOnchain, networkOf, PLAY_NETWORK, shorten, tokenAmount, txUrl } from '../core/format.js';
 import { go, href } from '../core/router.js';
 import { session, sessionChanged } from '../core/session.js';
 import { account, allAssets, assetById, refreshAccount } from '../core/store.js';
@@ -331,7 +331,7 @@ function depositRow(d) {
     'li',
     { class: 'tx in' },
     h('span', { class: 'tx-icon' }, icon('down_arrow')),
-    h('span', { class: 'tx-main' }, h('strong', null, `${asset ? baseAmount(d.amount, asset) : d.amount} ${asset?.symbol ?? d.asset}`), h('small', null, `${networkOf(asset)} · ${fmtDateTime(d.created_at)}`)),
+    h('span', { class: 'tx-main' }, h('strong', null, `${asset ? baseAmount(d.amount, asset) : d.amount} ${asset?.symbol ?? d.asset}`), h('small', null, networkOf(asset)), h('small', null, fmtWhen(d.created_at))),
     h('span', { class: 'tx-side' }, h('span', { class: `pill pill-${d.status === 'rejected' ? 'failed' : 'confirmed'}` }, d.status === 'rejected' ? 'Rejected' : `+${fmtInt(d.chips)} chips`), url ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', class: 'tx-link' }, shorten(d.tx), icon('external')) : null),
   );
 }
@@ -357,7 +357,7 @@ function withdrawalRow(w) {
     'li',
     { class: 'tx out' },
     h('span', { class: 'tx-icon' }, icon('up_arrow')),
-    h('span', { class: 'tx-main' }, h('strong', null, `${asset ? baseAmount(w.amount, asset) : w.amount} ${asset?.symbol ?? w.asset}`), h('small', null, `${networkOf(asset)} · to ${shorten(w.address)} · ${fmtDateTime(w.created_at)}`), w.error ? h('small', { class: 'field-error' }, w.error) : null),
+    h('span', { class: 'tx-main' }, h('strong', null, `${asset ? baseAmount(w.amount, asset) : w.amount} ${asset?.symbol ?? w.asset}`), h('small', null, `${networkOf(asset)} · to ${shorten(w.address)}`), h('small', null, fmtWhen(w.created_at)), w.error ? h('small', { class: 'field-error' }, w.error) : null),
     h('span', { class: 'tx-side' }, h('span', { class: `pill pill-${w.status}` }, w.status), url ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', class: 'tx-link' }, shorten(w.tx_hash), icon('external')) : null, cancel),
   );
 }

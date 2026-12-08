@@ -97,8 +97,17 @@ export const shorten = (value, head = 6, tail = 4) =>
   value && value.length > head + tail + 1 ? `${value.slice(0, head)}…${value.slice(-tail)}` : value ?? '';
 
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const monthDayTime = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const timeOnly = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
+/** A full date and time: "Dec 8, 2026, 3:59 AM". */
 export const fmtDateTime = (ms) => dateTime.format(new Date(ms));
+/** A short date for lists: "Today, 3:59 AM", "Dec 8, 3:59 AM", the year only when it is not this one. */
+export function fmtWhen(ms, now = Date.now()) {
+  const date = new Date(ms);
+  const today = new Date(now);
+  if (date.toDateString() === today.toDateString()) return `Today, ${timeOnly.format(date)}`;
+  return date.getFullYear() === today.getFullYear() ? monthDayTime.format(date) : dateTime.format(date);
+}
 export const fmtTime = (ms) => timeOnly.format(new Date(ms));
 
 /** "1:05", "12:00", "1:02:03". */

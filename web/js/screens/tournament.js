@@ -12,6 +12,9 @@ import { avatar, busy, confirmButton, emptyState, everySecond, segmented, sk, sk
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
 
+/** Back to the tournament lobby: a small labelled button, the same on every tournament page. */
+const backLink = () => h('a', { class: 'btn btn-ghost btn-sm page-back', href: '#/tournaments' }, icon('back'), 'All tournaments');
+
 const PHASES = { registering: 'Registering', running: 'Running', finished: 'Finished', cancelled: 'Cancelled' };
 
 export function mountTournament(root, route) {
@@ -25,7 +28,7 @@ export function mountTournament(root, route) {
   const cta = h('div', { class: 'tourney-cta' });
   const tabsEl = h('div', { class: 'tourney-tabs' });
   const body = h('div', { class: 'tourney-body' });
-  const page = h('div', { class: 'page tourney-page' }, h('a', { class: 'icon-btn page-back', href: '#/tournaments', 'aria-label': 'All tournaments' }, icon('back')), hero, cta, tabsEl, body);
+  const page = h('div', { class: 'page tourney-page' }, backLink(), hero, cta, tabsEl, body);
   render(root, page);
 
   const playersList = new VirtualList({
@@ -208,7 +211,7 @@ export function mountTournament(root, route) {
   const releases = [
     feed.use((value) => {
       if (!value) {
-        render(page, h('a', { class: 'icon-btn page-back', href: '#/tournaments', 'aria-label': 'All tournaments' }, icon('back')), emptyState({ iconName: 'trophy', title: 'This tournament is closed', text: 'Finished tournaments stay visible for a while, then close.', action: h('a', { class: 'btn btn-primary', href: '#/tournaments' }, 'All tournaments') }));
+        render(page, backLink(), emptyState({ iconName: 'trophy', title: 'This tournament is closed', text: 'Finished tournaments stay visible for a while, then close.', action: h('a', { class: 'btn btn-primary', href: '#/tournaments' }, 'All tournaments') }));
         return;
       }
       data = value;

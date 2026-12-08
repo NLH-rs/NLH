@@ -4,6 +4,26 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.2] - 2026-12-08
+
+### Fixed
+
+- Web: the tournament page's back control is a labelled "All tournaments"
+  button again instead of a bar across the page.
+- Web: the winner banner on the felt wraps inside the board instead of being
+  cut off under the side seats, and long hand names at showdown wrap inside
+  their seat instead of running off the screen.
+
+### Changed
+
+- Web: cashier history and recent deposits show short dates ("Today,
+  3:59 AM", "Dec 7, 4:08 AM"; the year only for other years) on their own
+  line, so rows no longer wrap or cut the time.
+- Web: when lobby filters hide every game or tournament, the empty panel
+  offers "Clear filters".
+- Web: the "Check/Fold" pre-action fits on one line like its neighbours; on
+  wide screens the size and status filter keeps its natural width.
+
 ## [0.4.1] - 2026-12-08
 
 ### Fixed
@@ -139,6 +159,7 @@ First public release.
 - The end-to-end harness's `bootstrap-payroof` works against HTTPS Payroof
   deployments.
 
+[0.4.2]: https://github.com/NLH-rs/NLH/releases/tag/v0.4.2
 [0.4.1]: https://github.com/NLH-rs/NLH/releases/tag/v0.4.1
 [0.4.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.4.0
 [0.3.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.3.0
