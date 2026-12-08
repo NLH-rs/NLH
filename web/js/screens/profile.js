@@ -5,11 +5,12 @@ import { API_ORIGIN } from '../../config.js';
 import * as api from '../core/api.js';
 import { h, render } from '../core/dom.js';
 import { fmtDateTime } from '../core/format.js';
-import { prefs, prefsChanged, setPref } from '../core/prefs.js';
+import { felts, prefs, prefsChanged, setPref } from '../core/prefs.js';
+import { room } from '../core/room.js';
 import { session, sessionChanged } from '../core/session.js';
 import { account, refreshAccount } from '../core/store.js';
 import { card } from '../poker/cards.js';
-import { brandMark, ROOM_NAME } from '../ui/brand.js';
+import { brandMark, roomName } from '../ui/brand.js';
 import { avatar, busy, confirmButton, copyButton, notify, segmented, sk, skeleton, skRow, toggle } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
@@ -32,9 +33,10 @@ export function mountProfile(root) {
     if (!session.signedIn) {
       render(
         page,
-        h('section', { class: 'welcome' }, brandMark(), h('h1', null, `Welcome to ${ROOM_NAME}`), h('p', null, 'No-Limit Hold’em cash games and tournaments with play chips and crypto on many networks.'), joinPanel({ onReady: paint })),
+        h('section', { class: 'welcome' }, brandMark(), h('h1', null, `Welcome to ${roomName()}`), room.description ? h('p', null, room.description) : null, joinPanel({ onReady: paint })),
         preferences(),
         fairPlay(),
+        about(),
       );
       return;
     }
@@ -109,7 +111,7 @@ export function mountProfile(root) {
     const feltSwatches = h(
       'div',
       { class: 'swatches', role: 'radiogroup', 'aria-label': 'Felt colour' },
-      ['emerald', 'sapphire', 'burgundy', 'graphite'].map((f) => h('button', { type: 'button', role: 'radio', class: `swatch felt-${f}`, 'aria-checked': String(prefs.felt === f), 'aria-label': f, onclick: () => setPref('felt', f) })),
+      felts().map((f) => h('button', { type: 'button', role: 'radio', class: `swatch felt-${f}`, 'aria-checked': String(prefs.felt === f), 'aria-label': f === 'room' ? `${roomName()} felt` : f, vars: f === 'room' ? roomSwatch() : null, onclick: () => setPref('felt', f) })),
     );
     return h(
       'section',
@@ -124,6 +126,11 @@ export function mountProfile(root) {
     );
   }
 
+  function roomSwatch() {
+    const t = { ...room.theme.light, ...room.theme.dark };
+    return { 'sw-hi': t.felt_hi ?? t.felt_mid, 'sw-lo': t.felt_lo ?? t.felt_mid };
+  }
+
   function prefRow(label, control) {
     return h('div', { class: 'pref-row' }, h('span', { class: 'pref-label' }, label), control);
   }
@@ -133,7 +140,11 @@ export function mountProfile(root) {
   }
 
   function about() {
-    return h('p', { class: 'page-foot' }, `Server ${API_ORIGIN}`);
+    const links = room.links.filter((l) => /^(https:\/\/|\/(?!\/))/.test(l.url));
+    return [
+      links.length ? h('section', { class: 'card' }, h('h2', null, icon('info'), `About ${roomName()}`), h('ul', { class: 'room-links' }, links.map((l) => h('li', null, h('a', { href: l.url, target: l.url.startsWith('/') ? null : '_blank', rel: 'noopener noreferrer' }, h('span', null, l.label), icon('external')))))) : null,
+      h('p', { class: 'page-foot' }, `${roomName()} runs on NLH · ${API_ORIGIN}`),
+    ];
   }
 
   paint();

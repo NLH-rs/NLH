@@ -10,7 +10,7 @@ import { assetLabel, fmtCompact, fmtInt, isOnchain, money, networkOf, PLAY_NETWO
 import { go, href } from '../core/router.js';
 import { session, sessionChanged } from '../core/session.js';
 import { account, allAssets, assetById, lobbyFeed, refreshAccount, tableFeed } from '../core/store.js';
-import { brandMark, ROOM_NAME } from '../ui/brand.js';
+import { brandMark, roomName } from '../ui/brand.js';
 import { amountControl, avatar, busy, chips, emptyState, fail, searchField, segmented, sk, skeleton, skRow, tokenMark } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
@@ -286,7 +286,7 @@ export function mountLobby(root, route) {
   function paintHead() {
     render(
       head,
-      h('a', { class: 'lobby-brand', href: '#/cash', 'aria-label': `${ROOM_NAME} lobby` }, brandMark(), h('span', null, ROOM_NAME)),
+      h('a', { class: 'lobby-brand', href: '#/cash', 'aria-label': `${roomName()} lobby` }, brandMark(), h('span', null, roomName())),
       segmented({
         label: 'Game type',
         className: 'lobby-switch',

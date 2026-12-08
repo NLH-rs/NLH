@@ -56,6 +56,7 @@ Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent w
 | `GET /healthz` | none | Liveness; exempt from rate limits. |
 | `GET /readyz` | none | Database and the RPC node of every `[[chains]]` entry reachable. |
 | `GET /v1/assets` | none | Configured assets and limits. |
+| `GET /v1/room` | none | The room's name, logo, links and look (`[room]`). |
 | `GET /v1/ws` | none, user | WebSocket push of tables, tournaments, lobby and account; see [WebSocket API](./websocket). |
 | `POST /v1/ws/ticket` | user | Single-use ticket for browser WebSockets. |
 | `POST /v1/accounts` | none | Create an account. Rate limited by `signups_per_minute`. |
@@ -96,6 +97,7 @@ List endpoints take `?limit=` (default 50, clamped to 1..=200); the game lists a
 curl -s $BASE/healthz     # {"status":"ok"}
 curl -s $BASE/readyz      # {"status":"ready"}   or 503 {"error":"not_ready",...}
 curl -s $BASE/v1/assets
+curl -s $BASE/v1/room
 ```
 
 `/v1/assets` returns an array. On-chain assets show `decimals`, `unit` (a decimal string, base units per chip), `contract` (ERC-20), `chain_id`, `chain` (the chain's display name) and the withdrawal limits; play assets show `starting_balance`:
@@ -112,6 +114,18 @@ curl -s $BASE/v1/assets
 ```
 
 (For play assets `starting_balance` is present and the withdrawal fields are `null`; for on-chain assets `starting_balance` is omitted.)
+
+`/v1/room` returns the [`[room]`](../guide/configuration#room) section as configured; the web client uses it for its name, logo, links and colours:
+
+```json
+{ "name": "Royal Star", "tagline": "Poker under the stars",
+  "description": "Cash games and tournaments at the Royal Star club.",
+  "logo": "/royal-star.svg", "website": "royalstar.example", "stylesheet": null,
+  "links": [{ "label": "House rules", "url": "https://royalstar.example/rules" }],
+  "theme": { "default": "dark", "felt": "room", "font": null, "font_display": null,
+             "dark": { "accent": "#e0a526", "felt_hi": "#7a2a3a", "felt_mid": "#5a1a2a", "felt_lo": "#33101a" },
+             "light": {} } }
+```
 
 ## Accounts
 

@@ -5,7 +5,7 @@
 import { h, render } from '../core/dom.js';
 import { session } from '../core/session.js';
 import { account } from '../core/store.js';
-import { brandMark } from './brand.js';
+import { brandMark, roomName } from './brand.js';
 import { avatar } from './components.js';
 import { icon } from './icons.js';
 
@@ -31,7 +31,7 @@ export function paintDock(dock, route) {
   const badges = { cash: seated, tournaments: entered, cashier: pending };
   render(
     dock,
-    h('a', { class: 'dock-brand', href: '#/cash', 'aria-label': 'NLH lobby' }, brandMark()),
+    h('a', { class: 'dock-brand', href: '#/cash', 'aria-label': `${roomName()} lobby` }, brandMark()),
     h(
       'ul',
       { class: 'dock-items' },

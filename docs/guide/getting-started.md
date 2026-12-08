@@ -8,7 +8,7 @@ nlh is a single static binary. With no configuration it runs with built-in defau
 ```sh [Docker]
 docker run -d --name nlh -p 8080:8080 \
   -v nlh-data:/data \
-  ghcr.io/nlh-rs/nlh:0.4.2
+  ghcr.io/nlh-rs/nlh:0.5.0
 ```
 ```sh [cargo install]
 cargo install nlh --locked     # Rust 1.95 or newer

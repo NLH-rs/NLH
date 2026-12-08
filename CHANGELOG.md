@@ -4,6 +4,37 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-08
+
+### Added
+
+- `[room]` configures how the web client presents the room: `name`,
+  `tagline`, `description`, `logo` (a path on the web client's origin or a
+  `data:image/` URI), `website`, up to six `links`, `stylesheet` (a path on
+  the web client's origin), and `[room.theme]` with the default theme and
+  felt, font stacks and per-theme colours (`[room.theme.dark]`,
+  `[room.theme.light]`) from a fixed list of keys, including the room's own
+  felt. Values are checked at start-up so they work under the web client's
+  Content Security Policy. Served by the new public `GET /v1/room`.
+- Web: the room's name, logo, description, links, colours, fonts, felt and
+  stylesheet from `GET /v1/room`, cached for the next visit; the logo is also
+  the favicon and the card back.
+
+### Changed
+
+- Web: the table's action dock has one height in every state, so the felt
+  no longer jumps between watching, buying in, waiting and acting. Bet
+  sizing, the buy-in amount, top-ups and sign-up open in a tray over the
+  felt; on wide screens and phones held sideways sizing sits inline. Raise
+  gets the widest button and names its amount; keyboard focus goes to
+  Check/Call, never to Fold.
+- Web: a seat is one pill with the avatar inside it, the name and stack
+  beside it and the turn timer along its edge, at every seat size; the
+  hero's plate shows their name with the hand strength above the cards.
+- Web: the centre of the felt shows the room's mark, name, site and "Powered
+  by NLH", scaled to the space between the seats, so it never crosses the
+  rail on short screens; waiting messages moved from the felt to the dock.
+
 ## [0.4.2] - 2026-12-08
 
 ### Fixed
@@ -159,6 +190,7 @@ First public release.
 - The end-to-end harness's `bootstrap-payroof` works against HTTPS Payroof
   deployments.
 
+[0.5.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.5.0
 [0.4.2]: https://github.com/NLH-rs/NLH/releases/tag/v0.4.2
 [0.4.1]: https://github.com/NLH-rs/NLH/releases/tag/v0.4.1
 [0.4.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.4.0

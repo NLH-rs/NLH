@@ -256,3 +256,55 @@ Recurring sit and go or multi-table templates; a new one opens whenever none of 
 | `start` | `"full"` | Start rule; the only value is `"full"` (start when `max_entrants` have registered). |
 
 Lobby tournaments have no owner, so nobody can start them early and they start only when full: `min_entrants` only matters for tournaments created through the API, where the owner may start once `min_entrants` have registered. See [Games](./games#tournaments).
+
+## `[room]`
+
+How the [web client](./deployment) presents the room: its name, logo, links and look. Everything is optional and served by [`GET /v1/room`](../reference/api#service). The web client applies it on load and caches it, so returning visitors see the room's look before the first request.
+
+| Key | Default | Description |
+|---|---|---|
+| `name` | `"NLH"` | 1 to 24 characters. Page titles, the lobby, the welcome card and the centre of the felt. |
+| `tagline` | `"No-Limit Hold’em"` | Up to 48 characters, after the name in titles and on the felt. |
+| `description` | a sentence | Up to 280 characters: the welcome card and the page's meta description. |
+| `logo` | built-in mark | A path on the web client's origin (`/logo.svg`) or a `data:image/` URI (SVG, PNG, WebP, JPEG, GIF, AVIF; at most 64 KiB). Used in the lobby, the dock, the felt, card backs and as the favicon. |
+| `website` | the host | The site printed on the felt, for example `poker.example.com`. Unset, the felt shows the host serving the web client. |
+| `stylesheet` | none | A path on the web client's origin (`/room.css`) loaded after the built-in styles, for anything the theme keys do not cover. |
+| `links` | `[]` | Up to 6 `[[room.links]]` with `label` (1 to 32 characters) and `url` (`https://` or a `/path`), listed on the profile page. |
+
+The felt always shows the room's mark, name and site, and credits the engine ("Powered by NLH") when the room has its own name, so screenshots of a table carry the room's brand. The brand is scaled to the free space between the seats at every screen size.
+
+### `[room.theme]`
+
+| Key | Default | Description |
+|---|---|---|
+| `default` | the device's | Theme for visitors who never chose one: `system`, `dark` or `light`. |
+| `felt` | `emerald` | Felt for visitors who never chose one: `emerald`, `sapphire`, `burgundy`, `graphite`, or `room` (needs `felt_hi`, `felt_mid` and `felt_lo`). |
+| `font`, `font_display` | system UI | Font stacks for text and for headings and numbers (letters, digits, spaces, quotes, commas and hyphens). A web font must be served from the web client's origin, for example by `stylesheet`. |
+
+`[room.theme.dark]` and `[room.theme.light]` set colours per theme. Keys: `accent`, `accent_hi`, `accent_lo`, `accent_text` (accent-coloured text, keep it readable on the background), `on_accent` (text on accent buttons), `bg`, `floor`, `floor_edge` (the casino floor gradient), `surface` (panels), `text`, `text_2`, `muted`, `line`, `ok`, `warn`, `danger`, `info`, `rail`, `rail_edge` (the table's rail), and `felt_hi`, `felt_mid`, `felt_lo` (the `room` felt). Values are `#rgb`, `#rrggbb`, `#rrggbbaa`, or `rgb()`, `hsl()`, `oklch()`, `oklab()`; anything else is rejected at start-up.
+
+```toml
+[room]
+name = "Royal Star"
+tagline = "Poker under the stars"
+logo = "/royal-star.svg"
+website = "royalstar.example"
+
+[[room.links]]
+label = "House rules"
+url = "https://royalstar.example/rules"
+
+[room.theme]
+default = "dark"
+felt = "room"
+
+[room.theme.dark]
+accent = "#e0a526"
+accent_hi = "#f5c242"
+felt_hi = "#7a2a3a"
+felt_mid = "#5a1a2a"
+felt_lo = "#33101a"
+```
+
+Logos and stylesheets are never loaded from another origin: the web client's Content Security Policy (`img-src 'self' data:; style-src 'self'`) would block them, so the server refuses them.
+

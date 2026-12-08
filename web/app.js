@@ -3,6 +3,7 @@
 import { h, render } from './js/core/dom.js';
 import { live } from './js/core/live.js';
 import './js/core/prefs.js';
+import { applyRoomDocument, loadRoom, roomChanged } from './js/core/room.js';
 import { parse, routeChanged } from './js/core/router.js';
 import { sessionChanged } from './js/core/session.js';
 import { account, loadAssets, startSync } from './js/core/store.js';
@@ -80,13 +81,26 @@ async function start() {
   app.classList.toggle('immersive', first.name === 'table' || first.name === 'tournament-table');
   paintDock(dock, first);
   render(screenEl, bootSkeleton(first));
+  applyRoomDocument();
+  // The room's look and the assets load together; the room never blocks start-up.
+  const roomReady = loadRoom();
   try {
     await loadAssets();
   } catch (error) {
     fail(error);
   }
+  await Promise.race([roomReady, new Promise((resolve) => setTimeout(resolve, 1500))]);
   startSync();
   routeChanged.on(show);
+  // A new name or logo: repaint the dock and remount the screen with it.
+  roomChanged.on(() => {
+    paintDock(dock, parse());
+    if (current) {
+      current.screen.destroy?.();
+      current = null;
+      show(parse());
+    }
+  });
   sessionChanged.on(() => paintDock(dock, parse()));
   account.changed.on(() => paintDock(dock, parse()));
   show(parse());

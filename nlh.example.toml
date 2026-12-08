@@ -177,3 +177,37 @@ level_secs = 120
 blinds = [[10,20],[15,30],[25,50],[50,100],[75,150],[100,200]]  # [small, big]; big strictly increasing; last level repeats
 payouts_bps = [5000, 3000, 2000]   # basis points, first place first, sum 10000, places <= max_entrants
 start = "full"                 # "full" (the only rule): start when max_entrants are registered
+
+# How the web client presents the room: name, logo, links and look. All
+# optional; served by GET /v1/room. Images and stylesheets must be paths on the
+# web client's own origin or data:image/ URIs, so the site's CSP still holds.
+[room]
+name = "NLH"                   # 1..=24 characters: titles, lobby, the centre of the felt
+tagline = "No-Limit Hold’em"   # up to 48 characters
+description = "No-Limit Hold’em cash games and tournaments with play chips and crypto on many networks."
+# logo = "/logo.svg"           # or "data:image/svg+xml;base64,..." (at most 64 KiB); also the favicon and card backs
+# website = "poker.example.com"  # printed on the felt; default: the host serving the web client
+# stylesheet = "/room.css"     # extra CSS on the web client's origin, loaded after the built-in styles
+
+# [[room.links]]               # up to 6, shown on the profile page
+# label = "House rules"
+# url = "https://poker.example.com/rules"   # https:// URL or a /path
+
+[room.theme]
+# default = "dark"             # theme for visitors who never chose: system | dark | light
+# felt = "room"                # felt for visitors who never chose: emerald | sapphire | burgundy | graphite | room
+# font = "\"Inter\", system-ui, sans-serif"   # body font stack (the font must be available or served by your stylesheet)
+# font_display = "Georgia, serif"            # headings and numbers
+
+# Colours per theme. Keys: accent, accent_hi, accent_lo, accent_text, on_accent,
+# bg, floor, floor_edge, surface, text, text_2, muted, line, ok, warn, danger,
+# info, rail, rail_edge, and felt_hi, felt_mid, felt_lo (the "room" felt).
+# Values: #rgb, #rrggbb, #rrggbbaa, rgb(), hsl(), oklch() or oklab().
+[room.theme.dark]
+# accent = "#d6b26a"
+# felt_hi = "#23935f"
+# felt_mid = "#146b44"
+# felt_lo = "#0a4129"
+
+[room.theme.light]
+# accent = "#b8893a"

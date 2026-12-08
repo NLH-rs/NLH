@@ -9,6 +9,7 @@
 //! | `GET /healthz` | none | liveness |
 //! | `GET /readyz` | none | database (and chain RPC) reachable |
 //! | `GET /v1/assets` | none | configured assets and limits |
+//! | `GET /v1/room` | none | the room's name, logo and look |
 //! | `POST /v1/accounts` | none | sign up |
 //! | `GET /v1/me`, `POST /v1/me/token`, `PUT /v1/me/payout` | player | account |
 //! | `GET /v1/deposit-address`, `GET /v1/deposits` | player | deposits |
@@ -79,6 +80,7 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .route("/v1/assets", get(accounts::assets))
+        .route("/v1/room", get(accounts::room))
         .route("/v1/accounts", post(accounts::create_account))
         .route("/v1/me", get(accounts::me))
         .route("/v1/me/token", post(accounts::rotate_token))

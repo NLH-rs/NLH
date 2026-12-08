@@ -42,6 +42,26 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   theme) drawn with CSS gradients, glass panels, a wooden rail, four felt
   colours, the room's mark on the felt and on the card backs, two- or
   four-colour decks, and amounts in chips, tokens or big blinds.
+- **A dock that never jumps.** The action dock has one height in every
+  state (watching, buying in, waiting, pre-actions, your turn, top-up): a
+  status line and one row of controls, so the felt never resizes when the
+  player's situation changes. Bet sizing, the buy-in amount, top-ups and
+  sign-up open in a tray that slides up over the felt; on wide screens and
+  phones held sideways, sizing sits inline in the dock. Keyboard focus goes
+  to Check/Call, never to Fold.
+- **Seats as one piece.** A seat's plate is one pill: avatar inside its left
+  end, name and stack beside it, the turn timer along its bottom edge. Narrow
+  seats (a container query) drop the avatar for the text. The hero's hand
+  strength sits above their cards.
+- **The room's brand on the felt.** The centre of the felt shows the room's
+  mark, name and site (and "Powered by NLH" for a renamed room), scaled to
+  the free space between the seats, so every screenshot advertises the room
+  and nothing crosses the rail on short screens.
+- **Your room, your look.** The server's `[room]` section (`GET /v1/room`)
+  sets the name, tagline, description, logo, links, theme colours for both
+  themes, fonts, default theme and felt (including the room's own felt) and
+  an optional same-origin stylesheet. The client caches it, so returning
+  visitors paint with it at once (`theme-init.js` reads the defaults).
 - **Play comfort.** Bet presets (min, ½ pot, ¾ pot, pot, all-in) with a
   slider and an exact field; pre-actions (check/fold, check, call, call any);
   a shot clock ring and dock bar; turn chime and vibration; keyboard
@@ -71,7 +91,7 @@ your other tables.
 | `css/tokens.css` | Design tokens: themes, felts, decks |
 | `css/base.css`, `css/shell.css` | Controls, floor, dock |
 | `css/lobby.css`, `css/table.css`, `css/pages.css` | Screens |
-| `js/core/` | `api` (HTTP, server clock), `live` (WebSocket, backoff, polling), `store` (feeds, assets, account), `session`, `router`, `prefs`, `format` (exact BigInt money), `dom` |
+| `js/core/` | `room` (the room's name, logo and look from `GET /v1/room`), `api` (HTTP, server clock), `live` (WebSocket, backoff, polling), `store` (feeds, assets, account), `session`, `router`, `prefs`, `format` (exact BigInt money), `dom` |
 | `js/poker/` | `cards`, `geometry` (seat layout), `handrank` (hand names) |
 | `js/ui/` | `components` (chips, tabs, virtual list, combobox, amount control, toasts), `dock`, `join`, `icons`, `brand`, `qr` (QR encoder), `feedback` (sound, vibration) |
 | `js/screens/` | `lobby`, `table`, `tournament`, `cashier`, `profile` |
@@ -95,6 +115,9 @@ nlhe.top {
 	}
 }
 ```
+
+A room's `logo` and `stylesheet` are paths on this site (or a `data:` image),
+so the same policy covers them; put the files next to `index.html`.
 
 The code needs nothing the policy forbids: no inline scripts or styles, no
 `eval`, no `innerHTML` and no `style` attributes; geometry is set through

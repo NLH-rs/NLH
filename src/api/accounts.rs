@@ -11,7 +11,7 @@ use super::{
     state::AppState,
 };
 use crate::{
-    config::{AssetConfig, ChainConfig},
+    config::{AssetConfig, ChainConfig, RoomConfig},
     games::PlayerGames,
     store::Account,
 };
@@ -73,6 +73,12 @@ pub async fn assets(State(state): State<AppState>) -> Json<Vec<AssetInfo>> {
             .map(|a| asset_info(a, cfg.asset_chain(a)))
             .collect(),
     )
+}
+
+/// `GET /v1/room`: the room's name, logo and look for the web client (the
+/// `[room]` section as configured). Public.
+pub async fn room(State(state): State<AppState>) -> Json<RoomConfig> {
+    Json(state.config().room.clone())
 }
 
 /// Body of `POST /v1/accounts`.

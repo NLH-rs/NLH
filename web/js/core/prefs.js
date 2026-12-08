@@ -1,7 +1,9 @@
 // Display preferences, stored locally. theme-init.js applies theme, deck and
-// felt to <html> before the first paint.
+// felt to <html> before the first paint. A visitor who never chose a theme or
+// felt gets the room's defaults (`[room.theme]`).
 
 import { Emitter } from './emitter.js';
+import { applyRoomTheme, hasRoomFelt, room, roomChanged } from './room.js';
 
 const root = document.documentElement;
 const systemLight = window.matchMedia('(prefers-color-scheme: light)');
@@ -9,21 +11,32 @@ const systemLight = window.matchMedia('(prefers-color-scheme: light)');
 export const prefsChanged = new Emitter();
 
 const DEFAULTS = { theme: 'system', deck: 'two', felt: 'emerald', amounts: 'chips', sound: true, haptics: true };
+const BASE_FELTS = ['emerald', 'sapphire', 'burgundy', 'graphite'];
 export const CHOICES = {
   theme: ['system', 'dark', 'light'],
   deck: ['two', 'four'],
-  felt: ['emerald', 'sapphire', 'burgundy', 'graphite'],
+  felt: BASE_FELTS,
   amounts: ['chips', 'coin', 'bb'],
 };
+
+/** Felt choices: the four built-in felts and, when the room defines one, its own. */
+export const felts = () => (hasRoomFelt() ? ['room', ...BASE_FELTS] : BASE_FELTS);
+
+function fallback(key) {
+  if (key === 'theme' && CHOICES.theme.includes(room.theme.default)) return room.theme.default;
+  if (key === 'felt' && felts().includes(room.theme.felt)) return room.theme.felt;
+  return DEFAULTS[key];
+}
 
 function read(key) {
   try {
     const raw = localStorage.getItem(`nlh.${key}`);
-    if (raw === null) return DEFAULTS[key];
+    if (raw === null) return fallback(key);
     if (typeof DEFAULTS[key] === 'boolean') return raw === 'true';
-    return CHOICES[key].includes(raw) ? raw : DEFAULTS[key];
+    const choices = key === 'felt' ? felts() : CHOICES[key];
+    return choices.includes(raw) ? raw : fallback(key);
   } catch {
-    return DEFAULTS[key];
+    return fallback(key);
   }
 }
 
@@ -40,7 +53,9 @@ function apply() {
   root.dataset.theme = theme;
   root.dataset.deck = prefs.deck;
   root.dataset.felt = prefs.felt;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#f1ebdf' : '#0a0e17');
+  applyRoomTheme(theme, prefs.felt);
+  const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg || (theme === 'light' ? '#f1ebdf' : '#0a0e17'));
 }
 
 export const prefs = { ...Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, read(k)])) };
@@ -57,6 +72,14 @@ systemLight.addEventListener('change', () => {
     apply();
     prefsChanged.emit('theme');
   }
+});
+
+// The room arrived or changed: re-read the choices that fall back to its defaults.
+roomChanged.on(() => {
+  prefs.theme = read('theme');
+  prefs.felt = read('felt');
+  apply();
+  prefsChanged.emit('theme');
 });
 
 apply();

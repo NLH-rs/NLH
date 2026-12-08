@@ -28,6 +28,10 @@ use crate::{
     },
 };
 
+mod room;
+
+pub use room::{RoomConfig, RoomLink, RoomTheme};
+
 /// Largest table size supported by the poker engine.
 pub const MAX_SEATS: u8 = 9;
 /// Largest value stored in a SQLite `INTEGER` column; every chip amount obeys it.
@@ -879,6 +883,8 @@ pub struct Config {
     pub assets: Vec<AssetConfig>,
     /// `[lobby]`.
     pub lobby: LobbyConfig,
+    /// `[room]`: the room's name, logo and look in the web client.
+    pub room: RoomConfig,
 }
 
 impl Default for Config {
@@ -897,6 +903,7 @@ impl Default for Config {
             payout: PayoutConfig::default(),
             assets: default_assets(),
             lobby: LobbyConfig::default(),
+            room: RoomConfig::default(),
         }
     }
 }
@@ -1019,6 +1026,7 @@ impl Config {
         self.validate_sections(&mut e);
         self.validate_assets(&mut e);
         self.validate_lobby(&mut e);
+        self.room.validate(&mut e);
         if e.0.is_empty() {
             Ok(())
         } else {

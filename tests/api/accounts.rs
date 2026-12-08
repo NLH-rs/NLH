@@ -152,3 +152,47 @@ async fn tokens_are_never_listed_or_logged_in_bodies() {
     let (_, me) = app.get("/v1/me", Some(&alice.token)).await;
     assert!(!me.to_string().contains(&alice.token));
 }
+
+#[tokio::test]
+async fn room_defaults_and_configured_branding() {
+    let app = App::play("");
+    let (status, room) = app.get("/v1/room", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(room["name"], "NLH");
+    assert!(room["logo"].is_null());
+    assert_eq!(room["theme"]["dark"], json!({}));
+
+    let app = App::play(
+        r##"
+[room]
+name = "Royal Flush"
+tagline = "Poker on every chain"
+logo = "/royal.svg"
+website = "royal.example"
+stylesheet = "/royal.css"
+[[room.links]]
+label = "Rules"
+url = "https://royal.example/rules"
+[room.theme]
+default = "light"
+felt = "room"
+font = "\"Inter\", system-ui, sans-serif"
+[room.theme.dark]
+accent = "#c0392b"
+felt_hi = "#3a7bd5"
+felt_mid = "#2b5fa8"
+felt_lo = "#173a6b"
+[room.theme.light]
+accent = "rgb(160 40 30)"
+"##,
+    );
+    let (status, room) = app.get("/v1/room", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(room["name"], "Royal Flush");
+    assert_eq!(room["logo"], "/royal.svg");
+    assert_eq!(room["website"], "royal.example");
+    assert_eq!(room["links"][0]["label"], "Rules");
+    assert_eq!(room["theme"]["felt"], "room");
+    assert_eq!(room["theme"]["dark"]["accent"], "#c0392b");
+    assert_eq!(room["theme"]["light"]["accent"], "rgb(160 40 30)");
+}

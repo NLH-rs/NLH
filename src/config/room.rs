@@ -1,0 +1,416 @@
+//! `[room]`: how the web client presents this poker room. Its name, tagline,
+//! description, logo, links and look (theme colours, fonts, felt, an optional
+//! stylesheet), served as-is by `GET /v1/room`.
+//!
+//! Everything here ends up in a browser under a strict Content Security
+//! Policy, so values are checked tightly: images and stylesheets must come
+//! from the web client's own origin (a path) or be `data:` images, colours use
+//! a small CSS colour syntax and theme keys come from a fixed list.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use super::Errs;
+
+/// Theme keys an operator may set, per theme (`[room.theme.dark]`,
+/// `[room.theme.light]`). The web client maps each to a CSS custom property.
+pub const THEME_COLORS: &[&str] = &[
+    "accent",
+    "accent_hi",
+    "accent_lo",
+    "accent_text",
+    "on_accent",
+    "bg",
+    "floor",
+    "floor_edge",
+    "surface",
+    "text",
+    "text_2",
+    "muted",
+    "line",
+    "ok",
+    "warn",
+    "danger",
+    "info",
+    "felt_hi",
+    "felt_mid",
+    "felt_lo",
+    "rail",
+    "rail_edge",
+];
+
+/// Felt choices the web client knows, plus `room` (the room's own colours).
+pub const FELTS: &[&str] = &["emerald", "sapphire", "burgundy", "graphite", "room"];
+
+const MAX_NAME: usize = 24;
+const MAX_TAGLINE: usize = 48;
+const MAX_DESCRIPTION: usize = 280;
+const MAX_LINKS: usize = 6;
+const MAX_LINK_LABEL: usize = 32;
+const MAX_URL: usize = 512;
+const MAX_LOGO: usize = 64 * 1024;
+const MAX_FONT: usize = 200;
+const MAX_COLOR: usize = 64;
+
+/// `[room]` section.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RoomConfig {
+    /// The room's name: page titles, the lobby, the centre of the felt.
+    pub name: String,
+    /// One short line under the name.
+    pub tagline: String,
+    /// A sentence or two for the welcome card and the page description.
+    pub description: String,
+    /// The room's logo: a path on the web client's origin (`/logo.svg`) or a
+    /// `data:image/...` URI. Unset: the built-in mark.
+    pub logo: Option<String>,
+    /// The site name shown on the felt (for example `nlhe.top`). Unset: the
+    /// host the web client is served from.
+    pub website: Option<String>,
+    /// Links shown on the profile page (rules, support, community).
+    pub links: Vec<RoomLink>,
+    /// Colours, fonts and the default theme and felt.
+    pub theme: RoomTheme,
+    /// A stylesheet on the web client's origin (`/room.css`) loaded after the
+    /// built-in styles, for anything the theme keys do not cover.
+    pub stylesheet: Option<String>,
+}
+
+impl Default for RoomConfig {
+    fn default() -> Self {
+        Self {
+            name: "NLH".into(),
+            tagline: "No-Limit Hold’em".into(),
+            description: "No-Limit Hold’em cash games and tournaments with play chips and crypto on many networks.".into(),
+            logo: None,
+            website: None,
+            links: Vec::new(),
+            theme: RoomTheme::default(),
+            stylesheet: None,
+        }
+    }
+}
+
+/// `[[room.links]]`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoomLink {
+    /// Text of the link.
+    pub label: String,
+    /// `https://` URL, or a path on the web client's origin.
+    pub url: String,
+}
+
+/// `[room.theme]`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RoomTheme {
+    /// Theme for visitors who never picked one: `system`, `dark` or `light`.
+    pub default: Option<String>,
+    /// Felt for visitors who never picked one; `room` uses `felt_*` below.
+    pub felt: Option<String>,
+    /// Body font stack, e.g. `"Inter", system-ui, sans-serif`.
+    pub font: Option<String>,
+    /// Heading and number font stack.
+    pub font_display: Option<String>,
+    /// Colours for the dark theme, keyed by [`THEME_COLORS`].
+    pub dark: BTreeMap<String, String>,
+    /// Colours for the light theme, keyed by [`THEME_COLORS`].
+    pub light: BTreeMap<String, String>,
+}
+
+impl RoomConfig {
+    pub(super) fn validate(&self, e: &mut Errs) {
+        text(e, "room.name", &self.name, 1, MAX_NAME);
+        text(e, "room.tagline", &self.tagline, 0, MAX_TAGLINE);
+        text(e, "room.description", &self.description, 0, MAX_DESCRIPTION);
+        if let Some(logo) = &self.logo
+            && !valid_image(logo)
+        {
+            e.push(
+                "room.logo",
+                format!("must be a path such as /logo.svg or a data:image/ URI of at most {MAX_LOGO} bytes"),
+            );
+        }
+        if let Some(site) = &self.website
+            && !valid_host(site)
+        {
+            e.push(
+                "room.website",
+                "must be a host name such as poker.example.com",
+            );
+        }
+        if self.links.len() > MAX_LINKS {
+            e.push(
+                "room.links",
+                format!("must have at most {MAX_LINKS} entries"),
+            );
+        }
+        for (i, link) in self.links.iter().enumerate() {
+            text(
+                e,
+                &format!("room.links[{i}].label"),
+                &link.label,
+                1,
+                MAX_LINK_LABEL,
+            );
+            if !(valid_path(&link.url) || valid_https(&link.url)) {
+                e.push(
+                    format!("room.links[{i}].url"),
+                    "must be an https:// URL or a path such as /rules.html",
+                );
+            }
+        }
+        if let Some(sheet) = &self.stylesheet
+            && !valid_path(sheet)
+        {
+            e.push(
+                "room.stylesheet",
+                "must be a path on the web client's origin such as /room.css",
+            );
+        }
+        self.theme.validate(e);
+    }
+}
+
+impl RoomTheme {
+    fn validate(&self, e: &mut Errs) {
+        if let Some(t) = &self.default
+            && !["system", "dark", "light"].contains(&t.as_str())
+        {
+            e.push("room.theme.default", "must be system, dark or light");
+        }
+        if let Some(f) = &self.felt
+            && !FELTS.contains(&f.as_str())
+        {
+            e.push(
+                "room.theme.felt",
+                format!("must be one of {}", FELTS.join(", ")),
+            );
+        }
+        if self.felt.as_deref() == Some("room")
+            && !["felt_hi", "felt_mid", "felt_lo"]
+                .iter()
+                .all(|k| self.dark.contains_key(*k) || self.light.contains_key(*k))
+        {
+            e.push("room.theme.felt", "room needs felt_hi, felt_mid and felt_lo in [room.theme.dark] or [room.theme.light]");
+        }
+        for (key, font) in [
+            ("room.theme.font", &self.font),
+            ("room.theme.font_display", &self.font_display),
+        ] {
+            if let Some(f) = font
+                && !valid_font(f)
+            {
+                e.push(
+                    key,
+                    "must be a font list of letters, digits, spaces, quotes, commas and hyphens",
+                );
+            }
+        }
+        for (name, colors) in [("dark", &self.dark), ("light", &self.light)] {
+            for (key, value) in colors {
+                let at = format!("room.theme.{name}.{key}");
+                if !THEME_COLORS.contains(&key.as_str()) {
+                    e.push(
+                        at,
+                        format!("unknown colour; use one of {}", THEME_COLORS.join(", ")),
+                    );
+                } else if !valid_color(value) {
+                    e.push(
+                        at,
+                        "must be a colour such as #d6b26a, rgb(214 178 106) or hsl(40 55% 63%)",
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn text(e: &mut Errs, key: &str, value: &str, min: usize, max: usize) {
+    let n = value.chars().count();
+    if n < min || n > max {
+        e.push(key, format!("must be {min} to {max} characters"));
+    } else if value.chars().any(char::is_control) {
+        e.push(key, "must not contain control characters");
+    }
+}
+
+/// A path on the web client's own origin: `/x`, never `//host` (another
+/// origin) and no whitespace, quotes, backslashes or angle brackets.
+fn valid_path(s: &str) -> bool {
+    s.starts_with('/')
+        && !s.starts_with("//")
+        && s.len() <= MAX_URL
+        && s.bytes()
+            .all(|b| b.is_ascii_graphic() && !b"\"'<>\\`".contains(&b))
+}
+
+fn valid_https(s: &str) -> bool {
+    s.starts_with("https://")
+        && s.len() > "https://".len()
+        && s.len() <= MAX_URL
+        && s.bytes()
+            .all(|b| b.is_ascii_graphic() && !b"\"'<>\\`".contains(&b))
+}
+
+/// A same-origin path or a `data:` image the CSP (`img-src 'self' data:`) allows.
+fn valid_image(s: &str) -> bool {
+    if valid_path(s) {
+        return true;
+    }
+    let Some(rest) = s.strip_prefix("data:image/") else {
+        return false;
+    };
+    let kind = rest.split([';', ',']).next().unwrap_or("");
+    s.len() <= MAX_LOGO
+        && ["svg+xml", "png", "webp", "jpeg", "gif", "avif"].contains(&kind)
+        && rest.contains(',')
+        && s.bytes()
+            .all(|b| b.is_ascii_graphic() && !b"\"'<>\\`".contains(&b))
+}
+
+fn valid_host(s: &str) -> bool {
+    (1..=64).contains(&s.len())
+        && !s.starts_with(['.', '-'])
+        && !s.ends_with(['.', '-'])
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b':')
+}
+
+fn valid_font(s: &str) -> bool {
+    !s.trim().is_empty()
+        && s.len() <= MAX_FONT
+        && s.chars()
+            .all(|c| c.is_alphanumeric() || " ,'\"-".contains(c))
+}
+
+/// `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, or `rgb()`, `rgba()`, `hsl()`,
+/// `hsla()`, `oklch()`, `oklab()` with numbers, `%`, `.`, `,`, `/` and spaces.
+fn valid_color(s: &str) -> bool {
+    if s.len() > MAX_COLOR {
+        return false;
+    }
+    if let Some(hex) = s.strip_prefix('#') {
+        return [3, 4, 6, 8].contains(&hex.len()) && hex.bytes().all(|b| b.is_ascii_hexdigit());
+    }
+    let Some((func, rest)) = s.split_once('(') else {
+        return false;
+    };
+    let Some(args) = rest.strip_suffix(')') else {
+        return false;
+    };
+    ["rgb", "rgba", "hsl", "hsla", "oklch", "oklab"].contains(&func)
+        && !args.trim().is_empty()
+        && args.bytes().all(|b| {
+            b.is_ascii_digit() || b" .,%/-".contains(&b) || b == b'e' || b == b'g' || b == b'd'
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn errors(room: &RoomConfig) -> Vec<String> {
+        let mut e = Errs(Vec::new());
+        room.validate(&mut e);
+        e.0.into_iter().map(|x| x.key).collect()
+    }
+
+    #[test]
+    fn defaults_are_valid() {
+        assert!(errors(&RoomConfig::default()).is_empty());
+    }
+
+    #[test]
+    fn colors() {
+        for ok in [
+            "#fff",
+            "#d6b26a",
+            "#d6b26a80",
+            "rgb(214 178 106)",
+            "rgba(0, 0, 0, .5)",
+            "hsl(40deg 55% 63%)",
+            "oklch(0.7 0.1 80)",
+        ] {
+            assert!(valid_color(ok), "{ok}");
+        }
+        for bad in [
+            "red",
+            "#ggg",
+            "#12345",
+            "url(x)",
+            "rgb(1 2 3); color: red",
+            "expression(alert(1))",
+            "rgb()",
+            "hsl(1 2 3",
+        ] {
+            assert!(!valid_color(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn images_and_paths_stay_on_the_site() {
+        assert!(valid_image("/logo.svg"));
+        assert!(valid_image("data:image/svg+xml;base64,PHN2Zy8+"));
+        assert!(valid_image("data:image/png;base64,iVBORw0KGgo="));
+        assert!(!valid_image("//evil.example/logo.svg"));
+        assert!(!valid_image("https://evil.example/logo.svg"));
+        assert!(!valid_image("javascript:alert(1)"));
+        assert!(!valid_image("data:text/html;base64,PGgxPg=="));
+        assert!(!valid_image("/a\"b.svg"));
+        assert!(valid_path("/room.css"));
+        assert!(!valid_path("/room.css onload=x"));
+        assert!(valid_https("https://example.com/rules"));
+        assert!(!valid_https("http://example.com"));
+    }
+
+    #[test]
+    fn reports_each_bad_key() {
+        let mut room = RoomConfig {
+            name: String::new(),
+            logo: Some("https://cdn.example/logo.png".into()),
+            website: Some("bad host".into()),
+            stylesheet: Some("https://cdn.example/x.css".into()),
+            links: vec![RoomLink {
+                label: "Rules".into(),
+                url: "javascript:alert(1)".into(),
+            }],
+            ..RoomConfig::default()
+        };
+        room.theme.default = Some("blue".into());
+        room.theme.felt = Some("room".into());
+        room.theme.font = Some("x; } body { display: none".into());
+        room.theme.dark.insert("accent".into(), "url(x)".into());
+        room.theme
+            .dark
+            .insert("background-image".into(), "#fff".into());
+        let keys = errors(&room);
+        for key in [
+            "room.name",
+            "room.logo",
+            "room.website",
+            "room.stylesheet",
+            "room.links[0].url",
+            "room.theme.default",
+            "room.theme.felt",
+            "room.theme.font",
+            "room.theme.dark.accent",
+            "room.theme.dark.background-image",
+        ] {
+            assert!(keys.iter().any(|k| k == key), "{key} missing from {keys:?}");
+        }
+    }
+
+    #[test]
+    fn room_felt_with_colors_is_valid() {
+        let mut room = RoomConfig::default();
+        room.theme.felt = Some("room".into());
+        for k in ["felt_hi", "felt_mid", "felt_lo"] {
+            room.theme.dark.insert(k.into(), "#224466".into());
+        }
+        assert!(errors(&room).is_empty());
+    }
+}

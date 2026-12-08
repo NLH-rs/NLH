@@ -161,3 +161,7 @@
 }
 .page-foot { color: var(--muted); font-size: 12px; text-align: center; overflow-wrap: anywhere; }
 .sk-qr { justify-self: center; width: min(220px, 60vw); }
+.room-links { list-style: none; margin: 0; padding: 0; display: grid; }
+.room-links li + li { border-top: 1px solid var(--line-2); }
+.room-links a { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--h); font-weight: 600; }
+.room-links a svg { color: var(--gold); width: 16px; height: 16px; }
