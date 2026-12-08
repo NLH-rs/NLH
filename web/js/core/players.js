@@ -16,6 +16,7 @@ export const notesChanged = new Emitter();
 let notes = new Map();
 let loaded = false;
 let loading = null;
+let viewerVersion = 0;
 
 /** The viewer's note about `player`, or null. */
 export const noteOf = (player) => notes.get(player) ?? null;
@@ -35,32 +36,40 @@ function reset(next, isLoaded) {
 export function loadNotes() {
   if (!session.signedIn) return Promise.resolve();
   if (loaded) return Promise.resolve();
+  const viewer = viewerVersion;
   loading ??= api
     .get('/v1/me/notes')
-    .then(({ notes: list }) => reset(list, true))
+    .then(({ notes: list }) => {
+      if (viewer === viewerVersion) reset(list, true);
+    })
     .catch(() => {}) // Seats simply show no dots; the editor reports its own errors.
     .finally(() => {
-      loading = null;
+      if (viewer === viewerVersion) loading = null;
     });
   return loading;
 }
 
 /** Saves a note; an empty text with no label removes it (the server answers 204). */
 export async function saveNote(player, name, { text, label }) {
+  const viewer = viewerVersion;
   const saved = await api.put(`/v1/me/notes/${encodeURIComponent(player)}`, { text, label });
+  if (viewer !== viewerVersion) return;
   if (saved) notes.set(player, { ...saved, name: saved.name ?? name });
   else notes.delete(player);
   notesChanged.emit();
 }
 
 export async function deleteNote(player) {
+  const viewer = viewerVersion;
   await api.del(`/v1/me/notes/${encodeURIComponent(player)}`);
+  if (viewer !== viewerVersion) return;
   notes.delete(player);
   notesChanged.emit();
 }
 
-// A note belongs to an account: forget them on sign-out or when another signs in.
+// Forget the old viewer's notes and ignore any requests still in flight.
 sessionChanged.on(() => {
+  viewerVersion += 1;
   loading = null;
   reset([], false);
   if (session.signedIn) loadNotes();

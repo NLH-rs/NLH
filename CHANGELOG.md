@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.1] - 2026-12-08
+
+### Fixed
+
+- Sign-up shows verification and creation progress inside the disabled submit button rather than a separate message.
+- Table and replay hand labels no longer cover the chips and wager amounts.
+- Raise and All-in use the shared primary button styles so their labels stay readable on hover in both themes.
+- Removing a player note clears the editor. Hovering or focusing a player’s seat shows your saved note and colour.
+
 ## [0.6.0] - 2026-12-08
 
 ### Added

@@ -18,6 +18,7 @@ import { h, render, vars } from '../core/dom.js';
 import { roomSite } from '../core/room.js';
 import { feltPath, layoutTable } from '../poker/geometry.js';
 import { brandMark, ENGINE_NAME, roomName, roomTagline } from './brand.js';
+import { fitSeatHands } from './seat.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -138,6 +139,7 @@ export function createStage({ scene, label = 'Poker table' }) {
     render(chipsLayer, geo.seats.slice(0, s.count).map((spot, k) => s.chips(k, spot)));
     vars(el, { sw: `${geo.seatW}px`, cw: `${board.cardW}px` });
     el.classList.toggle('portrait', geo.portrait);
+    fitSeatHands(el, seatsLayer, chipsLayer, center);
   }
 
   const resize = new ResizeObserver(paint);

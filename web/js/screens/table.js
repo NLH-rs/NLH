@@ -616,7 +616,7 @@ export function mountTable(root, route) {
         { label: 'All-in', value: legal.max_raise_to },
       ].filter((x, i, arr) => x.value >= legal.min_raise_to && x.value <= legal.max_raise_to && arr.findIndex((y) => y.value === x.value) === i);
       const label = h('span', null, '');
-      raiseBtn = h('button', { type: 'button', class: 'btn act-raise', 'aria-keyshortcuts': 'R' }, label, wide ? h('kbd', null, 'R') : icon('down'));
+      raiseBtn = h('button', { type: 'button', class: 'btn btn-primary act-raise', 'aria-keyshortcuts': 'R' }, label, wide ? h('kbd', null, 'R') : icon('down'));
       const sizing = amountControl({ min: legal.min_raise_to, max: legal.max_raise_to, value: legal.min_raise_to, asset: m.asset, label: opening ? 'Bet size' : 'Raise to', presets, onChange: (v) => paintRaise(v) });
       // Narrow screens: the first tap opens sizing, the button then names the amount.
       const paintRaise = (v) => {
@@ -632,7 +632,7 @@ export function mountTable(root, route) {
         send(to >= legal.max_raise_to && legal.all_in_to === legal.max_raise_to ? { type: 'all_in' } : { type: 'raise', to });
       });
     } else if (legal.all_in_to && !legal.can_call) {
-      raiseBtn = h('button', { type: 'button', class: 'btn act-raise', onclick: () => send({ type: 'all_in' }) }, h('span', null, `All-in ${fmt(legal.all_in_to)}`));
+      raiseBtn = h('button', { type: 'button', class: 'btn btn-primary act-raise', onclick: () => send({ type: 'all_in' }) }, h('span', null, `All-in ${fmt(legal.all_in_to)}`));
     }
     const toCall = legal.can_call ? Math.min(legal.to_call, p.stack) : 0;
     dock({

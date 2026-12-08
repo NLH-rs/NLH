@@ -87,7 +87,9 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
 - **Players and private notes.** Tap a seat's plate, at a table or in a
   replay, and an inline pane (no modal) shows the player with a link to
   `/player/<id>` and your private note: free text and a colour. Noted players
-  carry a small dot of that colour on their seats everywhere. The player page
+  carry a small dot of that colour on their seats everywhere. Hover or
+  keyboard-focus the plate to preview your note and colour; on touch, tap
+  the plate to open the player pane. The player page
   shows the member-since date, hands played and recent hands. Notes live on
   the server (`PUT`/`DELETE /v1/me/notes/{player}`) and are read once per sign-in.
 - **Hand history lists.** A table's menu has *Hand history*, the table bar has a
@@ -177,9 +179,11 @@ viewer.
 none and requests go without the header. The challenge (SHA-256, up to 100,000
 tries) is solved in a Web Worker (`js/workers/altcha.js`, a module worker from
 the site's own origin, so `script-src 'self'` covers it; `worker-src` falls back
-to it). It starts when the sign-up form appears, so it is usually done before
-the visitor submits; if not, the button says "Verifying you're human…". A
-challenge works once, so a proof is renewed after every use, and one the
+to it). It starts quietly when the sign-up form appears, so it is usually done
+before the visitor submits. After submission, "Create my player" becomes
+disabled and shows "Creating your player…" until the account is created or
+an error appears. A screen-reader status announces the same progress.
+A challenge works once, so a proof is renewed after every use, and one the
 server calls `altcha_invalid` or `altcha_required` is replaced and the request
 retried once. The solver is a compact SHA-256 in plain JavaScript rather than
 `crypto.subtle`: in headless Chromium it finds a worst-case solution in about

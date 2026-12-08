@@ -57,6 +57,42 @@ export function feltPath(cx, cy, a, b, n, steps = 96) {
 const overlaps = (p, q, gap) =>
   Math.abs(p.x - q.x) * 2 < p.w + q.w + gap * 2 && Math.abs(p.y - q.y) * 2 < p.h + q.h + gap * 2;
 
+/** Place a box as close as possible to its preferred top left, without covering the blockers. */
+export function placeHandLabel(label, bounds, blockers, gap = 3) {
+  const minX = bounds.left + gap;
+  const maxX = bounds.right - label.width - gap;
+  const minY = bounds.top + gap;
+  const maxY = bounds.bottom - label.height - gap;
+  if (maxX < minX || maxY < minY) return null;
+
+  // In top-left coordinates each obstacle excludes a rectangle enlarged by
+  // the label's size. A closest free point is either at the preferred
+  // coordinate (clamped to the stage) or on one of these rectangles' edges.
+  const blocked = blockers.map((r) => ({
+    left: r.left - label.width - gap, right: r.right + gap,
+    top: r.top - label.height - gap, bottom: r.bottom + gap,
+  }));
+  const x = Math.max(minX, Math.min(maxX, label.left));
+  const y = Math.max(minY, Math.min(maxY, label.top));
+  const xs = [x, minX, maxX, ...blocked.flatMap((r) => [r.left, r.right])];
+  const ys = [y, minY, maxY, ...blocked.flatMap((r) => [r.top, r.bottom])];
+  let best = null;
+  let distance = Infinity;
+  for (const yy of ys) {
+    if (yy < minY || yy > maxY) continue;
+    const row = blocked.filter((r) => yy > r.top && yy < r.bottom);
+    for (const xx of xs) {
+      if (xx < minX || xx > maxX) continue;
+      const d = (xx - label.left) ** 2 + (yy - label.top) ** 2;
+      if (d >= distance || row.some((r) => xx > r.left && xx < r.right)) continue;
+      if (d === 0) return { x: xx, y: yy };
+      best = { x: xx, y: yy };
+      distance = d;
+    }
+  }
+  return best;
+}
+
 /**
  * Layout for `count` seats in a `width` x `height` stage. Returns the felt
  * (centre, radii, exponent), seat boxes (index 0 is the bottom seat), bet and

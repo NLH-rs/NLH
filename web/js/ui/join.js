@@ -8,6 +8,11 @@ import { session } from '../core/session.js';
 import { copyButton, errorText } from './components.js';
 import { icon } from './icons.js';
 
+// A screen or tray can repaint while signup is underway. Reuse its proof and
+// let the replacement panel follow the same request instead of starting over.
+const signupProof = new Proof();
+let registration = null;
+
 /**
  * `onReady()` runs once the account exists and its key was acknowledged.
  * `intro` explains why an account is needed here.
@@ -15,9 +20,7 @@ import { icon } from './icons.js';
 export function joinPanel({ intro = 'Pick a table name to play. No e-mail, no password: your device keeps a private key.', onReady = () => {} } = {}) {
   const root = h('div', { class: 'join' });
   let mode = 'new';
-  // Solved in a worker while the visitor types, so submitting rarely waits.
-  const proof = new Proof();
-  let offProof = () => {};
+  const canRestoreFocus = () => root.isConnected && (root.contains(document.activeElement) || document.activeElement === document.body);
 
   function paintForm() {
     const isNew = mode === 'new';
@@ -33,29 +36,44 @@ export function joinPanel({ intro = 'Pick a table name to play. No e-mail, no pa
       spellcheck: 'false',
       enterkeyhint: 'go',
     });
-    const label = h('span', null, isNew ? 'Create my player' : 'Sign in');
-    const submit = h('button', { type: 'submit', class: 'btn btn-primary btn-block' }, label);
+    const submit = h('button', { type: 'submit', class: `btn btn-primary btn-block${isNew ? ' join-submit' : ''}` }, isNew ? 'Create my player' : 'Sign in');
     const problem = h('p', { class: 'field-error', id: 'join-problem', role: 'alert', hidden: true });
-    const verifying = h('p', { class: 'join-verify', role: 'status', hidden: true }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Verifying you’re human…');
+    const status = isNew ? h('p', { class: 'sr-only', role: 'status' }) : null;
     let submitting = false;
 
     const showProblem = (message) => {
-      problem.textContent = message ?? '';
       problem.hidden = !message;
+      problem.textContent = message ?? '';
       field.setAttribute('aria-invalid', String(Boolean(message)));
     };
-    // The proof is usually done before the visitor submits; if it is not, the
-    // button says what it is waiting for.
-    const paintProof = () => {
-      const solving = proof.state === 'solving' || proof.state === 'idle';
-      verifying.hidden = !isNew || !solving || submitting;
-      if (!isNew) return;
-      submit.classList.toggle('is-working', submitting);
-      label.textContent = submitting ? (solving ? 'Verifying you’re human…' : 'Creating your player…') : 'Create my player';
+
+    const switchMode = h('button', {
+      type: 'button',
+      class: 'btn btn-link',
+      onclick: () => {
+        if (submitting) return;
+        mode = isNew ? 'key' : 'new';
+        paintForm();
+      },
+    }, isNew ? 'I already have a key' : 'Create a new player instead');
+
+    const setSubmitting = (pending) => {
+      submitting = pending;
+      submit.disabled = pending;
+      switchMode.disabled = pending;
+      if (isNew) {
+        field.readOnly = pending;
+        submit.setAttribute('aria-busy', String(pending));
+        submit.textContent = pending ? 'Creating your player…' : 'Create my player';
+        if (pending) {
+          // Keep one announcement across proof fetching, solving and retries.
+          // The live region is already present when its text is updated.
+          queueMicrotask(() => {
+            if (submitting) status.textContent = submit.textContent;
+          });
+        } else status.textContent = '';
+      }
     };
-    offProof();
-    offProof = isNew ? proof.changed.on(paintProof) : () => {};
-    if (isNew) proof.start();
 
     const form = h(
       'form',
@@ -63,55 +81,66 @@ export function joinPanel({ intro = 'Pick a table name to play. No e-mail, no pa
       h('p', { class: 'join-intro' }, isNew ? intro : 'Paste the key you saved when you created your player.'),
       field,
       problem,
-      verifying,
       submit,
-      h(
-        'button',
-        {
-          type: 'button',
-          class: 'btn btn-link',
-          onclick: () => {
-            mode = isNew ? 'key' : 'new';
-            paintForm();
-          },
-        },
-        isNew ? 'I already have a key' : 'Create a new player instead',
-      ),
+      status,
+      switchMode,
     );
-    form.addEventListener('submit', async (event) => {
+
+    async function complete(request) {
+      showProblem(null);
+      setSubmitting(true);
+      try {
+        const key = await request;
+        if (isNew) paintKey(key, canRestoreFocus());
+        else onReady();
+      } catch (error) {
+        setSubmitting(false);
+        showProblem(errorText(error));
+        if (canRestoreFocus()) field.focus();
+      }
+    }
+
+    function followRegistration() {
+      field.value = registration.name;
+      void complete(registration.result);
+    }
+
+    form.addEventListener('submit', (event) => {
       event.preventDefault();
+      if (submitting) return;
+      if (session.pendingKey) {
+        paintKey(session.pendingKey, canRestoreFocus());
+        return;
+      }
+      if (isNew && registration) {
+        followRegistration();
+        return;
+      }
       const value = field.value.trim();
       if (!value) {
         field.focus();
         return;
       }
-      if (submitting) return;
-      submitting = true;
-      showProblem(null);
-      submit.disabled = true;
-      paintProof();
-      try {
-        if (isNew) paintKey(await session.register(value, proof));
-        else {
-          await session.signIn(value);
-          onReady();
-        }
-        return;
-      } catch (error) {
-        showProblem(errorText(error));
-        field.focus();
-      }
-      submitting = false;
-      submit.disabled = false;
-      paintProof();
+      if (isNew) {
+        const result = session.register(value, signupProof).finally(() => {
+          registration = null;
+        });
+        registration = { name: value, result };
+        void complete(result);
+      } else if (!registration) void complete(session.signIn(value));
     });
     field.addEventListener('input', () => !problem.hidden && showProblem(null));
     render(root, form);
-    paintProof();
-    queueMicrotask(() => field.focus({ preventScroll: true }));
+    if (isNew && registration) followRegistration();
+    else {
+      // Prewarm in the background without showing progress until submission.
+      if (isNew) signupProof.start();
+      queueMicrotask(() => field.focus({ preventScroll: true }));
+    }
   }
 
-  function paintKey(token) {
+  function paintKey(token, focus = false) {
+    const heading = h('strong', { tabindex: '-1' }, 'Save your account key');
     const ack = h('input', { type: 'checkbox' });
     const go = h('button', { type: 'button', class: 'btn btn-primary btn-block', disabled: true, onclick: () => {
         session.announce();
@@ -125,7 +154,7 @@ export function joinPanel({ intro = 'Pick a table name to play. No e-mail, no pa
       h(
         'div',
         { class: 'key-reveal' },
-        h('div', { class: 'key-head' }, icon('key'), h('strong', null, 'Save your account key')),
+        h('div', { class: 'key-head' }, icon('key'), heading),
         h('p', null, 'This key is your login on any device. It is shown only now; anyone who has it controls your balance.'),
         h('code', { class: 'key-value', tabindex: '0' }, token),
         copyButton(token, 'Copy key'),
@@ -133,6 +162,7 @@ export function joinPanel({ intro = 'Pick a table name to play. No e-mail, no pa
         go,
       ),
     );
+    if (focus) heading.focus();
   }
 
   // A repaint of the screen (or leaving and coming back) must not lose the
@@ -141,4 +171,3 @@ export function joinPanel({ intro = 'Pick a table name to play. No e-mail, no pa
   else paintForm();
   return root;
 }
-

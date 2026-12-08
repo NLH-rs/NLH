@@ -145,7 +145,8 @@
 .tag-winner { background: var(--ok); color: #04150d; border-color: transparent; }
 .tag-away, .tag-leaving, .tag-nexthand { color: var(--warn); }
 .seat-tag.tag-nexthand { background: rgba(0, 0, 0, .55); border-color: transparent; color: rgba(255, 255, 255, .78); font-weight: 650; letter-spacing: .02em; text-transform: none; }
-.seat-hand { position: absolute; z-index: 3; top: 100%; margin-top: 3px; padding: 1px 8px; border-radius: 8px; background: rgba(0, 0, 0, .6); color: #fff; font-size: 11px; font-weight: 650; line-height: 1.25; white-space: normal; width: max-content; max-width: calc(var(--w) + 12px); text-align: center; text-wrap: balance; }
+.seat-hand { position: absolute; z-index: 3; left: 50%; top: calc(100% + 3px); translate: calc(-50% + var(--hand-dx, 0px)) var(--hand-dy, 0px); padding: 1px 6px; border-radius: 8px; background: rgba(0, 0, 0, .6); color: #fff; font-size: 11px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; width: max-content; max-width: max(90px, calc(var(--w) + 12px)); text-align: center; text-wrap: balance; pointer-events: none; }
+.seat-hand.is-compact { max-width: 64px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .seat.folded { opacity: .48; }
 .seat.sitting-out { opacity: .62; }
 .seat.acting .seat-plate { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold), 0 0 22px color-mix(in srgb, var(--gold) 55%, transparent); }
@@ -219,7 +220,6 @@
 .act-row kbd { display: none; }
 .act-fold { background: color-mix(in srgb, var(--danger) 14%, var(--surface-2)); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
 .act-call { background: color-mix(in srgb, var(--info) 16%, var(--surface-2)); border-color: color-mix(in srgb, var(--info) 45%, transparent); }
-.act-raise { background: linear-gradient(180deg, var(--fill-hi), var(--fill) 60%, var(--fill-lo)); color: var(--on-gold); border-color: var(--fill-rim); }
 /* Carets point up to the tray they open, down once it is open. */
 .act-raise svg, .act-amount svg { width: 16px; height: 16px; rotate: 180deg; transition: rotate .2s var(--ease); }
 .actions.tray-open .act-amount svg { rotate: 0deg; }
