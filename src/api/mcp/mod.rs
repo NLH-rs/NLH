@@ -231,7 +231,7 @@ pub async fn post(
         "initialize" if era == Era::Session => rpc_result(id, initialize(&state, &params)),
         "server/discover" => rpc_result(id, discover(&state)),
         "ping" => rpc_result(id, complete(era, json!({}))),
-        "tools/list" => rpc_result(id, complete(era, tools::definitions())),
+        "tools/list" => rpc_result(id, cacheable(era, tools::definitions())),
         "tools/call" => tools_call(&state, ip, &headers, id, params, era).await,
         _ => rpc_error(
             // The stateless revision answers an unknown method with 404.
@@ -331,6 +331,23 @@ fn complete(era: Era, mut result: Value) -> Value {
     result
 }
 
+/// How long a client may cache the tool list and the discovery result.
+const CACHE_TTL_MS: u64 = 3_600_000;
+
+/// A list result: complete, and in the stateless revision cacheable, which
+/// needs `ttlMs` and `cacheScope` (clients reject a list without them). The
+/// tool list is the same for every caller, so its scope is `public`.
+fn cacheable(era: Era, result: Value) -> Value {
+    let mut result = complete(era, result);
+    if era == Era::Stateless
+        && let Some(object) = result.as_object_mut()
+    {
+        object.insert("ttlMs".into(), json!(CACHE_TTL_MS));
+        object.insert("cacheScope".into(), json!("public"));
+    }
+    result
+}
+
 /// The `server/discover` result (2026-07-28; also answered for older clients).
 fn discover(state: &AppState) -> Value {
     json!({
@@ -339,7 +356,7 @@ fn discover(state: &AppState) -> Value {
         "capabilities": {"tools": {}},
         "_meta": {"io.modelcontextprotocol/serverInfo": server_info(state)},
         "instructions": INSTRUCTIONS,
-        "ttlMs": 3_600_000,
+        "ttlMs": CACHE_TTL_MS,
         "cacheScope": "public",
     })
 }

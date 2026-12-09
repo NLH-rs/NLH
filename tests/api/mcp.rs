@@ -314,6 +314,13 @@ async fn the_stateless_revision_is_supported() {
         (StatusCode::OK, &json!("complete"))
     );
     assert!(v["result"]["tools"].as_array().expect("tools").len() > 5);
+    // A list result is cacheable in this revision: clients (opencode) refuse
+    // it without a lifetime and a scope.
+    assert!(
+        v["result"]["ttlMs"].as_u64().is_some_and(|ttl| ttl > 0),
+        "{v}"
+    );
+    assert_eq!(v["result"]["cacheScope"], "public");
 
     // Tool calls are authenticated as before and their results are final.
     let alice = app.signup("alice").await;

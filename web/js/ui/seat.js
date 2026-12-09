@@ -68,11 +68,19 @@ export function fitSeatHands(stage, seats, chips, center) {
   const labels = Array.from(seats.querySelectorAll('.seat-hand'));
   if (!labels.length) return;
 
+  // Labels kept from an earlier paint carry their old nudge: start from home.
+  for (const el of labels) {
+    el.classList.remove('is-compact');
+    el.hidden = false;
+    el.style.removeProperty('--hand-dx');
+    el.style.removeProperty('--hand-dy');
+  }
+
   // Read all the rendered dimensions before updating positions. Text length
   // depends on both the hand and the user's chip/token/blind display setting.
   const bounds = stage.getBoundingClientRect();
   const blockers = [
-    ...Array.from(chips.children, pillBounds),
+    ...Array.from(chips.children).filter((el) => !el.dataset.ghost).map(pillBounds),
     ...Array.from(seats.querySelectorAll('.seat-plate, .seat-cards .pcard, .seat-empty'), (el) => el.getBoundingClientRect()),
     ...Array.from(seats.querySelectorAll('.seat-tag'), pillBounds),
     ...Array.from(center.querySelectorAll('.board, .pot-line:not(:empty), .result'), pillBounds),

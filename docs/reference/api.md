@@ -88,7 +88,7 @@ Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent w
 | `GET /v1/tables/{id}` | optional | Table view. |
 | `DELETE /v1/tables/{id}` | user, owner | Delete an empty table. |
 | `POST /v1/tables/{id}/join`, `/rebuy`, `/leave`, `/actions` | user | Play. |
-| `POST /v1/tables/{id}/voice` | user | Join the table's voice chat (only with `[voice] enabled`). |
+| `POST /v1/tables/{id}/voice` | user | Join the table's voice chat (only while voice is on). |
 | `GET /v1/tournaments` | none | Tournament lobby. |
 | `POST /v1/tournaments` | user, `Altcha` header | Open a tournament you own. |
 | `GET /v1/tournaments/{id}` | optional | Tournament overview. |
@@ -96,7 +96,7 @@ Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent w
 | `POST /v1/tournaments/{id}/start`, `/cancel` | user, owner | Start early or cancel. |
 | `GET /v1/tournaments/{id}/tables/{table}` | optional | One tournament table. |
 | `POST /v1/tournaments/{id}/tables/{table}/actions` | user | Act at a tournament table. |
-| `POST /v1/tournaments/{id}/tables/{table}/voice` | user | Join the voice chat of a tournament table (only with `[voice] enabled`). |
+| `POST /v1/tournaments/{id}/tables/{table}/voice` | user | Join the voice chat of a tournament table (only while voice is on). |
 | `POST /mcp` | none, user for `tools/call` | MCP server for AI agents; see the [MCP reference](./mcp). |
 | `GET /llms.txt`, `GET /skill.md` | none | Entry points for AI agents. |
 | `GET /v1/admin/treasury` | admin | Accounting, revenue, rejected deposits, withdrawals and hot wallet. |
@@ -143,7 +143,7 @@ curl -s $BASE/v1/room
   "voice": { "enabled": false, "real_money": false } }
 ```
 
-`voice.enabled` says whether table [voice chat](#voice) is on, and `voice.real_money` whether it is allowed at tables of non-play assets. Both are `false` by default.
+`voice.enabled` says whether table [voice chat](#voice) is on (it is once `voice.public_addr` is configured), and `voice.real_money` whether it is allowed at tables of non-play assets. Both are `false` without configuration.
 
 ### Proof of work
 
@@ -546,7 +546,7 @@ Returns the seats of the account that are to act now, as soon as there is one. I
 
 ## Voice
 
-Only when `[voice] enabled = true` (see [Voice and video chat](../guide/voice)); otherwise these routes do not exist (`404 not_found`).
+Only while voice is on, that is with `voice.public_addr` set and `enabled` not `false` (see [Voice and video chat](../guide/voice)); otherwise these routes do not exist (`404 not_found`).
 
 ```sh
 curl -s -X POST $BASE/v1/tables/$T/voice -H "authorization: Bearer $TOKEN" \

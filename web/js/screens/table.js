@@ -68,11 +68,14 @@ function normalize(kind, view, tournament) {
 // what they had on is restored there (the browser keeps the permission).
 let voiceCarry = null; // { tournament, mic, cam }
 
-/** Whether the room offers voice chat at this table to the viewer. */
-function voiceAllowed(m) {
+/** Whether the room offers voice chat at this table (to its seated players) in this browser. */
+function voiceOffered(m) {
   const v = room.voice;
-  return Boolean(v?.enabled && m && m.you !== null && voiceSupported() && (v.real_money || m.asset?.kind === 'play'));
+  return Boolean(v?.enabled && m && voiceSupported() && (v.real_money || m.asset?.kind === 'play'));
 }
+
+/** Whether the viewer may use the voice chat here: offered, and seated. */
+const voiceAllowed = (m) => voiceOffered(m) && m.you !== null;
 
 const playerOf = (m, seat) => m.hand?.players?.[seat] ?? null;
 const myTurn = (m) => m.you !== null && m.hand && !m.hand.finished && m.hand.actor === m.you;
@@ -201,6 +204,13 @@ export function mountTable(root, route) {
       paintStage();
       if (menuOpen) paintMenu();
       if (voice.state === 'failed' && shown !== 'failed' && voice.error) toast(voice.error, { kind: 'error' });
+      // Nobody else listening is the usual reason "they cannot hear me": say so once per join.
+      if (voice.state === 'connected' && shown !== 'connected') {
+        const joined = voice;
+        setTimeout(() => {
+          if (joined === voice && joined.state === 'connected' && !joined.peers.size) toast('Nobody else is in the voice chat yet. Players at this table hear you once they tap the headphones.');
+        }, 2500);
+      }
       shown = voice.state;
     });
     voice.speaking.on((next) => {
@@ -225,29 +235,44 @@ export function mountTable(root, route) {
     button?.isConnected && button.focus({ preventScroll: true });
   }
 
-  /** Listen, microphone and camera toggles; shown only to seated players where the room allows it. */
+  /**
+   * Listen, microphone and camera toggles where the room offers voice. Phones
+   * show the headphones alone until the player joins, then all three; a
+   * spectator gets the headphones as a hint to take a seat.
+   */
   function voiceControls(m) {
-    if (!voiceAllowed(m)) return null;
+    if (!voiceOffered(m)) return null;
+    if (!voiceAllowed(m)) {
+      const label = 'Voice chat: take a seat to join';
+      return h(
+        'div',
+        { class: 'tbar-voices', role: 'group', 'aria-label': 'Voice and video chat' },
+        h('button', { type: 'button', class: 'icon-btn tbar-voice is-locked', 'aria-disabled': 'true', 'aria-label': label, title: label, onclick: () => toast('Take a seat to talk, listen and show your camera at this table.') }, icon('headphones')),
+      );
+    }
     const v = voice;
     const on = Boolean(v?.active);
     const pending = v?.state === 'connecting';
-    const toggle = (which, active, iconOn, iconOff, label) =>
+    const others = on ? v.peers.size : 0;
+    const toggle = (which, active, iconOn, iconOff, label, extra = null) =>
       h(
         'button',
         {
           type: 'button',
-          class: `icon-btn tbar-voice${active ? ' is-on' : ''}${which === 'listen' && pending ? ' is-pending' : ''}`,
+          class: `icon-btn tbar-voice${which === 'listen' ? '' : ' tbar-voice-dev'}${active ? ' is-on' : ''}${which === 'listen' && pending ? ' is-pending' : ''}`,
           'aria-pressed': String(active),
           'aria-label': label,
           title: label,
           onclick: (event) => voiceToggle(which, event.currentTarget),
         },
         icon(active ? iconOn : iconOff),
+        extra,
       );
+    const listenLabel = !on ? 'Join the voice chat' : others ? `Leave the voice chat (${others} other${others === 1 ? '' : 's'} in it)` : 'Leave the voice chat (nobody else in it yet)';
     return h(
       'div',
-      { class: 'tbar-voices', role: 'group', 'aria-label': 'Voice and video chat' },
-      toggle('listen', on, 'headphones', 'headphones', on ? 'Leave the voice chat' : 'Join the voice chat (listen only)'),
+      { class: `tbar-voices${on ? ' is-joined' : ''}`, role: 'group', 'aria-label': 'Voice and video chat' },
+      toggle('listen', on, 'headphones', 'headphones', listenLabel, on && v.state === 'connected' ? h('b', { class: 'tbar-voice-count', 'aria-hidden': 'true' }, String(others)) : null),
       toggle('mic', Boolean(v?.mic), 'mic', 'mic_off', v?.mic ? 'Turn your microphone off' : 'Turn your microphone on'),
       toggle('cam', Boolean(v?.cam), 'cam', 'cam_off', v?.cam ? 'Turn your camera off' : 'Turn your camera on'),
     );
@@ -374,6 +399,8 @@ export function mountTable(root, route) {
     const winners = hand?.finished ? hand.payouts.map((p, i) => ({ seat: i, amount: p })).filter((x) => x.amount > 0) : [];
     return {
       count: order.length,
+      // A new hand number is what makes the stage deal cards instead of patching.
+      round: hand ? `${m.handNumber}` : 'none',
       hero: m.you !== null,
       live: Boolean(hand && !hand.finished),
       board: showBoard ? boardCards : null,
@@ -451,7 +478,7 @@ export function mountTable(root, route) {
       tag,
       handLabel: label,
       timer,
-      onOpen: (event) => openPlayer(s.player, name, event.currentTarget),
+      onOpen: (event) => openPlayer(s.player, name, event.currentTarget, { agent: Boolean(s.agent), seat: `Stack ${fmt(stack)}` }),
       video: voice?.videoFor(s.player) ?? null,
       voice: voiceOf(s.player),
       speaking: speaking.has(s.player),
@@ -485,14 +512,14 @@ export function mountTable(root, route) {
   // on the right on wide screens), never a modal: the table stays live and
   // the action dock stays usable.
 
-  function openPane(key, build, title, opener) {
+  function openPane(key, build, title, opener, label = title) {
     if (panel?.key === key) return closePanel();
     panel?.destroy();
     const content = build();
     const close = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close panel', onclick: closePanel }, icon('close'));
     const el = h(
       'aside',
-      { class: 'pane', 'aria-label': title },
+      { class: 'pane', 'aria-label': label },
       h('div', { class: 'pane-bar' }, h('strong', null, title), close),
       h('div', { class: 'pane-body', tabindex: '0' }, content.el),
     );
@@ -511,8 +538,8 @@ export function mountTable(root, route) {
     return true;
   }
 
-  function openPlayer(id, name, opener) {
-    openPane(`player:${id}`, () => playerPanel({ id, name }), name, opener);
+  function openPlayer(id, name, opener, details = {}) {
+    openPane(`player:${id}`, () => playerPanel({ id, name, ...details }), 'Player', opener, `Player: ${name}`);
   }
 
   let history = null;

@@ -95,6 +95,7 @@ export class VoiceRoom {
   #speakingNow = new Set();
   #timer = 0;
   #sink = null;
+  #blocked = new Set(); // media elements whose playback the browser refused
   #queue = Promise.resolve();
   #wanted = false;
   #attempt = 0;
@@ -203,6 +204,9 @@ export class VoiceRoom {
     this.#context = null;
     this.#sink?.remove();
     this.#sink = null;
+    this.#blocked.clear();
+    document.removeEventListener('pointerdown', this.#unblock, { capture: true });
+    document.removeEventListener('keydown', this.#unblock, { capture: true });
     window.removeEventListener('pagehide', this.#onPageHide);
     window.removeEventListener('pageshow', this.#onPageShow);
   }
@@ -411,7 +415,7 @@ export class VoiceRoom {
       }
       if (el.srcObject !== stream) {
         el.srcObject = stream;
-        el.play().catch(() => {});
+        this.#play(el);
         if (kind === 'audio' && this.#context) {
           this.#meters.get(player)?.close();
           this.#meters.set(player, new Meter(this.#context, stream));
@@ -433,6 +437,31 @@ export class VoiceRoom {
     }
     this.#ensureMeterLoop();
   }
+
+  /**
+   * Starts playback. A browser that blocks it (autoplay rules, mostly on
+   * phones when the remote track arrives after the tap that joined) gets
+   * another try on the next tap or key, so the voices are not silent.
+   */
+  #play(el) {
+    el.play().catch(() => {
+      if (this.#blocked.has(el)) return;
+      this.#blocked.add(el);
+      if (this.#blocked.size === 1) {
+        document.addEventListener('pointerdown', this.#unblock, { capture: true });
+        document.addEventListener('keydown', this.#unblock, { capture: true });
+      }
+    });
+  }
+
+  #unblock = () => {
+    const els = [...this.#blocked];
+    this.#blocked.clear();
+    document.removeEventListener('pointerdown', this.#unblock, { capture: true });
+    document.removeEventListener('keydown', this.#unblock, { capture: true });
+    this.#context?.resume().catch(() => {});
+    for (const el of els) if (el.isConnected && el.srcObject) this.#play(el);
+  };
 
   #audioElement() {
     if (!this.#sink) {

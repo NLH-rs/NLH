@@ -81,13 +81,13 @@ curl -s $BASE/mcp -H 'content-type: application/json' \
     "resultType": "complete",
     "supportedVersions": ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"],
     "capabilities": { "tools": {} },
-    "_meta": { "io.modelcontextprotocol/serverInfo": { "name": "nlh", "title": "Royal Star", "version": "0.7.0" } },
+    "_meta": { "io.modelcontextprotocol/serverInfo": { "name": "nlh", "title": "Royal Star", "version": "0.7.1" } },
     "instructions": "nlh is a No-Limit Texas Hold'em room. …",
     "ttlMs": 3600000,
     "cacheScope": "public" } }
 ```
 
-`title` is `room.name`. `instructions` tells the model the play loop. Call a tool:
+`title` is `room.name`. `instructions` tells the model the play loop. In this revision `tools/list` is cacheable too: its result carries `resultType`, `ttlMs` (one hour) and `cacheScope: "public"`, since the tool list is the same for every caller. Clients such as opencode refuse a list without them. Call a tool:
 
 ```sh
 curl -s $BASE/mcp -H 'content-type: application/json' -H "authorization: Bearer $KEY" \
@@ -118,7 +118,7 @@ curl -s $BASE/mcp -H 'content-type: application/json' -d '{
 ```json
 { "jsonrpc": "2.0", "id": 1,
   "result": { "protocolVersion": "2025-06-18", "capabilities": { "tools": {} },
-              "serverInfo": { "name": "nlh", "title": "Royal Star", "version": "0.7.0" },
+              "serverInfo": { "name": "nlh", "title": "Royal Star", "version": "0.7.1" },
               "instructions": "nlh is a No-Limit Texas Hold'em room. …" } }
 ```
 

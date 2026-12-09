@@ -154,7 +154,14 @@ pub async fn serve_on(
             v.start(None, Arc::clone(state.games()), stop_rx.clone())
                 .await?
         }
-        None => None,
+        None => {
+            if state.config().voice.enabled.is_none() {
+                tracing::info!(
+                    "voice chat off: set voice.public_addr (or NLH_VOICE_PUBLIC_ADDR) to turn it on"
+                );
+            }
+            None
+        }
     };
     let driver = tokio::spawn(games::run_driver(
         Arc::clone(state.games()),

@@ -103,8 +103,10 @@
 .pcard-back-mark .bm-inner { stroke: #f3d999; }
 .pcard-back-mark .bm-spade { fill: #f3d999; }
 .pcard-slot { background: transparent; border: 1.5px dashed rgba(255, 255, 255, .22); box-shadow: none; }
-.board-card { animation: deal .35s var(--ease) both; }
-@keyframes deal { from { opacity: 0; translate: 0 -10px; rotate: -4deg; } }
+/* Cards are dealt and turned by js/ui/motion.js (Web Animations, transform and
+   opacity only); the cover is a card back laid over a face until it turns. */
+.pcard-cover { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; background: radial-gradient(circle at 50% 50%, transparent 30%, rgba(0, 0, 0, .18) 31% 33%, transparent 34%) 0 0 / calc(var(--cw) * .36) calc(var(--cw) * .36), linear-gradient(145deg, #7c1f2b, #4c0f18); border: 2px solid #f6efe0; }
+[data-felt="burgundy"] .pcard-cover { background: radial-gradient(circle at 50% 50%, transparent 30%, rgba(0, 0, 0, .18) 31% 33%, transparent 34%) 0 0 / calc(var(--cw) * .36) calc(var(--cw) * .36), linear-gradient(145deg, #1f3c78, #0f2048); }
 
 /* Seats. The plate is one pill: the avatar sits inside its left end, name
    and stack beside it, the turn timer runs along its bottom edge. Nothing
@@ -202,9 +204,12 @@
 .tbar .tbar-voice.is-on { background: color-mix(in srgb, var(--ok) 24%, var(--surface)); border-color: color-mix(in srgb, var(--ok) 70%, transparent); }
 .tbar-voice.is-pending { animation: voice-wait 1.2s ease-in-out infinite; }
 @keyframes voice-wait { 50% { opacity: .45; } }
-@media (max-width: 400px) {
-  /* Phones: the microphone and camera stay; listening is in the table menu. */
-  .tbar-voice:first-child:not(.is-on) { display: none; }
+.tbar .tbar-voice { position: relative; }
+.tbar .tbar-voice.is-locked { opacity: .6; }
+.tbar-voice-count { position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-pill); display: grid; place-items: center; background: var(--ok); color: #04130a; font: 800 10px/1 var(--font); box-shadow: 0 0 0 2px var(--surface-solid); }
+@media (max-width: 480px) {
+  /* Phones: one headphones button joins; the microphone and camera appear once in. */
+  .tbar-voices:not(.is-joined) .tbar-voice-dev { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .seat.speaking .seat-avatar .avatar, .seat.speaking .seat-cam, .tbar-voice.is-pending { animation: none; }
@@ -219,7 +224,7 @@
 .seat-empty.chosen .empty-label { background: var(--fill); color: var(--on-gold); }
 
 /* Chips on the felt */
-.bet { position: absolute; left: var(--x); top: var(--y); translate: -50% -50%; display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 3px; border-radius: var(--r-pill); background: rgba(0, 0, 0, .5); color: #fff; font: 750 12px/1.3 var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; animation: pop .25s var(--ease); }
+.bet { position: absolute; left: var(--x); top: var(--y); translate: -50% -50%; display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 3px; border-radius: var(--r-pill); background: rgba(0, 0, 0, .5); color: #fff; font: 750 12px/1.3 var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bet-won { background: color-mix(in srgb, var(--ok) 80%, #000); }
 .chipstack { display: inline-grid; }
 .chipstack i { grid-area: 1 / 1; width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle, var(--gold-hi) 0 28%, transparent 29%), conic-gradient(#fff 0 8%, #b02a37 0 25%, #fff 0 33%, #b02a37 0 50%, #fff 0 58%, #b02a37 0 75%, #fff 0 83%, #b02a37 0); box-shadow: 0 1px 0 rgba(0, 0, 0, .5); }
@@ -235,7 +240,8 @@
    the felt. Wide and landscape layouts place bet sizing inline. */
 .actions {
   --act-h: 106px; --act-btn: 54px;
-  grid-area: actions; position: relative; z-index: 6;
+  /* Above everything on the felt (camera spotlight, side pane), so the tray it opens is always on top. */
+  grid-area: actions; position: relative; z-index: 9;
   height: calc(var(--act-h) + var(--safe-b));
   display: grid; grid-template-rows: 20px minmax(0, 1fr); gap: 8px;
   padding: 10px calc(12px + var(--safe-r)) calc(10px + var(--safe-b)) calc(12px + var(--safe-l));

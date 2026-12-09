@@ -61,6 +61,8 @@ pub const ALTCHA_KEY_MIN_BYTES: usize = 32;
 pub const ENV_CONFIG: &str = "NLH_CONFIG";
 /// Environment variable overriding `server.bind`.
 pub const ENV_BIND: &str = "NLH_BIND";
+/// Environment variable overriding `voice.public_addr` (which turns voice on).
+pub const ENV_VOICE_PUBLIC_ADDR: &str = "NLH_VOICE_PUBLIC_ADDR";
 /// Secret: bearer token enabling `/v1/admin`.
 pub const ENV_ADMIN_TOKEN: &str = "NLH_ADMIN_TOKEN";
 /// Secret: Payroof API token.
@@ -1060,7 +1062,8 @@ impl Config {
     /// Resolves and loads the configuration.
     ///
     /// Precedence for the file: `cli_path`, env `NLH_CONFIG`, `nlh.toml` if it
-    /// exists, else built-in defaults. `NLH_BIND` overrides `server.bind`.
+    /// exists, else built-in defaults. `NLH_BIND` overrides `server.bind` and
+    /// `NLH_VOICE_PUBLIC_ADDR` overrides `voice.public_addr`.
     /// The result is validated.
     pub fn load(
         cli_path: Option<&Path>,
@@ -1085,6 +1088,13 @@ impl Config {
         };
         if let Some(bind) = env(ENV_BIND).filter(|s| !s.is_empty()) {
             cfg.server.bind = bind;
+        }
+        if let Some(addr) = env(ENV_VOICE_PUBLIC_ADDR).filter(|s| !s.trim().is_empty()) {
+            cfg.voice.public_addr = Some(addr.trim().parse().map_err(|_| {
+                LoadError::Parse(format!(
+                    "{ENV_VOICE_PUBLIC_ADDR} must be an IP address and UDP port such as 203.0.113.7:3478"
+                ))
+            })?);
         }
         cfg.validate()?;
         Ok(cfg)
@@ -2261,6 +2271,31 @@ mod tests {
         let bad = |k: &str| (k == ENV_BIND).then(|| "nonsense".to_string());
         let err = Config::load(Some(&p), &bad).expect_err("invalid");
         assert!(err.to_string().contains("server.bind"));
+    }
+
+    #[test]
+    fn load_applies_env_voice_public_addr() {
+        let dir = tempfile::tempdir().expect("dir");
+        let p = dir.path().join("c.toml");
+        fs::write(&p, "").expect("write");
+        assert!(
+            !Config::load(Some(&p), &|_| None)
+                .expect("load")
+                .voice
+                .is_on()
+        );
+        let env = |k: &str| (k == ENV_VOICE_PUBLIC_ADDR).then(|| "203.0.113.7:3478".to_string());
+        let cfg = Config::load(Some(&p), &env).expect("load");
+        assert!(cfg.voice.is_on());
+        assert_eq!(
+            cfg.voice.public_addr,
+            Some("203.0.113.7:3478".parse().expect("addr"))
+        );
+        fs::write(&p, "[voice]\nenabled = false\n").expect("write");
+        assert!(!Config::load(Some(&p), &env).expect("load").voice.is_on());
+        let bad = |k: &str| (k == ENV_VOICE_PUBLIC_ADDR).then(|| "voice.example.com".to_string());
+        let err = Config::load(Some(&p), &bad).expect_err("invalid");
+        assert!(err.to_string().contains(ENV_VOICE_PUBLIC_ADDR));
     }
 
     #[test]

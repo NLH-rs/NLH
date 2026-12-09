@@ -83,13 +83,14 @@ ticket_ttl_secs = 30           # a ticket is single-use and valid this long
 max_message_bytes = 4096       # largest client frame; bigger ones close with 1009
 
 # Table voice and video chat through a built-in WebRTC SFU (see docs/guide/voice.md). Only
-# players seated at a table (or alive in a tournament table) may join its room. Off by default.
+# players seated at a table (or alive in a tournament table) may join its room. On as soon as
+# public_addr (or env NLH_VOICE_PUBLIC_ADDR) is set; off without it.
 # Needs one UDP port reachable from the players' browsers (Docker: -p 3478:3478/udp) and
 # HTTPS for the web client (browsers only allow the microphone on secure origins).
 [voice]
-enabled = false                # true registers POST /v1/tables/{id}/voice and the tournament table equivalent
+# enabled = false              # unset: on when public_addr is set; false: always off; true: public_addr required
 udp_bind = "0.0.0.0:3478"      # local UDP socket for all media (one port for every peer)
-# public_addr = "203.0.113.7:3478"  # REQUIRED when enabled: the address browsers send media to, your
+# public_addr = "203.0.113.7:3478"  # turns voice on: the address browsers send media to, your
 #                                   # server's public IP and the published UDP port, not a Docker-internal one
 real_money = false             # allow voice at tables whose asset is not play chips (enables collusion; leave off)
 max_peers = 200                # simultaneous connections across all rooms; more get 503 voice_full

@@ -101,7 +101,7 @@ pub async fn room(State(state): State<AppState>) -> Json<RoomInfo> {
     Json(RoomInfo {
         room: cfg.room.clone(),
         voice: VoiceInfo {
-            enabled: cfg.voice.enabled,
+            enabled: state.voice().is_some(),
             real_money: cfg.voice.real_money,
         },
     })

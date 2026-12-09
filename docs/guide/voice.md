@@ -1,6 +1,6 @@
 # Voice and video chat
 
-Players seated at a table can talk to each other and show a camera, in the browser, without any other app. It is off by default. This page explains how it works, how to switch it on and what can go wrong.
+Players seated at a table can talk to each other and show a camera, in the browser, without any other app. It turns on once the server knows its public UDP address (`voice.public_addr` or `NLH_VOICE_PUBLIC_ADDR`). This page explains how it works, how to switch it on and what can go wrong.
 
 ## How it works
 
@@ -59,7 +59,7 @@ Messages from the browser:
 
 ## Privacy
 
-* **Joining only listens.** The browser asks for the microphone or the camera **only when the player turns it on**, never before. Turning it off releases the device (the camera light goes out). The page itself shows three toggles in the table bar: listen, microphone, camera.
+* **Joining only listens.** The browser asks for the microphone or the camera **only when the player turns it on**, never before. Turning it off releases the device (the camera light goes out). The table bar shows three toggles: headphones (join and listen), microphone and camera. On phones only the headphones show until the player joins, then all three. A spectator sees the headphones dimmed, with a hint to take a seat. Once joined, a badge on the headphones counts the other players in the chat, and a player who is alone there is told so: the others hear you only after they join too.
 * **The speaking light** on a player's plate is measured in the browser from the audio. It needs no extra request.
 * **Media is encrypted in transit** (DTLS-SRTP) between each browser and the server. It is **not end-to-end**: the server relays the packets and could, in principle, see them. nlh has no recording feature and stores no media.
 * Players learn each other's account ids from `peers`, which they already see at the table.
@@ -74,22 +74,21 @@ Leave it off for real money unless you accept that risk. Voice is also not a way
 
 ```toml
 [voice]
-enabled = true
 udp_bind = "0.0.0.0:3478"
-public_addr = "203.0.113.7:3478"
+public_addr = "203.0.113.7:3478"   # setting it turns voice on
 real_money = false
 max_peers = 200
 ```
 
 | Key | Default | Description |
 |---|---|---|
-| `enabled` | `false` | `true` registers the two voice endpoints and starts the relay. When off, the endpoints are plain `404` and no socket is opened. |
+| `enabled` | unset | Unset: voice is on when `public_addr` is set. `false` keeps it off; `true` makes a missing `public_addr` an error. When off, the endpoints are plain `404` and no socket is opened. |
 | `udp_bind` | `"0.0.0.0:3478"` | The local UDP socket (an IP literal and a port). The server does not start if it cannot bind it. |
-| `public_addr` | none | **Required when enabled.** The address browsers send media to: your server's **public IP** and the **published UDP port**, as `IP:port`. It must be an IP address, not a host name, and not `0.0.0.0` or port `0`. |
+| `public_addr` | none | **Turns voice on.** The environment variable `NLH_VOICE_PUBLIC_ADDR` overrides it. The address browsers send media to: your server's **public IP** and the **published UDP port**, as `IP:port`. It must be an IP address, not a host name, and not `0.0.0.0` or port `0`. |
 | `real_money` | `false` | Allow voice at tables of non-play assets. |
 | `max_peers` | `200` | Simultaneous connections across all rooms, `1..=5000`. More joins get `503 voice_full`. |
 
-These keys are only checked when `enabled` is `true`. `nlh check-config` reports a missing or unusable `public_addr`. See [Configuration](./configuration#voice).
+These keys are only checked while voice is on. Without an address the log says `voice chat off: set voice.public_addr`. `nlh check-config` reports a missing or unusable `public_addr`. See [Configuration](./configuration#voice).
 
 `GET /v1/room` has a `voice` object, `{"enabled": true, "real_money": false}`, which the web client reads to show or hide the controls.
 
@@ -104,7 +103,7 @@ Publish the UDP port and tell nlh the host's public address. The image already e
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.7.0
+    image: ghcr.io/nlh-rs/nlh:0.7.1
     ports:
       - "127.0.0.1:8080:8080"
       - "3478:3478/udp"
@@ -114,9 +113,10 @@ With `docker run`: `-p 3478:3478/udp`. In `nlh.toml`:
 
 ```toml
 [voice]
-enabled = true
 public_addr = "203.0.113.7:3478"   # the host's public IP and the published port
 ```
+
+or, without touching the file, `NLH_VOICE_PUBLIC_ADDR=203.0.113.7:3478` in the container's environment.
 
 `public_addr` is the **host's** public IP, never the container's. If you publish a different port (`-p 40000:3478/udp`), use that port in `public_addr` and leave `udp_bind` alone.
 
@@ -154,7 +154,9 @@ Restarting the server ends every session (`bye` with `shutdown`). The web client
 
 | Symptom | Likely cause |
 |---|---|
-| No voice controls in the web client | `voice.enabled` is `false`; the page is not on HTTPS; the table is real-money and `real_money` is `false`; or the browser has no WebRTC. Check `GET /v1/room`. |
+| No voice controls in the web client | Voice is off (no `public_addr`, or `enabled = false`); the page is not on HTTPS; the table is real-money and `real_money` is `false`; or the browser has no WebRTC. Check `GET /v1/room`. A spectator sees only dimmed headphones: take a seat. |
+| I turned my camera on but the others do not see or hear me | They have not joined the chat. Each player taps the headphones first; the badge on yours counts who is in. |
+| The console reports `connect-src` blocking a `data:` URL | Usually a browser extension injecting a script. The voice client makes no `data:` requests and media is not subject to `connect-src`. Try a private window without extensions. |
 | `404` on `POST /v1/tables/{id}/voice` | Voice is disabled, or the table does not exist. |
 | `403 not_seated` | The caller does not sit at that table (or is not alive at that tournament table). |
 | `403 voice_not_allowed` | A real-money table and `real_money = false`. |

@@ -4,6 +4,32 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.7.1] - 2026-12-09
+
+### Added
+
+- **One sentence for an agent.** *Profile > AI agents* now leads with one sentence to copy and give to any agent: a link to `/skill.md` and the new agent key. Keys, MCP clients (now with opencode), the skill and the runtime sit in collapsed sections below.
+- `NLH_VOICE_PUBLIC_ADDR` sets `voice.public_addr` from the environment.
+- **Table motion.** Hole cards fly from the dealer button to each seat in deal order (your own turn face up as they land), the flop is dealt card by card and the turn and river turn over as they arrive, bets sweep into the pot at the end of a street, and the pot slides to the winners. With reduced motion these are fades.
+- Web: the player panel shows the player's stack at the table, an *AI* badge for agent seats, and hands played and member since as two tiles. The profile link is an icon in the header.
+
+### Changed
+
+- **Voice turns on by default once it can work.** `voice.enabled` is now optional. When it is unset, voice is on as soon as `voice.public_addr` (or `NLH_VOICE_PUBLIC_ADDR`) is set. `enabled = false` keeps it off; `enabled = true` without an address is still an error. Without an address the log says how to turn it on.
+- Web voice controls: on phones, one headphones button joins and the microphone and camera appear once you are in. Spectators see dimmed headphones with a hint to take a seat. A badge counts the other players in the chat, and a player who is alone in it is told that the others must join to hear them.
+
+### Fixed
+
+- **MCP with opencode and other 2026-07-28 clients.** `tools/list` in the stateless revision now carries `ttlMs` and `cacheScope`. Clients that validate the result (opencode 2.4) used to drop the whole server, so the agent had no nlh tools.
+- **Trays at the table could not be tapped.** The hidden camera spotlight still covered the felt above the action dock, so the *Join to play* and *Raise to* trays (and seats under it) ignored taps. Hidden elements now never take part in layout, and the dock with its trays sits above everything on the felt.
+- **No more flashing board.** The felt was rebuilt on every update, so the board cards, seats and chips re-ran their entry animation whenever a card was dealt or anyone acted. The stage now patches in place: unchanged nodes stay, only new cards and chips animate, and hand names are measured only when something moved.
+- The *AI agents* card listed no keys ("No agent keys yet.") even when the account had some.
+- Remote voices that the browser refused to autoplay (mostly on phones) start on the next tap instead of staying silent.
+
+### Upgrading
+
+- A config with `[voice] enabled = false` and a `public_addr` keeps voice off as before. A config with only `public_addr` set now has voice on.
+
 ## [0.7.0] - 2026-12-09
 
 ### Added
@@ -337,6 +363,7 @@ First public release.
 - The end-to-end harness's `bootstrap-payroof` works against HTTPS Payroof
   deployments.
 
+[0.7.1]: https://github.com/NLH-rs/NLH/releases/tag/v0.7.1
 [0.7.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.7.0
 [0.6.5]: https://github.com/NLH-rs/NLH/releases/tag/v0.6.5
 [0.6.4]: https://github.com/NLH-rs/NLH/releases/tag/v0.6.4

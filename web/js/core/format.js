@@ -109,6 +109,9 @@ export function fmtWhen(ms, now = Date.now()) {
   return date.getFullYear() === today.getFullYear() ? monthDayTime.format(date) : dateTime.format(date);
 }
 export const fmtTime = (ms) => timeOnly.format(new Date(ms));
+const monthYear = new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' });
+/** A month and year: "Dec 2026". */
+export const fmtMonth = (ms) => monthYear.format(new Date(ms));
 
 /** "1:05", "12:00", "1:02:03". */
 export function fmtClock(seconds) {

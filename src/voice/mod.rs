@@ -82,9 +82,9 @@ impl std::fmt::Debug for Voice {
 }
 
 impl Voice {
-    /// `None` when `[voice]` is disabled.
+    /// `None` when `[voice]` is off (see [`VoiceConfig::is_on`]).
     pub fn new(cfg: &VoiceConfig) -> Option<Self> {
-        if !cfg.enabled {
+        if !cfg.is_on() {
             return None;
         }
         let (tx, rx) = mpsc::channel(64);

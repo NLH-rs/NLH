@@ -32,6 +32,17 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   in place (a side pane on desktop, the whole panel on phones). Sign-up,
   buy-in, top-up, leaving and confirmations happen inline, in the panel or in
   the table's action dock, never in a dialog.
+- **Motion that means something.** Hole cards fly from the dealer button to
+  each seat in deal order (yours turn face up as they land), the flop is
+  dealt card by card and the turn and river one card, each turning over.
+  Bets sweep into the pot at the end of a street and the pot slides to the
+  winners. The stage patches the felt instead of rebuilding it: unchanged
+  seats, chips and board cards keep their nodes, so nothing already on the
+  table flashes when a card is added (`js/ui/stage.js`, `js/ui/motion.js`,
+  Web Animations on transform and opacity only). Reduced motion gets fades.
+- **Hidden means gone.** `[hidden]` always wins over a component's
+  `display`, so an invisible layer (the camera spotlight) never catches taps,
+  and the action dock and its trays sit above everything on the felt.
 - **Stable table layout.** The felt is a superellipse fitted to the stage.
   seats sit on its rail at equal arc length with the player at the bottom,
   clockwise in the order of play. Seat boxes shrink until no two overlap, the
@@ -101,8 +112,12 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   one page of 20 hands at a time. Use *Newer*, *Older*, or *Newest* to browse
   the history, and select a hand to open its replay.
 - **Voice and video at the table.** Seated players see three toggles in the
-  table bar: listen, microphone, camera (where the room's `[voice]` allows
-  it; `GET /v1/room` says so). Nothing asks for a device until the player
+  table bar: listen (headphones), microphone, camera (where the room's
+  `[voice]` allows it; `GET /v1/room` says so). On phones the headphones
+  stand alone until the player joins; spectators see them dimmed with a hint
+  to take a seat. A badge counts the others in the chat, and a player alone
+  in it is told that the others must join to hear them. Audio the browser
+  refuses to autoplay starts on the next tap. Nothing asks for a device until the player
   turns it on, and turning it off releases it (the camera light goes out).
   A camera replaces the small avatar with a big tile that fills the seat,
   with the hole cards on top; your own preview is in your plate. The plate of
@@ -110,9 +125,10 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   measured locally from the audio (no server round trip). Media goes through
   the server's SFU (`js/rtc/voice.js`); a tournament move takes the chat to
   the new table. See the server's docs/guide/voice.md.
-- **AI agents.** Profile has an *AI agents* card: create and revoke agent
-  keys (shown once) and copy the setup for MCP clients (Claude, Cursor,
-  Codex), for shell agents (the `SKILL.md`) and for the reference runtime.
+- **AI agents.** Profile has an *AI agents* card led by one sentence to copy
+  for any agent: a link to `/skill.md` and a new agent key (shown once).
+  Agent keys, MCP setups (Claude, opencode, Codex, Cursor), the skill and the
+  reference runtime sit in collapsed sections below.
   Seats played with an agent key carry an *AI* badge for everyone, while the
   owner watches the same account, hole cards included.
 - **Proof of work, not a CAPTCHA.** Creating an account (and opening a table or
@@ -152,7 +168,7 @@ your other tables.
 | `js/workers/` | `altcha` (proof-of-work solver, a module worker) |
 | `js/rtc/` | `voice` (the table's voice and video chat: WebRTC to the server's SFU, speaking meters) |
 | `js/poker/` | `cards`, `geometry` (seat layout), `handrank` (hand names), `replay` (a recorded hand into steps; pure) |
-| `js/ui/` | `components` (chips, tabs, virtual list, combobox, amount control, toasts), `stage` (the felt, shared by table and replay), `seat`, `hands` (hand lists), `playerpanel`, `notes`, `dock`, `join`, `icons`, `brand`, `qr` (QR encoder), `feedback` (sound, vibration), `agents` (agent keys and setup) |
+| `js/ui/` | `components` (chips, tabs, virtual list, combobox, amount control, toasts), `stage` (the felt, shared by table and replay, patched in place), `motion` (dealing, flips, chips to the pot and winners), `seat`, `hands` (hand lists), `playerpanel`, `notes`, `dock`, `join`, `icons`, `brand`, `qr` (QR encoder), `feedback` (sound, vibration), `agents` (agent keys and setup) |
 | `js/screens/` | `lobby`, `table`, `tournament`, `hand` (replay), `player`, `cashier`, `profile`, `notfound` |
 
 ## Routes

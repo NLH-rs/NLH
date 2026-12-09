@@ -151,13 +151,13 @@ Each connection may also send at most `server.requests_per_minute` operations pe
 
 ## `[voice]`
 
-Table voice and video chat through a built-in WebRTC relay; see [Voice and video chat](./voice). Off by default. The keys are only checked when `enabled` is `true`.
+Table voice and video chat through a built-in WebRTC relay; see [Voice and video chat](./voice). It turns on as soon as `public_addr` is set (or the environment variable `NLH_VOICE_PUBLIC_ADDR`, which overrides it), unless `enabled = false`. Without an address it stays off, because browsers would have nowhere to send media. The keys are only checked while voice is on.
 
 | Key | Default | Description |
 |---|---|---|
-| `enabled` | `false` | `true` adds `POST /v1/tables/{id}/voice` and `POST /v1/tournaments/{id}/tables/{table}/voice`, opens the UDP socket and sets `voice.enabled` in `GET /v1/room`. |
+| `enabled` | unset | Unset: on when `public_addr` is set. `false`: off even with an address. `true`: on, and a missing `public_addr` is a configuration error. When on, the server adds `POST /v1/tables/{id}/voice` and `POST /v1/tournaments/{id}/tables/{table}/voice`, opens the UDP socket and sets `voice.enabled` in `GET /v1/room`. |
 | `udp_bind` | `"0.0.0.0:3478"` | The local UDP socket for all media; an IP literal and a port. |
-| `public_addr` | unset | **Required when enabled.** `IP:port` that browsers send media to: the server's public IP and the published UDP port (not a container address, not a host name, not `0.0.0.0`, not port 0). |
+| `public_addr` | unset | **Turns voice on.** `IP:port` that browsers send media to: the server's public IP and the published UDP port (not a container address, not a host name, not `0.0.0.0`, not port 0). `NLH_VOICE_PUBLIC_ADDR` overrides it. |
 | `real_money` | `false` | Allow voice at tables whose asset is not play chips. Off, because talking enables collusion (`403 voice_not_allowed`). |
 | `max_peers` | `200` | Simultaneous connections across all rooms, `1..=5000` (`503 voice_full` beyond it). |
 

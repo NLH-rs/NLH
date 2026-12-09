@@ -15,14 +15,18 @@ pub const MAX_VOICE_PEERS: usize = 5000;
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct VoiceConfig {
-    /// Serve `POST .../voice` and run the SFU. Off by default; when off the
-    /// routes are not registered (plain 404) and no UDP socket is opened.
-    pub enabled: bool,
+    /// Serve `POST .../voice` and run the SFU. Unset (the default) means on
+    /// as soon as `public_addr` is set, off without it; `false` turns it off
+    /// even with an address, `true` makes a missing address a config error.
+    /// When off the routes are not registered (plain 404) and no UDP socket
+    /// is opened.
+    pub enabled: Option<bool>,
     /// Local UDP address the SFU binds (one socket for all peers).
     pub udp_bind: String,
     /// The address browsers send media to: your server's public IP and the
-    /// published UDP port, not a Docker-internal address. Required when
-    /// enabled; becomes the ICE host candidate.
+    /// published UDP port, not a Docker-internal address. Setting it turns
+    /// voice on (unless `enabled = false`); becomes the ICE host candidate.
+    /// `NLH_VOICE_PUBLIC_ADDR` overrides it.
     pub public_addr: Option<SocketAddr>,
     /// Allow voice at tables whose asset is not play chips. Off by default:
     /// talking at real-money tables enables collusion.
@@ -35,7 +39,7 @@ pub struct VoiceConfig {
 impl Default for VoiceConfig {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: None,
             udp_bind: "0.0.0.0:3478".into(),
             public_addr: None,
             real_money: false,
@@ -45,8 +49,14 @@ impl Default for VoiceConfig {
 }
 
 impl VoiceConfig {
+    /// Whether voice chat runs: `enabled` when set, else whether
+    /// `public_addr` is.
+    pub fn is_on(&self) -> bool {
+        self.enabled.unwrap_or(self.public_addr.is_some())
+    }
+
     pub(super) fn validate(&self, e: &mut Errs) {
-        if !self.enabled {
+        if !self.is_on() {
             return;
         }
         if self.udp_bind.parse::<SocketAddr>().is_err() {
@@ -58,7 +68,7 @@ impl VoiceConfig {
         match self.public_addr {
             None => e.push(
                 "voice.public_addr",
-                "is required when voice is enabled (your public IP and UDP port, e.g. 203.0.113.7:3478)",
+                "is required when voice is enabled (your public IP and UDP port, e.g. 203.0.113.7:3478; or set NLH_VOICE_PUBLIC_ADDR)",
             ),
             Some(a) if a.port() == 0 || a.ip().to_canonical().is_unspecified() => e.push(
                 "voice.public_addr",
@@ -89,11 +99,27 @@ mod tests {
     }
 
     #[test]
-    fn disabled_by_default_and_needs_nothing() {
+    fn off_without_an_address_and_needs_nothing() {
         let cfg = Config::default();
-        assert!(!cfg.voice.enabled && !cfg.voice.real_money);
+        assert!(!cfg.voice.is_on() && !cfg.voice.real_money);
         assert_eq!(cfg.voice.max_peers, 200);
         assert!(errors("[voice]\nmax_peers = 0").is_empty());
+        assert!(errors("[voice]\nenabled = false\nmax_peers = 0").is_empty());
+    }
+
+    #[test]
+    fn on_by_default_once_the_address_is_set() {
+        let on =
+            Config::from_toml_str("[voice]\npublic_addr = \"203.0.113.7:3478\"").expect("parses");
+        assert!(on.voice.is_on());
+        assert!(on.validate().is_ok());
+        let off =
+            Config::from_toml_str("[voice]\nenabled = false\npublic_addr = \"203.0.113.7:3478\"")
+                .expect("parses");
+        assert!(!off.voice.is_on());
+        // Checked as soon as the address turns voice on.
+        let e = errors("[voice]\npublic_addr = \"203.0.113.7:3478\"\nmax_peers = 0");
+        assert!(e.iter().any(|m| m.contains("voice.max_peers")), "{e:?}");
     }
 
     #[test]
