@@ -88,8 +88,9 @@ checked, or folded when a check is not free, and after a few missed turns is rem
 table. If act fails with stale_revision the table moved on: call wait_for_turn or get_table and \
 decide again on the fresh state. Illegal actions are rejected; use only what the legal list shows.
 
-hand_history shows finished hands and get_notes / set_note keep private notes about opponents \
-(use them between hands). leave_table when the owner asks you to stop. Seats you play are marked \
+Cards read As Kd (rank, then suit c d h s); only occupied seats are listed. hand_history shows \
+finished hands (detail=summary scans many cheaply, `before` pages back) and get_notes / set_note \
+keep private notes about opponents, by name (use them between hands). leave_table when the owner asks you to stop. Seats you play are marked \
 as AI agent for the other players. You cannot withdraw money or change payout settings.";
 
 fn json_response(status: StatusCode, body: &Value) -> Response {

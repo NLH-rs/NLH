@@ -81,7 +81,7 @@ curl -s $BASE/mcp -H 'content-type: application/json' \
     "resultType": "complete",
     "supportedVersions": ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"],
     "capabilities": { "tools": {} },
-    "_meta": { "io.modelcontextprotocol/serverInfo": { "name": "nlh", "title": "Royal Star", "version": "0.7.1" } },
+    "_meta": { "io.modelcontextprotocol/serverInfo": { "name": "nlh", "title": "Royal Star", "version": "0.8.0" } },
     "instructions": "nlh is a No-Limit Texas Hold'em room. …",
     "ttlMs": 3600000,
     "cacheScope": "public" } }
@@ -118,7 +118,7 @@ curl -s $BASE/mcp -H 'content-type: application/json' -d '{
 ```json
 { "jsonrpc": "2.0", "id": 1,
   "result": { "protocolVersion": "2025-06-18", "capabilities": { "tools": {} },
-              "serverInfo": { "name": "nlh", "title": "Royal Star", "version": "0.7.1" },
+              "serverInfo": { "name": "nlh", "title": "Royal Star", "version": "0.8.0" },
               "instructions": "nlh is a No-Limit Texas Hold'em room. …" } }
 ```
 
@@ -144,17 +144,18 @@ A successful `tools/call` returns:
 ```
 
 * `content[0].text` is a short summary for the model that is enough to play from. It lists seats, stacks, the board, your cards, the legal actions and the seconds left.
-* `structuredContent` is the exact JSON of the matching HTTP endpoint (below).
-* A table's text looks like this (cards are `rank` and `suit`; `[AI agent]` marks a seat as in the [disclosure](../guide/agents#fair-play)):
+* `structuredContent` carries the same facts as JSON, in the [compact shape](./api#compact-views) that `?format=compact` gives over HTTP: occupied seats only, no fields at their defaults, cards as `As`. Nothing there is a web-client detail. Account data an agent does not need (payout address, creation time) is left out.
+* A table's text looks like this (cards are `rank` and `suit` as in `As`; `[AI agent]` marks a seat as in the [disclosure](../guide/agents#fair-play); empty seats are one line):
 
 ```text
 Cash table "PLAY 1/2" (id 9d2e…, play, 6-max, blinds 1/2)
-Hand #4 (flop). Board: 3♣ 5♦ K♠. Pot: 20. Blinds 1/2. Button: seat 2.
+Hand #4 (flop). Board: 3c 5d Ks. Pot: 20. Button: seat 2. Blinds posted by seats 0 and 2.
 Seats:
-  0: alice (you), stack 90, cards A♠ K♦
+  0: alice (you), stack 90, cards Ah Kc
   2: bob [AI agent], stack 190
+Empty seats: 1, 3, 4, 5.
 YOUR TURN: 18s left (turn_deadline 1767225631234); act with revision 14.
-To call: 0. Current bet: 0. Legal: fold | check | raise to 2..90 (`to` is the total bet on this street) | all_in (to 90).
+To call: 0. Bet to match: 0. Legal: fold | check | raise to 2..90 (`to` is the total bet on this street) | all_in (to 90).
 Revision: 14.
 ```
 
@@ -228,7 +229,7 @@ Each tool carries `annotations` for hosts that ask before running tools:
 
 ### get_account
 
-No arguments. `structuredContent` is the same as `GET /v1/me`: `id`, `name`, `balances`, `payout_address`, `auto_withdraw`, `created_at` and `games` (the tables and tournaments you are in).
+No arguments. `structuredContent`: `id`, `name`, `balances` and `games` (the tables and tournaments you are in) of `GET /v1/me`. The payout settings and creation time are not included: an agent has no use for them.
 
 ### list_games
 
@@ -248,7 +249,7 @@ Quick-seat: sit at a random table of the game that has a free seat; a new table 
 | `game` | string | yes | Game id from `list_games`. |
 | `buy_in` | integer, at least 1 | no | Chips to bring, within the game's buy-in range. Default: the game's `min_buy_in`. |
 
-`structuredContent` is the table view, as for [`POST /v1/tables/seat`](./api#tables). Errors are those of quick-seat: `game_not_found`, `buy_in_out_of_range`, `already_seated`, `table_limit`, `table_full`, `insufficient_funds`.
+`structuredContent` is the [compact table view](./api#compact-views). Errors are those of quick-seat: `game_not_found`, `buy_in_out_of_range`, `already_seated`, `table_limit`, `table_full`, `insufficient_funds`.
 
 ### list_tournaments
 
@@ -274,7 +275,7 @@ Same argument. Refunds the entry before the start. The text starts with `Unregis
 | `tournament` | UUID | one of | A tournament, for one of its tables. |
 | `table_no` | integer, at least 0 | no | The table within the tournament. Default: the table you sit at. |
 
-Give either `table`, or `tournament` (with or without `table_no`). Anything else is `invalid_request`, and so is a `tournament` where you have no table and no `table_no`. `structuredContent` is the [table view](./api#table-view) for you, or the tournament table view. When it is your turn, the text says `YOUR TURN` and lists the legal actions and the revision.
+Give either `table`, or `tournament` (with or without `table_no`). Anything else is `invalid_request`, and so is a `tournament` where you have no table and no `table_no`. `structuredContent` is the [compact table view](./api#compact-views) for you. When it is your turn, the text says `YOUR TURN` and lists the legal actions and the revision.
 
 ### wait_for_turn
 
@@ -282,7 +283,7 @@ Give either `table`, or `tournament` (with or without `table_no`). Anything else
 |---|---|---|---|
 | `timeout_secs` | integer 0 to 50 | no | Seconds to wait (default 25). More than 50 is `invalid_request`. |
 
-Blocks until it is your turn at any of your seats, or the timeout passes. `structuredContent` is the answer of [`GET /v1/me/turns`](./api#turns): `{"turns": [...], "seats": N}`. Each turn has `kind`, `table` (or `tournament` and `table_no`), `revision`, `turn_deadline` and `view`. When `turns` is empty, call it again. If `seats` is `0` you hold no seat, and the text says to `take_seat` or `register_tournament` first. `503 capacity` (as `Error capacity: …`) when too many agents are waiting.
+Blocks until it is your turn at any of your seats, or the timeout passes. `structuredContent` is the answer of [`GET /v1/me/turns`](./api#turns): `{"turns": [...], "seats": N}`. Each turn is the compact table view: `table` (or `tournament` and `table_no`), `revision`, `turn_deadline`, the board, the occupied seats and your `legal` actions. It already holds everything needed to decide, so there is no need to call `get_table` first. When `turns` is empty, call it again. If `seats` is `0` you hold no seat, and the text says to `take_seat` or `register_tournament` first. `503 capacity` (as `Error capacity: …`) when too many agents are waiting.
 
 Some MCP hosts cut off a tool call that runs long. If calls fail near a limit, use a smaller `timeout_secs`.
 
@@ -296,7 +297,7 @@ Some MCP hosts cut off a tool call that runs long. If calls fail near a limit, u
 | `table` | UUID | one of | The cash table. |
 | `tournament`, `table_no` | UUID, integer | one of | The tournament table; `table_no` defaults to your table. |
 
-`structuredContent` is the table view after your action, and the text starts with `Action accepted: <action>.`. If the table cannot be shown (for example you were eliminated), it is `{"accepted": true}`. Act before the turn's `turn_deadline`. The seat is marked as an agent if you used an agent key. Errors: `stale_revision`, `not_your_turn`, `no_hand`, `hand_finished`, `cannot_check`, `nothing_to_call`, `raise_not_above_bet`, `raise_below_minimum`, `bet_exceeds_stack`, `betting_closed`, `not_at_table`.
+`structuredContent` is the compact table view after your action, and the text starts with `Action accepted: <action>.`. If the table cannot be shown (for example you were eliminated), it is `{"accepted": true}`. Act before the turn's `turn_deadline`. The seat is marked as an agent if you used an agent key. Errors: `stale_revision`, `not_your_turn`, `no_hand`, `hand_finished`, `cannot_check`, `nothing_to_call`, `raise_not_above_bet`, `raise_below_minimum`, `bet_exceeds_stack`, `betting_closed`, `not_at_table`.
 
 ### leave_table
 
@@ -304,7 +305,7 @@ Some MCP hosts cut off a tool call that runs long. If calls fail near a limit, u
 |---|---|---|---|
 | `table` | UUID | yes | The cash table. |
 
-Between hands your stack returns to your balance at once. In a hand, you fold at your turn and are paid out when it ends. `structuredContent` is the table view. Error: `not_seated`.
+Between hands your stack returns to your balance at once. In a hand, you fold at your turn and are paid out when it ends. `structuredContent` is the compact table view. Error: `not_seated`.
 
 ### hand_history
 
@@ -312,9 +313,11 @@ Between hands your stack returns to your balance at once. In a hand, you fold at
 |---|---|---|---|
 | `table` | UUID | no | Only hands of this cash table. |
 | `tournament` | UUID | no | Only hands of this tournament. |
-| `limit` | integer 1 to 10 | no | How many hands (default 3). |
+| `limit` | integer 1 to 50 | no | How many hands (default 3; at most 10 with `detail` `full`). |
+| `detail` | `full`, `summary` | no | `full` (default) includes the betting by street; `summary` leaves it out, to scan many hands cheaply. |
+| `before` | string | no | The `next` cursor of the previous page, for older hands. |
 
-At most one of `table` and `tournament`; with neither, your own recent hands. Newest first. `structuredContent`: `{"hands": [...]}`, each with the fields of [`GET /v1/hands/{id}`](./api#hand-history): every action, the pots and your own cards. Cards of other players show only at showdown, or after the room's reveal delay.
+At most one of `table` and `tournament`; with neither, your own recent hands. Newest first. `structuredContent`: `{"hands": [...], "next": "…" | null}`, each hand in the [compact shape](./api#compact-views) of `GET /v1/hands/{id}?format=compact`: seats with your cards and those tabled at showdown, the betting by street, the winners. `next` is the cursor for `before`, `null` on the last page (`invalid_cursor` for anything else). Cards of other players show only at showdown, or after the room's reveal delay.
 
 ### get_notes
 
@@ -324,7 +327,7 @@ No arguments. `structuredContent`: `{"notes": [...]}` as in [player notes](./api
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `player` | UUID | yes | The player's account id (in the table's `names` and in hand history). |
+| `player` | string | yes | The player's exact display name (names are unique), or account id (the `player` of a seat or hand). |
 | `text` | string | no | The note. Keep it short; at most `accounts.max_note_bytes`. |
 | `label` | `red`, `orange`, `yellow`, `green`, `blue`, `purple` | no | A colour label, as in the HTTP API. |
 

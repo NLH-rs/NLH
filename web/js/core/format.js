@@ -2,14 +2,30 @@
 // (chips * unit / 10^decimals in BigInt), never floating point.
 
 const intFormat = new Intl.NumberFormat('en-US');
-const compactFormat = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+const compactFormat = new Intl.NumberFormat('en-US', { notation: 'compact', maximumSignificantDigits: 3 });
 
 export const fmtInt = (n) => intFormat.format(BigInt(n));
 
-/** 950, 12.5K, 3.4M: for tight places (seat stacks, tiles). */
+/** 1,965, 12.4K, 125K, 1.25M: three significant digits, for tight places (seat stacks, tiles). Below 10,000 it is exact. */
 export const fmtCompact = (n) => (Math.abs(n) < 10000 ? fmtInt(n) : compactFormat.format(n));
 
 export const plural = (n, one, many = `${one}s`) => `${fmtInt(n)} ${n === 1 ? one : many}`;
+
+/**
+ * A token amount to about three significant digits for tight places:
+ * "0.00019654" -> "0.000196", "1.23456" -> "1.23", "12.3456" -> "12.3",
+ * "1,234.5" -> "1,234", "1,250,000" -> "1.25M". Truncated, never rounded up,
+ * so it never overstates; the exact amount belongs in a title or label.
+ */
+export function compactDecimal(text) {
+  const [whole, fraction = ''] = String(text).split('.');
+  const digits = whole.replaceAll(',', '');
+  if (digits.length > 4) return compactFormat.format(Number(digits));
+  const lead = digits === '0' ? fraction.length - fraction.replace(/^0+/, '').length : 0;
+  const keep = digits === '0' ? lead + 3 : Math.max(0, 3 - digits.length);
+  const kept = fraction.slice(0, keep).replace(/0+$/, '');
+  return kept ? `${whole}.${kept}` : whole;
+}
 
 export function decimalString(units, decimals) {
   const value = BigInt(units);
@@ -50,9 +66,13 @@ export function chipsFromToken(text, asset) {
 export function money(chips, asset, { mode = 'chips', bigBlind = 0, compact = false } = {}) {
   if (mode === 'bb' && bigBlind > 0) {
     const bb = chips / bigBlind;
+    if (compact && bb >= 10000) return `${fmtCompact(Math.round(bb))} BB`;
     return `${bb >= 100 ? Math.round(bb) : Math.round(bb * 10) / 10} BB`;
   }
-  if (mode === 'coin' && isOnchain(asset)) return `${tokenAmount(chips, asset)} ${asset.symbol}`;
+  if (mode === 'coin' && isOnchain(asset)) {
+    const amount = tokenAmount(chips, asset);
+    return `${compact ? compactDecimal(amount) : amount} ${asset.symbol}`;
+  }
   return compact ? fmtCompact(chips) : fmtInt(chips);
 }
 

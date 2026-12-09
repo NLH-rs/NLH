@@ -25,6 +25,10 @@ const VIDEO_BITRATE = 300_000;
 const SPEAK_ON = 0.035; // RMS of the time-domain signal, 0..1
 const SPEAK_HOLD_MS = 350;
 const RETRIES = [1000, 3000, 8000];
+// A first connection that has no open data channel by then never got through
+// (the server gives up at 20 s as well). Chrome needs ~30 s to report a failed ICE.
+const CONNECT_TIMEOUT_MS = 15_000;
+const UNREACHABLE = "Can't reach the voice server from this network. A VPN or firewall may be blocking it. Voice chat is unavailable, but the game itself is not affected.";
 
 /** Whether this browser can take part (a secure context with WebRTC). */
 export const voiceSupported = () => window.isSecureContext && typeof RTCPeerConnection === 'function' && Boolean(navigator.mediaDevices?.getUserMedia);
@@ -72,6 +76,10 @@ export class VoiceRoom {
   /** 'idle' | 'connecting' | 'connected' | 'failed' */
   state = 'idle';
   error = '';
+  /** Whether `error` says the voice server could not be reached at all (as opposed to a drop). */
+  unreachable = false;
+  /** Whether 'connecting' is a reconnect after a working connection dropped (else the first attempt). */
+  reconnecting = false;
   mic = false;
   cam = false;
   /** player id -> { mic, cam } as announced by the server. */
@@ -100,6 +108,8 @@ export class VoiceRoom {
   #wanted = false;
   #attempt = 0;
   #retry = 0;
+  #opened = false; // the data channel has opened since join()
+  #connectTimer = 0;
 
   /** `path`: the signalling endpoint; `me`: the local player's id. */
   constructor({ path, me }) {
@@ -134,6 +144,8 @@ export class VoiceRoom {
   async join() {
     this.#wanted = true;
     if (this.active) return;
+    this.#opened = false;
+    this.#attempt = 0;
     this.#context ??= new AudioContext();
     this.#wake();
     await this.#connect();
@@ -143,6 +155,7 @@ export class VoiceRoom {
   leave() {
     this.#wanted = false;
     clearTimeout(this.#retry);
+    this.#opened = false;
     this.#stopTrack('mic');
     this.#stopTrack('cam');
     this.#teardown();
@@ -226,9 +239,11 @@ export class VoiceRoom {
     }
   }
 
-  #set(state, error = '') {
+  #set(state, error = '', unreachable = false) {
     this.state = state;
     this.error = error;
+    this.unreachable = unreachable;
+    this.reconnecting = state === 'connecting' && this.#opened;
     this.changed.emit();
   }
 
@@ -244,18 +259,24 @@ export class VoiceRoom {
     const channel = pc.createDataChannel('nlh', { ordered: true });
     this.#channel = channel;
     channel.onopen = () => {
+      clearTimeout(this.#connectTimer);
+      this.#opened = true;
       this.#attempt = 0;
       this.#set('connected');
       this.#announce();
     };
     channel.onmessage = (event) => this.#onMessage(event.data);
     channel.onclose = () => {
-      if (this.#pc === pc) this.#lost();
+      if (this.#pc === pc) this.#dropped();
     };
     pc.ontrack = (event) => this.#onTrack(event);
     pc.onconnectionstatechange = () => {
-      if (this.#pc === pc && pc.connectionState === 'failed') this.#lost();
+      if (this.#pc === pc && pc.connectionState === 'failed') this.#dropped();
     };
+    clearTimeout(this.#connectTimer);
+    this.#connectTimer = setTimeout(() => {
+      if (this.#pc === pc && !this.#opened) this.#dropped();
+    }, CONNECT_TIMEOUT_MS);
     try {
       await pc.setLocalDescription(await pc.createOffer());
       const reply = await api.post(this.#path, { sdp: pc.localDescription.sdp });
@@ -277,6 +298,23 @@ export class VoiceRoom {
     }
   }
 
+  /**
+   * The peer connection failed or closed. Before the data channel ever opened
+   * the network cannot reach the server (UDP and TCP both blocked, say): retrying
+   * the same path is pointless, so say so. Afterwards it is a drop: reconnect.
+   */
+  #dropped() {
+    if (this.#opened) {
+      this.#lost();
+      return;
+    }
+    this.#teardown();
+    this.#wanted = false;
+    this.#stopTrack('mic');
+    this.#stopTrack('cam');
+    this.#set('failed', UNREACHABLE, true);
+  }
+
   /** The connection dropped: retry a few times while the user still wants it. */
   #lost(message = 'Voice chat disconnected.') {
     this.#teardown();
@@ -295,6 +333,7 @@ export class VoiceRoom {
   }
 
   #teardown() {
+    clearTimeout(this.#connectTimer);
     const pc = this.#pc;
     this.#pc = null;
     this.#channel = null;

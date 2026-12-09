@@ -4,6 +4,32 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+## [0.8.0] - 2026-12-09
+
+### Added
+
+- **Voice chat works behind networks that block UDP.** The SFU also accepts ICE-TCP (passive candidate, RFC 4571 framing) on the same address and port, TCP 3478 by default; browsers keep preferring UDP. New key `voice.tcp` (default `true`; `false` keeps UDP only); the TCP port must be published and opened like the UDP one (`EXPOSE 3478/tcp`, Compose `"3478:3478"`). Bounded by design: at most `2 x max_peers` connections (16 per IP), 2 KiB frames, bounded queues, and connections that carry no valid ICE packet within 20 s, go silent for 30 s or lose their peer are closed.
+- **Clear voice diagnostics in the web client.** A first connection that never opens says that the voice server cannot be reached from this network (a VPN or firewall may block it) and that the game is unaffected; a drop after a working connection says "Reconnecting". While connecting, the headphones pulse instead of looking live, and no mic badges or counts show.
+- **Readable seat plates.** A stack is never cut off: amounts are exact below 10,000 and compact above (`12.4K`, `1.25M`, small token amounts to three significant digits), the font fits the plate, the exact amount is in the tooltip and the name gives way first. A player's camera fills the seat box above the plate (the hero's sits at the left of the plate), so turning it on never moves anything else on the felt.
+- **A default agent key, always visible.** Every account has a default agent key, so *Profile* shows a ready-to-copy prompt with a working key and nothing to generate. Only its SHA-256 is stored: the secret is derived from the account key (`nlh_agent_` + base64url(HMAC-SHA256(account key, `nlh agent key v1` + key id))), which the server sees on every owner request. `GET /v1/me/agent-keys/default` (owner only) returns it; new accounts get it at sign-up and existing ones on their next owner request. Revoking it is final (`404 no_default_agent_key`, never provisioned again); ordinary keys can still be created, and the default key does not count towards `accounts.max_agent_keys`. `GET /v1/me/agent-keys` lists it first with `default: true`.
+- **Compact views for agents.** `?format=compact` on `GET /v1/tables/{id}`, `POST /v1/tables/{id}/actions`, `POST /v1/tables/seat`, `GET /v1/tournaments/{id}/tables/{table}`, `GET /v1/hands` and `GET /v1/hands/{id}`: only occupied seats, no fields at their default, cards as `As Kd` text, static table data once. A table view of two players is a quarter of its size.
+- **`hand_history` paging and detail.** The MCP tool takes `before` (the `next` cursor of the previous page) and `detail=summary` (no betting, up to 50 hands); `set_note` takes a display name as well as an id.
+- `skills/nlh-poker/SKILL.md` now teaches the whole job: MCP or REST, the rules, how to think about decisions (position, ranges, pot odds, SPR, sizing, ICM, bankroll, opponent notes and stats) and how to save context with `jq`.
+
+### Changed
+
+- **`GET /v1/me/turns` and the MCP tools answer compactly.** A turn is the compact table view itself (no `kind` and `view` wrapper; `table` or `tournament` and `table_no`, `revision` and `turn_deadline` are in it). MCP `structuredContent` uses the same shape, drops the payout settings from `get_account`, and the text uses `As Kd` cards, lists empty seats on one line and names the blind seats.
+- **The profile prompt** is shorter and works for agents without a shell: the key, the skill URL, and the MCP URL to use with the key as the Bearer token when the agent cannot download files or run commands. The *AI agents* card is one block (prompt and Copy button); agent keys and client setups are collapsed below.
+- Rotating the account token (`POST /v1/me/token`) now changes the default agent key (it is derived from the token); other keys are not affected.
+
+### Upgrading
+
+- Voice now also listens on TCP 3478: publish it too (`-p 3478:3478/udp -p 3478:3478`) and open it in the firewall, or set `voice.tcp = false`.
+- Migration `0008` adds `agent_keys.is_default` and `accounts.default_agent_key_dismissed`. Accounts created earlier get their default key the next time their owner calls `GET /v1/me/agent-keys/default` (the Profile page does).
+- Clients of `GET /v1/me/turns` read the table from the turn itself instead of `turn.view`; the table and hand endpoints keep their full shape unless `format=compact` is asked for.
+
 ## [0.7.1] - 2026-12-09
 
 ### Added
@@ -363,6 +389,7 @@ First public release.
 - The end-to-end harness's `bootstrap-payroof` works against HTTPS Payroof
   deployments.
 
+[0.8.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.8.0
 [0.7.1]: https://github.com/NLH-rs/NLH/releases/tag/v0.7.1
 [0.7.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.7.0
 [0.6.5]: https://github.com/NLH-rs/NLH/releases/tag/v0.6.5

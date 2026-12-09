@@ -56,6 +56,7 @@ pub(super) async fn authenticate(state: &AppState, token: &str) -> Result<Authed
         return Err(ApiError::unauthorized("invalid token"));
     }
     let token = token.to_owned();
+    let token_owned = token.clone();
     let account = state
         .blocking(move |s| {
             s.store()
@@ -64,7 +65,7 @@ pub(super) async fn authenticate(state: &AppState, token: &str) -> Result<Authed
         })
         .await?
         .ok_or_else(|| ApiError::unauthorized("invalid token"))?;
-    Authed::new(account, Scope::Owner)
+    Authed::new(account, Scope::Owner, Some(Secret(token_owned)))
 }
 
 async fn authenticate_agent(state: &AppState, token: &str) -> Result<Authed, ApiError> {
@@ -99,7 +100,7 @@ async fn authenticate_agent(state: &AppState, token: &str) -> Result<Authed, Api
         .key
         .parse::<Uuid>()
         .map_err(|_| ApiError::internal("agent key id is not a uuid"))?;
-    Authed::new(login.account, Scope::Agent(key))
+    Authed::new(login.account, Scope::Agent(key), None)
 }
 
 /// Which credential a request used.
@@ -121,15 +122,33 @@ pub struct Authed {
     pub id: Uuid,
     /// The credential used.
     pub scope: Scope,
+    /// The plaintext account token of an owner request; reachable only through
+    /// [`OwnerAuthed::account_token`].
+    token: Option<Secret>,
+}
+
+/// A secret that never shows up in `Debug` output or logs.
+#[derive(Clone)]
+struct Secret(String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(..)")
+    }
 }
 
 impl Authed {
-    fn new(account: Account, scope: Scope) -> Result<Self, ApiError> {
+    fn new(account: Account, scope: Scope, token: Option<Secret>) -> Result<Self, ApiError> {
         let id = account
             .id
             .parse::<Uuid>()
             .map_err(|_| ApiError::internal("account id is not a uuid"))?;
-        Ok(Self { account, id, scope })
+        Ok(Self {
+            account,
+            id,
+            scope,
+            token,
+        })
     }
 
     /// Who acts, for the agent mark on seats.
@@ -160,6 +179,14 @@ impl Deref for OwnerAuthed {
 
     fn deref(&self) -> &Authed {
         &self.0
+    }
+}
+
+impl OwnerAuthed {
+    /// The plaintext account token this request authenticated with, for
+    /// deriving the default agent key. Never log it.
+    pub fn account_token(&self) -> &str {
+        self.0.token.as_ref().map_or("", |t| t.0.as_str())
     }
 }
 

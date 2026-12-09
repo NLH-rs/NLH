@@ -193,6 +193,7 @@ impl Tx<'_> {
                 now,
             )?;
         }
+        self.create_default_agent_key(&id, &token, now)?;
         let account = self.account(&id)?.ok_or(StoreError::NotFound)?;
         Ok(NewAccount { account, token })
     }
@@ -248,6 +249,8 @@ impl Tx<'_> {
     }
 
     /// Replaces the account's token; the old one stops working immediately.
+    /// The default agent key is derived from the token, so it is re-derived
+    /// and changes too; other agent keys are unaffected.
     pub fn rotate_token(&self, id: &str) -> Result<String> {
         let token = generate_token()?;
         let n = self.conn().execute(
@@ -257,6 +260,7 @@ impl Tx<'_> {
         if n == 0 {
             return Err(StoreError::NotFound);
         }
+        self.rederive_default_agent_key(id, &token)?;
         Ok(token)
     }
 

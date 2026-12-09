@@ -1,22 +1,22 @@
 # Voice and video chat
 
-Players seated at a table can talk to each other and show a camera, in the browser, without any other app. It turns on once the server knows its public UDP address (`voice.public_addr` or `NLH_VOICE_PUBLIC_ADDR`). This page explains how it works, how to switch it on and what can go wrong.
+Players seated at a table can talk to each other and show a camera, in the browser, without any other app. It turns on once the server knows its public address (`voice.public_addr` or `NLH_VOICE_PUBLIC_ADDR`). This page explains how it works, how to switch it on and what can go wrong.
 
 ## How it works
 
 Each table is a **room**: a cash table, or one table of a tournament. The server runs a small WebRTC relay (an SFU, built on [str0m](https://github.com/algesten/str0m)) in the same process as the poker server. A player's browser sends its microphone and camera **once** to the server, and the server forwards the packets to the other players of the room. It does not decode, mix or transcode them.
 
-* **One UDP socket** carries the media of every player (`voice.udp_bind`, port 3478 by default).
-* **ICE-lite.** The server has exactly one address to offer, `voice.public_addr`. Browsers connect to it directly.
+* **One UDP socket** carries the media of every player (`voice.udp_bind`, port 3478 by default). The same port is also open over **TCP** (ICE-TCP, [RFC 6544](https://www.rfc-editor.org/rfc/rfc6544), packets framed as in [RFC 4571](https://www.rfc-editor.org/rfc/rfc4571)) for players whose network blocks UDP. Browsers prefer UDP and fall back to TCP by themselves; TCP adds latency when packets are lost, so it is a fallback, not the main path.
+* **ICE-lite.** The server has exactly one address to offer, `voice.public_addr`, over UDP and (with `voice.tcp`) over TCP. Browsers connect to it directly.
 * **Opus and VP8 only.** Every browser (Chrome, Firefox, Safari) supports both, so the relay never needs to convert between them. There is no simulcast.
-* **No TURN.** A browser that cannot send UDP packets to the server's address cannot take part. See [Troubleshooting](#troubleshooting).
+* **No TURN.** A browser that can reach neither the UDP nor the TCP port of the server's address cannot take part (the game itself still works). See [Troubleshooting](#troubleshooting).
 
 ```text
  browser A ──┐                                    ┌── browser B
              │  HTTPS: POST /v1/tables/{id}/voice │
              ├──────────────► nlh (API) ◄─────────┤   first offer and answer
              │                                    │
-             └──── UDP :3478 ───► nlh (SFU) ◄─────┘   media, and the data channel "nlh"
+             └─ UDP :3478 (or TCP) ► nlh (SFU) ◄──┘   media, and the data channel "nlh"
 ```
 
 ### Signalling
@@ -75,6 +75,7 @@ Leave it off for real money unless you accept that risk. Voice is also not a way
 ```toml
 [voice]
 udp_bind = "0.0.0.0:3478"
+tcp = true
 public_addr = "203.0.113.7:3478"   # setting it turns voice on
 real_money = false
 max_peers = 200
@@ -84,7 +85,8 @@ max_peers = 200
 |---|---|---|
 | `enabled` | unset | Unset: voice is on when `public_addr` is set. `false` keeps it off; `true` makes a missing `public_addr` an error. When off, the endpoints are plain `404` and no socket is opened. |
 | `udp_bind` | `"0.0.0.0:3478"` | The local UDP socket (an IP literal and a port). The server does not start if it cannot bind it. |
-| `public_addr` | none | **Turns voice on.** The environment variable `NLH_VOICE_PUBLIC_ADDR` overrides it. The address browsers send media to: your server's **public IP** and the **published UDP port**, as `IP:port`. It must be an IP address, not a host name, and not `0.0.0.0` or port `0`. |
+| `tcp` | `true` | Also accept ICE-TCP on the same address and port as `udp_bind` (TCP `3478` by default) and advertise it as a second, lower-priority candidate. The server does not start if it cannot bind it. Set `false` if you cannot publish the TCP port. At most `2 x max_peers` TCP connections (16 per client IP) are served; a connection that carries no valid ICE packet within 20 s, or is silent for 30 s, is closed. |
+| `public_addr` | none | **Turns voice on.** The environment variable `NLH_VOICE_PUBLIC_ADDR` overrides it. The address browsers send media to: your server's **public IP** and the **published port** (UDP, and TCP when `tcp` is on), as `IP:port`. It must be an IP address, not a host name, and not `0.0.0.0` or port `0`. |
 | `real_money` | `false` | Allow voice at tables of non-play assets. |
 | `max_peers` | `200` | Simultaneous connections across all rooms, `1..=5000`. More joins get `503 voice_full`. |
 
@@ -94,22 +96,23 @@ These keys are only checked while voice is on. Without an address the log says `
 
 ## Deployment
 
-The API goes through your HTTPS proxy as before. The **media does not**: it is UDP, straight from the browser to the server, so the proxy cannot carry it.
+The API goes through your HTTPS proxy as before. The **media does not**: it goes straight from the browser to the server over UDP (or the TCP fallback), so the proxy cannot carry it.
 
 ### Docker
 
-Publish the UDP port and tell nlh the host's public address. The image already exposes `3478/udp`:
+Publish the UDP and the TCP port and tell nlh the host's public address. The image already exposes `3478/udp` and `3478/tcp`:
 
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.7.1
+    image: ghcr.io/nlh-rs/nlh:0.8.0
     ports:
       - "127.0.0.1:8080:8080"
       - "3478:3478/udp"
+      - "3478:3478"
 ```
 
-With `docker run`: `-p 3478:3478/udp`. In `nlh.toml`:
+With `docker run`: `-p 3478:3478/udp -p 3478:3478`. In `nlh.toml`:
 
 ```toml
 [voice]
@@ -118,11 +121,11 @@ public_addr = "203.0.113.7:3478"   # the host's public IP and the published port
 
 or, without touching the file, `NLH_VOICE_PUBLIC_ADDR=203.0.113.7:3478` in the container's environment.
 
-`public_addr` is the **host's** public IP, never the container's. If you publish a different port (`-p 40000:3478/udp`), use that port in `public_addr` and leave `udp_bind` alone.
+`public_addr` is the **host's** public IP, never the container's. If you publish a different port (`-p 40000:3478/udp -p 40000:3478`), use that port in `public_addr` and leave `udp_bind` alone. UDP and TCP must use the same port number.
 
 ### Firewall and NAT
 
-Allow inbound **UDP** on that port, in the host firewall and in any cloud security group (for example `ufw allow 3478/udp`). Behind a NAT router, forward the UDP port to the server and use the router's public IP in `public_addr`. A CDN or HTTP proxy (such as Cloudflare's proxy) does not carry UDP: use the server's real address.
+Allow inbound **UDP and TCP** on that port, in the host firewall and in any cloud security group (for example `ufw allow 3478/udp` and `ufw allow 3478/tcp`). Without the TCP rule voice still works for everyone whose network passes UDP; players behind a UDP-blocking network or VPN cannot connect. Behind a NAT router, forward both to the server and use the router's public IP in `public_addr`. A CDN or HTTP proxy (such as Cloudflare's proxy) does not carry this traffic: use the server's real address.
 
 ### HTTPS
 
@@ -132,7 +135,7 @@ The API origin must be reachable from the web client with CORS ([`server.cors_or
 
 ### Start-up check
 
-The log says `voice chat listening (UDP)` with the `bind` and `public` addresses when the relay is up. `voice: unusable public_addr` in the log means the address could not be used as a candidate.
+The log says `voice chat listening (UDP and TCP)` with the `bind` and `public` addresses when the relay is up. `voice: unusable public_addr` in the log means the address could not be used as a candidate.
 
 ## Limits
 
@@ -156,13 +159,14 @@ Restarting the server ends every session (`bye` with `shutdown`). The web client
 |---|---|
 | No voice controls in the web client | Voice is off (no `public_addr`, or `enabled = false`); the page is not on HTTPS; the table is real-money and `real_money` is `false`; or the browser has no WebRTC. Check `GET /v1/room`. A spectator sees only dimmed headphones: take a seat. |
 | I turned my camera on but the others do not see or hear me | They have not joined the chat. Each player taps the headphones first; the badge on yours counts who is in. |
-| The console reports `connect-src` blocking a `data:` URL | Usually a browser extension injecting a script. The voice client makes no `data:` requests and media is not subject to `connect-src`. Try a private window without extensions. |
+| The console reports `connect-src` blocking a `data:` URL (or similar CSP errors) | Harmless. A browser extension injects the script; the voice client makes no `data:` requests and media is not subject to `connect-src`. Ignore it, or use a private window without extensions. |
 | `404` on `POST /v1/tables/{id}/voice` | Voice is disabled, or the table does not exist. |
 | `403 not_seated` | The caller does not sit at that table (or is not alive at that tournament table). |
 | `403 voice_not_allowed` | A real-money table and `real_money = false`. |
 | `422 invalid_sdp` | The offer is unusable, has no media section, or has more than 8. |
 | `503 voice_full` | `max_peers` or the room is full. `retry-after: 30`. |
 | `503 voice_unavailable` | The relay is not running or answered too slowly. `retry-after: 5`. |
-| The join works, but there is no sound and the session ends after about 20 s | UDP does not reach the server: the port is not published or open, or `public_addr` is wrong. Test from outside, from the same network as the player. |
-| It works on one network, not on another | The player's network blocks UDP (some offices and guest Wi-Fi). There is no TURN fallback. |
+| The join works, but there is no sound and the session ends after about 20 s | Neither UDP nor TCP reaches the server: the ports are not published or open, or `public_addr` is wrong. Test from outside, from the same network as the player. |
+| The web client says it "can't reach the voice server from this network" | The browser never connected: a VPN or firewall blocks both UDP and TCP to `public_addr`, or the port is closed on the server. The game is unaffected. Publish and open **both** `3478/udp` and `3478/tcp` (TCP only helps where UDP is blocked), then try another network or turn the VPN off. |
+| It works on one network, not on another | The player's network blocks UDP (some offices, guest Wi-Fi, VPNs). They connect over TCP when `tcp = true` and the TCP port is open; otherwise there is no fallback (no TURN). |
 | The browser blocks the microphone | Not a secure context, or the site's permission is blocked, or another app holds the device. The page shows a message for each case. |

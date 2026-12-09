@@ -157,6 +157,7 @@ Table voice and video chat through a built-in WebRTC relay; see [Voice and video
 |---|---|---|
 | `enabled` | unset | Unset: on when `public_addr` is set. `false`: off even with an address. `true`: on, and a missing `public_addr` is a configuration error. When on, the server adds `POST /v1/tables/{id}/voice` and `POST /v1/tournaments/{id}/tables/{table}/voice`, opens the UDP socket and sets `voice.enabled` in `GET /v1/room`. |
 | `udp_bind` | `"0.0.0.0:3478"` | The local UDP socket for all media; an IP literal and a port. |
+| `tcp` | `true` | Also listen for ICE-TCP on the same address and port, the fallback for networks that block UDP. Publish and open the TCP port too. |
 | `public_addr` | unset | **Turns voice on.** `IP:port` that browsers send media to: the server's public IP and the published UDP port (not a container address, not a host name, not `0.0.0.0`, not port 0). `NLH_VOICE_PUBLIC_ADDR` overrides it. |
 | `real_money` | `false` | Allow voice at tables whose asset is not play chips. Off, because talking enables collusion (`403 voice_not_allowed`). |
 | `max_peers` | `200` | Simultaneous connections across all rooms, `1..=5000` (`503 voice_full` beyond it). |

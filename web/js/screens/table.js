@@ -203,7 +203,9 @@ export function mountTable(root, route) {
       paintBar();
       paintStage();
       if (menuOpen) paintMenu();
-      if (voice.state === 'failed' && shown !== 'failed' && voice.error) toast(voice.error, { kind: 'error' });
+      if (voice.state === 'failed' && shown !== 'failed' && voice.error) toast(voice.error, { kind: 'error', timeout: voice.unreachable ? 12000 : undefined });
+      // A working connection dropped: say it once; the button pulses while it retries.
+      if (voice.state === 'connecting' && voice.reconnecting && shown === 'connected') toast('Voice chat disconnected. Reconnecting…');
       // Nobody else listening is the usual reason "they cannot hear me": say so once per join.
       if (voice.state === 'connected' && shown !== 'connected') {
         const joined = voice;
@@ -253,13 +255,14 @@ export function mountTable(root, route) {
     const v = voice;
     const on = Boolean(v?.active);
     const pending = v?.state === 'connecting';
-    const others = on ? v.peers.size : 0;
+    const live = v?.state === 'connected';
+    const others = live ? v.peers.size : 0;
     const toggle = (which, active, iconOn, iconOff, label, extra = null) =>
       h(
         'button',
         {
           type: 'button',
-          class: `icon-btn tbar-voice${which === 'listen' ? '' : ' tbar-voice-dev'}${active ? ' is-on' : ''}${which === 'listen' && pending ? ' is-pending' : ''}`,
+          class: `icon-btn tbar-voice${which === 'listen' ? '' : ' tbar-voice-dev'}${active && (which !== 'listen' || live) ? ' is-on' : ''}${which === 'listen' && pending ? ' is-pending' : ''}`,
           'aria-pressed': String(active),
           'aria-label': label,
           title: label,
@@ -268,11 +271,11 @@ export function mountTable(root, route) {
         icon(active ? iconOn : iconOff),
         extra,
       );
-    const listenLabel = !on ? 'Join the voice chat' : others ? `Leave the voice chat (${others} other${others === 1 ? '' : 's'} in it)` : 'Leave the voice chat (nobody else in it yet)';
+    const listenLabel = !on ? 'Join the voice chat' : pending ? (v.reconnecting ? 'Reconnecting to the voice chat… (tap to leave)' : 'Connecting to the voice chat… (tap to leave)') : others ? `Leave the voice chat (${others} other${others === 1 ? '' : 's'} in it)` : 'Leave the voice chat (nobody else in it yet)';
     return h(
       'div',
       { class: `tbar-voices${on ? ' is-joined' : ''}`, role: 'group', 'aria-label': 'Voice and video chat' },
-      toggle('listen', on, 'headphones', 'headphones', listenLabel, on && v.state === 'connected' ? h('b', { class: 'tbar-voice-count', 'aria-hidden': 'true' }, String(others)) : null),
+      toggle('listen', on, 'headphones', 'headphones', listenLabel, live ? h('b', { class: 'tbar-voice-count', 'aria-hidden': 'true' }, String(others)) : null),
       toggle('mic', Boolean(v?.mic), 'mic', 'mic_off', v?.mic ? 'Turn your microphone off' : 'Turn your microphone on'),
       toggle('cam', Boolean(v?.cam), 'cam', 'cam_off', v?.cam ? 'Turn your camera off' : 'Turn your camera on'),
     );
@@ -308,7 +311,8 @@ export function mountTable(root, route) {
 
   /** Voice state of a seated player for their plate: null, 'mic' or 'muted'. */
   function voiceOf(player) {
-    if (!voice?.active) return null;
+    // Nobody is "live" until the connection is: no mic badges while connecting.
+    if (voice?.state !== 'connected') return null;
     if (player === session.id) return voice.mic ? 'mic' : 'muted';
     const peer = voice.peers.get(player);
     return peer ? (peer.mic ? 'mic' : 'muted') : null;
@@ -337,7 +341,7 @@ export function mountTable(root, route) {
             h('hr'),
           ]
         : null,
-      voiceAllowed(m) ? item('headphones', 'Voice chat', () => voiceToggle('listen'), h('em', null, voice?.active ? 'On' : 'Off')) : null,
+      voiceAllowed(m) ? item('headphones', 'Voice chat', () => voiceToggle('listen'), h('em', null, voice?.state === 'connected' ? 'On' : voice?.active ? (voice.reconnecting ? 'Reconnecting…' : 'Connecting…') : 'Off')) : null,
       item('history', 'Hand history', () => {
         closeMenu();
         openHistory();
@@ -467,6 +471,7 @@ export function mountTable(root, route) {
       id: s.player,
       name,
       stack: fmt(stack),
+      stackTitle: `${fmtInt(stack)} chips`,
       label: `${name}${hero ? ' (you)' : ''}, ${fmtInt(stack)} chips${acting ? ', to act' : ''}${tag ? `, ${tag}` : ''}`,
       hero,
       acting,

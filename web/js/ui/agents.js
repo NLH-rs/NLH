@@ -1,7 +1,9 @@
-// Profile card "AI agents". The main thing is one sentence with a link and
-// an agent key that the owner copies and hands to any agent; the agent reads
-// the link and works out the rest. Keys and the setups for MCP clients, the
-// skill and the always-on runtime sit in collapsed sections below.
+// Profile card "AI agents". One compact block: a heading, the prompt to hand
+// to an agent in a copyable box and a Copy button. The prompt already holds a
+// working agent key: every account has a default key that the server derives
+// from the account key, so it can be shown again at any time. Managing keys
+// (list, revoke, create more) and the per-client setups sit in collapsed
+// sections below.
 //
 // An agent key plays for this account (seats, actions, tournaments, notes,
 // history) but cannot withdraw, change the payout address, rotate the account
@@ -18,8 +20,12 @@ import { icon } from './icons.js';
 
 const PLACEHOLDER = '<agent key>';
 
-/** The one sentence to hand to an agent: a link it can read and the key. */
-export const agentPrompt = (token) => `Play No-Limit Hold'em poker for me at NLH: read ${API_ORIGIN}/skill.md and follow it. Your agent key is ${token} (keep it secret).`;
+/**
+ * What the owner pastes to an agent: the key, the skill to read, and the MCP
+ * server for an agent that cannot download files or run commands.
+ */
+export const agentPrompt = (token) =>
+  `Play No-Limit Hold'em for me at NLH. Agent key (secret): ${token}\nRead ${API_ORIGIN}/skill.md and follow it. If you cannot download files or run commands, connect the MCP server ${API_ORIGIN}/mcp instead, with the key as the Bearer token.`;
 
 /** Setups for each way of connecting, with `token` filled in: `[title, intro, [[label, text], ...]]`. */
 function guides(token) {
@@ -66,13 +72,19 @@ function fold(id, title, count, open, content) {
 export function agentsCard() {
   const el = h('section', { class: 'card agents', 'aria-labelledby': 'agents-title' });
   let keys = null; // null while loading, else the list
-  let max = 0; // most keys the account may hold
+  let max = 0; // most keys the owner may create (the default key is extra)
+  let fallback = null; // the default key { id, token }; null once the owner revoked it
   let loadError = '';
   let revealed = null; // { id, name, token } right after creation
   const open = new Set(); // ids of the expanded sections
 
   async function load() {
     try {
+      // The default key is provisioned by asking for it, so ask first.
+      fallback = await api.get('/v1/me/agent-keys/default').catch((error) => {
+        if (error.code === 'no_default_agent_key') return null;
+        throw error;
+      });
       const reply = await api.get('/v1/me/agent-keys');
       keys = reply.keys ?? [];
       max = reply.max ?? 0;
@@ -84,51 +96,55 @@ export function agentsCard() {
     paint();
   }
 
-  function createForm(primary) {
+  function createForm() {
     const name = h('input', { class: 'input', type: 'text', maxlength: '40', placeholder: 'Key name (optional)', 'aria-label': 'Agent key name', autocomplete: 'off', spellcheck: 'false' });
-    const create = h('button', { type: 'submit', class: `btn ${primary ? 'btn-primary' : 'btn-ghost'}` }, icon('plus'), 'Create agent key');
+    const create = h('button', { type: 'submit', class: 'btn btn-ghost' }, icon('plus'), 'Create agent key');
     const form = h('form', { class: 'agent-new', novalidate: true }, name, create);
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       busy(create, async () => {
         revealed = await api.post('/v1/me/agent-keys', { name: name.value.trim() || 'agent' });
+        open.add('keys');
         await load();
-        el.querySelector('.agent-prompt')?.focus({ preventScroll: false });
       });
     });
     return form;
   }
 
-  function paint() {
-    const token = revealed?.token ?? PLACEHOLDER;
-    const prompt = agentPrompt(token);
-    const hasKeys = Boolean(keys?.length);
-    const full = Boolean(max && keys && keys.length >= max);
-    const copy = copyButton(prompt, 'Copy for my agent', 'btn-primary btn-block');
+  /** The key in the prompt and the setups: the default key, else the one just created. */
+  const activeToken = () => fallback?.token ?? revealed?.token ?? PLACEHOLDER;
+
+  function prompt() {
+    if (keys === null) return skeleton('Loading the agent prompt', [sk('line', 'w-80'), sk('line', 'w-60'), sk('btn')]);
+    if (loadError && !fallback) return h('p', { class: 'muted', role: 'alert' }, `Could not load your agent key. ${loadError}`);
+    const text = agentPrompt(activeToken());
+    const copy = copyButton(text, 'Copy', 'btn-primary btn-block');
     copy.classList.remove('btn-ghost');
+    return [h('pre', { class: 'agent-quote', tabindex: '0', 'aria-label': 'Prompt for your agent' }, text), copy];
+  }
+
+  function paint() {
+    const full = Boolean(max && keys && keys.filter((k) => !k.default).length >= max);
+    const count = keys === null ? null : String(keys.length);
     render(
       el,
-      h('h2', { id: 'agents-title' }, icon('agent'), 'AI agents'),
-      h('p', { class: 'agent-lead' }, 'An agent can play for you while you watch. It can never withdraw or change payouts, and its seats show an ', h('abbr', { class: 'seat-ai', title: 'AI agent' }, 'AI'), ' badge.'),
-      h(
-        'div',
-        { class: `agent-prompt${revealed ? ' is-ready' : ''}`, tabindex: '-1', role: revealed ? 'status' : null },
-        h('strong', { class: 'agent-step' }, revealed ? 'Give this to your agent' : 'Give your agent one sentence'),
-        h('p', { class: 'agent-quote' }, prompt),
-        revealed
-          ? h('p', { class: 'muted small' }, `It holds the new key "${revealed.name}", which is shown only once.`)
-          : h('p', { class: 'muted small' }, hasKeys ? `Create a key to fill in ${PLACEHOLDER}, or paste one you saved.` : `Create a key first: it goes in place of ${PLACEHOLDER}.`),
-        revealed ? copy : full ? h('p', { class: 'muted small' }, `You hold ${max} keys, the most allowed: revoke one under Agent keys to create another.`) : createForm(true),
-      ),
-      fold('keys', 'Agent keys', keys === null ? null : max ? `${keys.length} of ${max}` : String(keys.length), open, [keyList(), revealed && !full ? createForm(false) : null]),
-      guides(token).map(([title, intro, blocks], i) => fold(`guide-${i}`, title, null, open, [h('p', { class: 'muted small' }, intro), blocks.map(([t, text]) => snippet(t, text))])),
+      h('h2', { id: 'agents-title' }, icon('agent'), 'Your AI agent'),
+      prompt(),
+      fold('keys', 'Agent keys', count, open, [revealedKey(), keyList(), full ? h('p', { class: 'muted small' }, `You created ${max} keys, the most allowed: revoke one to create another.`) : createForm()]),
+      guides(activeToken()).map(([title, intro, blocks], i) => fold(`guide-${i}`, title, null, open, [h('p', { class: 'muted small' }, intro), blocks.map(([t, text]) => snippet(t, text))])),
     );
+  }
+
+  /** A key just created: its secret is shown this once. */
+  function revealedKey() {
+    if (!revealed) return null;
+    return h('div', { class: 'agent-revealed', role: 'status' }, h('p', { class: 'small' }, `"${revealed.name}" is shown only once:`), snippet(revealed.name, revealed.token));
   }
 
   function keyList() {
     if (keys === null) return skeleton('Loading agent keys', [sk('line', 'w-60'), sk('line', 'w-40')]);
     if (loadError) return h('p', { class: 'muted', role: 'alert' }, `Could not load agent keys. ${loadError}`);
-    if (!keys.length) return h('p', { class: 'muted small' }, 'No agent keys yet.');
+    if (!keys.length) return h('p', { class: 'muted small' }, 'No agent keys.');
     return h(
       'ul',
       { class: 'agent-keys', role: 'list' },
@@ -139,12 +155,13 @@ export function agentsCard() {
           h('span', { class: 'ak-main' }, h('strong', null, k.name), h('small', { class: 'muted' }, k.last_used_at ? `Last used ${fmtDateTime(k.last_used_at)}` : `Created ${fmtDateTime(k.created_at)}, never used`)),
           confirmButton({
             label: 'Revoke',
-            confirmLabel: 'Tap to revoke',
+            confirmLabel: k.default ? 'Tap to revoke for good' : 'Tap to revoke',
             className: 'btn-ghost btn-sm danger',
             onConfirm: (b) =>
               busy(b, async () => {
                 await api.del(`/v1/me/agent-keys/${encodeURIComponent(k.id)}`);
                 if (revealed?.id === k.id) revealed = null;
+                if (k.default) fallback = null;
                 await load();
               }),
           }),

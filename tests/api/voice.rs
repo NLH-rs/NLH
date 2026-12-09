@@ -11,25 +11,43 @@ use std::{
 use axum::http::StatusCode;
 use nlh::{api::AppState, games::Games};
 use serde_json::{Value, json};
+use std::net::SocketAddr;
 use str0m::{
     Candidate, Event, Input, Output, Rtc,
     change::{SdpAnswer, SdpOffer, SdpPendingOffer},
     channel::ChannelId,
     crypto::from_feature_flags,
     media::{Direction, Frequency, MediaKind, MediaTime, Mid},
-    net::{Protocol, Receive},
+    net::{Protocol, Receive, TcpType},
 };
-use tokio::{net::UdpSocket, sync::watch};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpSocket, TcpStream, UdpSocket},
+    sync::watch,
+};
 
 use super::{
     agents::agent_key,
     common::{App, Player, play_config, secrets},
 };
 
-/// An app with `[voice]` on and its SFU running on a loopback socket.
-async fn voice_app(real_money: bool) -> (App, watch::Sender<bool>) {
+/// A loopback UDP socket and a TCP listener on the same port.
+async fn sockets() -> (UdpSocket, TcpListener) {
+    for _ in 0..20 {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("tcp");
+        let addr = listener.local_addr().expect("addr");
+        if let Ok(socket) = UdpSocket::bind(addr).await {
+            return (socket, listener);
+        }
+    }
+    panic!("no port free for both UDP and TCP");
+}
+
+/// An app with `[voice]` on and its SFU running on loopback (UDP and TCP on
+/// one port, whose address is returned).
+async fn voice_app(real_money: bool) -> (App, watch::Sender<bool>, SocketAddr) {
     from_feature_flags().install_process_default();
-    let socket = UdpSocket::bind("127.0.0.1:0").await.expect("udp");
+    let (socket, listener) = sockets().await;
     let addr = socket.local_addr().expect("addr");
     let extra = format!(
         "[voice]\nenabled = true\nudp_bind = \"{addr}\"\npublic_addr = \"{addr}\"\nreal_money = {real_money}\n"
@@ -39,11 +57,11 @@ async fn voice_app(real_money: bool) -> (App, watch::Sender<bool>) {
     let games: Arc<Games> = Arc::clone(app.state.games());
     let voice = AppState::voice(&app.state).expect("voice on");
     voice
-        .start(Some(socket), games, stopped)
+        .start(Some(socket), Some(listener), games, stopped)
         .await
         .expect("sfu starts")
         .expect("first start");
-    (app, stop)
+    (app, stop, addr)
 }
 
 async fn seat(app: &App, p: &Player) -> String {
@@ -58,10 +76,22 @@ async fn seat(app: &App, p: &Player) -> String {
     v["id"].as_str().expect("table id").to_owned()
 }
 
-/// A browser stand-in: one `Rtc` on its own UDP socket.
+/// How a stand-in reaches the server.
+enum Transport {
+    Udp(UdpSocket),
+    /// An active ICE-TCP connection; RFC 4571 frames, `inbox` holds the
+    /// bytes not yet forming a whole frame.
+    Tcp {
+        stream: TcpStream,
+        local: SocketAddr,
+        inbox: Vec<u8>,
+    },
+}
+
+/// A browser stand-in: one `Rtc` on its own socket.
 struct Client {
     rtc: Rtc,
-    socket: UdpSocket,
+    transport: Transport,
     pending: Option<SdpPendingOffer>,
     chan: Option<ChannelId>,
     audio: Option<Mid>,
@@ -79,9 +109,39 @@ impl Client {
         let mut rtc = Rtc::builder().build(Instant::now());
         let local = socket.local_addr().expect("addr");
         rtc.add_local_candidate(Candidate::host(local, "udp").expect("candidate"));
+        Self::with(rtc, Transport::Udp(socket))
+    }
+
+    /// A client behind a firewall that only lets TCP through to `server`.
+    async fn tcp_only(server: SocketAddr) -> Self {
+        let socket = TcpSocket::new_v4().expect("socket");
+        socket
+            .bind("127.0.0.1:0".parse().expect("addr"))
+            .expect("bind");
+        let local = socket.local_addr().expect("addr");
+        let stream = socket.connect(server).await.expect("connect");
+        let mut rtc = Rtc::builder().build(Instant::now());
+        let candidate = Candidate::builder()
+            .tcp()
+            .host(local)
+            .tcptype(TcpType::Active)
+            .build()
+            .expect("candidate");
+        rtc.add_local_candidate(candidate);
+        Self::with(
+            rtc,
+            Transport::Tcp {
+                stream,
+                local,
+                inbox: Vec::new(),
+            },
+        )
+    }
+
+    fn with(rtc: Rtc, transport: Transport) -> Self {
         Self {
             rtc,
-            socket,
+            transport,
             pending: None,
             chan: None,
             audio: None,
@@ -138,13 +198,21 @@ impl Client {
         }
     }
 
-    /// Drains the `Rtc`, then waits a little for one datagram.
+    /// Drains the `Rtc`, then waits a little for one datagram (or TCP bytes).
     async fn step(&mut self) {
         loop {
             match self.rtc.poll_output().expect("poll") {
-                Output::Transmit(t) => {
-                    let _ = self.socket.send_to(&t.contents, t.destination).await;
-                }
+                Output::Transmit(t) => match &mut self.transport {
+                    Transport::Udp(socket) => {
+                        let _ = socket.send_to(&t.contents, t.destination).await;
+                    }
+                    Transport::Tcp { stream, .. } => {
+                        let len = u16::try_from(t.contents.len()).expect("small packet");
+                        let mut frame = len.to_be_bytes().to_vec();
+                        frame.extend_from_slice(&t.contents);
+                        stream.write_all(&frame).await.expect("tcp write");
+                    }
+                },
                 Output::Timeout(_) => break,
                 Output::Event(event) => match event {
                     Event::Connected => self.connected = true,
@@ -158,21 +226,47 @@ impl Client {
                 },
             }
         }
-        let wait = tokio::time::timeout(
-            Duration::from_millis(3),
-            self.socket.recv_from(&mut self.buf),
-        );
         let now = Instant::now();
-        match wait.await {
-            Ok(Ok((n, source))) => {
-                let destination = self.socket.local_addr().expect("addr");
-                let receive = Receive::new(Protocol::Udp, source, destination, &self.buf[..n])
-                    .expect("datagram");
-                self.rtc
-                    .handle_input(Input::Receive(now, receive))
-                    .expect("input");
+        let mut packets: Vec<(Protocol, SocketAddr, SocketAddr, Vec<u8>)> = Vec::new();
+        match &mut self.transport {
+            Transport::Udp(socket) => {
+                let wait =
+                    tokio::time::timeout(Duration::from_millis(3), socket.recv_from(&mut self.buf));
+                if let Ok(Ok((n, source))) = wait.await {
+                    let destination = socket.local_addr().expect("addr");
+                    packets.push((Protocol::Udp, source, destination, self.buf[..n].to_vec()));
+                }
             }
-            _ => self.rtc.handle_input(Input::Timeout(now)).expect("timeout"),
+            Transport::Tcp {
+                stream,
+                local,
+                inbox,
+            } => {
+                let wait =
+                    tokio::time::timeout(Duration::from_millis(3), stream.read(&mut self.buf));
+                if let Ok(Ok(n)) = wait.await {
+                    assert!(n > 0, "the server closed the TCP connection");
+                    inbox.extend_from_slice(&self.buf[..n]);
+                }
+                let source = stream.peer_addr().expect("peer");
+                while inbox.len() >= 2 {
+                    let len = usize::from(u16::from_be_bytes([inbox[0], inbox[1]]));
+                    if inbox.len() < 2 + len {
+                        break;
+                    }
+                    let frame: Vec<u8> = inbox.drain(..2 + len).skip(2).collect();
+                    packets.push((Protocol::Tcp, source, *local, frame));
+                }
+            }
+        }
+        if packets.is_empty() {
+            self.rtc.handle_input(Input::Timeout(now)).expect("timeout");
+        }
+        for (proto, source, destination, data) in packets {
+            let receive = Receive::new(proto, source, destination, &data).expect("packet");
+            self.rtc
+                .handle_input(Input::Receive(now, receive))
+                .expect("input");
         }
     }
 
@@ -237,7 +331,7 @@ async fn join(app: &App, path: &str, token: &str, sdp: String) -> (StatusCode, V
 
 #[tokio::test]
 async fn two_players_hear_each_other_through_the_sfu() {
-    let (app, stop) = voice_app(false).await;
+    let (app, stop, _) = voice_app(false).await;
     app.tick(0);
     let (alice, bob, carol) = (
         app.signup("alice").await,
@@ -324,6 +418,45 @@ async fn two_players_hear_each_other_through_the_sfu() {
     stop.send(true).expect("stop");
 }
 
+/// Behind a firewall that blocks UDP the stand-ins only have an active TCP
+/// candidate: ICE, DTLS, the data channel and the media all ride RFC 4571
+/// frames over the SFU's TCP listener.
+#[tokio::test]
+async fn players_hear_each_other_over_tcp_only() {
+    let (app, stop, server) = voice_app(false).await;
+    app.tick(0);
+    let (alice, bob) = (app.signup("alice").await, app.signup("bob").await);
+    let table = seat(&app, &alice).await;
+    assert_eq!(seat(&app, &bob).await, table);
+    let path = format!("/v1/tables/{table}/voice");
+
+    let (mut a, mut b) = (
+        Client::tcp_only(server).await,
+        Client::tcp_only(server).await,
+    );
+    let offer = a.offer();
+    let (s, v) = join(&app, &path, &alice.token, offer).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let answer = v["sdp"].as_str().expect("sdp");
+    assert!(
+        answer.contains("tcptype passive"),
+        "the answer offers a passive TCP candidate: {answer}"
+    );
+    a.answered(answer);
+    let offer = b.offer();
+    let (s, v) = join(&app, &path, &bob.token, offer).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    b.answered(v["sdp"].as_str().expect("sdp"));
+
+    let alice_id = alice.id.to_string();
+    run_until(&mut a, &mut b, |_, b| {
+        b.mid_of(&alice_id, "audio")
+            .is_some_and(|mid| b.received.get(&mid).copied().unwrap_or(0) >= 5)
+    })
+    .await;
+    stop.send(true).expect("stop");
+}
+
 #[tokio::test]
 async fn voice_is_announced_and_off_by_default() {
     let app = App::play("");
@@ -345,7 +478,7 @@ async fn voice_is_announced_and_off_by_default() {
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 
-    let (app, stop) = voice_app(true).await;
+    let (app, stop, _) = voice_app(true).await;
     let (_, room) = app.get("/v1/room", None).await;
     assert_eq!(room["voice"], json!({"enabled": true, "real_money": true}));
     stop.send(true).expect("stop");

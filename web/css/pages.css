@@ -194,12 +194,7 @@
 .room-links a svg { color: var(--gold); width: 16px; height: 16px; }
 
 /* Profile: AI agents. One sentence to copy up front, everything else folded. */
-.agent-lead { margin: 0; color: var(--text-2); font-size: 14px; }
-.agent-prompt { display: grid; gap: 10px; padding: 14px; border-radius: var(--r); background: color-mix(in srgb, var(--gold) 9%, var(--surface-2)); border: 1px solid color-mix(in srgb, var(--gold) 35%, transparent); }
-.agent-prompt.is-ready { border-color: var(--gold); }
-.agent-prompt p { margin: 0; }
-.agent-step { font-size: 14px; }
-.agent-quote { padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-solid); border: 1px dashed var(--line-strong); font: 13px/1.5 var(--mono); overflow-wrap: anywhere; user-select: all; }
+.agent-quote { margin: 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-solid); border: 1px dashed var(--line-strong); font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .agent-fold { border-top: 1px solid var(--line-2); }
 .agent-fold summary { display: flex; align-items: center; gap: 8px; min-height: var(--h); cursor: pointer; list-style: none; font-weight: 650; }
 .agent-fold summary::-webkit-details-marker { display: none; }
@@ -218,5 +213,7 @@
 .snippet { border-radius: var(--r); border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 70%, transparent); overflow: hidden; }
 .snippet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 6px 6px 10px; font-size: 12px; color: var(--text-2); border-bottom: 1px solid var(--line); }
 .snippet pre { margin: 0; padding: 10px; overflow-x: auto; font: 12px/1.5 var(--mono); white-space: pre; }
-.agent-prompt:focus { outline: 2px solid var(--ring); outline-offset: 2px; }
+.agent-quote:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.agent-revealed { display: grid; gap: 8px; }
+.agent-revealed p { margin: 0; }
 @media (max-width: 420px) { .agent-new { grid-template-columns: 1fr; } }

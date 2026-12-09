@@ -1,39 +1,27 @@
 //! Compact, LLM-readable summaries of tool results. Every tool answers with
-//! one of these as its text content next to the exact JSON as
-//! `structuredContent`, so a model can play from the text alone.
+//! one of these as its text content next to a compact structured result, so a
+//! model can play from the text alone. Tables and hands are rendered from the
+//! [agent views](super::super::agent_view), which also make up the structured
+//! content, so text and structure cannot disagree. Empty seats are summarized
+//! in one line, ids appear only where a later call needs them, and cards use
+//! the `As Kd` notation.
 
-use std::{collections::BTreeMap, fmt::Write as _};
+use std::fmt::Write as _;
 
 use serde::Serialize;
-use uuid::Uuid;
 
 use crate::{
-    api::accounts::Me,
-    games::{
-        GameInfo, TableDetail, TournamentDetail, TournamentInfo, TournamentTableDetail, TurnView,
-        Turns,
+    api::{
+        accounts::Me,
+        agent_view::{AgentHand, AgentLegal, AgentTable, AgentTurns},
     },
-    history::HandDetail,
-    poker::engine::{HandView, LegalActions, Street},
+    games::{GameInfo, TournamentDetail, TournamentInfo},
     store::Note,
 };
 
-const RANKS: [char; 13] = [
-    '2', '3', '4', '5', '6', '7', '8', '9', 'T', 'J', 'Q', 'K', 'A',
-];
-/// Suit order of the engine's card numbers: clubs, diamonds, hearts, spades.
-const SUITS: [char; 4] = ['♣', '♦', '♥', '♠'];
-
-/// `A♠` for card number `0..52` (suit-major, deuce first).
-pub fn card(c: u8) -> String {
-    let rank = RANKS[usize::from(c % 13)];
-    let suit = SUITS[usize::from(c / 13).min(3)];
-    format!("{rank}{suit}")
-}
-
-/// `A♠ K♦`.
-pub fn cards(cs: &[u8]) -> String {
-    cs.iter().map(|c| card(*c)).collect::<Vec<_>>().join(" ")
+/// `As Kd`.
+fn cards(cs: &[String]) -> String {
+    cs.join(" ")
 }
 
 /// The serde name of a plain enum (`raise`, `preflop`, ...).
@@ -44,242 +32,155 @@ fn snake<T: Serialize>(value: &T) -> String {
         .unwrap_or_default()
 }
 
-fn name_of(names: &BTreeMap<Uuid, String>, player: Uuid) -> String {
-    names
-        .get(&player)
-        .cloned()
-        .unwrap_or_else(|| player.to_string())
-}
-
-/// One seat of a table, whichever kind of table it is.
-struct SeatFacts {
-    player: Uuid,
-    stack: u64,
-    agent: bool,
-    leaving: bool,
-}
-
-/// What the summary of a table needs, shared by cash and tournament tables.
-struct Facts<'a> {
-    title: String,
-    revision: u64,
-    turn_deadline: Option<u64>,
-    names: &'a BTreeMap<Uuid, String>,
-    seats: Vec<Option<SeatFacts>>,
-    you: Option<usize>,
-    button: Option<usize>,
-    hand_number: u64,
-    hand_live: bool,
-    hand: Option<&'a HandView>,
-    blinds: Option<(u64, u64)>,
-}
-
-fn legal_text(legal: &LegalActions) -> String {
-    let mut options = Vec::new();
-    if legal.can_fold {
-        options.push("fold".to_owned());
-    }
-    if legal.can_check {
-        options.push("check".to_owned());
-    }
-    if legal.can_call {
-        options.push(format!("call {}", legal.to_call));
-    }
-    if let (Some(min), Some(max)) = (legal.min_raise_to, legal.max_raise_to) {
-        options.push(format!(
-            "raise to {min}..{max} (`to` is the total bet on this street)"
-        ));
-    }
-    if let Some(all_in) = legal.all_in_to {
-        options.push(format!("all_in (to {all_in})"));
-    }
-    options.join(" | ")
+fn legal_text(legal: &AgentLegal) -> String {
+    legal
+        .actions
+        .iter()
+        .map(|action| match *action {
+            "call" => format!("call {}", legal.to_call),
+            "raise" => {
+                let [min, max] = legal.raise_to.unwrap_or_default();
+                format!("raise to {min}..{max} (`to` is the total bet on this street)")
+            }
+            "all_in" => format!("all_in (to {})", legal.all_in_to.unwrap_or_default()),
+            other => other.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join(" | ")
 }
 
 fn seconds_left(deadline: u64, now: u64) -> u64 {
     deadline.saturating_sub(now).div_ceil(1000)
 }
 
-fn table_text(f: &Facts<'_>, now: u64) -> String {
-    let mut out = format!("{}\n", f.title);
-    match f.hand {
-        Some(hand) => {
-            let state = if hand.finished {
+/// A table as the viewer sees it.
+pub fn table(t: &AgentTable, now: u64) -> String {
+    let blinds = t
+        .blinds
+        .map_or_else(String::new, |[s, b]| format!(", blinds {s}/{b}"));
+    let mut out = match (t.table, t.tournament) {
+        (Some(id), _) => format!(
+            "Cash table \"{}\" (id {id}, {}, {}-max{blinds})\n",
+            t.name.as_deref().unwrap_or_default(),
+            t.asset.as_deref().unwrap_or_default(),
+            t.size
+        ),
+        (None, Some(id)) => format!(
+            "Tournament {id} table {} ({}-max{blinds})\n",
+            t.table_no.unwrap_or_default(),
+            t.size
+        ),
+        (None, None) => String::new(),
+    };
+    match t.street {
+        Some(street) => {
+            let state = if t.finished {
                 "finished".to_owned()
             } else {
-                snake(&hand.street)
+                snake(&street)
             };
-            let board = if hand.board.is_empty() {
+            let board = if t.board.is_empty() {
                 "-".to_owned()
             } else {
-                cards(&hand.board)
+                cards(&t.board)
             };
             let _ = write!(
                 out,
-                "Hand #{} ({state}). Board: {board}. Pot: {}. Blinds {}/{}.",
-                f.hand_number, hand.pot, hand.small_blind, hand.big_blind
+                "Hand #{} ({state}). Board: {board}. Pot: {}.",
+                t.hand, t.pot
             );
         }
         None => {
-            let _ = write!(out, "No hand in progress (last hand #{}).", f.hand_number);
-            if let Some((small, big)) = f.blinds {
-                let _ = write!(out, " Blinds {small}/{big}.");
-            }
+            let _ = write!(out, "No hand in progress (last hand #{}).", t.hand);
         }
     }
-    if let Some(button) = f.button {
+    if let Some(button) = t.button {
         let _ = write!(out, " Button: seat {button}.");
     }
+    if let Some([small, big]) = t.blind_seats {
+        let _ = write!(out, " Blinds posted by seats {small} and {big}.");
+    }
     out.push_str("\nSeats:\n");
-    for (index, seat) in f.seats.iter().enumerate() {
-        let Some(seat) = seat else {
-            let _ = writeln!(out, "  {index}: empty");
-            continue;
-        };
-        let _ = write!(out, "  {index}: {}", name_of(f.names, seat.player));
-        if f.you == Some(index) {
+    for seat in &t.seats {
+        let _ = write!(out, "  {}: {}", seat.seat, seat.name);
+        if t.you == Some(seat.seat) {
             out.push_str(" (you)");
         }
         if seat.agent {
             out.push_str(" [AI agent]");
         }
         let _ = write!(out, ", stack {}", seat.stack);
-        if seat.leaving {
-            out.push_str(", leaving");
+        for (set, label) in [
+            (seat.leaving, "leaving"),
+            (seat.waiting, "waiting for the next hand"),
+            (seat.folded, "folded"),
+            (seat.all_in, "all-in"),
+        ] {
+            if set {
+                let _ = write!(out, ", {label}");
+            }
         }
-        if let Some(hand) = f.hand
-            && let Some(p) = hand.players.get(index).filter(|p| p.occupied)
-        {
-            if p.folded {
-                out.push_str(", folded");
-            } else if p.all_in {
-                out.push_str(", all-in");
-            }
-            if p.street_bet > 0 {
-                let _ = write!(out, ", bet {} this street", p.street_bet);
-            }
-            if let Some(hole) = p.hole_cards {
-                let _ = write!(out, ", cards {}", cards(&hole));
-            }
-            let won = hand.payouts.get(index).copied().unwrap_or(0);
-            if won > 0 {
-                let _ = write!(out, ", won {won}");
-            }
+        if seat.bet > 0 {
+            let _ = write!(out, ", bet {} this street", seat.bet);
+        }
+        if let Some(hole) = &seat.cards {
+            let _ = write!(out, ", cards {}", cards(hole));
+        }
+        if seat.won > 0 {
+            let _ = write!(out, ", won {}", seat.won);
         }
         out.push('\n');
     }
-    let actor = f.hand.filter(|h| !h.finished).and_then(|h| h.actor);
-    match (actor, f.you, f.hand) {
-        (Some(a), Some(y), Some(hand)) if a == y => {
+    let empty: Vec<String> = (0..t.size)
+        .filter(|i| t.seats.iter().all(|s| s.seat != *i))
+        .map(|i| i.to_string())
+        .collect();
+    if !empty.is_empty() {
+        let _ = writeln!(out, "Empty seats: {}.", empty.join(", "));
+    }
+    match (t.actor, t.you) {
+        (Some(a), Some(y)) if a == y => {
             out.push_str("YOUR TURN");
-            if let Some(deadline) = f.turn_deadline {
+            if let Some(deadline) = t.turn_deadline {
                 let _ = write!(
                     out,
                     ": {}s left (turn_deadline {deadline}); act with revision {}",
                     seconds_left(deadline, now),
-                    f.revision
+                    t.revision
                 );
             }
             out.push_str(".\n");
-            if let Some(legal) = &hand.legal {
+            if let Some(legal) = &t.legal {
                 let _ = writeln!(
                     out,
-                    "To call: {}. Current bet: {}. Legal: {}.",
+                    "To call: {}. Bet to match: {}. Legal: {}.",
                     legal.to_call,
-                    hand.current_bet,
+                    t.bet,
                     legal_text(legal)
                 );
             }
         }
-        (Some(a), _, _) => {
-            let who = f
+        (Some(a), _) => {
+            let who = t
                 .seats
-                .get(a)
-                .and_then(Option::as_ref)
-                .map_or_else(|| format!("seat {a}"), |s| name_of(f.names, s.player));
+                .iter()
+                .find(|s| s.seat == a)
+                .map_or_else(|| format!("seat {a}"), |s| s.name.clone());
             let _ = writeln!(out, "Waiting for {who} (seat {a}) to act.");
         }
-        _ if f.hand_live => out.push_str("Hand is live.\n"),
         _ => {}
     }
-    let _ = writeln!(out, "Revision: {}.", f.revision);
+    if t.you.is_none()
+        && let Some([min, max]) = t.buy_in
+    {
+        let _ = writeln!(out, "You are not seated. Buy-in range: {min}..{max}.");
+    }
+    let _ = writeln!(out, "Revision: {}.", t.revision);
     out
 }
 
-/// A cash table as the viewer sees it.
-pub fn cash_table(d: &TableDetail, now: u64) -> String {
-    let c = &d.table.config;
-    let facts = Facts {
-        title: format!(
-            "Cash table \"{}\" (id {}, {}, {}-max, blinds {}/{})",
-            d.name, d.id, d.asset, c.seats, c.small_blind, c.big_blind
-        ),
-        revision: d.revision,
-        turn_deadline: d.turn_deadline,
-        names: &d.names,
-        seats: d
-            .table
-            .seats
-            .iter()
-            .map(|s| {
-                s.as_ref().map(|s| SeatFacts {
-                    player: s.player,
-                    stack: s.stack,
-                    agent: s.agent,
-                    leaving: s.leaving,
-                })
-            })
-            .collect(),
-        you: d.table.you,
-        button: d.table.button,
-        hand_number: d.table.hand_number,
-        hand_live: d.table.hand_live,
-        hand: d.table.hand.as_ref(),
-        blinds: Some((c.small_blind, c.big_blind)),
-    };
-    let mut text = table_text(&facts, now);
-    if let (None, Some(range)) = (d.table.you, d.buy_in) {
-        let _ = writeln!(
-            text,
-            "You are not seated. Buy-in range: {}..{}.",
-            range.min, range.max
-        );
-    }
-    text
-}
-
-/// A tournament table as the viewer sees it.
-pub fn tournament_table(d: &TournamentTableDetail, now: u64) -> String {
-    let t = &d.table;
-    let facts = Facts {
-        title: format!("Tournament {} table {}", d.tournament, t.id),
-        revision: d.revision,
-        turn_deadline: d.turn_deadline,
-        names: &d.names,
-        seats: t
-            .seats
-            .iter()
-            .map(|s| {
-                s.as_ref().map(|s| SeatFacts {
-                    player: s.player,
-                    stack: s.stack,
-                    agent: s.agent,
-                    leaving: false,
-                })
-            })
-            .collect(),
-        you: t.you,
-        button: t.button,
-        hand_number: t.hand_number,
-        hand_live: t.hand_live,
-        hand: t.hand.as_ref(),
-        blinds: None,
-    };
-    table_text(&facts, now)
-}
-
 /// The pending turns of an account.
-pub fn turns(turns: &Turns, now: u64) -> String {
+pub fn turns(turns: &AgentTurns, now: u64) -> String {
     if turns.turns.is_empty() {
         return if turns.seats == 0 {
             "No turn pending and you hold no seat: take_seat or register_tournament first.".into()
@@ -293,11 +194,7 @@ pub fn turns(turns: &Turns, now: u64) -> String {
     }
     let mut out = format!("{} turn(s) pending:\n", turns.turns.len());
     for turn in &turns.turns {
-        let view = match &turn.view {
-            TurnView::Cash(d) => cash_table(d, now),
-            TurnView::Tournament(d) => tournament_table(d, now),
-        };
-        let _ = write!(out, "\n{view}");
+        let _ = write!(out, "\n{}", table(turn, now));
     }
     out
 }
@@ -409,73 +306,73 @@ pub fn tournament(d: &TournamentDetail) -> String {
     )
 }
 
-/// Finished hands, newest first.
-pub fn hands(list: &[HandDetail]) -> String {
+/// Finished hands, newest first; `next` is the cursor of the next page.
+pub fn hands(list: &[AgentHand], next: Option<&str>) -> String {
     if list.is_empty() {
         return "No hands yet.".into();
     }
     let mut out = String::new();
     for h in list {
-        let s = &h.summary;
-        let names: BTreeMap<Uuid, String> =
-            h.seats.iter().map(|x| (x.player, x.name.clone())).collect();
-        let place = match (s.table, s.tournament) {
+        let place = match (h.table, h.tournament) {
             (Some(t), _) => format!("cash table {t}"),
-            (None, Some(t)) => format!("tournament {t} table {}", s.table_number.unwrap_or(0)),
+            (None, Some(t)) => format!("tournament {t} table {}", h.table_no.unwrap_or(0)),
             (None, None) => "unknown table".into(),
         };
-        let _ = writeln!(
+        let _ = write!(
             out,
-            "Hand #{} (id {}, {place}, {}, blinds {}/{}), pot {}:",
-            s.hand_number, s.id, s.asset, s.small_blind, s.big_blind, s.pot
+            "Hand #{} (id {}, {place}, {}, blinds {}/{}), pot {}, button seat {}",
+            h.hand, h.id, h.asset, h.blinds[0], h.blinds[1], h.pot, h.button
         );
+        if !h.board.is_empty() {
+            let _ = write!(out, ", board {}", cards(&h.board));
+        }
+        out.push_str(":\n");
         for seat in &h.seats {
             let shown = seat
                 .cards
-                .map_or_else(String::new, |c| format!(", cards {}", cards(&c)));
+                .as_ref()
+                .map_or_else(String::new, |c| format!(", cards {}", cards(c)));
             let _ = writeln!(
                 out,
                 "  seat {}: {} stack {}{shown}",
                 seat.seat, seat.name, seat.stack
             );
         }
-        let mut street = None;
-        for a in &h.actions {
-            if street != Some(a.street) {
-                street = Some(a.street);
-                let _ = write!(out, "  {}", snake(&a.street));
-                let board = match a.street {
-                    Street::Preflop => None,
-                    Street::Flop => h.streets.flop.as_deref(),
-                    Street::Turn => h.streets.turn.as_deref(),
-                    Street::River => h.streets.river.as_deref(),
-                };
-                if let Some(board) = board {
-                    let _ = write!(out, " [{}]", cards(board));
-                }
-                out.push_str(":\n");
+        for street in &h.streets {
+            let _ = write!(out, "  {}", snake(&street.street));
+            if !street.dealt.is_empty() {
+                let _ = write!(out, " [{}]", cards(&street.dealt));
             }
-            let to = if a.to > 0 {
-                format!(" (to {})", a.to)
-            } else {
-                String::new()
-            };
-            let _ = writeln!(
-                out,
-                "    {} {} {}{to}",
-                name_of(&names, a.player),
-                snake(&a.kind),
-                a.amount
-            );
-        }
-        for pot in &h.pots {
-            for w in &pot.winners {
-                let how = w
-                    .hand
-                    .map_or_else(String::new, |c| format!(" with {}", snake(&c)));
-                let _ = writeln!(out, "  {} won {}{how}", name_of(&names, w.player), w.amount);
+            out.push_str(":\n");
+            for action in &street.actions {
+                // `"<seat> <type> ..."`: show the player's name for the seat.
+                let line = action.split_once(' ').map_or_else(
+                    || action.clone(),
+                    |(seat, rest)| {
+                        let name = seat
+                            .parse::<usize>()
+                            .ok()
+                            .and_then(|n| h.seats.iter().find(|s| s.seat == n))
+                            .map_or(seat, |s| s.name.as_str());
+                        format!("{name} {rest}")
+                    },
+                );
+                let _ = writeln!(out, "    {line}");
             }
         }
+        for w in &h.winners {
+            let how = w
+                .hand
+                .as_ref()
+                .map_or_else(String::new, |c| format!(" with {c}"));
+            let _ = writeln!(out, "  {} won {}{how}", w.name, w.amount);
+        }
+    }
+    if let Some(next) = next {
+        let _ = writeln!(
+            out,
+            "More hands: call hand_history again with before=\"{next}\"."
+        );
     }
     out
 }

@@ -30,8 +30,10 @@ USER 65532:65532
 WORKDIR /data
 VOLUME ["/data"]
 EXPOSE 8080
-# Table voice chat (only with [voice] enabled): browsers send media here over UDP.
+# Table voice chat (only with [voice] enabled): browsers send media here over UDP, or over
+# TCP when their network blocks UDP.
 EXPOSE 3478/udp
+EXPOSE 3478/tcp
 STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
     CMD ["/usr/local/bin/nlh", "healthcheck"]

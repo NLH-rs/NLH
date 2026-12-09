@@ -2,17 +2,17 @@
 
 ## The image
 
-`ghcr.io/nlh-rs/nlh:0.7.1` (also tagged `latest`; each release publishes `X.Y.Z` and `latest` for `linux/amd64` and `linux/arm64`) is built `FROM scratch`: one static musl binary at `/usr/local/bin/nlh` plus two directories, about 14 MB and roughly 2 MiB of resident memory when idle. There is no shell, no `curl` and no CA bundle (outbound HTTPS uses compiled-in roots).
+`ghcr.io/nlh-rs/nlh:0.8.0` (also tagged `latest`; each release publishes `X.Y.Z` and `latest` for `linux/amd64` and `linux/arm64`) is built `FROM scratch`: one static musl binary at `/usr/local/bin/nlh` plus two directories, about 14 MB and roughly 2 MiB of resident memory when idle. There is no shell, no `curl` and no CA bundle (outbound HTTPS uses compiled-in roots).
 
 * Runs as user `65532:65532`. `/data` is the working directory and a `VOLUME`, owned by that user, so a fresh **named** volume inherits the right ownership. For a bind mount, `chown 65532:65532` the directory.
-* `NLH_BIND=0.0.0.0:8080` is preset and port 8080 is exposed, as is `3478/udp` for [voice chat](./voice) (nothing listens there until voice has a public address). Without `NLH_CONFIG` the built-in defaults serve play chips and keep the database in `/data/nlh.sqlite`.
+* `NLH_BIND=0.0.0.0:8080` is preset and port 8080 is exposed, as are `3478/udp` and `3478/tcp` for [voice chat](./voice) (nothing listens there until voice has a public address). Without `NLH_CONFIG` the built-in defaults serve play chips and keep the database in `/data/nlh.sqlite`.
 * `HEALTHCHECK` runs `nlh healthcheck` (a plain HTTP probe of `/healthz` on the address of `NLH_BIND`; a wildcard bind such as the image's `0.0.0.0:8080` is probed through `127.0.0.1`, a bind to one specific IP is probed on that IP), every 10 s with a 10 s start period.
 * The root filesystem can be read-only; the only writable path nlh needs is `/data`. `SIGTERM` triggers a graceful shutdown (`STOPSIGNAL`).
 
 Quick start with play chips:
 
 ```sh
-docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.7.1
+docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.8.0
 ```
 
 ## Docker Compose
@@ -22,7 +22,7 @@ A hardened service with a config file, a named volume on `/data` and secrets fro
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.7.1
+    image: ghcr.io/nlh-rs/nlh:0.8.0
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -40,6 +40,7 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
       - "3478:3478/udp"      # voice chat media; only needed with voice on
+      - "3478:3478"          # the same over TCP, for players whose network blocks UDP
     healthcheck:
       test: ["CMD", "/usr/local/bin/nlh", "healthcheck"]
       interval: 15s
@@ -93,12 +94,12 @@ poker.example.com {
 
 [Voice and video chat](./voice) turns on as soon as the server knows the address browsers send media to. To switch it on:
 
-1. Set `public_addr = "<public IP>:3478"` under `[voice]` in `nlh.toml`, or the environment variable `NLH_VOICE_PUBLIC_ADDR=<public IP>:3478`. It is the **host's** public IP and the published UDP port, not a container address. (`enabled = false` keeps voice off even with an address.)
-2. Publish the port: `-p 3478:3478/udp` (the `ports` line in the Compose file above).
-3. Open **UDP** 3478 in the firewall and in the cloud security group. The reverse proxy does not carry media.
+1. Set `public_addr = "<public IP>:3478"` under `[voice]` in `nlh.toml`, or the environment variable `NLH_VOICE_PUBLIC_ADDR=<public IP>:3478`. It is the **host's** public IP and the published port (UDP and TCP), not a container address. (`enabled = false` keeps voice off even with an address.)
+2. Publish the port over UDP and TCP: `-p 3478:3478/udp -p 3478:3478` (the `ports` line in the Compose file above).
+3. Open **UDP and TCP** 3478 in the firewall and in the cloud security group. The reverse proxy does not carry media.
 4. Serve the web client over HTTPS: browsers allow the microphone and camera only in a secure context.
 
-Check the log for `voice chat listening (UDP)`. Voice is limited to play-chip tables unless `voice.real_money` is set; read the [fair-play notes](./voice#fair-play) before changing that.
+Check the log for `voice chat listening (UDP and TCP)`. Voice is limited to play-chip tables unless `voice.real_money` is set; read the [fair-play notes](./voice#fair-play) before changing that.
 
 ## Browser client
 

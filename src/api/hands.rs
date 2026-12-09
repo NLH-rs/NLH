@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
+    agent_view::{AgentHand, AgentHandLine, Format, FormatQuery, Shaped, hand_reply},
     auth::MaybeAuthed,
     error::{ApiError, ApiPath, ApiQuery},
     state::AppState,
@@ -40,13 +41,17 @@ pub struct HandsQuery {
     /// Hands per page: 1 to 100, default 20.
     #[serde(default)]
     pub limit: Option<u32>,
+    /// `compact` lists each hand in one short line for agents (board as
+    /// `As Kd`, players and winners by name).
+    #[serde(default)]
+    pub format: Format,
 }
 
 /// Response of `GET /v1/hands`.
 #[derive(Debug, Serialize)]
-pub struct HandPage {
+pub struct HandPage<T = HandSummary> {
     /// Hands, newest first.
-    pub hands: Vec<HandSummary>,
+    pub hands: Vec<T>,
     /// Pass as `before` to get the next (older) page; `null` on the last page.
     pub next: Option<String>,
 }
@@ -60,7 +65,7 @@ fn stored(json: &str) -> Result<StoredHand, ApiError> {
 pub async fn list(
     State(state): State<AppState>,
     ApiQuery(q): ApiQuery<HandsQuery>,
-) -> Result<Json<HandPage>, ApiError> {
+) -> Result<Json<Shaped<HandPage, HandPage<AgentHandLine>>>, ApiError> {
     let filter = match (q.table, q.tournament, q.player) {
         (None, None, None) => HandFilter::All,
         (Some(id), None, None) => HandFilter::Table(id.to_string()),
@@ -72,19 +77,7 @@ pub async fn list(
             ));
         }
     };
-    let before = q
-        .before
-        .as_deref()
-        .map(|text| {
-            Cursor::decode(text).ok_or_else(|| {
-                ApiError::new(
-                    axum::http::StatusCode::BAD_REQUEST,
-                    "invalid_cursor",
-                    "before is not a cursor returned by this endpoint",
-                )
-            })
-        })
-        .transpose()?;
+    let before = q.before.as_deref().map(parse_cursor).transpose()?;
     let limit = q.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT) as usize;
     state
         .blocking(move |s| {
@@ -110,19 +103,27 @@ pub async fn list(
                 .last()
                 .filter(|_| more)
                 .map(|last| Cursor::after(last).encode());
-            Ok(Json(HandPage { hands, next }))
+            Ok(Json(match q.format {
+                Format::Full => Shaped::Full(HandPage { hands, next }),
+                Format::Compact => Shaped::Compact(HandPage {
+                    hands: hands.iter().map(AgentHandLine::of).collect(),
+                    next,
+                }),
+            }))
         })
         .await
 }
 
 /// `GET /v1/hands/{id}`: one hand in full. Hole cards are included for the
 /// signed-in viewer's own seat, for cards tabled at showdown, and for every
-/// seat once the hand is public (`reveal_at`).
+/// seat once the hand is public (`reveal_at`). `?format=compact` answers with
+/// the [compact view](super::agent_view) for agents.
 pub async fn get(
     State(state): State<AppState>,
     viewer: MaybeAuthed,
     ApiPath(id): ApiPath<Uuid>,
-) -> Result<Json<HandDetail>, ApiError> {
+    ApiQuery(format): ApiQuery<FormatQuery>,
+) -> Result<Json<Shaped<HandDetail, AgentHand>>, ApiError> {
     let viewer = viewer.viewer();
     state
         .blocking(move |s| {
@@ -154,25 +155,36 @@ pub async fn get(
                 now: s.clock().now(),
             };
             let policy = RevealPolicy::new(&s.config().history);
-            Ok(Json(HandDetail::of(&hand, viewer, policy, finished_at)))
+            Ok(Json(hand_reply(
+                format.format,
+                HandDetail::of(&hand, viewer, policy, finished_at),
+            )))
         })
         .await
 }
 
-/// The newest `limit` hands matching `filter`, each in full as `viewer` may
-/// see it (shared with the MCP `hand_history` tool).
+/// The `limit` newest hands matching `filter` that come before the cursor
+/// `before`, each in full as `viewer` may see it, and the cursor of the next
+/// page when there is one (shared with the MCP `hand_history` tool).
 pub(super) async fn recent_details(
     state: &AppState,
     filter: HandFilter,
     limit: usize,
+    before: Option<Cursor>,
     viewer: Option<Uuid>,
-) -> Result<Vec<HandDetail>, ApiError> {
+) -> Result<(Vec<HandDetail>, Option<String>), ApiError> {
     state
         .blocking(move |s| {
             let rows = s
                 .store()
                 .with_read(|tx| {
-                    let rows = tx.list_hands(&filter, None, limit)?;
+                    let before = before.map(|c| (c.ended_at, c.id.to_string()));
+                    // One more than asked tells whether another page exists.
+                    let rows = tx.list_hands(
+                        &filter,
+                        before.as_ref().map(|(at, id)| (*at, id.as_str())),
+                        limit + 1,
+                    )?;
                     rows.into_iter()
                         .map(|json| {
                             let tournament = stored(&json).ok().and_then(|h| h.tournament);
@@ -190,11 +202,30 @@ pub(super) async fn recent_details(
                 player: viewer,
                 now: s.clock().now(),
             };
-            rows.iter()
+            let mut hands = rows
+                .iter()
                 .map(|(json, finished_at)| {
                     Ok(HandDetail::of(&stored(json)?, viewer, policy, *finished_at))
                 })
-                .collect()
+                .collect::<Result<Vec<_>, ApiError>>()?;
+            let more = hands.len() > limit;
+            hands.truncate(limit);
+            let next = hands
+                .last()
+                .filter(|_| more)
+                .map(|last| Cursor::after(&last.summary).encode());
+            Ok((hands, next))
         })
         .await
+}
+
+/// Parses the `before` cursor of a page request.
+pub(super) fn parse_cursor(text: &str) -> Result<Cursor, ApiError> {
+    Cursor::decode(text).ok_or_else(|| {
+        ApiError::new(
+            axum::http::StatusCode::BAD_REQUEST,
+            "invalid_cursor",
+            "before is not a cursor returned by this endpoint",
+        )
+    })
 }

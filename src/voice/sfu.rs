@@ -1,4 +1,4 @@
-//! The SFU loop: one task owns the UDP socket and every `Rtc`.
+//! The SFU loop: one task owns the UDP socket, the TCP listener and every `Rtc`.
 //!
 //! Per wake-up the task (1) feeds the datagram, join command or timer into
 //! the affected peers, (2) polls those peers until they report a timeout,
@@ -19,10 +19,10 @@ use str0m::{
     channel::{ChannelData, ChannelId},
     crypto::from_feature_flags,
     media::{Direction, KeyframeRequestKind, MediaData, MediaKind, Mid},
-    net::{Protocol, Receive},
+    net::{Protocol, Receive, TcpType},
 };
 use tokio::{
-    net::UdpSocket,
+    net::{TcpListener, UdpSocket},
     sync::{mpsc, watch},
     time::MissedTickBehavior,
 };
@@ -32,6 +32,7 @@ use super::{
     Join, VoiceError,
     proto::{Bye, ClientMsg, MAX_MESSAGE_BYTES, PeerView, ServerMsg, TrackView},
     subs::{Change, PeerId, Subs},
+    tcp::{Conns, EVENT_QUEUE, TcpEvent},
 };
 use crate::{games::VoiceRoom, poker::MAX_SEATS};
 
@@ -41,6 +42,8 @@ pub(super) type Seated = Arc<dyn Fn(VoiceRoom, Uuid) -> bool + Send + Sync>;
 
 /// Datagrams at least this long are ignored (WebRTC packets are below the MTU).
 const MAX_DATAGRAM: usize = 2048;
+/// TCP connections allowed per peer slot (a peer may retry or hold a stale one).
+const TCP_CONNS_PER_PEER: usize = 2;
 /// Datagrams handled per socket wake-up before timers and commands get a turn.
 const BATCH: usize = 64;
 /// Most peers in one room (one per seat).
@@ -271,7 +274,14 @@ impl Peer {
     }
 
     /// Drives the `Rtc` until it reports its next timeout.
-    fn poll(&mut self, now: Instant, socket: &UdpSocket, idx: usize, out: &mut Vec<Out>) {
+    fn poll(
+        &mut self,
+        now: Instant,
+        socket: &UdpSocket,
+        conns: &mut Conns,
+        idx: usize,
+        out: &mut Vec<Out>,
+    ) {
         if self.rtc.handle_input(Input::Timeout(now)).is_err() {
             self.kill();
         }
@@ -288,8 +298,15 @@ impl Peer {
             }
             match self.rtc.poll_output() {
                 Ok(Output::Transmit(t)) => {
-                    // A full socket buffer drops the packet, as the network would.
-                    let _ = socket.try_send_to(&t.contents, t.destination);
+                    // A full socket buffer or queue drops the packet, as the
+                    // network would.
+                    match t.proto {
+                        Protocol::Udp => {
+                            let _ = socket.try_send_to(&t.contents, t.destination);
+                        }
+                        Protocol::Tcp => conns.send(self.id, t.destination, &t.contents),
+                        _ => {}
+                    }
                 }
                 Ok(Output::Timeout(t)) => {
                     self.wake = t.max(now + Duration::from_millis(1));
@@ -437,6 +454,9 @@ impl Peer {
 /// The SFU state; see the module docs.
 pub(super) struct Sfu {
     socket: UdpSocket,
+    listener: Option<TcpListener>,
+    conns: Conns,
+    tcp_events: mpsc::Receiver<TcpEvent>,
     public: SocketAddr,
     max_peers: usize,
     rx: mpsc::Receiver<Join>,
@@ -451,13 +471,18 @@ pub(super) struct Sfu {
 impl Sfu {
     pub(super) fn new(
         socket: UdpSocket,
+        listener: Option<TcpListener>,
         public: SocketAddr,
         max_peers: usize,
         rx: mpsc::Receiver<Join>,
         seated: Seated,
     ) -> Self {
+        let (events, tcp_events) = mpsc::channel(EVENT_QUEUE);
         Self {
             socket,
+            listener,
+            conns: Conns::new(max_peers.saturating_mul(TCP_CONNS_PER_PEER), events),
+            tcp_events,
             public,
             max_peers,
             rx,
@@ -477,6 +502,7 @@ impl Sfu {
         let mut ticker = tokio::time::interval(CHECK_EVERY);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut buf = vec![0u8; MAX_DATAGRAM];
+        let mut frames = Vec::new();
         loop {
             let wake = self.peers.iter().map(Peer::deadline).min();
             let sleeper = async {
@@ -500,6 +526,25 @@ impl Sfu {
                     }
                     self.pump(now);
                 }
+                accepted = async {
+                    match &self.listener {
+                        Some(listener) => listener.accept().await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    if let Ok((stream, source)) = accepted {
+                        self.conns.accept(stream, source, Instant::now());
+                    }
+                }
+                n = self.tcp_events.recv_many(&mut frames, BATCH) => {
+                    if n > 0 {
+                        let now = Instant::now();
+                        for event in frames.drain(..) {
+                            self.on_tcp(event, now);
+                        }
+                        self.pump(now);
+                    }
+                }
                 command = self.rx.recv() => match command {
                     Some(join) => {
                         let result = self.join(join.room, join.player, &join.sdp, Instant::now());
@@ -511,7 +556,10 @@ impl Sfu {
                     self.checking = false;
                     self.evict(&gone, Instant::now());
                 }
-                _ = ticker.tick() => self.start_check(&check_tx),
+                _ = ticker.tick() => {
+                    self.conns.expire(Instant::now(), CONNECT_TIMEOUT);
+                    self.start_check(&check_tx);
+                }
                 () = sleeper => {
                     let now = Instant::now();
                     for i in 0..self.peers.len() {
@@ -538,27 +586,50 @@ impl Sfu {
         }
     }
 
+    fn on_tcp(&mut self, event: TcpEvent, now: Instant) {
+        match event {
+            TcpEvent::Frame { id, source, data } => {
+                if !self.conns.is_current(id, source) {
+                    return;
+                }
+                if let Some(peer) = self.on_packet(Protocol::Tcp, &data, source, now) {
+                    self.conns.accepted(source, peer, now);
+                }
+            }
+            TcpEvent::Closed { id, source } => self.conns.closed(id, source),
+        }
+    }
+
     fn on_datagram(&mut self, data: &[u8], source: SocketAddr, now: Instant) {
-        if data.is_empty() || data.len() >= MAX_DATAGRAM {
-            return;
+        if data.len() < MAX_DATAGRAM {
+            self.on_packet(Protocol::Udp, data, source, now);
+        }
+    }
+
+    /// Feeds a packet to the peer that accepts it; returns that peer's id.
+    fn on_packet(
+        &mut self,
+        proto: Protocol,
+        data: &[u8],
+        source: SocketAddr,
+        now: Instant,
+    ) -> Option<PeerId> {
+        if data.is_empty() {
+            return None;
         }
         // The destination is the advertised candidate, not the (possibly
         // wildcard or NATed) local socket address.
-        let Ok(receive) = Receive::new(Protocol::Udp, source, self.public, data) else {
-            return;
-        };
+        let receive = Receive::new(proto, source, self.public, data).ok()?;
         let input = Input::Receive(now, receive);
-        let Some(i) = self
+        let i = self
             .peers
             .iter()
-            .position(|p| !p.dead && !p.closing && p.rtc.is_alive() && p.rtc.accepts(&input))
-        else {
-            return;
-        };
+            .position(|p| !p.dead && !p.closing && p.rtc.is_alive() && p.rtc.accepts(&input))?;
         if self.peers[i].rtc.handle_input(input).is_err() {
             self.peers[i].kill();
         }
         self.mark(i);
+        Some(self.peers[i].id)
     }
 
     /// Polls every queued peer, applies their effects and sweeps the dead
@@ -584,7 +655,7 @@ impl Sfu {
             .to_json();
             self.peers[i].send_peers(&json);
         }
-        self.peers[i].poll(now, &self.socket, i, &mut self.out);
+        self.peers[i].poll(now, &self.socket, &mut self.conns, i, &mut self.out);
         // Events of this poll (an answer, a state change) may have made the
         // roster stale again.
         if self.peers[i].wants_peers() {
@@ -686,6 +757,7 @@ impl Sfu {
         if gone.is_empty() {
             return false;
         }
+        self.conns.release(&gone);
         for j in 0..self.peers.len() {
             for id in &gone {
                 self.peers[j].subs.remove_source(*id);
@@ -783,6 +855,20 @@ impl Sfu {
             VoiceError::Unavailable
         })?;
         rtc.add_local_candidate(candidate);
+        if self.listener.is_some() {
+            // The same address over TCP; browsers connect actively. Host TCP
+            // candidates rank below host UDP ones, so UDP wins when it works.
+            let candidate = Candidate::builder()
+                .tcp()
+                .host(self.public)
+                .tcptype(TcpType::Passive)
+                .build()
+                .map_err(|e| {
+                    tracing::error!(error = %e, public = %self.public, "voice: unusable public_addr");
+                    VoiceError::Unavailable
+                })?;
+            rtc.add_local_candidate(candidate);
+        }
         let answer = rtc.sdp_api().accept_offer(offer).map_err(|e| invalid(&e))?;
         Ok((rtc, answer.to_sdp_string()))
     }

@@ -23,6 +23,7 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::{
+    agent_view::AgentTurns,
     auth::Authed,
     error::{ApiError, ApiQuery},
     state::AppState,
@@ -45,15 +46,17 @@ pub struct TurnsQuery {
 }
 
 /// `GET /v1/me/turns?wait=<0..=50>`: the account's seats that are to act, as
-/// `{"turns": [...], "seats": N}` (see [`Turns`]). With `wait` it blocks until
-/// a turn comes up, the wait expires (an empty `turns`) or the server stops.
+/// `{"turns": [...], "seats": N}` where each turn is the compact table view
+/// (see [`AgentTurns`]). With `wait` it blocks until a turn comes up, the wait
+/// expires (an empty `turns`) or the server stops.
 pub async fn get(
     State(state): State<AppState>,
     auth: Authed,
     ApiQuery(q): ApiQuery<TurnsQuery>,
-) -> Result<Json<Turns>, ApiError> {
+) -> Result<Json<AgentTurns>, ApiError> {
     let wait = wait_from(q.wait.unwrap_or(0))?;
-    wait_for_turns(&state, auth.id, wait).await.map(Json)
+    let turns = wait_for_turns(&state, auth.id, wait).await?;
+    Ok(Json(AgentTurns::of(&turns)))
 }
 
 /// Validates a wait in seconds.

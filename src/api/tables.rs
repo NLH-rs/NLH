@@ -5,6 +5,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::{
+    agent_view::{AgentTable, FormatQuery, Shaped},
     altcha::Proof,
     auth::{Authed, MaybeAuthed},
     error::{ApiError, ApiJson, ApiPath, ApiQuery},
@@ -94,13 +95,14 @@ pub async fn quick_seat(
     State(state): State<AppState>,
     auth: Authed,
     ClientIp(ip): ClientIp,
+    ApiQuery(format): ApiQuery<FormatQuery>,
     ApiJson(body): ApiJson<QuickSeat>,
-) -> Result<Json<TableDetail>, ApiError> {
+) -> Result<Json<Shaped<TableDetail, AgentTable>>, ApiError> {
     state
         .blocking(move |s| {
             s.games()
                 .quick_seat(auth.id, &auth.account.name, &body, ip, s.clock().now())
-                .map(Json)
+                .map(|d| Json(format.cash(d)))
                 .map_err(ApiError::from)
         })
         .await
@@ -108,17 +110,20 @@ pub async fn quick_seat(
 
 /// `GET /v1/tables/{id}`: the table as you see it (hole cards only your own).
 /// Authentication is optional; without a token you are a spectator.
+/// `?format=compact` answers with the [compact view](super::agent_view) for
+/// agents.
 pub async fn get(
     State(state): State<AppState>,
     viewer: MaybeAuthed,
     ApiPath(id): ApiPath<Uuid>,
-) -> Result<Json<TableDetail>, ApiError> {
+    ApiQuery(format): ApiQuery<FormatQuery>,
+) -> Result<Json<Shaped<TableDetail, AgentTable>>, ApiError> {
     let viewer = viewer.viewer();
     state
         .blocking(move |s| {
             s.games()
                 .table(id, viewer, s.clock().now())
-                .map(Json)
+                .map(|d| Json(format.cash(d)))
                 .map_err(ApiError::from)
         })
         .await
@@ -206,18 +211,20 @@ pub async fn leave(
 
 /// `POST /v1/tables/{id}/actions`: plays `{"revision": N, "action": {...}}`;
 /// 409 `stale_revision` unless `revision` is the table's current one.
+/// `?format=compact` answers with the compact table view.
 pub async fn act(
     State(state): State<AppState>,
     auth: Authed,
     ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(format): ApiQuery<FormatQuery>,
     ApiJson(body): ApiJson<ActionRequest>,
-) -> Result<Json<TableDetail>, ApiError> {
+) -> Result<Json<Shaped<TableDetail, AgentTable>>, ApiError> {
     let control = auth.control();
     state
         .blocking(move |s| {
             s.games()
                 .act(id, auth.id, control, &body, s.clock().now())
-                .map(Json)
+                .map(|d| Json(format.cash(d)))
                 .map_err(ApiError::from)
         })
         .await

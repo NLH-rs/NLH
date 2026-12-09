@@ -1,4 +1,5 @@
-//! Table voice and video chat: a minimal WebRTC SFU on one UDP socket.
+//! Table voice and video chat: a minimal WebRTC SFU on one UDP socket (plus
+//! an ICE-TCP listener on the same port for networks that block UDP).
 //!
 //! Each table (a cash table, or one table of a tournament) is a *room*. Only
 //! players seated there may join; the server re-checks every few seconds and
@@ -16,12 +17,17 @@
 //! * One tokio task ([`sfu`]) owns every `Rtc`; there are no locks around
 //!   them. It multiplexes the UDP socket, the join commands and the timers.
 //!
-//! There is no TURN relay: a browser that cannot reach the UDP port directly
-//! cannot take part.
+//! * With `voice.tcp` the server also advertises a passive TCP candidate on
+//!   the same address ([`tcp`]: RFC 4571 framing); browsers prefer UDP and
+//!   fall back to it.
+//!
+//! There is no TURN relay: a browser that can reach neither the UDP nor the
+//! TCP port cannot take part.
 
 mod proto;
 mod sfu;
 mod subs;
+mod tcp;
 
 use std::{
     net::SocketAddr,
@@ -30,7 +36,7 @@ use std::{
 };
 
 use tokio::{
-    net::UdpSocket,
+    net::{TcpListener, UdpSocket},
     sync::{mpsc, oneshot, watch},
     task::JoinHandle,
 };
@@ -100,13 +106,15 @@ impl Voice {
         self.cfg.real_money
     }
 
-    /// Binds the UDP socket (`socket` when given, else `voice.udp_bind`) and
-    /// spawns the SFU task, which ends, after telling every peer `bye`
+    /// Binds the UDP socket (`socket` when given, else `voice.udp_bind`) and,
+    /// with `voice.tcp`, the TCP listener (`listener` when given, else the
+    /// same address), and spawns the SFU task, which ends, after telling every peer `bye`
     /// ("shutdown"), when `stop` turns true. Returns the task, or `None` when
     /// it was already started.
     pub async fn start(
         &self,
         socket: Option<UdpSocket>,
+        listener: Option<TcpListener>,
         games: Arc<Games>,
         stop: watch::Receiver<bool>,
     ) -> std::io::Result<Option<JoinHandle<()>>> {
@@ -128,14 +136,24 @@ impl Voice {
             Some(s) => s,
             None => UdpSocket::bind(&self.cfg.udp_bind).await?,
         };
+        let listener = if self.cfg.tcp {
+            Some(match listener {
+                Some(l) => l,
+                None => TcpListener::bind(&self.cfg.udp_bind).await?,
+            })
+        } else {
+            None
+        };
         tracing::info!(
             bind = %socket.local_addr()?,
             public = %public,
-            "voice chat listening (UDP)"
+            tcp = listener.is_some(),
+            "voice chat listening (UDP{})",
+            if listener.is_some() { " and TCP" } else { "" }
         );
         let seated: sfu::Seated =
             Arc::new(move |room, player| matches!(games.voice_asset(room, player), Ok(Some(_))));
-        let sfu = sfu::Sfu::new(socket, public, self.cfg.max_peers, rx, seated);
+        let sfu = sfu::Sfu::new(socket, listener, public, self.cfg.max_peers, rx, seated);
         Ok(Some(tokio::spawn(sfu.run(stop))))
     }
 

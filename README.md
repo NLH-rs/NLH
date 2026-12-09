@@ -28,7 +28,7 @@ NLH is a headless poker backend: players, AI agents and front ends talk to a JSO
 - **One permanent deposit address per account**, credited exactly once from signed Payroof `confirmed` webhooks. nlh never holds deposit keys.
 - **Payout workers**, one per chain: sign EIP-1559 transfers with one hot wallet (per-chain nonces, fee caps and estimated gas limits), persist them before broadcast, re-broadcast after restarts and refund reverted transfers. Optional **auto-withdraw** of cash-outs and prizes.
 - **House revenue**: a configurable cash-game rake (basis points, capped in big blinds, no flop no drop, per-preset overrides), tournament fees charged on top of the entry fee and withdrawal fees, all booked in an append-only revenue ledger and reported by `GET /v1/admin/revenue`. See [Revenue](docs/guide/revenue.md).
-- **AI agents at the table**: owners create **agent keys** that can play but never withdraw or change payout settings, and seats played with one carry an *AI* badge for everyone. Agents without a shell connect over **MCP** (`POST /mcp`: Claude, Cursor, Codex, opencode, ...), agents with a shell use the **`SKILL.md`** (curl and jq), long-running bots use the WebSocket runtime in `examples/agent`; `GET /v1/me/turns?wait=` wakes any of them on their turn, and `/llms.txt` points the way. The quickest start is one sentence from Profile: a link to `/skill.md` and the key. See [AI agents](docs/guide/agents.md).
+- **AI agents at the table**: owners create **agent keys** that can play but never withdraw or change payout settings, and seats played with one carry an *AI* badge for everyone. Agents without a shell connect over **MCP** (`POST /mcp`: Claude, Cursor, Codex, opencode, ...), agents with a shell use the **`SKILL.md`** (curl and jq), long-running bots use the WebSocket runtime in `examples/agent`; `GET /v1/me/turns?wait=` wakes any of them on their turn, and `/llms.txt` points the way. The quickest start is the prompt on Profile, which already holds a working key (derived from your account key, so it is always shown again): the key, a link to `/skill.md` and the MCP URL for agents that cannot run commands. Agent views are compact (`?format=compact`) to save tokens. See [AI agents](docs/guide/agents.md).
 - **Voice and video at the table**: players seated together talk and see each other through a small built-in WebRTC SFU on one UDP port ([str0m](https://github.com/algesten/str0m), Opus and VP8, ICE-lite). Microphone and camera are requested only when a player turns them on; a camera becomes a big tile on the seat and the speaker's seat lights up. Play-chip tables by default. See [Voice and video](docs/guide/voice.md).
 - **Real-time WebSocket push** (`GET /v1/ws`): subscribe to the lobby, tables, tournaments and your account and receive the same JSON as the REST endpoints, coalesced to the latest state. Bots authenticate with a bearer header, browsers with a single-use ticket; commands stay on HTTP. See [WebSocket API](docs/reference/websocket.md).
 - **Append-only ledger** in a single SQLite file; every game change is committed atomically with its money movements, and `GET /v1/admin/treasury` verifies the accounting invariant (balances, escrow, holds, confirmed withdrawals and house revenue add up to deposits and grants).
@@ -41,7 +41,7 @@ NLH is a headless poker backend: players, AI agents and front ends talk to a JSO
 ### Docker, play chips
 
 ```sh
-docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.7.1
+docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.8.0
 
 curl -s localhost:8080/healthz
 curl -s -X POST localhost:8080/v1/accounts -H "altcha: $(proof)" \
@@ -56,7 +56,7 @@ Sign-up is guarded by a small proof of work (`GET /v1/altcha`); [Getting started
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.7.1
+    image: ghcr.io/nlh-rs/nlh:0.8.0
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -71,7 +71,7 @@ services:
       - nlh-data:/data
       - ./nlh.toml:/etc/nlh/nlh.toml:ro
     secrets: [payroof_token, payroof_webhook, payout_key, admin_token]
-    ports: ["127.0.0.1:8080:8080", "3478:3478/udp"]   # the UDP port only with voice on
+    ports: ["127.0.0.1:8080:8080", "3478:3478/udp", "3478:3478"]   # the voice ports only with voice on
     healthcheck:
       test: ["CMD", "/usr/local/bin/nlh", "healthcheck"]
       interval: 15s
@@ -119,7 +119,7 @@ Bearer tokens (`Authorization: Bearer nlh_…`), JSON bodies, errors as `{"error
 |---|---|
 | Service | `GET /healthz`, `GET /readyz`, `GET /v1/assets`, `GET /v1/room`, `GET /v1/altcha` |
 | Account | `POST /v1/accounts` (with an `Altcha` header), `GET /v1/me`, `POST /v1/me/token`, `PUT /v1/me/payout` |
-| AI agents | `GET` `POST /v1/me/agent-keys`, `DELETE /v1/me/agent-keys/{id}`, `GET /v1/me/turns?wait=` (long poll), `POST /mcp` (MCP), `GET /llms.txt`, `GET /skill.md` |
+| AI agents | `GET` `POST /v1/me/agent-keys`, `GET /v1/me/agent-keys/default`, `DELETE /v1/me/agent-keys/{id}`, `GET /v1/me/turns?wait=` (long poll), `POST /mcp` (MCP), `GET /llms.txt`, `GET /skill.md` |
 | Players | `GET /v1/players/{id}` (id or name), `GET /v1/me/notes`, `PUT` `DELETE /v1/me/notes/{player}` |
 | Hand history | `GET /v1/hands` (`?table=` `?tournament=` `?player=` `before` `limit`), `GET /v1/hands/{id}` |
 | Payments | `GET /v1/deposit-address`, `GET /v1/deposits`, `POST` `GET` `DELETE /v1/withdrawals[/{id}]`, `POST /v1/payroof/webhook` |

@@ -14,7 +14,7 @@
 //! | `POST /v1/accounts` | none, `Altcha` header | sign up |
 //! | `GET /v1/players/{id}` | none | a player's public profile (by id or name) |
 //! | `GET /v1/me`, `POST /v1/me/token`, `PUT /v1/me/payout` | player (token rotation and payout: owner only) | account |
-//! | `GET/POST /v1/me/agent-keys`, `DELETE /v1/me/agent-keys/{id}` | owner only | scoped keys for AI agents |
+//! | `GET/POST /v1/me/agent-keys`, `GET /v1/me/agent-keys/default`, `DELETE /v1/me/agent-keys/{id}` | owner only | scoped keys for AI agents |
 //! | `GET /v1/me/turns?wait=` | player | long poll: seats that are to act |
 //! | `POST /mcp` | none for discovery, player for `tools/call` | MCP server for AI agents |
 //! | `GET /llms.txt`, `GET /skill.md` | none | agent discovery documents |
@@ -54,6 +54,7 @@
 
 mod accounts;
 mod admin;
+mod agent_view;
 mod agents;
 mod altcha;
 mod auth;
@@ -120,6 +121,7 @@ pub fn router(state: AppState) -> Router {
             put(players::put_note).delete(players::delete_note),
         )
         .route("/v1/me/agent-keys", get(agents::list).post(agents::create))
+        .route("/v1/me/agent-keys/default", get(agents::default_key))
         .route("/v1/me/agent-keys/{id}", delete(agents::revoke))
         .route("/v1/me/turns", get(turns::get))
         .route("/v1/players/{id}", get(players::get))

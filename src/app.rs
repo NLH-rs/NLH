@@ -151,7 +151,7 @@ pub async fn serve_on(
     let (stop_tx, stop_rx) = watch::channel(false);
     let voice = match state.voice() {
         Some(v) => {
-            v.start(None, Arc::clone(state.games()), stop_rx.clone())
+            v.start(None, None, Arc::clone(state.games()), stop_rx.clone())
                 .await?
         }
         None => {

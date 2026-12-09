@@ -91,6 +91,10 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
         "0007_tournament_inactivity",
         include_str!("../../migrations/0007_tournament_inactivity.sql"),
     ),
+    (
+        "0008_default_agent_key",
+        include_str!("../../migrations/0008_default_agent_key.sql"),
+    ),
 ];
 
 /// Store failures. The API maps them onto HTTP statuses: `NotFound` 404,

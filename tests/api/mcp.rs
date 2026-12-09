@@ -490,6 +490,10 @@ async fn tool_calls_need_a_valid_key() {
     let result = call(&app, &alice.token, "get_account", json!({})).await;
     assert_eq!(result["isError"], false);
     assert_eq!(result["structuredContent"]["name"], "alice");
+    // An agent never sees the payout settings.
+    for field in ["payout_address", "auto_withdraw", "created_at"] {
+        assert!(result["structuredContent"].get(field).is_none(), "{field}");
+    }
     assert!(text(&result).contains("alice") && text(&result).contains("play 10000"));
 }
 
@@ -587,22 +591,21 @@ async fn two_agents_play_a_hand_through_mcp() {
     // Quick seat with the default (minimum) buy-in, and an explicit one.
     let seated = call(&app, &ka, "take_seat", json!({"game": game})).await;
     assert_eq!(seated["isError"], false, "{seated}");
-    let table_id = seated["structuredContent"]["id"]
+    let table_id = seated["structuredContent"]["table"]
         .as_str()
         .expect("table")
         .to_owned();
-    assert_eq!(
-        seated["structuredContent"]["table"]["seats"]
-            .as_array()
-            .expect("seats")
-            .iter()
-            .filter(|s| s.is_object())
-            .count(),
-        1
-    );
+    // Only occupied seats are listed, with the table's size once.
+    let seats = seated["structuredContent"]["seats"]
+        .as_array()
+        .expect("seats");
+    assert_eq!(seats.len(), 1);
+    assert!(seats[0]["name"] == "alice" && seats[0]["player"] == alice.id.to_string());
+    assert!(seated["structuredContent"]["size"].as_u64() > Some(1));
     assert!(text(&seated).contains("Cash table") && text(&seated).contains("alice (you)"));
+    assert!(text(&seated).contains("Empty seats:"), "{}", text(&seated));
     let seated = call(&app, &kb, "take_seat", json!({"game": game, "buy_in": 150})).await;
-    assert_eq!(seated["structuredContent"]["id"], table_id.as_str());
+    assert_eq!(seated["structuredContent"]["table"], table_id.as_str());
     let (_, me) = app.get("/v1/me", Some(&bob.token)).await;
     assert_eq!(me["balances"]["play"], 10_000 - 150);
 
@@ -632,13 +635,30 @@ async fn two_agents_play_a_hand_through_mcp() {
                 t.contains("(you)") && t.contains("Pot:") && t.contains("Seats:"),
                 "{t}"
             );
+            // Cards are plain `As Kd` text, in the text and in the structure.
+            let me = turn["you"].as_u64().expect("you");
+            let own = turn["seats"]
+                .as_array()
+                .expect("seats")
+                .iter()
+                .find(|s| s["seat"] == me)
+                .expect("own seat");
+            let hole = own["cards"].as_array().expect("own cards");
+            assert!(hole.iter().all(|c| c.as_str().is_some_and(|c| {
+                c.len() == 2 && "23456789TJQKA".contains(&c[..1]) && "cdhs".contains(&c[1..])
+            })));
             assert!(
-                t.contains('♣') || t.contains('♦') || t.contains('♥') || t.contains('♠'),
-                "cards are shown: {t}"
+                t.contains(&format!(
+                    "cards {} {}",
+                    hole[0].as_str().unwrap(),
+                    hole[1].as_str().unwrap()
+                )),
+                "{t}"
             );
-            assert_eq!(turn["kind"], "cash");
-            let legal = &turn["view"]["table"]["hand"]["legal"];
-            let action = if legal["can_check"] == true {
+            assert!(!t.contains(['♣', '♦', '♥', '♠']), "{t}");
+            assert_eq!(turn["table"], table_id.as_str());
+            let actions = turn["legal"]["actions"].as_array().expect("legal");
+            let action = if actions.contains(&json!("check")) {
                 "check"
             } else {
                 "call"
@@ -720,14 +740,28 @@ async fn two_agents_play_a_hand_through_mcp() {
         1
     );
 
+    // A note names its player by display name or by id.
     let saved = call(
         &app,
         &ka,
         "set_note",
-        json!({"player": bob.id, "text": "plays every hand", "label": "orange"}),
+        json!({"player": "bob", "text": "plays every hand", "label": "orange"}),
     )
     .await;
     assert_eq!(saved["isError"], false, "{saved}");
+    let unknown = call(
+        &app,
+        &ka,
+        "set_note",
+        json!({"player": "nobody", "text": "x"}),
+    )
+    .await;
+    assert_eq!(unknown["isError"], true);
+    assert!(
+        text(&unknown).contains("player_not_found"),
+        "{}",
+        text(&unknown)
+    );
     let notes = call(&app, &ka, "get_notes", json!({})).await;
     assert_eq!(
         notes["structuredContent"]["notes"][0]["text"],
@@ -792,7 +826,7 @@ start = "full"
         let Some(turn) = waited["structuredContent"]["turns"].get(0).cloned() else {
             continue;
         };
-        assert_eq!(turn["kind"], "tournament");
+        assert_eq!(turn["tournament"], id.as_str());
         // The table number defaults to the one the player sits at.
         let table = call(&app, key, "get_table", json!({"tournament": id})).await;
         assert_eq!(table["structuredContent"]["revision"], turn["revision"]);
@@ -922,4 +956,202 @@ async fn llms_txt_and_skill_md_are_served_as_markdown() {
             .expect("text")
             .contains("$NLH_BASE/v1/me/turns?wait=25")
     );
+}
+
+/// Keys that exist only to render the table on a web page.
+const WEB_ONLY: [&str; 8] = [
+    "occupied",
+    "hole_cards",
+    "street_bet",
+    "committed",
+    "names",
+    "payouts",
+    "turn_started_at",
+    "config",
+];
+
+fn assert_lean(value: &Value) {
+    let json = value.to_string();
+    for key in WEB_ONLY {
+        assert!(!json.contains(&format!("\"{key}\"")), "{key} in {json}");
+    }
+    assert!(!json.contains("null"), "nulls are omitted: {json}");
+    assert!(!json.contains("false"), "default flags are omitted: {json}");
+}
+
+#[tokio::test]
+async fn table_results_are_lean() {
+    let app = App::play("");
+    let (alice, bob) = (app.signup("alice").await, app.signup("bob").await);
+    let (_, ka) = agent_key(&app, &alice, "a").await;
+    let table_id = heads_up(&app, &alice, &bob).await;
+
+    let waited = call(&app, &ka, "wait_for_turn", json!({"timeout_secs": 0})).await;
+    let table = call(&app, &ka, "get_table", json!({"table": table_id})).await;
+    let (table, turns) = (&table["structuredContent"], &waited["structuredContent"]);
+    assert_lean(table);
+    assert_lean(turns);
+    // Two players at a table with more seats: only they are listed.
+    assert_eq!(table["seats"].as_array().expect("seats").len(), 2);
+    assert!(table["size"].as_u64() > Some(2));
+    // Static data once per table, ids once per turn.
+    assert_eq!(table["blinds"], json!([1, 2]));
+    assert_eq!(table["name"].as_str().map(str::is_empty), Some(false));
+    // The same facts reach the text, which skips the empty seats too.
+    let t = text(&call(&app, &ka, "get_table", json!({"table": table_id})).await);
+    assert!(t.contains("Empty seats: "), "{t}");
+    assert_eq!(t.matches(": empty").count(), 0, "{t}");
+    // A turn answered by the long poll is the table view, nothing wrapped around it.
+    if let Some(turn) = turns["turns"].get(0) {
+        assert_eq!(turn, table);
+    }
+    // The spectator's compact view hides everybody's cards.
+    let (_, spectator) = app
+        .get(&format!("/v1/tables/{table_id}?format=compact"), None)
+        .await;
+    assert!(
+        spectator["seats"]
+            .as_array()
+            .expect("seats")
+            .iter()
+            .all(|s| s.get("cards").is_none())
+    );
+    // The default shape stays the web client's.
+    let (_, full) = app.get(&format!("/v1/tables/{table_id}"), None).await;
+    assert!(
+        full["table"]["hand"]["players"]
+            .as_array()
+            .expect("players")
+            .iter()
+            .any(|p| p["occupied"] == false),
+        "the full view lists every seat"
+    );
+    let (s, v) = app
+        .get(&format!("/v1/tables/{table_id}?format=tiny"), None)
+        .await;
+    assert!(s.is_client_error(), "{v}");
+}
+
+#[tokio::test]
+async fn hand_history_summarizes_pages_and_filters() {
+    let app = App::play("");
+    app.tick(0);
+    let (alice, bob) = (app.signup("alice").await, app.signup("bob").await);
+    let (_, ka) = agent_key(&app, &alice, "a").await;
+    let mut table_id = String::new();
+    for p in [&alice, &bob] {
+        let (_, v) = app
+            .post(
+                "/v1/tables/seat",
+                &p.token,
+                json!({"preset": "PLAY 1/2", "buy_in": 100}),
+            )
+            .await;
+        table_id = v["id"].as_str().expect("id").to_owned();
+    }
+    for _ in 0..3 {
+        play_hand(&app, &table_id, &[&alice, &bob], Style::Fold).await;
+        app.clock.advance(5_000);
+    }
+
+    // Full detail: the betting by street, with names and no web-only fields.
+    let full = call(&app, &ka, "hand_history", json!({"limit": 2})).await;
+    let page = &full["structuredContent"];
+    assert_eq!(page["hands"].as_array().expect("hands").len(), 2);
+    let first = &page["hands"][0];
+    assert_eq!(first["hand"], 3, "newest first");
+    let preflop = &first["streets"][0];
+    assert_eq!(preflop["street"], "preflop");
+    // "<seat> <type> [chips [to total]]": the seat leads, names live in `seats`.
+    let line = preflop["actions"][0].as_str().expect("action");
+    let (seat, rest) = line.split_once(' ').expect("seat and type");
+    assert!(
+        seat.parse::<usize>().is_ok() && rest.starts_with("small_blind"),
+        "{line}"
+    );
+    assert!(
+        text(&full).contains("alice small_blind") || text(&full).contains("bob small_blind"),
+        "the text names the player: {}",
+        text(&full)
+    );
+    for key in ["reveal", "reveal_at", "actions", "button_seat"] {
+        assert!(first.get(key).is_none(), "{key}");
+    }
+    assert!(
+        !first.to_string().contains("\"at\""),
+        "no per-action timestamps"
+    );
+    // Paging: the cursor leads to the older hand, and the last page has none.
+    let cursor = page["next"].as_str().expect("another page").to_owned();
+    assert!(text(&full).contains(&cursor));
+    let older = call(
+        &app,
+        &ka,
+        "hand_history",
+        json!({"limit": 2, "before": cursor}),
+    )
+    .await;
+    assert_eq!(older["structuredContent"]["hands"][0]["hand"], 1);
+    assert_eq!(
+        older["structuredContent"]["hands"]
+            .as_array()
+            .expect("hands")
+            .len(),
+        1
+    );
+    assert!(older["structuredContent"]["next"].is_null());
+    let bad = call(&app, &ka, "hand_history", json!({"before": "nonsense"})).await;
+    assert_eq!(bad["isError"], true);
+    assert!(text(&bad).contains("invalid_cursor"), "{}", text(&bad));
+
+    // Summaries leave the betting out and allow many more hands per call.
+    let summary = call(
+        &app,
+        &ka,
+        "hand_history",
+        json!({"detail": "summary", "limit": 50}),
+    )
+    .await;
+    let hands = summary["structuredContent"]["hands"]
+        .as_array()
+        .expect("hands");
+    assert_eq!(hands.len(), 3);
+    assert!(
+        hands
+            .iter()
+            .all(|h| h.get("streets").is_none() && h["winners"].is_array())
+    );
+    assert!(summary["structuredContent"]["next"].is_null());
+    // Full detail is capped at 10 hands a call, without failing.
+    let capped = call(&app, &ka, "hand_history", json!({"limit": 50})).await;
+    assert_eq!(capped["isError"], false, "{capped}");
+
+    // REST lists hands compactly too: cards as text, people by name.
+    let (s, page) = app
+        .get(
+            &format!("/v1/hands?format=compact&limit=2&table={table_id}"),
+            Some(&ka),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{page}");
+    assert_eq!(page["hands"].as_array().expect("hands").len(), 2);
+    assert!(page["next"].is_string());
+    let line = &page["hands"][0];
+    assert_eq!(line["hand"], 3);
+    assert!(
+        line["players"]
+            .as_array()
+            .expect("players")
+            .contains(&json!("alice"))
+    );
+    assert!(line.get("seats").is_none() && line["winners"][0]["name"].is_string());
+
+    // REST offers the same compact hand.
+    let id = hands[0]["id"].as_str().expect("id");
+    let (s, hand) = app
+        .get(&format!("/v1/hands/{id}?format=compact"), Some(&ka))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{hand}");
+    assert_eq!(hand["id"], id);
+    assert!(hand["streets"].is_array());
 }

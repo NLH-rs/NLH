@@ -4,6 +4,7 @@ use axum::{Json, extract::State, http::StatusCode};
 use uuid::Uuid;
 
 use super::{
+    agent_view::{AgentTable, FormatQuery, Shaped},
     altcha::Proof,
     auth::{Authed, MaybeAuthed},
     error::{ApiError, ApiJson, ApiPath, ApiQuery},
@@ -131,17 +132,19 @@ pub async fn cancel(
 
 /// `GET /v1/tournaments/{id}/tables/{table}`: one table of a running
 /// tournament (hole cards only your own). Authentication is optional.
+/// `?format=compact` answers with the [compact view](super::agent_view).
 pub async fn table(
     State(state): State<AppState>,
     viewer: MaybeAuthed,
     ApiPath((id, table)): ApiPath<(Uuid, u32)>,
-) -> Result<Json<TournamentTableDetail>, ApiError> {
+    ApiQuery(format): ApiQuery<FormatQuery>,
+) -> Result<Json<Shaped<TournamentTableDetail, AgentTable>>, ApiError> {
     let viewer = viewer.viewer();
     state
         .blocking(move |s| {
             s.games()
                 .tournament_table(id, table, viewer)
-                .map(Json)
+                .map(|d| Json(format.tournament(d)))
                 .map_err(ApiError::from)
         })
         .await

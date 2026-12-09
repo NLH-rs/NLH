@@ -21,8 +21,13 @@ pub struct VoiceConfig {
     /// When off the routes are not registered (plain 404) and no UDP socket
     /// is opened.
     pub enabled: Option<bool>,
-    /// Local UDP address the SFU binds (one socket for all peers).
+    /// Local address the SFU binds (one UDP socket for all peers; with `tcp`,
+    /// a TCP listener on the same address and port).
     pub udp_bind: String,
+    /// Also accept ICE-TCP (RFC 6544, RFC 4571 framing) on the same address
+    /// and port as `udp_bind`/`public_addr`, for browsers whose network
+    /// blocks UDP. UDP stays preferred. Needs the TCP port published too.
+    pub tcp: bool,
     /// The address browsers send media to: your server's public IP and the
     /// published UDP port, not a Docker-internal address. Setting it turns
     /// voice on (unless `enabled = false`); becomes the ICE host candidate.
@@ -41,6 +46,7 @@ impl Default for VoiceConfig {
         Self {
             enabled: None,
             udp_bind: "0.0.0.0:3478".into(),
+            tcp: true,
             public_addr: None,
             real_money: false,
             max_peers: 200,
@@ -103,6 +109,7 @@ mod tests {
         let cfg = Config::default();
         assert!(!cfg.voice.is_on() && !cfg.voice.real_money);
         assert_eq!(cfg.voice.max_peers, 200);
+        assert!(cfg.voice.tcp);
         assert!(errors("[voice]\nmax_peers = 0").is_empty());
         assert!(errors("[voice]\nenabled = false\nmax_peers = 0").is_empty());
     }
@@ -133,6 +140,16 @@ mod tests {
         let ok = "[voice]\nenabled = true\npublic_addr = \"203.0.113.7:3478\"";
         assert!(errors(ok).is_empty());
         assert!(Config::from_toml_str("[voice]\npublic_addr = \"nonsense\"").is_err());
+    }
+
+    #[test]
+    fn tcp_fallback_is_on_by_default_and_can_be_turned_off() {
+        let on = "[voice]\npublic_addr = \"203.0.113.7:3478\"";
+        assert!(Config::from_toml_str(on).expect("parses").voice.tcp);
+        let off = format!("{on}\ntcp = false");
+        let cfg = Config::from_toml_str(&off).expect("parses");
+        assert!(!cfg.voice.tcp && cfg.validate().is_ok());
+        assert!(Config::from_toml_str(&format!("{on}\ntcp = \"yes\"")).is_err());
     }
 
     #[test]

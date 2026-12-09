@@ -60,8 +60,14 @@ fn actor_first<'a>(view: &Value, a: &'a Player, b: &'a Player) -> (&'a Player, &
 async fn agent_key_lifecycle_and_last_use() {
     let app = App::play("");
     let alice = app.signup("alice").await;
+    // Every account starts with its default key; `max` counts only the keys
+    // the owner creates.
     let (s, v) = app.get("/v1/me/agent-keys", Some(&alice.token)).await;
-    assert_eq!((s, &v), (StatusCode::OK, &json!({"keys": [], "max": 5})));
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["max"], 5);
+    assert_eq!(v["keys"].as_array().expect("keys").len(), 1);
+    assert_eq!(v["keys"][0]["default"], true);
+    assert_eq!(v["keys"][0]["name"], "Default");
 
     let (s, created) = app
         .post(
@@ -82,16 +88,19 @@ async fn agent_key_lifecycle_and_last_use() {
 
     // Listing never reveals the secret.
     let (_, listed) = app.get("/v1/me/agent-keys", Some(&alice.token)).await;
-    assert_eq!(listed["keys"][0]["id"], id);
+    // The default key comes first.
+    assert_eq!(listed["keys"][0]["default"], true);
+    assert_eq!(listed["keys"][1]["id"], id);
+    assert_eq!(listed["keys"][1]["default"], false);
     assert!(
-        listed["keys"][0].get("token").is_none() && listed["keys"][0]["last_used_at"].is_null()
+        listed["keys"][1].get("token").is_none() && listed["keys"][1]["last_used_at"].is_null()
     );
 
     // The key authenticates as the account.
     let (s, me) = app.get("/v1/me", Some(&token)).await;
     assert_eq!(s, StatusCode::OK, "{me}");
     assert_eq!(me["id"], alice.id.to_string());
-    let used = |v: &Value| v["keys"][0]["last_used_at"].as_u64();
+    let used = |v: &Value| v["keys"][1]["last_used_at"].as_u64();
     let (_, listed) = app.get("/v1/me/agent-keys", Some(&alice.token)).await;
     assert_eq!(used(&listed), Some(START));
     // The use is recorded at most once a minute.
@@ -136,6 +145,11 @@ async fn agent_key_lifecycle_and_last_use() {
     assert_eq!(s, StatusCode::NO_CONTENT);
     let (s, v) = app.get("/v1/me", Some(&token)).await;
     assert_error(s, &v, StatusCode::UNAUTHORIZED, "unauthorized");
+    // Revoking an ordinary key leaves the default key alone.
+    let (s, _) = app
+        .get("/v1/me/agent-keys/default", Some(&alice.token))
+        .await;
+    assert_eq!(s, StatusCode::OK);
     let (s, v) = app
         .call(
             "DELETE",
@@ -153,10 +167,154 @@ async fn agent_key_lifecycle_and_last_use() {
     }
 }
 
+/// The owner's default key: `GET /v1/me/agent-keys/default`.
+async fn default_key(app: &App, token: &str) -> (StatusCode, Value) {
+    app.get("/v1/me/agent-keys/default", Some(token)).await
+}
+
+#[tokio::test]
+async fn the_default_key_is_there_from_sign_up_and_can_be_shown_again() {
+    let app = App::play("");
+    let alice = app.signup("alice").await;
+    let (s, first) = default_key(&app, &alice.token).await;
+    assert_eq!(s, StatusCode::OK, "{first}");
+    let key = first["token"].as_str().expect("token").to_owned();
+    assert!(
+        key.starts_with("nlh_agent_") && key.len() == 10 + 43,
+        "{key}"
+    );
+    // Shown again and again, always the same secret, and it plays.
+    let (_, second) = default_key(&app, &alice.token).await;
+    assert_eq!(second, first);
+    let (s, me) = app.get("/v1/me", Some(&key)).await;
+    assert_eq!(s, StatusCode::OK, "{me}");
+    assert_eq!(me["id"], alice.id.to_string());
+    // It is the key the list calls the default one; the list never has secrets.
+    let (_, listed) = app.get("/v1/me/agent-keys", Some(&alice.token)).await;
+    assert_eq!(listed["keys"][0]["id"], first["id"]);
+    assert_eq!(listed["keys"][0]["default"], true);
+    assert!(listed["keys"][0].get("token").is_none());
+    // Another account has another key.
+    let bob = app.signup("bob").await;
+    let (_, theirs) = default_key(&app, &bob.token).await;
+    assert_ne!(theirs["token"], first["token"]);
+
+    // The secret is never shown to an agent key, not even its own.
+    let (s, v) = default_key(&app, &key).await;
+    assert_error(s, &v, StatusCode::FORBIDDEN, "agent_key_forbidden");
+    let (s, v) = default_key(&app, "nlh_nope").await;
+    assert_error(s, &v, StatusCode::UNAUTHORIZED, "unauthorized");
+    let (s, v) = app.get("/v1/me/agent-keys/default", None).await;
+    assert_error(s, &v, StatusCode::UNAUTHORIZED, "unauthorized");
+}
+
+#[tokio::test]
+async fn accounts_from_before_default_keys_get_theirs_on_first_sight() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("nlh.sqlite");
+    let mut cfg = nlh::config::Config::from_toml_str(&play_config("")).expect("cfg");
+    cfg.database.path = path.to_string_lossy().into_owned();
+    let store = nlh::store::Store::open(&cfg.database).expect("store");
+    let app = App::with_store(cfg, &secrets(false), store, nlh::Clock::manual(START));
+    let alice = app.signup("alice").await;
+    // Make alice look like an account created before the default key existed.
+    let side = rusqlite::Connection::open(&path).expect("side connection");
+    side.execute("DELETE FROM agent_keys", []).expect("legacy");
+    let (_, listed) = app.get("/v1/me/agent-keys", Some(&alice.token)).await;
+    assert!(listed["keys"].as_array().expect("keys").is_empty());
+    let (s, shown) = default_key(&app, &alice.token).await;
+    assert_eq!(s, StatusCode::OK, "{shown}");
+    let (s, _) = app
+        .get("/v1/me", Some(shown["token"].as_str().expect("token")))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, listed) = app.get("/v1/me/agent-keys", Some(&alice.token)).await;
+    assert_eq!(listed["keys"].as_array().expect("keys").len(), 1);
+    // Only the hash is stored, never the secret.
+    let stored: Vec<Vec<u8>> = side
+        .prepare("SELECT token_hash FROM agent_keys")
+        .expect("prepare")
+        .query_map([], |r| r.get(0))
+        .expect("query")
+        .collect::<Result<_, _>>()
+        .expect("rows");
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].len(), 32);
+}
+
+#[tokio::test]
+async fn rotating_the_account_token_changes_the_default_key_only() {
+    let app = App::play("");
+    let alice = app.signup("alice").await;
+    let (_, old) = default_key(&app, &alice.token).await;
+    let old = old["token"].as_str().expect("token").to_owned();
+    let (_, own) = agent_key(&app, &alice, "mine").await;
+    let (s, rotated) = app.post_empty("/v1/me/token", &alice.token).await;
+    assert_eq!(s, StatusCode::OK, "{rotated}");
+    let token = rotated["token"].as_str().expect("token");
+    // The old default key stops working; the new one is derived from the new token.
+    let (s, v) = app.get("/v1/me", Some(&old)).await;
+    assert_error(s, &v, StatusCode::UNAUTHORIZED, "unauthorized");
+    let (s, new) = default_key(&app, token).await;
+    assert_eq!(s, StatusCode::OK, "{new}");
+    let new = new["token"].as_str().expect("token").to_owned();
+    assert_ne!(new, old);
+    let (s, _) = app.get("/v1/me", Some(&new)).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = app.get("/v1/me", Some(&own)).await;
+    assert_eq!(s, StatusCode::OK, "ordinary keys are untouched");
+    let (_, listed) = app.get("/v1/me/agent-keys", Some(token)).await;
+    assert_eq!(listed["keys"].as_array().expect("keys").len(), 2);
+}
+
+#[tokio::test]
+async fn revoking_the_default_key_is_final() {
+    let app = App::play("");
+    let alice = app.signup("alice").await;
+    let (_, shown) = default_key(&app, &alice.token).await;
+    let (id, key) = (
+        shown["id"].as_str().expect("id").to_owned(),
+        shown["token"].as_str().expect("token").to_owned(),
+    );
+    let (s, _) = app
+        .call(
+            "DELETE",
+            &format!("/v1/me/agent-keys/{id}"),
+            Some(&alice.token),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, v) = app.get("/v1/me", Some(&key)).await;
+    assert_error(s, &v, StatusCode::UNAUTHORIZED, "unauthorized");
+    // Not provisioned again, not even after the token rotates.
+    let (s, v) = default_key(&app, &alice.token).await;
+    assert_error(s, &v, StatusCode::NOT_FOUND, "no_default_agent_key");
+    let (_, rotated) = app.post_empty("/v1/me/token", &alice.token).await;
+    let token = rotated["token"].as_str().expect("token").to_owned();
+    let (s, v) = default_key(&app, &token).await;
+    assert_error(s, &v, StatusCode::NOT_FOUND, "no_default_agent_key");
+    let (_, listed) = app.get("/v1/me/agent-keys", Some(&token)).await;
+    assert_eq!(listed["keys"], json!([]));
+    // Ordinary keys still work, with the full limit.
+    for i in 0..5 {
+        agent_key(
+            &app,
+            &Player {
+                token: token.clone(),
+                ..alice.clone()
+            },
+            &format!("k{i}"),
+        )
+        .await;
+    }
+}
+
 #[tokio::test]
 async fn keys_per_account_are_capped_by_config() {
     let app = App::play("");
     let alice = app.signup("alice").await;
+    // The default key is extra: five more fit.
     for i in 0..5 {
         agent_key(&app, &alice, &format!("key {i}")).await;
     }
@@ -188,6 +346,7 @@ async fn agent_keys_cannot_reach_owner_only_endpoints() {
         ),
         ("DELETE", "/v1/withdrawals/anything", None),
         ("GET", "/v1/me/agent-keys", None),
+        ("GET", "/v1/me/agent-keys/default", None),
         ("POST", "/v1/me/agent-keys", Some(json!({"name": "child"}))),
     ];
     for (method, path, body) in owner_only {
@@ -205,7 +364,7 @@ async fn agent_keys_cannot_reach_owner_only_endpoints() {
     assert_error(s, &v, StatusCode::FORBIDDEN, "agent_key_forbidden");
     // Nothing happened: the key is still there and the payout untouched.
     let (_, listed) = app.get("/v1/me/agent-keys", Some(&alice.token)).await;
-    assert_eq!(listed["keys"].as_array().expect("keys").len(), 1);
+    assert_eq!(listed["keys"].as_array().expect("keys").len(), 2);
 
     // Everything a player needs works with the key.
     for (method, path, body) in [
@@ -220,7 +379,7 @@ async fn agent_keys_cannot_reach_owner_only_endpoints() {
         assert_eq!(s, StatusCode::OK, "{method} {path}: {v}");
     }
 
-    // Rotating the account token does not touch agent keys.
+    // Rotating the account token does not touch ordinary agent keys.
     let (s, v) = app.post_empty("/v1/me/token", &alice.token).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     let (s, _) = app.get("/v1/me", Some(&key)).await;
@@ -284,7 +443,14 @@ async fn the_agent_mark_follows_who_acted() {
     assert_eq!(v["table"]["seats"][seat_of(&v, &bob)]["agent"], false);
     // The flag is part of the player's own view too, and of the turn long poll.
     let (_, mine) = app.get("/v1/me/turns", Some(&bob.token)).await;
-    assert_eq!(mine["turns"][0]["view"]["table"]["seats"][a]["agent"], true);
+    // (the compact view lists only occupied seats and marks agents with `agent`).
+    let marked = mine["turns"][0]["seats"]
+        .as_array()
+        .expect("seats")
+        .iter()
+        .find(|s| s["seat"] == a)
+        .expect("alice's seat");
+    assert_eq!(marked["agent"], true);
 
     // Bob (full token) calls; then alice takes back control with her account token.
     let (s, r) = app
@@ -406,22 +572,41 @@ async fn turns_answer_at_once_when_it_is_your_turn() {
         "a pending turn does not wait"
     );
     assert_eq!(mine["seats"], 1);
+    // A turn is the compact table view: ids, revision and deadline are in it.
     let turn = &mine["turns"][0];
-    assert_eq!(turn["kind"], "cash");
     assert_eq!(turn["table"], table_id);
     assert_eq!(turn["revision"], v["revision"]);
     assert_eq!(turn["turn_deadline"], v["turn_deadline"]);
-    // The view is exactly what the table endpoint shows this viewer.
-    let own = table(&app, &table_id, Some(&actor.token)).await;
-    assert_eq!(turn["view"], own);
-    assert!(
-        turn["view"]["table"]["hand"]["players"]
-            .as_array()
-            .expect("players")
-            .iter()
-            .any(|p| p["hole_cards"].is_array())
-    );
+    assert!(turn.get("view").is_none() && turn.get("kind").is_none());
     assert!(turn.get("tournament").is_none() && turn.get("table_no").is_none());
+    // It is exactly what the table endpoint shows this viewer in compact form.
+    let (s, own) = app
+        .get(
+            &format!("/v1/tables/{table_id}?format=compact"),
+            Some(&actor.token),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{own}");
+    assert_eq!(turn, &own);
+    // Your own cards are two-character strings.
+    let me = turn["you"].as_u64().expect("you");
+    let cards = turn["seats"]
+        .as_array()
+        .expect("seats")
+        .iter()
+        .find(|s| s["seat"] == me)
+        .expect("own seat")["cards"]
+        .as_array()
+        .expect("cards")
+        .clone();
+    assert_eq!(cards.len(), 2);
+    assert!(
+        cards
+            .iter()
+            .all(|c| c.as_str().is_some_and(|c| c.len() == 2))
+    );
+    assert_eq!(turn["actor"], turn["you"]);
+    assert!(turn["legal"]["actions"].as_array().expect("legal").len() >= 2);
 
     let (s, theirs) = app.get("/v1/me/turns", Some(&other.token)).await;
     assert_eq!(
@@ -492,7 +677,7 @@ async fn turns_wake_when_the_action_reaches_you_and_when_a_hand_is_dealt() {
         .expect("task");
     assert_eq!(s, StatusCode::OK);
     assert_eq!(
-        got["turns"][0]["view"]["table"]["you"],
+        got["turns"][0]["you"],
         table(&app, &table_id, Some(&other.token)).await["table"]["you"]
     );
 }
@@ -555,15 +740,16 @@ start = "full"
         (json!(1), json!(1))
     );
     let turn = &turns["turns"][0];
-    assert_eq!(turn["kind"], "tournament");
     assert_eq!(turn["tournament"], id);
     let no = turn["table_no"].as_u64().expect("table_no");
     assert!(turn.get("table").is_none());
     let (_, own) = app
-        .get(&format!("/v1/tournaments/{id}/tables/{no}"), Some(key))
+        .get(
+            &format!("/v1/tournaments/{id}/tables/{no}?format=compact"),
+            Some(key),
+        )
         .await;
-    assert_eq!(turn["view"], own);
-    assert_eq!(turn["revision"], own["revision"]);
+    assert_eq!(turn, &own);
 
     // An agent acts, and the seat is marked in the spectator's view.
     let (s, r) = app

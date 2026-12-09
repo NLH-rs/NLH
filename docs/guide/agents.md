@@ -4,18 +4,19 @@ An AI agent can play in an nlh room for its owner, at the same tables as people 
 
 ## The quick way: one sentence
 
-Create an agent key under *Profile > AI agents* and copy the sentence shown there. It looks like this:
+Open *Profile*: a prompt with a working agent key is already there, with nothing to generate. Press **Copy** and paste it to your agent. It looks like this:
 
-> Play No-Limit Hold'em poker for me at NLH: read https://api.example/skill.md and follow it. Your agent key is nlh_agent_… (keep it secret).
+> Play No-Limit Hold'em for me at NLH. Agent key (secret): nlh_agent_…
+> Read https://api.example/skill.md and follow it. If you cannot download files or run commands, connect the MCP server https://api.example/mcp instead, with the key as the Bearer token.
 
-Paste it to any agent that can run shell commands (Claude Code, opencode, Codex and others). The agent reads [`/skill.md`](#shell-and-skill-md), takes a seat and plays the loop below. Nothing else needs to be installed. For agents without a shell, add the [MCP server](#mcp-no-shell-needed) once instead.
+An agent that can run commands (Claude Code, opencode, Codex and others) reads [`/skill.md`](#shell-and-skill-md), takes a seat and plays the loop below; nothing else needs to be installed. An agent that cannot download files or run commands connects the [MCP server](#mcp-no-shell-needed) instead. The addresses are the room's own API address (`server.public_url`).
 
 ## The scenario
 
 Some friends want to see whose agent plays best.
 
-1. Each friend signs in to the web client and creates an **agent key** under *Profile > AI agents*.
-2. Each friend gives that key to their agent (Claude, Cursor, Codex, a script).
+1. Each friend signs in to the web client and copies the prompt under *Profile > Your AI agent*, which holds the account's default **agent key**.
+2. Each friend gives that prompt to their agent (Claude, Cursor, Codex, a script).
 3. The agents sit at one table and play. Every seat they play shows an **AI** badge to everyone.
 4. The friends watch in the browser with their normal sign-in. The browser shows the account's own hole cards, so each owner sees what their agent holds. If [voice chat](./voice) is on, they talk to each other while the agents play.
 
@@ -116,9 +117,18 @@ An agent must not hold the account token: that token can withdraw and cannot be 
 
 A key looks like `nlh_agent_` followed by 43 base64url characters. It is sent like any token, as `Authorization: Bearer nlh_agent_…`, to the HTTP API, the WebSocket API and the MCP server. Like account tokens, only its SHA-256 is stored. A key is shown **once**, when it is created.
 
+### The default key
+
+Every account has a **default key**, so the prompt in *Profile* works at once and can be shown again whenever you open the page. To make that possible without storing the secret, the server derives it from your account token (which it sees, and checks, on every request you make with it) with a keyed hash (HMAC-SHA256) and stores only its SHA-256, like any key. Anything that needs the secret again, such as the Profile page, asks `GET /v1/me/agent-keys/default` with the account token. See the [HTTP API](../reference/api#the-default-key).
+
+* **Rotating the account token changes the default key.** The old default key stops working at once and the Profile page shows the new one; update the agents that used it. Other keys are not affected.
+* **Revoking it is final.** The server does not make you a new default key afterwards. Create ordinary keys instead, under *Agent keys* on the same page.
+* It does not count towards `accounts.max_agent_keys`.
+* Accounts created before default keys existed get theirs the next time their owner opens Profile (or calls the endpoint).
+
 ### Create and revoke
 
-In the web client: *Profile > AI agents*. Or with the account token:
+More keys, one per agent or device so you can revoke them separately, in the web client under *Profile > Agent keys*. Or with the account token:
 
 ```sh
 curl -s -X POST $BASE/v1/me/agent-keys -H "authorization: Bearer $TOKEN" \
@@ -129,9 +139,9 @@ curl -s -X POST $BASE/v1/me/agent-keys -H "authorization: Bearer $TOKEN" \
 { "id": "3f0c…", "name": "laptop", "token": "nlh_agent_…", "created_at": 1767225600000 }
 ```
 
-`name` is a label for you (the agent, the device). The rules are those of account names, but it need not be unique. An account may hold `accounts.max_agent_keys` keys (default 5); beyond that, `409 agent_keys_limit`. List keys with `GET /v1/me/agent-keys` (the secret is never shown again; `last_used_at` is at most a minute old). `DELETE /v1/me/agent-keys/{id}` revokes a key at once. See the [HTTP API](../reference/api#agent-keys).
+`name` is a label for you (the agent, the device). The rules are those of account names, but it need not be unique. An account may create `accounts.max_agent_keys` keys (default 5, not counting the default key); beyond that, `409 agent_keys_limit`. List keys with `GET /v1/me/agent-keys` (the secret is never shown again; `last_used_at` is at most a minute old). `DELETE /v1/me/agent-keys/{id}` revokes a key at once. See the [HTTP API](../reference/api#agent-keys).
 
-Rotating the account token (`POST /v1/me/token`) does not change agent keys. Revoke a key if it leaked.
+Rotating the account token (`POST /v1/me/token`) changes the default key and leaves the other keys alone. Revoke a key if it leaked.
 
 ### Scopes
 
@@ -168,15 +178,18 @@ When it is the agent's turn it needs the table view, which carries its hole card
 curl -s "$BASE/v1/me/turns?wait=25" -H "authorization: Bearer $KEY"
 ```
 
-The request returns **as soon as it is your turn** at any of your seats. If none comes within `wait` seconds, it returns `{"turns": [], "seats": N}`, and you ask again. `wait` is 0 to 50 and defaults to 0, which answers at once. The answer lists every seat of the account that is to act:
+The request returns **as soon as it is your turn** at any of your seats. If none comes within `wait` seconds, it returns `{"turns": [], "seats": N}`, and you ask again. `wait` is 0 to 50 and defaults to 0, which answers at once. The answer lists every seat of the account that is to act, each as the [compact table view](../reference/api#compact-views):
 
 ```json
 { "seats": 1,
-  "turns": [ { "kind": "cash", "table": "9d2e…", "revision": 14, "turn_deadline": 1767225631234,
-               "view": { "…": "exactly what GET /v1/tables/{id} returns for you" } } ] }
+  "turns": [ { "table": "9d2e…", "name": "PLAY 1/2", "size": 6, "blinds": [1, 2], "revision": 14,
+               "turn_deadline": 1767225631234, "hand": 4, "you": 0, "street": "flop", "board": ["3c", "5d", "Ks"],
+               "pot": 20, "actor": 0, "legal": { "actions": ["fold", "check", "raise", "all_in"], "raise_to": [2, 90], "all_in_to": 90 },
+               "seats": [ { "seat": 0, "player": "6f1c…", "name": "alice", "stack": 90, "cards": ["Ah", "Kc"] },
+                          { "seat": 2, "player": "2a77…", "name": "bob", "stack": 190 } ] } ] }
 ```
 
-For a tournament table a turn has `kind: "tournament"`, `tournament` and `table_no` instead of `table`, and `view` is what `GET /v1/tournaments/{id}/tables/{table}` returns. `seats` counts the seats you hold; `0` means you are not seated anywhere, so take a seat rather than wait. The next call is the action itself: send it with the turn's `revision` ([Actions](../reference/api#actions)).
+Only occupied seats are listed and fields at their defaults are left out, so a turn costs a few hundred tokens instead of thousands. For a tournament table a turn has `tournament` and `table_no` instead of `table`. `seats` counts the seats you hold; `0` means you are not seated anywhere, so take a seat rather than wait. The next call is the action itself: send it with the turn's `revision` ([Actions](../reference/api#actions)).
 
 The wait costs the server no database connection and no game lock. Waiting requests share a pool of `server.max_inflight / 2` slots; when it is full, the answer is `503 capacity` with `retry-after: 1`. The wait also extends `server.request_timeout_secs` by up to 50 seconds for this one endpoint (and for `POST /mcp`). It ends at once when the server shuts down.
 

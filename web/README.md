@@ -73,9 +73,23 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   phones held sideways, sizing sits inline in the dock. Keyboard focus goes
   to Check/Call, never to Fold.
 - **Seats as one piece.** A seat's plate is one pill: avatar inside its left
-  end, name and stack beside it, the turn timer along its bottom edge. Narrow
-  seats (a container query) drop the avatar for the text. The hero's hand
-  strength sits above their cards.
+  end, name and stack beside it, the turn timer along its bottom edge. The
+  stack is never truncated: the name ellipsizes, and the stack's font size is
+  computed in CSS from the room left and the characters to show (`--vc`,
+  `--uc` set by `js/ui/seat.js`, `cqw` units), down to 8 px. Amounts use
+  `money(..., { compact: true })`: exact below 10,000 ("1,965"), then three
+  significant digits ("12.4K", "1.25M"); tokens are truncated to about three
+  significant digits ("0.000196 ETH") and big blinds stay short ("98.3 BB",
+  "50K BB"); the exact value is the seat's `aria-label` and the stack's
+  `title`. Narrow seats (a container query, 100 px and under) drop the avatar
+  and the unit for the text. The hero's hand strength sits above their cards.
+- **Cameras stay in their box.** A camera never grows past the seat box that
+  `layoutTable` keeps clear of every other seat, the board and the bets, so
+  turning one on or off moves nothing else on the felt. Another player's
+  tile fills their box above the plate (about 4:3, replacing the avatar);
+  the hero's is a round tile 1.25 plate heights wide at the plate's left end,
+  rising over its top edge, and the plate's text yields the room. Both fade
+  in (not with reduced motion).
 - **The room's brand on the felt.** The centre of the felt shows the room's
   mark, name and site (and "Powered by NLH" for a renamed room), scaled to
   the free space between the seats, so every screenshot advertises the room
@@ -125,10 +139,14 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   measured locally from the audio (no server round trip). Media goes through
   the server's SFU (`js/rtc/voice.js`); a tournament move takes the chat to
   the new table. See the server's docs/guide/voice.md.
-- **AI agents.** Profile has an *AI agents* card led by one sentence to copy
-  for any agent: a link to `/skill.md` and a new agent key (shown once).
-  Agent keys, MCP setups (Claude, opencode, Codex, Cursor), the skill and the
-  reference runtime sit in collapsed sections below.
+- **AI agents.** Profile has one compact block: a prompt in a copyable box
+  and a Copy button. The prompt already holds a working agent key, the link
+  to `/skill.md` and the MCP URL for agents that cannot run commands. Every
+  account has a default key that the server derives from the account key, so
+  it is always shown again with nothing to generate (revoking it is final).
+  Managing keys (list, revoke, create more; a new key is shown once), MCP
+  setups (Claude, opencode, Codex, Cursor), the skill and the reference
+  runtime sit in collapsed sections below.
   Seats played with an agent key carry an *AI* badge for everyone, while the
   owner watches the same account, hole cards included.
 - **Proof of work, not a CAPTCHA.** Creating an account (and opening a table or

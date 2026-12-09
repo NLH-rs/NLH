@@ -180,6 +180,7 @@ export function mountHand(root, route) {
           id: entry.player,
           name: entry.name,
           stack: fmtShort(st.stack),
+          stackTitle: `${fmtInt(st.stack)} chips`,
           label: `${entry.name}${hero ? ' (you)' : ''}, ${fmtInt(st.stack)} chips${tag ? `, ${tag}` : ''}`,
           hero,
           acting: frame.actor === entry.seat && frame.kind === 'action',

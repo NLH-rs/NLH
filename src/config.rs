@@ -1915,6 +1915,7 @@ mod tests {
             "max_notes",
             "max_note_bytes",
             "udp_bind",
+            "tcp",
             "public_addr",
             "real_money",
             "max_agent_keys",

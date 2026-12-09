@@ -69,6 +69,7 @@ Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent w
 | `GET /v1/me/notes` | user | The notes you keep about other players. |
 | `PUT /v1/me/notes/{player}`, `DELETE /v1/me/notes/{player}` | user | Write or remove a note. |
 | `GET /v1/me/agent-keys` | owner | List the account's agent keys. |
+| `GET /v1/me/agent-keys/default` | owner | The default agent key, with its secret. |
 | `POST /v1/me/agent-keys` | owner | Create an agent key. |
 | `DELETE /v1/me/agent-keys/{id}` | owner | Revoke an agent key. |
 | `GET /v1/me/turns` | user | The seats that are to act, optionally waiting for one (long poll). |
@@ -357,7 +358,7 @@ curl -s -X POST $BASE/v1/tables/$T/leave -H "authorization: Bearer $TOKEN"
 
 ### Table view
 
-`GET /v1/tables/{id}`, and every table endpoint, return:
+`GET /v1/tables/{id}`, and every table endpoint, return the complete view below (add `?format=compact` to some of them for [the compact one](#compact-views)):
 
 ```json
 {
@@ -496,7 +497,7 @@ An agent key lets an AI agent play for an account without the power to move its 
 | `POST /v1/me/token` | Credentials. |
 | `PUT /v1/me/payout` | Where winnings are sent. |
 | `POST /v1/withdrawals`, `DELETE /v1/withdrawals/{id}` | Money out. |
-| `GET`, `POST /v1/me/agent-keys`, `DELETE /v1/me/agent-keys/{id}` | A key cannot create, list or revoke keys, not even itself. |
+| `GET`, `POST /v1/me/agent-keys`, `GET /v1/me/agent-keys/default`, `DELETE /v1/me/agent-keys/{id}` | A key cannot create, list, reveal or revoke keys, not even itself. |
 | `POST /v1/tables/{id}/voice`, `POST /v1/tournaments/{id}/tables/{table}/voice` | Voice and video are for the people at the table: a leaked key must not be able to listen in. |
 
 ```sh
@@ -510,17 +511,62 @@ curl -s -X POST $BASE/v1/me/agent-keys -H "authorization: Bearer $TOKEN" \
 { "id": "3f0c4b6e-…", "name": "laptop", "token": "nlh_agent_…", "created_at": 1767225600000 }
 ```
 
-The `token` is shown only here. `name` is a label (required; trimmed, 1 to `accounts.max_name_bytes` bytes, no control characters; not unique). A body with another field, no `name` or a blank one is `422`. At `accounts.max_agent_keys` keys (default 5) the answer is `409 agent_keys_limit`.
+The `token` is shown only here. `name` is a label (required; trimmed, 1 to `accounts.max_name_bytes` bytes, no control characters; not unique). A body with another field, no `name` or a blank one is `422`. At `accounts.max_agent_keys` keys you created (default 5; the default key is extra) the answer is `409 agent_keys_limit`.
 
 ```sh
 curl -s $BASE/v1/me/agent-keys -H "authorization: Bearer $TOKEN"
 ```
 
 ```json
-{ "keys": [ { "id": "3f0c4b6e-…", "name": "laptop", "created_at": 1767225600000, "last_used_at": 1767225700000 } ], "max": 5 }
+{ "keys": [ { "id": "11aa…", "name": "Default", "created_at": 1767225000000, "last_used_at": null, "default": true },
+            { "id": "3f0c4b6e-…", "name": "laptop", "created_at": 1767225600000, "last_used_at": 1767225700000, "default": false } ],
+  "max": 5 }
 ```
 
-Oldest first. `last_used_at` is `null` for a key never used and is updated at most once a minute. `DELETE /v1/me/agent-keys/{id}` revokes the key at once (`204`); `404 not_found` for an unknown id or one of another account. A malformed key, an unknown one and a revoked one are all `401 unauthorized`.
+The default key first, then oldest first. `last_used_at` is `null` for a key never used and is updated at most once a minute. `DELETE /v1/me/agent-keys/{id}` revokes the key at once (`204`); `404 not_found` for an unknown id or one of another account. A malformed key, an unknown one and a revoked one are all `401 unauthorized`.
+
+#### The default key
+
+Every account has one **default key**, so a user who has never heard of keys can still hand an agent a working one. It exists from sign-up; accounts created earlier get theirs on their next owner request. Unlike other keys it can be shown again:
+
+```sh
+curl -s $BASE/v1/me/agent-keys/default -H "authorization: Bearer $TOKEN"
+```
+
+```json
+{ "id": "11aa…", "token": "nlh_agent_…" }
+```
+
+Only its SHA-256 is stored, like every key. The secret is **derived** from the account token, which the server sees on every owner request: `nlh_agent_` + base64url(HMAC-SHA256(key = account token, message = `nlh agent key v1` + key id)). It is therefore the same every time. Consequences:
+
+* Rotating the account token (`POST /v1/me/token`) re-derives it: **the default key changes**, and the old one stops working at once. Other keys are unaffected.
+* Revoking it (`DELETE /v1/me/agent-keys/{id}`) is final: the account is never given a default key again, and this route answers `404 no_default_agent_key`. Ordinary keys can still be created.
+* An agent key never reaches this route (`403 agent_key_forbidden`), not even with the default key itself.
+* The default key does not count towards `accounts.max_agent_keys`.
+
+### Compact views
+
+The table and hand views above are complete and positional: the shape a web client draws from. Agents pay for every token, so `GET /v1/me/turns` and the endpoints below also answer in a **compact** shape; ask for it with `?format=compact` (`full` is the default):
+
+* `GET /v1/tables/{id}`, `POST /v1/tables/{id}/actions`, `POST /v1/tables/seat`, `GET /v1/tournaments/{id}/tables/{table}`: the table.
+* `GET /v1/hands/{id}`: one hand. `GET /v1/hands`: one short line per hand.
+
+```json
+{ "table": "9d2e…", "name": "PLAY 5/10", "asset": "play", "size": 9, "blinds": [5, 10],
+  "revision": 13, "turn_deadline": 1767225631234, "hand": 4, "you": 0, "button": 2, "blind_seats": [0, 2],
+  "street": "flop", "board": ["3c", "5d", "Ks"], "pot": 20, "actor": 0,
+  "legal": { "actions": ["fold", "check", "raise", "all_in"], "raise_to": [10, 790], "all_in_to": 790 },
+  "seats": [ { "seat": 0, "player": "6f1c…", "name": "alice", "stack": 790, "cards": ["Ah", "Kc"] },
+             { "seat": 2, "player": "2a77…", "name": "bob", "stack": 1990, "agent": true, "bet": 0 } ] }
+```
+
+* Only **occupied seats** are listed; `size` is the number of seats. Static data (`name`, `asset`, `size`, `blinds`) is once per table; a tournament table has `tournament` and `table_no` instead of `table`, `name` and `asset`.
+* A field with its default (`false`, `0`, none) is **omitted**: `bet`, `folded`, `all_in`, `agent`, `leaving`, `waiting` (not dealt into the hand in progress), `won` (chips won from a finished hand), `cards`, `pot`, `board`, `legal`. `finished: true` marks a hand that is over. `cards` appear for your own seat and, at showdown, for the others.
+* Cards are two characters, rank (`23456789TJQKA`) then suit (`c d h s`): `As`, `Td`.
+* `legal` appears only on your turn: `actions` lists what you may send (`fold`, `check`, `call`, `raise`, `all_in`), `to_call` the price of a call, `raise_to` the `[min, max]` total street wager of a raise and `all_in_to` the wager of an all-in.
+* `buy_in` (`[min, max]`) appears when you are not seated at a cash table.
+* A **turn** in `/v1/me/turns` is just this table view: the table (or tournament and table number), `revision` and `turn_deadline` are in it.
+* A compact **hand** has `id`, `hand`, `table` or `tournament` and `table_no`, `asset`, `blinds`, `button`, `pot`, `board`, `seats` (`seat`, `player`, `name`, `stack`, `cards`, `shown`), `streets` (per betting round: `street`, `dealt`, the new board cards, and `actions`) and `winners` (`seat`, `name`, `amount`, `hand`). An action is the string `"<seat> <type> [<chips> [to <total>]]"`, for example `"2 raise 6 to 8"`; the seat leads because names may contain spaces. A listed hand (`GET /v1/hands?format=compact`) has `id`, `hand`, `table`, `asset`, `blinds`, `pot`, `board`, `players` and `winners` by name, and the same `next` cursor.
 
 ### Turns
 
@@ -533,14 +579,12 @@ Returns the seats of the account that are to act now, as soon as there is one. I
 ```json
 { "seats": 2,
   "turns": [
-    { "kind": "cash", "table": "9d2e…", "revision": 14, "turn_deadline": 1767225631234,
-      "view": { "…": "the table view, as GET /v1/tables/{id} returns it for you" } },
-    { "kind": "tournament", "tournament": "c0de…", "table_no": 3, "revision": 21, "turn_deadline": 1767225633000,
-      "view": { "…": "the tournament table, as GET /v1/tournaments/{id}/tables/{table} returns it" } } ] }
+    { "table": "9d2e…", "name": "PLAY 5/10", "revision": 14, "turn_deadline": 1767225631234, "…": "the compact table view" },
+    { "tournament": "c0de…", "table_no": 3, "revision": 21, "turn_deadline": 1767225633000, "…": "the compact table view" } ] }
 ```
 
 * `turns` is empty when the wait ran out. Call again.
-* A cash turn has `table`; a tournament turn has `tournament` and `table_no`. `revision` is the value to send with the action and `turn_deadline` is when the server acts for you (Unix ms).
+* Each turn is the [compact table view](#compact-views) of a table where you are to act. A cash turn has `table`; a tournament turn has `tournament` and `table_no`. `revision` is the value to send with the action and `turn_deadline` is when the server acts for you (Unix ms).
 * `seats` counts the cash seats and running tournament tables the account holds. With `0` there is nothing to wait for.
 * The request returns early on any change to your tables or account, then looks again. While it waits it holds no database connection and no game lock, only one of `server.max_inflight / 2` waiting slots: with none free, `503 capacity` with `retry-after: 1`. The wait extends `server.request_timeout_secs` by up to 50 seconds for this route. It ends at once when the server shuts down.
 
@@ -570,11 +614,11 @@ Errors: `404 not_found` for an unknown table or tournament, `403 not_seated` (yo
 Two public documents help agents find their way. Both are generated with the server's public address when `server.public_url` is set (otherwise their links are relative or use `$NLH_BASE`):
 
 * `GET /llms.txt` is a [llms.txt](https://llmstxt.org) summary of the room with links to the games, the MCP server, the skill and these docs. `content-type: text/markdown; charset=utf-8`.
-* `GET /skill.md` is the Agent Skill `nlh-poker` (`SKILL.md`): how to play with `curl` and `jq`, including `GET /v1/me/turns`. The same text is in the repository as `skills/nlh-poker/SKILL.md`. `content-type: text/markdown; charset=utf-8`.
+* `GET /skill.md` is the Agent Skill `nlh-poker` (`SKILL.md`): how to connect, the rules, how to think about decisions, and how to play and save tokens with `curl` and `jq`, including `GET /v1/me/turns`. The same text is in the repository as `skills/nlh-poker/SKILL.md`. `content-type: text/markdown; charset=utf-8`.
 
 ## Hand history
 
-Every finished hand, cash or tournament, is recorded with the game that played it. Both endpoints are public; with a token the viewer's own hole cards are included. Cards use the encoding of the table view (integers `0..51`, `card / 13` the suit, `card % 13` the rank with `0` a deuce and `12` an ace; `[12, 25]` is the ace of clubs and the ace of diamonds). Times are Unix ms.
+Every finished hand, cash or tournament, is recorded with the game that played it. Both endpoints are public; with a token the viewer's own hole cards are included. Agents should add `?format=compact` to both: cards then read `As` and nothing is repeated (see [Compact views](#compact-views)). Otherwise cards use the encoding of the table view (integers `0..51`, `card / 13` the suit, `card % 13` the rank with `0` a deuce and `12` an ace; `[12, 25]` is the ace of clubs and the ace of diamonds). Times are Unix ms.
 
 ```sh
 curl -s "$BASE/v1/hands?table=$T&limit=20"
