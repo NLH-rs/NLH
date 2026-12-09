@@ -1,0 +1,667 @@
+//! The MCP tools: their JSON Schemas and their implementations.
+//!
+//! Every tool calls the same service functions as the HTTP handlers (the game
+//! runtime, the store, [`super::super::turns`]), never the HTTP API itself, so
+//! a tool and its endpoint cannot disagree. Domain failures are returned as
+//! [`ApiError`]s, which the transport turns into tool results with
+//! `isError: true` (not JSON-RPC errors), carrying the API's error code.
+
+use std::net::IpAddr;
+
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::text;
+use crate::{
+    api::{
+        accounts::load_me,
+        auth::Authed,
+        error::ApiError,
+        hands::recent_details,
+        players::{list_notes, store_note},
+        state::AppState,
+        tables::GameListQuery,
+        turns::{wait_for_turns, wait_from},
+    },
+    games::{ActionRequest, QuickSeat},
+    poker::engine::Action,
+    store::{HandFilter, NoteLabel},
+};
+
+/// Longest `wait_for_turn` default, in seconds.
+const DEFAULT_WAIT_SECS: u64 = 25;
+/// Hands `hand_history` returns by default and at most.
+const DEFAULT_HANDS: usize = 3;
+const MAX_HANDS: usize = 10;
+
+/// What a successful tool call produced.
+pub struct Outcome {
+    /// The text content.
+    pub text: String,
+    /// The `structuredContent` object.
+    pub structured: Value,
+}
+
+fn outcome(text: String, structured: &impl Serialize) -> Result<Outcome, ApiError> {
+    let structured = serde_json::to_value(structured)
+        .map_err(|e| ApiError::internal(format!("serialize tool result: {e}")))?;
+    Ok(Outcome { text, structured })
+}
+
+/// Parses tool arguments strictly (unknown fields are refused).
+fn parse<T: DeserializeOwned>(arguments: Value) -> Result<T, ApiError> {
+    let arguments = if arguments.is_null() {
+        json!({})
+    } else {
+        arguments
+    };
+    serde_json::from_value(arguments)
+        .map_err(|e| ApiError::invalid(format!("invalid tool arguments: {e}")))
+}
+
+// ---- argument types ----------------------------------------------------------
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Empty {}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ListArgs {
+    #[serde(default)]
+    asset: Option<String>,
+    #[serde(default)]
+    limit: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TakeSeatArgs {
+    game: String,
+    #[serde(default)]
+    buy_in: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TournamentArgs {
+    tournament: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TableArgs {
+    #[serde(default)]
+    table: Option<Uuid>,
+    #[serde(default)]
+    tournament: Option<Uuid>,
+    #[serde(default)]
+    table_no: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WaitArgs {
+    #[serde(default)]
+    timeout_secs: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ActionName {
+    Fold,
+    Check,
+    Call,
+    Raise,
+    AllIn,
+}
+
+impl ActionName {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Fold => "fold",
+            Self::Check => "check",
+            Self::Call => "call",
+            Self::Raise => "raise",
+            Self::AllIn => "all_in",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ActArgs {
+    #[serde(default)]
+    table: Option<Uuid>,
+    #[serde(default)]
+    tournament: Option<Uuid>,
+    #[serde(default)]
+    table_no: Option<u32>,
+    revision: u64,
+    action: ActionName,
+    #[serde(default)]
+    to: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LeaveArgs {
+    table: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HistoryArgs {
+    #[serde(default)]
+    table: Option<Uuid>,
+    #[serde(default)]
+    tournament: Option<Uuid>,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetNoteArgs {
+    player: Uuid,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    label: Option<NoteLabel>,
+}
+
+/// A table named by a tool call.
+#[derive(Clone, Copy)]
+enum Target {
+    Cash(Uuid),
+    Tournament(Uuid, u32),
+}
+
+/// Resolves `table`, or `tournament` with `table_no` (defaulting to the table
+/// the account sits at in that tournament).
+async fn target(
+    state: &AppState,
+    player: Uuid,
+    table: Option<Uuid>,
+    tournament: Option<Uuid>,
+    table_no: Option<u32>,
+) -> Result<Target, ApiError> {
+    match (table, tournament, table_no) {
+        (Some(table), None, None) => Ok(Target::Cash(table)),
+        (None, Some(tournament), Some(no)) => Ok(Target::Tournament(tournament, no)),
+        (None, Some(tournament), None) => {
+            state
+                .blocking(move |s| {
+                    s.games()
+                        .player_games(player)
+                        .tournaments
+                        .iter()
+                        .find(|t| t.id == tournament)
+                        .and_then(|t| t.table)
+                        .map(|no| Target::Tournament(tournament, no))
+                        .ok_or_else(|| {
+                            ApiError::invalid("you have no table in that tournament; pass table_no")
+                        })
+                })
+                .await
+        }
+        _ => Err(ApiError::invalid(
+            "name a cash table with `table`, or a tournament table with `tournament` (and `table_no`)",
+        )),
+    }
+}
+
+// ---- dispatch ------------------------------------------------------------------
+
+/// Everything a tool call needs from the request.
+pub struct Caller<'a> {
+    /// The application.
+    pub state: &'a AppState,
+    /// The authenticated account and credential.
+    pub auth: &'a Authed,
+    /// The client address, for the fair-play rules.
+    pub ip: Option<IpAddr>,
+}
+
+/// Runs the tool `name`. `None` means there is no such tool.
+pub async fn call(
+    caller: &Caller<'_>,
+    name: &str,
+    arguments: Value,
+) -> Option<Result<Outcome, ApiError>> {
+    Some(match name {
+        "get_account" => get_account(caller, arguments).await,
+        "list_games" => list_games(caller, arguments).await,
+        "take_seat" => take_seat(caller, arguments).await,
+        "list_tournaments" => list_tournaments(caller, arguments).await,
+        "register_tournament" => register(caller, arguments, true).await,
+        "unregister_tournament" => register(caller, arguments, false).await,
+        "get_table" => get_table(caller, arguments).await,
+        "wait_for_turn" => wait_for_turn(caller, arguments).await,
+        "act" => act(caller, arguments).await,
+        "leave_table" => leave_table(caller, arguments).await,
+        "hand_history" => hand_history(caller, arguments).await,
+        "get_notes" => get_notes(caller, arguments).await,
+        "set_note" => set_note(caller, arguments).await,
+        _ => return None,
+    })
+}
+
+async fn get_account(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError> {
+    parse::<Empty>(arguments)?;
+    let me = load_me(c.state, c.auth.account.clone()).await?;
+    outcome(text::account(&me), &me)
+}
+
+async fn list_games(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError> {
+    let args: ListArgs = parse(arguments)?;
+    let query = GameListQuery {
+        asset: args.asset,
+        limit: args.limit,
+    };
+    let limit = query.limit();
+    let games = c
+        .state
+        .blocking(move |s| Ok(s.games().list_games(query.asset.as_deref(), limit)))
+        .await?;
+    outcome(text::games(&games), &json!({ "games": games }))
+}
+
+async fn take_seat(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError> {
+    let args: TakeSeatArgs = parse(arguments)?;
+    let (player, name, ip) = (c.auth.id, c.auth.account.name.clone(), c.ip);
+    let detail = c
+        .state
+        .blocking(move |s| {
+            // Without a buy-in the game's minimum is used: the cheapest way in.
+            let buy_in = match args.buy_in {
+                Some(chips) => chips,
+                None => s.games().game(&args.game)?.min_buy_in,
+            };
+            let request = QuickSeat {
+                game: Some(args.game),
+                preset: None,
+                asset: None,
+                big_blind: None,
+                buy_in,
+            };
+            s.games()
+                .quick_seat(player, &name, &request, ip, s.clock().now())
+                .map_err(ApiError::from)
+        })
+        .await?;
+    outcome(text::cash_table(&detail, c.state.clock().now()), &detail)
+}
+
+async fn list_tournaments(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError> {
+    let args: ListArgs = parse(arguments)?;
+    let query = GameListQuery {
+        asset: args.asset,
+        limit: args.limit,
+    };
+    let limit = query.limit();
+    let list = c
+        .state
+        .blocking(move |s| Ok(s.games().list_tournaments(query.asset.as_deref(), limit)))
+        .await?;
+    outcome(text::tournaments(&list), &json!({ "tournaments": list }))
+}
+
+async fn register(c: &Caller<'_>, arguments: Value, enter: bool) -> Result<Outcome, ApiError> {
+    let args: TournamentArgs = parse(arguments)?;
+    let (player, name, ip) = (c.auth.id, c.auth.account.name.clone(), c.ip);
+    let detail = c
+        .state
+        .blocking(move |s| {
+            let now = s.clock().now();
+            if enter {
+                s.games().register(args.tournament, player, &name, ip, now)
+            } else {
+                s.games().unregister(args.tournament, player, now)
+            }
+            .map_err(ApiError::from)
+        })
+        .await?;
+    let verb = if enter {
+        "Registered. "
+    } else {
+        "Unregistered and refunded. "
+    };
+    outcome(format!("{verb}{}", text::tournament(&detail)), &detail)
+}
+
+/// The table `target` as `player` sees it, with its text.
+async fn table_view(state: &AppState, player: Uuid, target: Target) -> Result<Outcome, ApiError> {
+    let (text, view) = state
+        .blocking(move |s| {
+            let now = s.clock().now();
+            match target {
+                Target::Cash(id) => {
+                    let d = s.games().table(id, Some(player), now)?;
+                    let v = serde_json::to_value(&d)
+                        .map_err(|e| ApiError::internal(format!("serialize: {e}")))?;
+                    Ok((text::cash_table(&d, now), v))
+                }
+                Target::Tournament(id, no) => {
+                    let d = s.games().tournament_table(id, no, Some(player))?;
+                    let v = serde_json::to_value(&d)
+                        .map_err(|e| ApiError::internal(format!("serialize: {e}")))?;
+                    Ok((text::tournament_table(&d, now), v))
+                }
+            }
+        })
+        .await?;
+    Ok(Outcome {
+        text,
+        structured: view,
+    })
+}
+
+async fn get_table(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError> {
+    let args: TableArgs = parse(arguments)?;
+    let target = target(
+        c.state,
+        c.auth.id,
+        args.table,
+        args.tournament,
+        args.table_no,
+    )
+    .await?;
+    table_view(c.state, c.auth.id, target).await
+}
+
+async fn wait_for_turn(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError> {
+    let args: WaitArgs = parse(arguments)?;
+    let wait = wait_from(args.timeout_secs.unwrap_or(DEFAULT_WAIT_SECS))?;
+    let turns = wait_for_turns(c.state, c.auth.id, wait).await?;
+    outcome(text::turns(&turns, c.state.clock().now()), &turns)
+}
+
+async fn act(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError> {
+    let args: ActArgs = parse(arguments)?;
+    let target = target(
+        c.state,
+        c.auth.id,
+        args.table,
+        args.tournament,
+        args.table_no,
+    )
+    .await?;
+    let mut action = json!({ "type": args.action.as_str() });
+    if let Some(to) = args.to {
+        action["to"] = json!(to);
+    }
+    let action: Action = serde_json::from_value(action)
+        .map_err(|e| ApiError::invalid(format!("invalid action: {e}")))?;
+    let request = ActionRequest {
+        revision: args.revision,
+        action,
+    };
+    let (player, control) = (c.auth.id, c.auth.control());
+    c.state
+        .blocking(move |s| {
+            let now = s.clock().now();
+            match target {
+                Target::Cash(id) => s
+                    .games()
+                    .act(id, player, control, &request, now)
+                    .map(|_| ()),
+                Target::Tournament(id, no) => s
+                    .games()
+                    .tournament_act(id, no, player, control, &request, now)
+                    .map(|_| ()),
+            }
+            .map_err(ApiError::from)
+        })
+        .await?;
+    let accepted = format!("Action accepted: {}.\n", args.action.as_str());
+    // Show where the table stands now; the seat may be gone (eliminated).
+    match table_view(c.state, player, target).await {
+        Ok(view) => Ok(Outcome {
+            text: format!("{accepted}{}", view.text),
+            structured: view.structured,
+        }),
+        Err(_) => Ok(Outcome {
+            text: accepted,
+            structured: json!({ "accepted": true }),
+        }),
+    }
+}
+
+async fn leave_table(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError> {
+    let args: LeaveArgs = parse(arguments)?;
+    let player = c.auth.id;
+    let detail = c
+        .state
+        .blocking(move |s| {
+            s.games()
+                .leave(args.table, player, s.clock().now())
+                .map_err(ApiError::from)
+        })
+        .await?;
+    let note = "Leaving: between hands your stack is returned at once; in a hand you fold at your turn and are paid out when it ends.\n";
+    outcome(
+        format!("{note}{}", text::cash_table(&detail, c.state.clock().now())),
+        &detail,
+    )
+}
+
+async fn hand_history(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError> {
+    let args: HistoryArgs = parse(arguments)?;
+    let filter = match (args.table, args.tournament) {
+        (Some(table), None) => HandFilter::Table(table.to_string()),
+        (None, Some(tournament)) => HandFilter::Tournament(tournament.to_string()),
+        (None, None) => HandFilter::Player(c.auth.id.to_string()),
+        (Some(_), Some(_)) => {
+            return Err(ApiError::invalid(
+                "give at most one of table and tournament",
+            ));
+        }
+    };
+    let limit = args.limit.unwrap_or(DEFAULT_HANDS).clamp(1, MAX_HANDS);
+    let hands = recent_details(c.state, filter, limit, Some(c.auth.id)).await?;
+    outcome(text::hands(&hands), &json!({ "hands": hands }))
+}
+
+async fn get_notes(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError> {
+    parse::<Empty>(arguments)?;
+    let notes = list_notes(c.state, c.auth.account.id.clone()).await?;
+    outcome(text::notes(&notes.notes), &notes)
+}
+
+async fn set_note(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError> {
+    let args: SetNoteArgs = parse(arguments)?;
+    let note = store_note(
+        c.state,
+        c.auth.account.id.clone(),
+        args.player,
+        args.text.unwrap_or_default(),
+        args.label,
+    )
+    .await?;
+    match note {
+        Some(note) => outcome(format!("Note saved: {}", note.text), &note),
+        None => outcome("Note deleted.".into(), &json!({ "deleted": true })),
+    }
+}
+
+// ---- definitions ---------------------------------------------------------------
+
+fn uuid_schema(description: &str) -> Value {
+    json!({"type": "string", "format": "uuid", "description": description})
+}
+
+/// The cash table or tournament table properties shared by several tools.
+fn table_properties() -> Value {
+    json!({
+        "table": uuid_schema("Cash table id."),
+        "tournament": uuid_schema("Tournament id (for a tournament table)."),
+        "table_no": {
+            "type": "integer", "minimum": 0,
+            "description": "Table number within the tournament; defaults to the table you sit at."
+        }
+    })
+}
+
+fn annotations(read_only: bool, destructive: bool, idempotent: bool) -> Value {
+    if read_only {
+        json!({"readOnlyHint": true, "idempotentHint": idempotent, "openWorldHint": false})
+    } else {
+        json!({
+            "readOnlyHint": false,
+            "destructiveHint": destructive,
+            "idempotentHint": idempotent,
+            "openWorldHint": false
+        })
+    }
+}
+
+fn object(properties: Value, required: &[&str]) -> Value {
+    json!({
+        "type": "object",
+        "properties": properties,
+        "required": required,
+        "additionalProperties": false
+    })
+}
+
+/// The `tools/list` result.
+pub fn definitions() -> Value {
+    let list_props = json!({
+        "asset": {"type": "string", "description": "Only this asset id."},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "At most this many (default 50)."}
+    });
+    let mut table_ref = table_properties();
+    let get_table_props = table_ref.clone();
+    table_ref["revision"] = json!({
+        "type": "integer", "minimum": 0,
+        "description": "The `revision` of the turn you are answering (from wait_for_turn or get_table). A stale revision is refused with stale_revision."
+    });
+    table_ref["action"] = json!({
+        "type": "string", "enum": ["fold", "check", "call", "raise", "all_in"],
+        "description": "Only an action listed as legal in the table text."
+    });
+    table_ref["to"] = json!({
+        "type": "integer", "minimum": 1,
+        "description": "For `raise`: the total bet on this street (not the extra chips), between the minimum and maximum raise."
+    });
+    let turn_schema = object(
+        json!({
+            "turns": {"type": "array", "items": {"type": "object"}, "description": "Seats to act now; each has kind, table or tournament+table_no, revision, turn_deadline (Unix ms) and view."},
+            "seats": {"type": "integer", "description": "Seats you hold (cash tables and running tournament tables)."}
+        }),
+        &["turns", "seats"],
+    );
+    json!({ "tools": [
+        {
+            "name": "get_account",
+            "title": "Get account",
+            "description": "Your account: name, chip balances per asset and the cash tables and tournaments you are in.",
+            "inputSchema": object(json!({}), &[]),
+            "annotations": annotations(true, false, true)
+        },
+        {
+            "name": "list_games",
+            "title": "List cash games",
+            "description": "The cash games with stakes, buy-in range and free seats. Use a game's id with take_seat.",
+            "inputSchema": object(list_props.clone(), &[]),
+            "outputSchema": object(json!({"games": {"type": "array", "items": {"type": "object"}}}), &["games"]),
+            "annotations": annotations(true, false, true)
+        },
+        {
+            "name": "take_seat",
+            "title": "Take a seat",
+            "description": "Sit down at a table of a cash game (quick seat: a random table with a free seat, a new one if needed). You are dealt in from the next hand. Then call wait_for_turn.",
+            "inputSchema": object(json!({
+                "game": {"type": "string", "description": "Game id from list_games."},
+                "buy_in": {"type": "integer", "minimum": 1, "description": "Chips to bring, within the game's buy-in range. Default: the minimum."}
+            }), &["game"]),
+            "annotations": annotations(false, false, false)
+        },
+        {
+            "name": "list_tournaments",
+            "title": "List tournaments",
+            "description": "Open and running tournaments with entry fee, entrants and prize pool.",
+            "inputSchema": object(list_props, &[]),
+            "outputSchema": object(json!({"tournaments": {"type": "array", "items": {"type": "object"}}}), &["tournaments"]),
+            "annotations": annotations(true, false, true)
+        },
+        {
+            "name": "register_tournament",
+            "title": "Register for a tournament",
+            "description": "Enter a tournament that has not started; the entry fee is taken from your balance.",
+            "inputSchema": object(json!({"tournament": uuid_schema("Tournament id from list_tournaments.")}), &["tournament"]),
+            "annotations": annotations(false, false, false)
+        },
+        {
+            "name": "unregister_tournament",
+            "title": "Leave a tournament before it starts",
+            "description": "Withdraw your registration before the start; the entry fee is refunded.",
+            "inputSchema": object(json!({"tournament": uuid_schema("Tournament id.")}), &["tournament"]),
+            "annotations": annotations(false, false, true)
+        },
+        {
+            "name": "get_table",
+            "title": "Get a table",
+            "description": "A table as you see it: your hole cards, the board, pot, stacks, whose turn it is, and when it is your turn the legal actions and the revision to act with. Name a cash `table`, or a `tournament` (and `table_no`).",
+            "inputSchema": object(get_table_props, &[]),
+            "annotations": annotations(true, false, true)
+        },
+        {
+            "name": "wait_for_turn",
+            "title": "Wait for your turn",
+            "description": "Blocks until it is your turn at any of your seats, or the timeout passes. Returns the pending turns with the table views to decide on. Call it in a loop; when `turns` is empty just call it again.",
+            "inputSchema": object(json!({
+                "timeout_secs": {"type": "integer", "minimum": 0, "maximum": 50, "description": "Seconds to wait (default 25)."}
+            }), &[]),
+            "outputSchema": turn_schema,
+            "annotations": annotations(true, false, true)
+        },
+        {
+            "name": "act",
+            "title": "Act at a table",
+            "description": "Fold, check, call, raise or go all-in at your turn. Send the revision from the turn you are answering, and act before its turn_deadline: otherwise the server checks or folds for you. Only send an action the table lists as legal.",
+            "inputSchema": object(table_ref, &["revision", "action"]),
+            "annotations": annotations(false, false, false)
+        },
+        {
+            "name": "leave_table",
+            "title": "Leave a cash table",
+            "description": "Stand up from a cash table. Between hands your stack returns to your balance at once; in a hand you fold at your turn and are paid out when it ends.",
+            "inputSchema": object(json!({"table": uuid_schema("Cash table id.")}), &["table"]),
+            "annotations": annotations(false, false, true)
+        },
+        {
+            "name": "hand_history",
+            "title": "Hand history",
+            "description": "Your recent finished hands (or those of one table or tournament), newest first, with every action and the pots. Your own hole cards are shown; folded cards of others only after the room's reveal delay.",
+            "inputSchema": object(json!({
+                "table": uuid_schema("Only hands of this cash table."),
+                "tournament": uuid_schema("Only hands of this tournament."),
+                "limit": {"type": "integer", "minimum": 1, "maximum": 10, "description": "How many hands (default 3)."}
+            }), &[]),
+            "outputSchema": object(json!({"hands": {"type": "array", "items": {"type": "object"}}}), &["hands"]),
+            "annotations": annotations(true, false, true)
+        },
+        {
+            "name": "get_notes",
+            "title": "Get player notes",
+            "description": "The private notes you keep about other players.",
+            "inputSchema": object(json!({}), &[]),
+            "outputSchema": object(json!({"notes": {"type": "array", "items": {"type": "object"}}}), &["notes"]),
+            "annotations": annotations(true, false, true)
+        },
+        {
+            "name": "set_note",
+            "title": "Write a player note",
+            "description": "Create or replace your private note about a player (the id is in the table's names and in hand history). Empty text with no label deletes it.",
+            "inputSchema": object(json!({
+                "player": uuid_schema("The player's account id."),
+                "text": {"type": "string", "description": "The note; keep it short."},
+                "label": {"type": "string", "enum": ["red", "orange", "yellow", "green", "blue", "purple"], "description": "Optional colour label."}
+            }), &["player"]),
+            "annotations": annotations(false, true, true)
+        }
+    ]})
+}

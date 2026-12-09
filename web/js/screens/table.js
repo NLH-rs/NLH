@@ -26,6 +26,8 @@ import { joinPanel } from '../ui/join.js';
 import { handList } from '../ui/hands.js';
 import { playerPanel } from '../ui/playerpanel.js';
 import { playerSeat } from '../ui/seat.js';
+import { room, roomChanged } from '../core/room.js';
+import { VoiceRoom, voiceSupported } from '../rtc/voice.js';
 import { betChips, chipStack, createStage, dealerButton } from '../ui/stage.js';
 
 const STREETS = { preflop: 'Pre-flop', flop: 'Flop', turn: 'Turn', river: 'River', showdown: 'Showdown' };
@@ -60,6 +62,16 @@ function normalize(kind, view, tournament) {
     config,
     buyIn: kind === 'cash' ? view.buy_in ?? null : null,
   };
+}
+
+// The voice chat follows a player whom the tournament moves to another table:
+// what they had on is restored there (the browser keeps the permission).
+let voiceCarry = null; // { tournament, mic, cam }
+
+/** Whether the room offers voice chat at this table to the viewer. */
+function voiceAllowed(m) {
+  const v = room.voice;
+  return Boolean(v?.enabled && m && m.you !== null && voiceSupported() && (v.real_money || m.asset?.kind === 'play'));
 }
 
 const playerOf = (m, seat) => m.hand?.players?.[seat] ?? null;
@@ -118,12 +130,24 @@ export function mountTable(root, route) {
   let alertedFor = '';
   let rafId = 0;
   let gone = false;
+  let voice = null; // VoiceRoom while the viewer uses the voice chat here
+  let speaking = new Set();
+  let spotlight = null; // player whose camera is shown large
 
   const bar = h('header', { class: 'tbar' });
   const switcher = h('nav', { class: 'tswitch', 'aria-label': 'Your other tables' });
   const stageView = createStage({ scene: () => buildScene(), label: 'Poker table' });
   const stage = stageView.el;
-  const paintStage = () => stageView.paint();
+  const spotVideo = h('video', { class: 'seat-video-el', autoplay: true, playsinline: true, 'aria-hidden': 'true', onclick: () => closeSpotlight() });
+  spotVideo.muted = true;
+  const spot = h('div', { class: 'video-spotlight', hidden: true, role: 'dialog', 'aria-label': 'Camera' });
+  stage.append(spot);
+  const paintStage = () => {
+    stageView.paint();
+    paintSpotlight();
+    // A moved <video> can pause; keep every camera tile playing.
+    for (const video of stage.querySelectorAll('video')) if (video.paused) video.play().catch(() => {});
+  };
   const actions = h('footer', { class: 'actions', 'aria-label': 'Your actions' });
   const menu = h('div', { class: 'tmenu', hidden: true, role: 'menu' });
   const announcer = h('p', { class: 'sr-only', 'aria-live': 'assertive' });
@@ -157,8 +181,112 @@ export function mountTable(root, route) {
             )
           : sk('line'),
       ),
+      voiceControls(m),
       h('button', { type: 'button', class: 'icon-btn tbar-menu', 'aria-label': 'Table menu', 'aria-expanded': String(menuOpen), onclick: toggleMenu }, icon('more')),
     );
+  }
+
+  // ----- voice and video chat -----
+
+  function voicePath() {
+    return kind === 'cash' ? `/v1/tables/${encodeURIComponent(route.id)}/voice` : `/v1/tournaments/${encodeURIComponent(tournamentId)}/tables/${tableNo}/voice`;
+  }
+
+  function voiceRoom() {
+    if (voice) return voice;
+    voice = new VoiceRoom({ path: voicePath(), me: session.id });
+    let shown = voice.state;
+    voice.changed.on(() => {
+      paintBar();
+      paintStage();
+      if (menuOpen) paintMenu();
+      if (voice.state === 'failed' && shown !== 'failed' && voice.error) toast(voice.error, { kind: 'error' });
+      shown = voice.state;
+    });
+    voice.speaking.on((next) => {
+      speaking = next;
+      for (const el of stage.querySelectorAll('.seat[data-player]')) el.classList.toggle('speaking', speaking.has(el.dataset.player));
+      if (spotlight) spot.classList.toggle('speaking', speaking.has(spotlight));
+    });
+    return voice;
+  }
+
+  async function voiceToggle(which, button) {
+    const v = voiceRoom();
+    try {
+      if (which === 'listen') {
+        if (v.active) v.leave();
+        else await v.join();
+      } else if (which === 'mic') await v.setMic(!v.mic);
+      else await v.setCam(!v.cam);
+    } catch (error) {
+      toast(error.message, { kind: 'error' });
+    }
+    button?.isConnected && button.focus({ preventScroll: true });
+  }
+
+  /** Listen, microphone and camera toggles; shown only to seated players where the room allows it. */
+  function voiceControls(m) {
+    if (!voiceAllowed(m)) return null;
+    const v = voice;
+    const on = Boolean(v?.active);
+    const pending = v?.state === 'connecting';
+    const toggle = (which, active, iconOn, iconOff, label) =>
+      h(
+        'button',
+        {
+          type: 'button',
+          class: `icon-btn tbar-voice${active ? ' is-on' : ''}${which === 'listen' && pending ? ' is-pending' : ''}`,
+          'aria-pressed': String(active),
+          'aria-label': label,
+          title: label,
+          onclick: (event) => voiceToggle(which, event.currentTarget),
+        },
+        icon(active ? iconOn : iconOff),
+      );
+    return h(
+      'div',
+      { class: 'tbar-voices', role: 'group', 'aria-label': 'Voice and video chat' },
+      toggle('listen', on, 'headphones', 'headphones', on ? 'Leave the voice chat' : 'Join the voice chat (listen only)'),
+      toggle('mic', Boolean(v?.mic), 'mic', 'mic_off', v?.mic ? 'Turn your microphone off' : 'Turn your microphone on'),
+      toggle('cam', Boolean(v?.cam), 'cam', 'cam_off', v?.cam ? 'Turn your camera off' : 'Turn your camera on'),
+    );
+  }
+
+  function paintSpotlight() {
+    const source = spotlight ? voice?.videoFor(spotlight) : null;
+    if (!source) {
+      spotlight = null;
+      spot.hidden = true;
+      spotVideo.srcObject = null;
+      return;
+    }
+    if (spotVideo.srcObject !== source.srcObject) spotVideo.srcObject = source.srcObject;
+    spot.classList.toggle('speaking', speaking.has(spotlight));
+    if (!spot.hidden && spot.contains(spotVideo)) return;
+    const name = model?.names?.[spotlight] ?? 'Player';
+    render(spot, spotVideo, h('span', { class: 'vs-name' }, name), h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close the camera view', onclick: () => closeSpotlight() }, icon('close')));
+    spot.setAttribute('aria-label', `${name}'s camera`);
+    spot.hidden = false;
+    spotVideo.play().catch(() => {});
+    spot.querySelector('.icon-btn').focus({ preventScroll: true });
+  }
+
+  function closeSpotlight() {
+    if (!spotlight) return false;
+    const player = spotlight;
+    spotlight = null;
+    paintSpotlight();
+    stage.querySelector(`.seat[data-player="${CSS.escape(player)}"] .seat-video`)?.focus({ preventScroll: true });
+    return true;
+  }
+
+  /** Voice state of a seated player for their plate: null, 'mic' or 'muted'. */
+  function voiceOf(player) {
+    if (!voice?.active) return null;
+    if (player === session.id) return voice.mic ? 'mic' : 'muted';
+    const peer = voice.peers.get(player);
+    return peer ? (peer.mic ? 'mic' : 'muted') : null;
   }
 
   function paintMenu() {
@@ -184,6 +312,7 @@ export function mountTable(root, route) {
             h('hr'),
           ]
         : null,
+      voiceAllowed(m) ? item('headphones', 'Voice chat', () => voiceToggle('listen'), h('em', null, voice?.active ? 'On' : 'Off')) : null,
       item('history', 'Hand history', () => {
         closeMenu();
         openHistory();
@@ -322,7 +451,15 @@ export function mountTable(root, route) {
       tag,
       handLabel: label,
       timer,
-      onOpen: () => openPlayer(s.player, name),
+      onOpen: (event) => openPlayer(s.player, name, event.currentTarget),
+      video: voice?.videoFor(s.player) ?? null,
+      voice: voiceOf(s.player),
+      speaking: speaking.has(s.player),
+      onVideo: () => {
+        spotlight = s.player;
+        paintSpotlight();
+      },
+      agent: Boolean(s.agent),
     });
   }
 
@@ -348,29 +485,34 @@ export function mountTable(root, route) {
   // on the right on wide screens), never a modal: the table stays live and
   // the action dock stays usable.
 
-  function openPane(key, build, title) {
+  function openPane(key, build, title, opener) {
     if (panel?.key === key) return closePanel();
     panel?.destroy();
     const content = build();
+    const close = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close panel', onclick: closePanel }, icon('close'));
     const el = h(
       'aside',
       { class: 'pane', 'aria-label': title },
-      h('div', { class: 'pane-bar' }, h('strong', null, title), h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: closePanel }, icon('close'))),
-      h('div', { class: 'pane-body' }, content.el),
+      h('div', { class: 'pane-bar' }, h('strong', null, title), close),
+      h('div', { class: 'pane-body', tabindex: '0' }, content.el),
     );
     stage.append(el);
-    panel = { key, el, destroy: () => (content.destroy?.(), el.remove()) };
+    panel = { key, el, opener, destroy: () => (content.destroy?.(), el.remove()) };
+    close.focus({ preventScroll: true });
   }
 
   function closePanel() {
     if (!panel) return false;
+    const { el, opener } = panel;
+    const restoreFocus = el.contains(document.activeElement);
     panel.destroy();
     panel = null;
+    if (restoreFocus) (opener?.isConnected ? opener : bar.querySelector('.tbar-menu'))?.focus({ preventScroll: true });
     return true;
   }
 
-  function openPlayer(id, name) {
-    openPane(`player:${id}`, () => playerPanel({ id, name }), name);
+  function openPlayer(id, name, opener) {
+    openPane(`player:${id}`, () => playerPanel({ id, name }), name, opener);
   }
 
   let history = null;
@@ -825,6 +967,15 @@ export function mountTable(root, route) {
     model = next;
     if (chosenSeat !== null && model.seats[chosenSeat]) chosenSeat = null;
     if (model.you === null && dockMode) dockMode = null;
+    if (voice?.active && !voiceAllowed(model)) voice.leave();
+    if (voiceCarry?.tournament === tournamentId && voiceAllowed(model)) {
+      const { mic, cam } = voiceCarry;
+      voiceCarry = null;
+      const v = voiceRoom();
+      v.join()
+        .then(() => Promise.all([mic && v.setMic(true), cam && v.setCam(true)]))
+        .catch((error) => toast(error.message, { kind: 'error' }));
+    }
     if (prev && prev.handNumber !== model.handNumber) preAction = null;
     if (myTurn(model)) {
       const turnKey = `${model.handNumber}:${model.hand.street}:${model.revision}`;
@@ -856,6 +1007,7 @@ export function mountTable(root, route) {
         // Follow the player when the tournament moves them to another table.
         if (me && me.place === null && t.your_table !== null && t.your_table !== undefined && t.your_table !== tableNo) {
           toast(`You moved to table ${t.your_table + 1}.`);
+          if (voice?.active) voiceCarry = { tournament: tournamentId, mic: voice.mic, cam: voice.cam };
           go(href('tournament', tournamentId, 'table', t.your_table), { replace: true });
           return;
         }
@@ -908,6 +1060,7 @@ export function mountTable(root, route) {
   }
 
   releases.push(account.changed.on(() => paintActions()));
+  releases.push(roomChanged.on(() => paintBar()));
   releases.push(sessionChanged.on(() => paintActions(true)));
   // A note's colour shows on the seat at once.
   releases.push(notesChanged.on(paintStage));
@@ -919,8 +1072,13 @@ export function mountTable(root, route) {
 
 
   function onKey(event) {
-    if (event.target.closest?.('input, textarea') || event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.key === 'Escape') return closeTray() || closePanel() || closeMenu();
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (panel?.el.contains(event.target)) {
+      if (event.key === 'Escape') closePanel();
+      return;
+    }
+    if (event.target.closest?.('input, textarea')) return;
+    if (event.key === 'Escape') return closeSpotlight() || closeTray() || closePanel() || closeMenu();
     if (!model || !myTurn(model)) return;
     const key = event.key.toLowerCase();
     const pick = { f: '.act-fold', c: '.act-call', r: '.act-raise' }[key];
@@ -947,6 +1105,7 @@ export function mountTable(root, route) {
       stageView.destroy();
       panel?.destroy();
       cancelAnimationFrame(rafId);
+      voice?.destroy();
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', onOutside);
     },

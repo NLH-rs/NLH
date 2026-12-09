@@ -22,6 +22,7 @@ requests_per_minute = 6000     # per peer IP
 signups_per_minute = 60        # per peer IP
 log_format = "text"            # "text" | "json"
 cors_origins = []              # browser origins allowed cross-origin, e.g. ["https://play.example.com"]; ["*"] = any
+# public_url = "https://api.example.com"  # where clients reach this server (origin, no path); GET /llms.txt and /skill.md link to it; unset = relative links
 trusted_proxies = []           # reverse proxies (IPs or CIDRs) whose X-Forwarded-For names the client for rate limits
 
 [database]
@@ -33,6 +34,7 @@ max_accounts = 100000
 max_name_bytes = 32            # 1..=256; names are unique case-insensitively (409 name_taken)
 max_notes = 5000               # private player notes (PUT /v1/me/notes/{player}) one account may keep
 max_note_bytes = 2000          # longest note, 1..=65536
+max_agent_keys = 5             # agent keys (POST /v1/me/agent-keys: scoped credentials for AI agents) one account may hold
 
 [games]
 max_tables = 1000              # user-created + lobby cash tables
@@ -67,6 +69,7 @@ no_flop_no_drop = true         # hands that end before the flop are not raked
 # tournament starts. Lobby templates set their own `fee`.
 [tournaments]
 fee_bps = 1000                 # fee = floor(entry_fee * fee_bps / 10000); 1000 = 10%; at most 10000
+inactivity_timeout_secs = 900  # no accepted player action: stop dealing, finish live hands and split remaining prizes
 
 # Push updates over WebSocket: GET /v1/ws (Authorization header or ?ticket= from
 # POST /v1/ws/ticket). Commands (join, act, ...) stay on HTTP.
@@ -78,6 +81,18 @@ ping_interval_secs = 20        # server pings; any client frame counts as a sign
 max_missed_pongs = 2           # pings that may go unanswered; the next silent interval closes the connection (4000)
 ticket_ttl_secs = 30           # a ticket is single-use and valid this long
 max_message_bytes = 4096       # largest client frame; bigger ones close with 1009
+
+# Table voice and video chat through a built-in WebRTC SFU (see docs/guide/voice.md). Only
+# players seated at a table (or alive in a tournament table) may join its room. Off by default.
+# Needs one UDP port reachable from the players' browsers (Docker: -p 3478:3478/udp) and
+# HTTPS for the web client (browsers only allow the microphone on secure origins).
+[voice]
+enabled = false                # true registers POST /v1/tables/{id}/voice and the tournament table equivalent
+udp_bind = "0.0.0.0:3478"      # local UDP socket for all media (one port for every peer)
+# public_addr = "203.0.113.7:3478"  # REQUIRED when enabled: the address browsers send media to, your
+#                                   # server's public IP and the published UDP port, not a Docker-internal one
+real_money = false             # allow voice at tables whose asset is not play chips (enables collusion; leave off)
+max_peers = 200                # simultaneous connections across all rooms; more get 503 voice_full
 
 # Proof of work (Altcha v1, https://altcha.org) in front of the endpoints that create load:
 # POST /v1/accounts, POST /v1/tables and POST /v1/tournaments need an `Altcha` header holding a

@@ -68,11 +68,16 @@ pub struct Notes {
 
 /// `GET /v1/me/notes`: every note the account keeps. Private.
 pub async fn notes(State(state): State<AppState>, auth: Authed) -> Result<Json<Notes>, ApiError> {
+    list_notes(&state, auth.account.id).await.map(Json)
+}
+
+/// The notes of `account` (shared with the MCP `get_notes` tool).
+pub(super) async fn list_notes(state: &AppState, account: String) -> Result<Notes, ApiError> {
     state
         .blocking(move |s| {
             s.store()
-                .with_read(|tx| tx.notes(&auth.account.id))
-                .map(|notes| Json(Notes { notes }))
+                .with_read(|tx| tx.notes(&account))
+                .map(|notes| Notes { notes })
                 .map_err(ApiError::from)
         })
         .await
@@ -102,26 +107,38 @@ pub async fn put_note(
 ) -> Result<axum::response::Response, ApiError> {
     use axum::response::IntoResponse;
 
-    let note = state
+    let note = store_note(&state, auth.account.id, player, body.text, body.label).await?;
+    Ok(match note {
+        Some(note) => Json(note).into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    })
+}
+
+/// Creates, replaces or (empty text and no label) deletes the note of `account`
+/// about `player` (shared with the MCP `set_note` tool).
+pub(super) async fn store_note(
+    state: &AppState,
+    account: String,
+    player: Uuid,
+    text: String,
+    label: Option<NoteLabel>,
+) -> Result<Option<Note>, ApiError> {
+    state
         .blocking(move |s| {
             s.store()
                 .with_tx(|tx| {
                     tx.set_note(
-                        &auth.account.id,
+                        &account,
                         &player.to_string(),
-                        &body.text,
-                        body.label,
+                        &text,
+                        label,
                         &s.config().accounts,
                         s.clock().now(),
                     )
                 })
                 .map_err(ApiError::from)
         })
-        .await?;
-    Ok(match note {
-        Some(note) => Json(note).into_response(),
-        None => StatusCode::NO_CONTENT.into_response(),
-    })
+        .await
 }
 
 /// `DELETE /v1/me/notes/{player}`: removes the note about a player (204; also

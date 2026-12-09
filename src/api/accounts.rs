@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     altcha::Proof,
-    auth::Authed,
+    auth::{Authed, OwnerAuthed},
     error::{ApiError, ApiJson},
     state::AppState,
 };
@@ -76,10 +76,35 @@ pub async fn assets(State(state): State<AppState>) -> Json<Vec<AssetInfo>> {
     )
 }
 
+/// Body of `GET /v1/room`: the `[room]` section plus what the room offers.
+#[derive(Debug, Serialize)]
+pub struct RoomInfo {
+    #[serde(flatten)]
+    room: RoomConfig,
+    voice: VoiceInfo,
+}
+
+/// `voice` of `GET /v1/room`.
+#[derive(Debug, Serialize)]
+struct VoiceInfo {
+    /// Table voice chat is available.
+    enabled: bool,
+    /// ... also at tables whose asset is not play chips.
+    real_money: bool,
+}
+
 /// `GET /v1/room`: the room's name, logo and look for the web client (the
-/// `[room]` section as configured). Public.
-pub async fn room(State(state): State<AppState>) -> Json<RoomConfig> {
-    Json(state.config().room.clone())
+/// `[room]` section as configured) and whether table voice chat is on
+/// (`voice`). Public.
+pub async fn room(State(state): State<AppState>) -> Json<RoomInfo> {
+    let cfg = state.config();
+    Json(RoomInfo {
+        room: cfg.room.clone(),
+        voice: VoiceInfo {
+            enabled: cfg.voice.enabled,
+            real_money: cfg.voice.real_money,
+        },
+    })
 }
 
 /// Body of `POST /v1/accounts`.
@@ -179,7 +204,11 @@ impl Me {
 
 /// `GET /v1/me`: the account and its balances (chips in games are not included).
 pub async fn me(State(state): State<AppState>, auth: Authed) -> Result<Json<Me>, ApiError> {
-    let account = auth.account;
+    load_me(&state, auth.account).await.map(Json)
+}
+
+/// Builds the [`Me`] of `account` (shared with the MCP `get_account` tool).
+pub(super) async fn load_me(state: &AppState, account: Account) -> Result<Me, ApiError> {
     let id = account.id.clone();
     let (balances, games) = state
         .blocking(move |s| {
@@ -194,12 +223,7 @@ pub async fn me(State(state): State<AppState>, auth: Authed) -> Result<Json<Me>,
             Ok((balances, games))
         })
         .await?;
-    Ok(Json(Me::build(
-        account,
-        balances,
-        &state.config().assets,
-        games,
-    )))
+    Ok(Me::build(account, balances, &state.config().assets, games))
 }
 
 /// Response of `POST /v1/me/token`.
@@ -209,12 +233,13 @@ pub struct Token {
     pub token: String,
 }
 
-/// `POST /v1/me/token`: rotates the API token.
+/// `POST /v1/me/token`: rotates the account token (owner only; agent keys are
+/// not affected and stay valid).
 pub async fn rotate_token(
     State(state): State<AppState>,
-    auth: Authed,
+    auth: OwnerAuthed,
 ) -> Result<Json<Token>, ApiError> {
-    let id = auth.account.id;
+    let id = auth.account.id.clone();
     let token = state
         .blocking(move |s| {
             s.store()
@@ -240,10 +265,10 @@ pub struct PayoutSettings {
 /// `PUT /v1/me/payout`: sets the payout address and the auto-withdraw flag.
 pub async fn set_payout(
     State(state): State<AppState>,
-    auth: Authed,
+    auth: OwnerAuthed,
     ApiJson(body): ApiJson<PayoutSettings>,
 ) -> Result<Json<Account>, ApiError> {
-    let id = auth.account.id;
+    let id = auth.account.id.clone();
     let account = state
         .blocking(move |s| {
             s.store()

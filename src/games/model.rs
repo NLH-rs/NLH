@@ -1,6 +1,6 @@
 //! Persisted documents, in-memory entries and the JSON shapes of the API.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -9,6 +9,7 @@ use uuid::Uuid;
 use crate::{
     history::{HandOrigin, StoredHand},
     poker::{
+        RuleError,
         cash::{CashConfig, CashTable, CashView},
         engine::{Action, Rake},
         tournament::{
@@ -36,6 +37,30 @@ pub(super) struct Meta {
     /// When a tournament finished or was cancelled (Unix ms).
     #[serde(default)]
     pub ended_at: Option<u64>,
+    /// Players whose latest accepted action came from an agent key (shown as
+    /// `agent: true` on their seat). Persisted with the snapshot.
+    #[serde(default)]
+    pub agents: BTreeSet<Uuid>,
+}
+
+/// Who is behind an action: the account owner (full token) or an AI agent
+/// holding one of the owner's agent keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Control {
+    /// The full account token.
+    Owner,
+    /// An agent key.
+    Agent,
+}
+
+impl Meta {
+    /// Records who made a player's latest action.
+    pub fn set_control(&mut self, player: Uuid, by: Control) {
+        match by {
+            Control::Agent => self.agents.insert(player),
+            Control::Owner => self.agents.remove(&player),
+        };
+    }
 }
 
 /// Snapshot document of a cash table (written by reference).
@@ -120,6 +145,7 @@ impl CashEntry {
         }
         let table = &self.table;
         self.meta.names.retain(|player, _| table.contains(*player));
+        self.meta.agents.retain(|player| table.contains(*player));
         self.empty_since = if self.table.is_empty() {
             self.empty_since.or(Some(now))
         } else {
@@ -142,6 +168,10 @@ impl TournamentEntry {
                 .push(StoredHand::new(origin, hand, &self.meta.names));
         }
         self.stamp_tables();
+        let tournament = &self.tournament;
+        self.meta
+            .agents
+            .retain(|player| tournament.is_alive(*player));
         if matches!(self.tournament.phase(), Phase::Finished | Phase::Cancelled) {
             self.meta.ended_at.get_or_insert(now);
         }
@@ -229,6 +259,15 @@ pub(super) enum Membership {
 }
 
 impl CashEntry {
+    /// The table as `viewer` sees it, with the agent marks of the seats.
+    pub fn view(&self, viewer: Option<Uuid>) -> CashView {
+        let mut view = self.table.view(viewer);
+        for seat in view.seats.iter_mut().flatten() {
+            seat.agent = self.meta.agents.contains(&seat.player);
+        }
+        view
+    }
+
     /// Every seated player with their membership.
     pub fn members(&self) -> BTreeMap<Uuid, Membership> {
         self.table
@@ -243,6 +282,19 @@ impl CashEntry {
 }
 
 impl TournamentEntry {
+    /// One table as `viewer` sees it, with the agent marks of the seats.
+    pub fn table_view(
+        &self,
+        table: u32,
+        viewer: Option<Uuid>,
+    ) -> Result<TournamentTableView, RuleError> {
+        let mut view = self.tournament.table_view(table, viewer)?;
+        for seat in view.seats.iter_mut().flatten() {
+            seat.agent = self.meta.agents.contains(&seat.player);
+        }
+        Ok(view)
+    }
+
     /// Every live entrant of a registering or running tournament.
     pub fn members(&self) -> BTreeMap<Uuid, Membership> {
         let phase = self.tournament.phase();
@@ -414,6 +466,61 @@ pub struct TournamentTableDetail {
     pub names: BTreeMap<Uuid, String>,
     /// Seats, hand and (for the viewer only) hole cards.
     pub table: TournamentTableView,
+}
+
+/// Kind of table a [`Turn`] is at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnKind {
+    /// A cash table.
+    Cash,
+    /// A table of a running tournament.
+    Tournament,
+}
+
+/// The view of the table a [`Turn`] is at: exactly what the table endpoint
+/// returns for this viewer.
+#[derive(Debug, Clone, Serialize)]
+#[serde(untagged)]
+pub enum TurnView {
+    /// `GET /v1/tables/{id}`.
+    Cash(Box<TableDetail>),
+    /// `GET /v1/tournaments/{id}/tables/{table}`.
+    Tournament(Box<TournamentTableDetail>),
+}
+
+/// A seat that is to act now.
+#[derive(Debug, Clone, Serialize)]
+pub struct Turn {
+    /// Cash table or tournament table.
+    pub kind: TurnKind,
+    /// The cash table (cash turns only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table: Option<Uuid>,
+    /// The tournament (tournament turns only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tournament: Option<Uuid>,
+    /// The table number within the tournament (tournament turns only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table_no: Option<u32>,
+    /// Revision to send with the action.
+    pub revision: u64,
+    /// When the shot clock runs out (Unix ms).
+    pub turn_deadline: u64,
+    /// The table as the account sees it.
+    pub view: TurnView,
+}
+
+/// Every pending turn of an account (`GET /v1/me/turns`).
+#[derive(Debug, Clone, Serialize)]
+pub struct Turns {
+    /// Seats to act now.
+    pub turns: Vec<Turn>,
+    /// Seats the account holds: cash seats and running tournament tables.
+    pub seats: usize,
+    /// What to watch to learn of the next change (not serialized).
+    #[serde(skip)]
+    pub topics: Vec<crate::notify::Topic>,
 }
 
 /// Body of `POST /v1/tables`.

@@ -32,6 +32,7 @@ pub mod poker;
 pub mod store;
 #[cfg(test)]
 mod testutil;
+pub mod voice;
 
 pub use clock::Clock;
 

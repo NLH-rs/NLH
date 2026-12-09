@@ -6,6 +6,7 @@ RUN apk add --no-cache build-base
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY migrations/ ./migrations/
+COPY skills/ ./skills/
 COPY src/ ./src/
 # Target flags must not reach host proc-macros, so build for an explicit target.
 RUN --mount=type=cache,id=nlh-registry,target=/usr/local/cargo/registry,sharing=locked \
@@ -29,6 +30,8 @@ USER 65532:65532
 WORKDIR /data
 VOLUME ["/data"]
 EXPOSE 8080
+# Table voice chat (only with [voice] enabled): browsers send media here over UDP.
+EXPOSE 3478/udp
 STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
     CMD ["/usr/local/bin/nlh", "healthcheck"]

@@ -1,31 +1,47 @@
 // One occupied seat on the felt: the plate (avatar, name, stack, an optional
 // turn timer), hole cards above or behind it, an action tag and a hand label.
 // Shared by the live table and the replay. Tapping the plate opens the player.
+// At the live table a player with their camera on shows their video as a big
+// tile behind the plate instead of the small avatar, a speaking player's seat
+// glows, and a seat played by an AI agent carries an "AI" badge.
 
 import { h, vars } from '../core/dom.js';
 import { noteOf } from '../core/players.js';
 import { card } from '../poker/cards.js';
 import { placeHandLabel } from '../poker/geometry.js';
 import { avatar } from './components.js';
+import { icon } from './icons.js';
 import { noteDot, seatNote } from './notes.js';
 
 /**
  * `cards`: null (none), or two entries, each a card or null for a face-down one.
  * `showdown`: the cards are tabled face up and shown larger.
+ * `video`: the player's camera (a playing <video>), or null.
+ * `voice`: null (not in the voice chat), 'mic' (microphone on) or 'muted'.
+ * `speaking`: the microphone picks up speech now.
+ * `agent`: an AI agent acts for the player.
+ * `onVideo`: tapping the camera tile (e.g. to show it large).
  */
-export function playerSeat({ spot, id, name, stack, label, hero = false, acting = false, folded = false, winner = false, sittingOut = false, showdown = false, cards = null, tag = null, handLabel = '', timer = null, onOpen = null }) {
-  const classes = ['seat', hero && 'hero', acting && 'acting', folded && 'folded', winner && 'winner', sittingOut && 'sitting-out', showdown && 'showdown'].filter(Boolean).join(' ');
+export function playerSeat({ spot, id, name, stack, label, hero = false, acting = false, folded = false, winner = false, sittingOut = false, showdown = false, cards = null, tag = null, handLabel = '', timer = null, onOpen = null, video = null, voice = null, speaking = false, agent = false, onVideo = null }) {
+  const classes = ['seat', hero && 'hero', acting && 'acting', folded && 'folded', winner && 'winner', sittingOut && 'sitting-out', showdown && 'showdown', video && 'has-video', speaking && 'speaking'].filter(Boolean).join(' ');
   const note = noteOf(id);
   const plate = h(
     'button',
     { type: 'button', class: 'seat-plate', 'aria-label': `${name}: show player`, onclick: onOpen },
-    h('span', { class: 'seat-avatar' }, avatar(name, id)),
-    h('span', { class: 'seat-info' }, h('span', { class: 'seat-name' }, noteDot(note, true), name), h('span', { class: 'seat-stack' }, stack)),
+    h('span', { class: 'seat-avatar' }, hero && video ? h('span', { class: 'seat-cam' }, video) : avatar(name, id)),
+    h(
+      'span',
+      { class: 'seat-info' },
+      h('span', { class: 'seat-name' }, noteDot(note, true), agent ? h('abbr', { class: 'seat-ai', title: 'An AI agent plays this seat' }, 'AI') : null, name),
+      h('span', { class: 'seat-stack' }, stack),
+    ),
+    voice ? h('span', { class: `seat-voice is-${voice}`, title: voice === 'mic' ? 'Microphone on' : 'Microphone off' }, icon(voice === 'mic' ? 'mic' : 'mic_off')) : null,
     timer,
   );
   return h(
     'div',
-    { class: classes, vars: { x: `${spot.x}px`, y: `${spot.y}px`, w: `${spot.w}px`, h: `${spot.h}px` }, role: 'group', 'aria-label': label },
+    { class: classes, vars: { x: `${spot.x}px`, y: `${spot.y}px`, w: `${spot.w}px`, h: `${spot.h}px` }, role: 'group', 'aria-label': label, dataset: { player: id } },
+    video && !hero ? h('button', { type: 'button', class: 'seat-video', 'aria-label': `Show ${name}'s camera large`, onclick: onVideo }, video) : null,
     cards ? h('div', { class: `seat-cards${hero ? ' hero-cards' : ''}` }, cards.map((c) => card(c, 'hole'))) : null,
     plate,
     tag ? h('span', { class: `seat-tag tag-${tag.toLowerCase().replace(/[^a-z]/g, '')}` }, tag) : null,

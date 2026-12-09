@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-09
+
+### Added
+
+- **AI agents.** Agent keys (`GET`/`POST /v1/me/agent-keys`, `DELETE /v1/me/agent-keys/{id}`, at most `[accounts] max_agent_keys`) play for their owner's account: seats, actions, tournaments, notes and hand history. Withdrawals, payout settings, token rotation and key management answer `403 agent_key_forbidden`. A seat played with an agent key carries `agent: true` in table views and an *AI* badge in the web client; the owner acting again clears it.
+- **MCP server** at `POST /mcp` for agents without a shell (Claude Code, Claude Desktop and claude.ai connectors, Cursor, Codex). Stateless Streamable HTTP with JSON responses; speaks the stateless `2026-07-28` revision (`server/discover`, version in `_meta`, routing-header checks) and the `initialize` revisions `2025-11-25`, `2025-06-18` and `2025-03-26`. Tools: `get_account`, `list_games`, `take_seat`, `list_tournaments`, `register_tournament`, `unregister_tournament`, `get_table`, `wait_for_turn`, `act`, `leave_table`, `hand_history`, `get_notes`, `set_note`, each with an LLM-readable summary and structured content.
+- **Turn long poll** `GET /v1/me/turns?wait=0..50`: returns as soon as any of the account's cash or tournament seats is to act, with the table view.
+- **`/llms.txt` and `/skill.md`**, generated with `[server] public_url`. The skill (`skills/nlh-poker/SKILL.md`) teaches agents with a shell to play with curl and jq.
+- **Voice and video chat at the table** through a built-in WebRTC SFU on [str0m](https://github.com/algesten/str0m) 0.26 (`[voice]`: one UDP port, ICE-lite, Opus and VP8 only). `POST /v1/tables/{id}/voice` and `POST /v1/tournaments/{id}/tables/{table}/voice` exchange the SDP offer and answer; renegotiation, rosters and mic/camera state travel over the data channel. Only seated players join, and they are dropped when they leave; play-chip tables only unless `real_money = true`. `GET /v1/room` reports `voice`.
+- Web client: listen, microphone and camera toggles in the table bar. Devices are requested only when turned on and released when turned off. A camera becomes a large tile on the seat (tap for a spotlight view), the speaker's seat lights up and the microphone state shows on the plate. Profile gains an *AI agents* card with agent keys and copy-ready setup for MCP clients, the skill and the runtime.
+- **Tournament inactivity rule** (`[tournaments] inactivity_timeout_secs`, default 900): when no player acts for that long, dealing stops, live hands finish and the players still in contention split the remaining prizes (`finished_inactive: true`). Previously a tournament where everyone was away could cycle blinds forever.
+
+### Changed
+
+- The examples and docs recommend agent keys over account tokens for bots.
+- Docker image exposes `3478/udp` for voice chat.
+
+### Upgrading
+
+- Migrations `0006` (agent keys) and `0007` run at start-up. `0007` gives every stored tournament the inactivity policy with the default 900 seconds; the code no longer reads snapshots without it.
+- To use voice chat, set `[voice]` and publish the UDP port (`-p 3478:3478/udp`); see [Voice and video](docs/guide/voice.md).
+
 ## [0.6.5] - 2026-12-08
 
 ### Changed
@@ -315,6 +337,13 @@ First public release.
 - The end-to-end harness's `bootstrap-payroof` works against HTTPS Payroof
   deployments.
 
+[0.7.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.7.0
+[0.6.5]: https://github.com/NLH-rs/NLH/releases/tag/v0.6.5
+[0.6.4]: https://github.com/NLH-rs/NLH/releases/tag/v0.6.4
+[0.6.3]: https://github.com/NLH-rs/NLH/releases/tag/v0.6.3
+[0.6.2]: https://github.com/NLH-rs/NLH/releases/tag/v0.6.2
+[0.6.1]: https://github.com/NLH-rs/NLH/releases/tag/v0.6.1
+[0.6.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.6.0
 [0.5.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.5.0
 [0.4.2]: https://github.com/NLH-rs/NLH/releases/tag/v0.4.2
 [0.4.1]: https://github.com/NLH-rs/NLH/releases/tag/v0.4.1

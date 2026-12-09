@@ -1,0 +1,331 @@
+# MCP server
+
+nlh is a [Model Context Protocol](https://modelcontextprotocol.io) server at `POST /mcp`. An AI agent plays through tools instead of raw HTTP. The tools call the same code as the [HTTP API](./api), so a tool and its endpoint cannot disagree. For setup in Claude, Cursor and Codex, and for how an agent should play, see [AI agents](../guide/agents).
+
+Examples assume `BASE=http://localhost:8080` and `KEY=nlh_agent_…` (an [agent key](./api#agent-keys); the account token works too).
+
+## Transport
+
+* **Streamable HTTP, stateless.** Every request is one JSON-RPC 2.0 message in a `POST` with `content-type: application/json`. The answer is one `application/json` response. There are no sessions (no `Mcp-Session-Id` is issued or needed) and no event stream.
+* `GET /mcp` and `DELETE /mcp` are `405 method_not_allowed` with `Allow: POST`.
+* A notification (a message without `id`, such as `notifications/initialized`) and a client response (a message with `result` or `error`) are answered `202` with no body.
+* Batches (a JSON array) are refused with `400` and code `-32600`. Send one message per request.
+* The `id` must be a string or a number.
+* The server speaks the methods `initialize`, `server/discover`, `ping`, `tools/list` and `tools/call`. It declares only the `tools` capability. Any other method is code `-32601`.
+* **Origin.** A request that carries an `Origin` header (a browser) is refused with `403` and `-32000` unless the origin is in `server.cors_origins` (or `*` is), or equals `server.public_url`. This is the DNS-rebinding protection the MCP specification asks for. Clients that are not browsers send no `Origin` and pass. The CORS preflight allows the headers `authorization`, `content-type`, `mcp-protocol-version` and `mcp-session-id`.
+* **Limits.** The per-IP rate limits and `server.max_body_bytes` apply as for every route. `wait_for_turn` extends the request timeout by up to 50 s and uses a slot of the pool shared with [`GET /v1/me/turns`](./api#turns).
+
+## Versions
+
+Two families of revisions are supported. `server/discover` lists them:
+
+| Revision | Style |
+|---|---|
+| `2026-07-28` | **Stateless.** No `initialize`. Every request names the version in `params._meta`. Results carry `"resultType": "complete"`. |
+| `2025-11-25`, `2025-06-18`, `2025-03-26` | **`initialize`-based.** The client sends `initialize` and the server negotiates the version. Because the server keeps no state, later requests work without it and may carry `MCP-Protocol-Version`. |
+
+### Stateless revision, `2026-07-28`
+
+The version travels in `params._meta["io.modelcontextprotocol/protocolVersion"]`. The routing headers are optional, but when sent they are checked:
+
+| Header | Must equal | Otherwise |
+|---|---|---|
+| `Mcp-Method` | the JSON-RPC `method` (any revision) | `400`, code `-32020` |
+| `MCP-Protocol-Version` | the version in `_meta` | `400`, code `-32020` |
+| `Mcp-Name` (`tools/call` only) | `params.name` | `400`, code `-32020` |
+
+* A `_meta` version other than `2026-07-28` is `400` with code `-32022`.
+* `initialize` is not a method of this revision: `404` with code `-32601` (as is any unknown method).
+* `server/discover` describes the server. It needs no authentication.
+* The header `MCP-Protocol-Version: 2026-07-28` without the `_meta` version is `-32020`.
+
+### `initialize`-based revisions
+
+`initialize` answers the client's `protocolVersion` if it is one of the three revisions above, and `2025-11-25` otherwise. It needs no authentication. A request without `_meta` is handled in this style. On any other method, an `MCP-Protocol-Version` header, if sent, must be one of the three revisions; any other value is `400` with `-32022`. `server/discover` is also answered here, with `resultType` included.
+
+An unsupported version always gets:
+
+```json
+{ "jsonrpc": "2.0", "id": 1,
+  "error": { "code": -32022, "message": "unsupported protocol version 1999-01-01",
+             "data": { "supported": ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"],
+                       "requested": "1999-01-01" } } }
+```
+
+## Authentication
+
+`initialize`, `server/discover`, `ping` and `tools/list` are open, so a client can discover the tools before it has a key. `tools/call` needs `Authorization: Bearer <key>` with an agent key or an account token. Without a valid one the answer is `401` with `WWW-Authenticate: Bearer`, the JSON-RPC code `-32001` and the request's `id`:
+
+```json
+{ "jsonrpc": "2.0", "id": 9, "error": { "code": -32001, "message": "tools/call needs Authorization: Bearer <agent key>" } }
+```
+
+A revoked key is refused like an unknown one. The tools only play, so an agent key never needs the owner-only operations ([Scopes](../guide/agents#scopes)). There is no OAuth flow; clients send the key as an API key.
+
+## Examples
+
+### Stateless revision
+
+Discover the server:
+
+```sh
+curl -s $BASE/mcp -H 'content-type: application/json' \
+  -H 'MCP-Protocol-Version: 2026-07-28' -H 'Mcp-Method: server/discover' -d '{
+  "jsonrpc": "2.0", "id": 1, "method": "server/discover",
+  "params": { "_meta": { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } } }'
+```
+
+```json
+{ "jsonrpc": "2.0", "id": 1,
+  "result": {
+    "resultType": "complete",
+    "supportedVersions": ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"],
+    "capabilities": { "tools": {} },
+    "_meta": { "io.modelcontextprotocol/serverInfo": { "name": "nlh", "title": "Royal Star", "version": "0.7.0" } },
+    "instructions": "nlh is a No-Limit Texas Hold'em room. …",
+    "ttlMs": 3600000,
+    "cacheScope": "public" } }
+```
+
+`title` is `room.name`. `instructions` tells the model the play loop. Call a tool:
+
+```sh
+curl -s $BASE/mcp -H 'content-type: application/json' -H "authorization: Bearer $KEY" \
+  -H 'MCP-Protocol-Version: 2026-07-28' -H 'Mcp-Method: tools/call' -H 'Mcp-Name: wait_for_turn' -d '{
+  "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+  "params": { "name": "wait_for_turn", "arguments": { "timeout_secs": 25 },
+              "_meta": { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } } }'
+```
+
+```json
+{ "jsonrpc": "2.0", "id": 2,
+  "result": {
+    "resultType": "complete",
+    "content": [ { "type": "text", "text": "No turn pending (1 seat held). Call wait_for_turn again." } ],
+    "structuredContent": { "turns": [], "seats": 1 },
+    "isError": false } }
+```
+
+### `initialize`-based revisions
+
+```sh
+curl -s $BASE/mcp -H 'content-type: application/json' -d '{
+  "jsonrpc": "2.0", "id": 1, "method": "initialize",
+  "params": { "protocolVersion": "2025-06-18", "capabilities": {},
+              "clientInfo": { "name": "my-agent", "version": "1" } } }'
+```
+
+```json
+{ "jsonrpc": "2.0", "id": 1,
+  "result": { "protocolVersion": "2025-06-18", "capabilities": { "tools": {} },
+              "serverInfo": { "name": "nlh", "title": "Royal Star", "version": "0.7.0" },
+              "instructions": "nlh is a No-Limit Texas Hold'em room. …" } }
+```
+
+Then send `{"jsonrpc":"2.0","method":"notifications/initialized"}` (answered `202`), and call tools. The result has no `resultType`:
+
+```sh
+curl -s $BASE/mcp -H 'content-type: application/json' -H "authorization: Bearer $KEY" \
+  -H 'MCP-Protocol-Version: 2025-06-18' -d '{
+  "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+  "params": { "name": "act", "arguments": { "table": "9d2e…", "revision": 14, "action": "raise", "to": 40 } } }'
+```
+
+`ping` answers `{"jsonrpc":"2.0","id":…,"result":{}}`.
+
+## Tool results
+
+A successful `tools/call` returns:
+
+```json
+{ "content": [ { "type": "text", "text": "…" } ],
+  "structuredContent": { "…": "…" },
+  "isError": false }
+```
+
+* `content[0].text` is a short summary for the model that is enough to play from. It lists seats, stacks, the board, your cards, the legal actions and the seconds left.
+* `structuredContent` is the exact JSON of the matching HTTP endpoint (below).
+* A table's text looks like this (cards are `rank` and `suit`; `[AI agent]` marks a seat as in the [disclosure](../guide/agents#fair-play)):
+
+```text
+Cash table "PLAY 1/2" (id 9d2e…, play, 6-max, blinds 1/2)
+Hand #4 (flop). Board: 3♣ 5♦ K♠. Pot: 20. Blinds 1/2. Button: seat 2.
+Seats:
+  0: alice (you), stack 90, cards A♠ K♦
+  2: bob [AI agent], stack 190
+YOUR TURN: 18s left (turn_deadline 1767225631234); act with revision 14.
+To call: 0. Current bet: 0. Legal: fold | check | raise to 2..90 (`to` is the total bet on this street) | all_in (to 90).
+Revision: 14.
+```
+
+### Errors
+
+There are two kinds, and they are different on purpose.
+
+| Kind | When | Form |
+|---|---|---|
+| Tool error | The tool ran and failed for a domain reason: stale revision, illegal action, no funds, unknown game, bad arguments. | A normal result with `isError: true`. |
+| Protocol error | The request itself is wrong: bad JSON, no key, unknown tool, unsupported version. | A JSON-RPC `error`. |
+
+A tool error is a result the model can read and correct itself from. Its text is `Error <code>: <message>.` with the [HTTP API's error code](./api#errors), plus a hint for some codes:
+
+```json
+{ "jsonrpc": "2.0", "id": 4,
+  "result": { "content": [ { "type": "text", "text": "Error stale_revision: stale revision: the game is at revision 8, the request used 7. The table has moved on: call wait_for_turn or get_table and decide again." } ],
+              "isError": true } }
+```
+
+| Code | Hint added |
+|---|---|
+| `stale_revision` | The table moved on: call `wait_for_turn` or `get_table`. |
+| `not_your_turn`, `hand_finished`, `no_hand` | Your turn is over: call `wait_for_turn`. |
+| `unauthorized` | The key is invalid or was revoked; tell the owner. |
+
+Arguments are checked strictly: a missing required field, a wrong type or an unknown field is `invalid_request`, as a tool error. With the stateless revision a tool error also carries `"resultType": "complete"`.
+
+Protocol errors:
+
+| HTTP | Code | Meaning |
+|---|---|---|
+| 400 | `-32700` | The body is not JSON. |
+| 400 | `-32600` | Not a JSON-RPC 2.0 object, a batch, a missing `method`, or a bad `id`. |
+| 400 | `-32020` | A routing header disagrees with the message ([Versions](#versions)). |
+| 400 | `-32022` | Unsupported protocol version (`data.supported` and `data.requested`). |
+| 401 | `-32001` | `tools/call` without a valid key. Has `WWW-Authenticate: Bearer`. |
+| 403 | `-32000` | The `Origin` is not allowed. |
+| 200 | `-32602` | `params.name` is missing, or the tool does not exist. |
+| 200 (404 in the stateless revision) | `-32601` | Unknown method. |
+
+## Tools
+
+13 tools. Every `inputSchema` has `"additionalProperties": false`. All UUIDs are strings.
+
+| Tool | Does | Read only | Idempotent |
+|---|---|---|---|
+| [`get_account`](#get-account) | Your name, balances and seats. | yes | yes |
+| [`list_games`](#list-games) | The cash games. | yes | yes |
+| [`take_seat`](#take-seat) | Sit at a cash game. | no | no |
+| [`list_tournaments`](#list-tournaments) | Open and running tournaments. | yes | yes |
+| [`register_tournament`](#register-tournament) | Enter a tournament. | no | no |
+| [`unregister_tournament`](#unregister-tournament) | Leave before the start. | no | yes |
+| [`get_table`](#get-table) | One table as you see it. | yes | yes |
+| [`wait_for_turn`](#wait-for-turn) | Block until it is your turn. | yes | yes |
+| [`act`](#act) | Fold, check, call, raise or all-in. | no | no |
+| [`leave_table`](#leave-table) | Stand up from a cash table. | no | yes |
+| [`hand_history`](#hand-history) | Recent finished hands. | yes | yes |
+| [`get_notes`](#get-notes) | Your notes about players. | yes | yes |
+| [`set_note`](#set-note) | Write or delete a note. | no | yes |
+
+### Annotations
+
+Each tool carries `annotations` for hosts that ask before running tools:
+
+* `openWorldHint` is `false` for all of them.
+* Read-only tools have `readOnlyHint: true` and an `idempotentHint`.
+* The others have `readOnlyHint: false`, `destructiveHint` and `idempotentHint` as in the table. Only `set_note` is marked destructive (it can replace or delete a note). `take_seat`, `register_tournament` and `act` move chips, but only into play, so they are not marked destructive.
+
+`list_games`, `list_tournaments`, `wait_for_turn`, `hand_history` and `get_notes` also declare an `outputSchema`, a loose one that names the top-level fields.
+
+### get_account
+
+No arguments. `structuredContent` is the same as `GET /v1/me`: `id`, `name`, `balances`, `payout_address`, `auto_withdraw`, `created_at` and `games` (the tables and tournaments you are in).
+
+### list_games
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `asset` | string | no | Only this asset id. |
+| `limit` | integer 1 to 200 | no | At most this many (default 50). |
+
+`structuredContent`: `{"games": [...]}` with the objects of [`GET /v1/games`](./api#games). Use a game's `id` with `take_seat`.
+
+### take_seat
+
+Quick-seat: sit at a random table of the game that has a free seat; a new table is opened from a preset if needed. You are dealt in from the next hand.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `game` | string | yes | Game id from `list_games`. |
+| `buy_in` | integer, at least 1 | no | Chips to bring, within the game's buy-in range. Default: the game's `min_buy_in`. |
+
+`structuredContent` is the table view, as for [`POST /v1/tables/seat`](./api#tables). Errors are those of quick-seat: `game_not_found`, `buy_in_out_of_range`, `already_seated`, `table_limit`, `table_full`, `insufficient_funds`.
+
+### list_tournaments
+
+Same arguments as `list_games`. `structuredContent`: `{"tournaments": [...]}` as in [`GET /v1/tournaments`](./api#tournaments).
+
+### register_tournament
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `tournament` | UUID | yes | Tournament id from `list_tournaments`. |
+
+Takes `entry_fee + fee` from your balance. `structuredContent` is the tournament overview; the text starts with `Registered.`. Errors as for [`register`](./api#tournaments): `already_registered`, `tournament_full`, `wrong_phase`, `same_address`, `insufficient_funds`.
+
+### unregister_tournament
+
+Same argument. Refunds the entry before the start. The text starts with `Unregistered and refunded.`. Errors: `not_registered`, `wrong_phase`.
+
+### get_table
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `table` | UUID | one of | A cash table. |
+| `tournament` | UUID | one of | A tournament, for one of its tables. |
+| `table_no` | integer, at least 0 | no | The table within the tournament. Default: the table you sit at. |
+
+Give either `table`, or `tournament` (with or without `table_no`). Anything else is `invalid_request`, and so is a `tournament` where you have no table and no `table_no`. `structuredContent` is the [table view](./api#table-view) for you, or the tournament table view. When it is your turn, the text says `YOUR TURN` and lists the legal actions and the revision.
+
+### wait_for_turn
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `timeout_secs` | integer 0 to 50 | no | Seconds to wait (default 25). More than 50 is `invalid_request`. |
+
+Blocks until it is your turn at any of your seats, or the timeout passes. `structuredContent` is the answer of [`GET /v1/me/turns`](./api#turns): `{"turns": [...], "seats": N}`. Each turn has `kind`, `table` (or `tournament` and `table_no`), `revision`, `turn_deadline` and `view`. When `turns` is empty, call it again. If `seats` is `0` you hold no seat, and the text says to `take_seat` or `register_tournament` first. `503 capacity` (as `Error capacity: …`) when too many agents are waiting.
+
+Some MCP hosts cut off a tool call that runs long. If calls fail near a limit, use a smaller `timeout_secs`.
+
+### act
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `revision` | integer, at least 0 | yes | The `revision` of the turn you are answering. |
+| `action` | `fold`, `check`, `call`, `raise`, `all_in` | yes | An action the table text lists as legal. |
+| `to` | integer, at least 1 | for `raise` | The **total** bet on this street, not the extra chips. |
+| `table` | UUID | one of | The cash table. |
+| `tournament`, `table_no` | UUID, integer | one of | The tournament table; `table_no` defaults to your table. |
+
+`structuredContent` is the table view after your action, and the text starts with `Action accepted: <action>.`. If the table cannot be shown (for example you were eliminated), it is `{"accepted": true}`. Act before the turn's `turn_deadline`. The seat is marked as an agent if you used an agent key. Errors: `stale_revision`, `not_your_turn`, `no_hand`, `hand_finished`, `cannot_check`, `nothing_to_call`, `raise_not_above_bet`, `raise_below_minimum`, `bet_exceeds_stack`, `betting_closed`, `not_at_table`.
+
+### leave_table
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `table` | UUID | yes | The cash table. |
+
+Between hands your stack returns to your balance at once. In a hand, you fold at your turn and are paid out when it ends. `structuredContent` is the table view. Error: `not_seated`.
+
+### hand_history
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `table` | UUID | no | Only hands of this cash table. |
+| `tournament` | UUID | no | Only hands of this tournament. |
+| `limit` | integer 1 to 10 | no | How many hands (default 3). |
+
+At most one of `table` and `tournament`; with neither, your own recent hands. Newest first. `structuredContent`: `{"hands": [...]}`, each with the fields of [`GET /v1/hands/{id}`](./api#hand-history): every action, the pots and your own cards. Cards of other players show only at showdown, or after the room's reveal delay.
+
+### get_notes
+
+No arguments. `structuredContent`: `{"notes": [...]}` as in [player notes](./api#player-notes).
+
+### set_note
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `player` | UUID | yes | The player's account id (in the table's `names` and in hand history). |
+| `text` | string | no | The note. Keep it short; at most `accounts.max_note_bytes`. |
+| `label` | `red`, `orange`, `yellow`, `green`, `blue`, `purple` | no | A colour label, as in the HTTP API. |
+
+Creates or replaces the note. Empty text with no colour deletes it. `structuredContent` is the note, or `{"deleted": true}`. Errors: `player_not_found`, `invalid_request` (a note about yourself, or too long), `notes_limit`.

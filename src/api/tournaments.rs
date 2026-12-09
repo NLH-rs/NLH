@@ -157,10 +157,11 @@ pub async fn act(
     ApiPath((id, table)): ApiPath<(Uuid, u32)>,
     ApiJson(body): ApiJson<ActionRequest>,
 ) -> Result<Json<TournamentDetail>, ApiError> {
+    let control = auth.control();
     state
         .blocking(move |s| {
             s.games()
-                .tournament_act(id, table, auth.id, &body, s.clock().now())
+                .tournament_act(id, table, auth.id, control, &body, s.clock().now())
                 .map(Json)
                 .map_err(ApiError::from)
         })

@@ -18,12 +18,14 @@
 //!   [`hand_delay_ms`](TableTiming::hand_delay_ms) after its previous one ended,
 //!   using the blind level for the current time (`elapsed / level_secs`, the last
 //!   level repeats). Drive everything with [`tick`](Tournament::tick).
-//! * Turn timeouts check when legal, otherwise fold. Players are never removed
-//!   for inactivity; they blind away.
+//! * Turn timeouts check when legal, otherwise fold. Individual inactivity
+//!   does not remove a player. If nobody acts for the tournament's configured
+//!   interval, no new hands are dealt and the survivors split the prizes for
+//!   the remaining places once the live hands finish.
 //! * When a hand ends, players left with no chips are eliminated and placed
 //!   (see "Ranking"), then the field is rebalanced.
-//! * When one player holds all chips the tournament finishes and the prizes are
-//!   returned **once**, in the [`TournamentUpdate`] of the call that finished it.
+//! * When the tournament finishes, prizes are returned **once**, in the
+//!   [`TournamentUpdate`] of the call that finished it.
 //!
 //! # Ranking
 //! Places are assigned from last. A player busting in an earlier hand end ranks
@@ -59,6 +61,9 @@ use super::{
     error::RuleError,
     rng,
 };
+
+/// Default all-field inactivity window, in seconds.
+pub const DEFAULT_INACTIVITY_TIMEOUT_SECS: u64 = 900;
 
 /// Checks a blind schedule and returns the index of the first bad level with
 /// the reason. Each level needs `0 < small < big`, and from level to level the
@@ -300,10 +305,17 @@ pub struct Tournament {
     /// Registration order.
     entrants: Vec<Entrant>,
     started_at: Option<u64>,
+    /// Fixed when the runtime opens the tournament; a restart with another
+    /// config does not change an announced policy.
+    inactivity_timeout_secs: u64,
+    /// Time of the last accepted player action, or the first deal if none;
+    /// `None` until the first deal.
+    last_activity_at: Option<u64>,
+    finished_inactive: bool,
     tables: Vec<Table>,
     next_table_id: u32,
     /// Busted entrant indices, worst place first. The champion is not in here;
-    /// [`Tournament::alive`] therefore stays 1 after the finish.
+    /// [`Tournament::alive`] therefore counts the survivors at the finish.
     eliminated: Vec<usize>,
     /// Busts of the operation in progress, ranked by [`Tournament::flush_busts`]
     /// before any public call returns.
@@ -353,7 +365,9 @@ pub struct TournamentSummary {
     pub starting_stack: u64,
     pub prize_pool: u64,
     pub started_at: Option<u64>,
-    /// Players still in contention.
+    /// Whether play ended in an inactivity split rather than a normal win.
+    pub finished_inactive: bool,
+    /// Players not busted, including survivors after the finish.
     pub alive: usize,
     pub tables: usize,
 }
@@ -365,9 +379,15 @@ pub struct TournamentView {
     pub config: TournamentConfig,
     pub entrants: Vec<EntrantView>,
     pub alive: usize,
-    /// Eliminated players, best place first (all of them once finished).
+    /// Best place first; includes only busted players until the finish.
     pub standings: Vec<Standing>,
     pub started_at: Option<u64>,
+    /// Seconds without a voluntary action before the driver stops new deals.
+    pub inactivity_timeout_secs: u64,
+    /// When the driver stops new deals if nobody acts (Unix ms).
+    pub inactivity_deadline: Option<u64>,
+    /// Whether play ended in an inactivity split rather than a normal win.
+    pub finished_inactive: bool,
     /// Level in force at the `now` given to [`Tournament::view`]; `None` unless
     /// running.
     pub blind_level: Option<BlindLevel>,
@@ -387,6 +407,10 @@ pub struct TableSeatView {
     pub stack: u64,
     /// Dealt into the live hand.
     pub in_hand: bool,
+    /// The player's latest accepted action came from an AI agent's key. The
+    /// engine does not know; the games layer fills it in.
+    #[serde(default)]
+    pub agent: bool,
 }
 
 /// One tournament table as shown to a viewer; hole cards only for their owner.
@@ -428,6 +452,9 @@ impl Tournament {
             phase: Phase::Registering,
             entrants: Vec::new(),
             started_at: None,
+            inactivity_timeout_secs: DEFAULT_INACTIVITY_TIMEOUT_SECS,
+            last_activity_at: None,
+            finished_inactive: false,
             tables: Vec::new(),
             next_table_id: 0,
             eliminated: Vec::new(),
@@ -435,6 +462,17 @@ impl Tournament {
             fees_collected: 0,
             completed: Vec::new(),
         })
+    }
+
+    /// Assigns the house policy when the runtime opens a new tournament.
+    pub(crate) fn set_inactivity_policy(&mut self, timeout_secs: u64) {
+        self.inactivity_timeout_secs = timeout_secs;
+    }
+
+    fn inactivity_deadline(&self) -> Option<u64> {
+        self.last_activity_at
+            .filter(|_| self.phase == Phase::Running)
+            .map(|last| last.saturating_add(self.inactivity_timeout_secs.saturating_mul(1000)))
     }
 
     /// Removes and returns the hands that finished since the last call, oldest
@@ -688,6 +726,7 @@ impl Tournament {
             .expect("live hand exists")
             .act_at(seat, action, now)?;
         t.turn_started_at = now;
+        self.last_activity_at = Some(now);
         self.settle_table(ti, now);
         let settlement = self.after_change();
         Ok(TournamentUpdate {
@@ -720,27 +759,34 @@ impl Tournament {
         }
         update.settlement = self.after_change();
         if self.phase == Phase::Running {
-            for ti in 0..self.tables.len() {
-                if self.tables[ti].ready(now, timing.hand_delay_ms) {
-                    update.changed |= self.deal_table(ti, now);
+            if self.inactivity_deadline().is_some_and(|until| now >= until) {
+                // Drain existing hands under normal clocks, never by guessing
+                // who's connected. An accepted action can still resume play.
+                if self.tables.iter().all(Table::idle) {
+                    update.settlement = Some(self.finish_inactive());
                 }
+            } else {
+                for ti in 0..self.tables.len() {
+                    if self.tables[ti].ready(now, timing.hand_delay_ms) {
+                        update.changed |= self.deal_table(ti, now);
+                    }
+                }
+                update.settlement = self.after_change();
             }
-            update.settlement = update.settlement.or_else(|| self.after_change());
         }
         update.changed |= update.settlement.is_some();
         update
     }
 
-    /// Eliminated players, best place first; the winner heads the list once
-    /// the tournament is finished.
+    /// Busts, best place first. After the finish, the survivors head the list.
     pub fn standings(&self) -> Vec<Standing> {
-        let champion = self
+        let survivors = self
             .entrants
             .iter()
-            .position(|e| e.place == Some(1))
-            .filter(|_| self.phase == Phase::Finished);
-        champion
-            .into_iter()
+            .enumerate()
+            .filter(|(_, e)| self.phase == Phase::Finished && e.place == Some(1))
+            .map(|(i, _)| i);
+        survivors
             .chain(self.eliminated.iter().rev().copied())
             .map(|i| Standing {
                 player: self.entrants[i].player,
@@ -784,6 +830,7 @@ impl Tournament {
             starting_stack: self.config.starting_stack,
             prize_pool: self.prize_pool(),
             started_at: self.started_at,
+            finished_inactive: self.finished_inactive,
             alive: self.alive(),
             tables: self.tables.len(),
         }
@@ -817,6 +864,9 @@ impl Tournament {
             alive: self.alive(),
             standings: self.standings(),
             started_at: self.started_at,
+            inactivity_timeout_secs: self.inactivity_timeout_secs,
+            inactivity_deadline: self.inactivity_deadline(),
+            finished_inactive: self.finished_inactive,
             blind_level,
             next_level_at,
             prize_pool: self.prize_pool(),
@@ -843,6 +893,7 @@ impl Tournament {
                         player: self.entrants[e].player,
                         stack: self.stack_now(e),
                         in_hand: t.hand_live && t.dealt[seat] == Some(e),
+                        agent: false,
                     })
                 })
                 .collect(),
@@ -914,6 +965,7 @@ impl Tournament {
         t.hand_number += 1;
         t.button = Some(button);
         t.turn_started_at = now;
+        self.last_activity_at.get_or_insert(now);
         // Blinds alone can put everyone all-in and finish the hand at once.
         self.settle_table(ti, now);
         true
@@ -1005,6 +1057,37 @@ impl Tournament {
                 .expect("every place is assigned");
             entrant.prize = prize;
         }
+        self.prizes()
+    }
+
+    fn finish_inactive(&mut self) -> Vec<Payout> {
+        let survivors = self.alive();
+        let prizes = split_prizes(
+            self.prize_pool(),
+            &self.config.payouts_bps,
+            self.entrants.len(),
+        );
+        let remaining: u64 = prizes.iter().take(survivors).sum();
+        let share = remaining / survivors as u64;
+        let odd = (remaining % survivors as u64) as usize;
+        let mut tied = 0;
+        for e in &mut self.entrants {
+            if let Some(place) = e.place {
+                e.prize = prizes.get(place - 1).copied().unwrap_or(0);
+            } else {
+                // All surviving players tie for first. Registration order
+                // breaks rounding ties only, not the tournament result.
+                e.place = Some(1);
+                e.prize = share + u64::from(tied < odd);
+                tied += 1;
+            }
+        }
+        self.phase = Phase::Finished;
+        self.finished_inactive = true;
+        self.prizes()
+    }
+
+    fn prizes(&self) -> Vec<Payout> {
         self.standings()
             .into_iter()
             .filter(|s| s.prize > 0)
@@ -1469,6 +1552,127 @@ mod tests {
         assert!(!t.tick(32_000, &timing).changed);
         assert!(t.tick(33_000, &timing).changed);
         assert!(t.tables[0].hand_live);
+    }
+
+    #[test]
+    fn six_absent_players_cycle_at_the_final_level_then_split_once() {
+        let mut t = running(
+            TournamentConfig {
+                max_entrants: 6,
+                level_secs: 120,
+                blinds: vec![
+                    [10, 20],
+                    [15, 30],
+                    [25, 50],
+                    [50, 100],
+                    [75, 150],
+                    [100, 200],
+                ],
+                ..config()
+            },
+            6,
+        );
+        t.set_inactivity_policy(1_000);
+        let timing = timing();
+        let first_deal = 600_000;
+        let mut now = first_deal;
+        assert!(t.tick(now, &timing).changed);
+        for _ in 0..6 {
+            let hand = t.table_view(0, None).unwrap().hand.unwrap();
+            assert_eq!((hand.small_blind, hand.big_blind), (100, 200));
+            for _ in 0..5 {
+                now += timing.turn_timeout_ms;
+                assert!(t.tick(now, &timing).changed);
+            }
+            assert!(!t.tables[0].hand_live);
+            if t.tables[0].hand_number < 6 {
+                now += timing.hand_delay_ms;
+                assert!(t.tick(now, &timing).changed);
+            }
+        }
+        // Reproduction of the stall: deck and initial button do not matter.
+        // Every player lost and won the small blind once; nothing progressed.
+        assert_eq!(t.phase(), Phase::Running);
+        assert!(t.entrants.iter().all(|e| e.stack == 1_500));
+        assert_eq!(t.chips_in_escrow(), 600);
+        let deadline = first_deal + 1_000_000;
+        assert_eq!(t.view(None, now).inactivity_deadline, Some(deadline));
+
+        let update = t.tick(deadline, &timing);
+        assert!(update.changed);
+        assert_eq!(
+            update.settlement.unwrap(),
+            (0..6)
+                .map(|i| Payout {
+                    player: id(i),
+                    chips: 100
+                })
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(t.phase(), Phase::Finished);
+        assert!(t.summary().finished_inactive);
+        assert_eq!(t.view(None, deadline).inactivity_deadline, None);
+        assert!(t.standings().iter().all(|s| s.place == 1));
+        assert_eq!(t.chips_in_escrow(), 0);
+        assert_eq!(t.fees_collected(), 60);
+        assert_eq!(t.tick(deadline + 1, &timing), TournamentUpdate::default());
+    }
+
+    #[test]
+    fn inactivity_split_preserves_busted_places_and_pays_every_odd_chip() {
+        let mut t = running(
+            TournamentConfig {
+                payouts_bps: vec![5001, 3000, 1999],
+                ..config()
+            },
+            4,
+        );
+        knock_out(&mut t, 3, 100);
+        knock_out(&mut t, 2, 200);
+        t.last_activity_at = Some(0);
+        let update = t.tick(DEFAULT_INACTIVITY_TIMEOUT_SECS * 1000, &timing());
+        assert_eq!(
+            t.standings()
+                .iter()
+                .map(|s| (s.place, s.prize))
+                .collect::<Vec<_>>(),
+            [(1, 161), (1, 160), (3, 79), (4, 0)]
+        );
+        assert_eq!(
+            update
+                .settlement
+                .unwrap()
+                .iter()
+                .map(|p| p.chips)
+                .sum::<u64>(),
+            400
+        );
+        assert_eq!(t.chips_in_escrow(), 0);
+    }
+
+    #[test]
+    fn returning_player_can_act_while_an_inactive_tournament_drains() {
+        let timing = timing();
+        let mut t = running(config(), 6);
+        t.set_inactivity_policy(31);
+        t.tick(1_500, &timing);
+        let deadline = 32_500;
+        let update = t.tick(deadline, &timing);
+        assert!(update.changed && update.settlement.is_none());
+        assert!(t.tables[0].hand_live);
+        assert_eq!(t.view(None, deadline).inactivity_deadline, Some(deadline));
+
+        // The first actor timed out. Whoever's up now can still make a
+        // voluntary move, even after the tournament deadline has arrived.
+        let view = t.table_view(0, None).unwrap();
+        let actor = view.hand.unwrap().actor.unwrap();
+        let player = view.seats[actor].unwrap().player;
+        let update = t.act(0, player, Action::Fold, deadline + 1).unwrap();
+        assert!(update.changed && update.settlement.is_none());
+        assert_eq!(
+            t.view(None, deadline + 1).inactivity_deadline,
+            Some(deadline + 31_001)
+        );
     }
 
     #[test]

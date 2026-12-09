@@ -22,6 +22,7 @@
 //! `spawn_blocking` (or accept the short blocking time).
 
 mod accounts;
+mod agent_keys;
 mod deposits;
 mod hands;
 mod ledger;
@@ -48,6 +49,7 @@ pub use accounts::{
     Account, NewAccount, TOKEN_PREFIX, generate_token, hash_token, name_key, token_well_formed,
     validate_name,
 };
+pub use agent_keys::{AGENT_TOKEN_PREFIX, AgentKey, AgentLogin, agent_token_well_formed};
 pub use deposits::{
     DepositAddress, DepositInput, DepositOutcome, DepositReceipt, ReceiptStatus,
     account_id_from_reference, reference_for_account,
@@ -81,12 +83,20 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
         "0005_players",
         include_str!("../../migrations/0005_players.sql"),
     ),
+    (
+        "0006_agent_keys",
+        include_str!("../../migrations/0006_agent_keys.sql"),
+    ),
+    (
+        "0007_tournament_inactivity",
+        include_str!("../../migrations/0007_tournament_inactivity.sql"),
+    ),
 ];
 
 /// Store failures. The API maps them onto HTTP statuses: `NotFound` 404,
 /// `UnknownPlayer` 404 `player_not_found`, `Invalid`, `InsufficientFunds` and
 /// `AmountTooLarge` 422, `Conflict` 409, `NameTaken` 409 `name_taken`,
-/// `NotesLimit` 409 `notes_limit`,
+/// `NotesLimit` 409 `notes_limit`, `AgentKeysLimit` 409 `agent_keys_limit`,
 /// `LimitReached` 503, and lock contention (`Db` busy or locked) 503 with
 /// `Retry-After`. Everything else (`Db`, `InsufficientEscrow`, `Invariant`,
 /// `Setup`, `Random`) is a server fault and answers 500: an escrow shortfall
@@ -123,6 +133,9 @@ pub enum StoreError {
     /// The account already keeps as many player notes as allowed.
     #[error("the account already has {0} notes, the most it may keep")]
     NotesLimit(u64),
+    /// The account already has as many agent keys as allowed.
+    #[error("the account already has {0} agent keys, the most it may have")]
+    AgentKeysLimit(u64),
     /// No account has this id or name.
     #[error("player not found")]
     UnknownPlayer,

@@ -16,6 +16,7 @@ use crate::{
     games::{GameError, Games},
     payroof::{PayroofClient, PayroofError, WebhookKey, WebhookVerifier},
     store::{Store, StoreError},
+    voice::Voice,
 };
 
 /// Why the application could not be assembled.
@@ -54,6 +55,10 @@ struct Inner {
     allocations: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     ws: Arc<WsShared>,
     altcha: Option<Altcha>,
+    voice: Option<Voice>,
+    /// Slots for requests that wait for a turn (long polls and the MCP
+    /// `wait_for_turn` tool); see [`super::turns`].
+    turn_waiters: Arc<tokio::sync::Semaphore>,
 }
 
 /// Everything a request handler needs; cheap to clone.
@@ -122,7 +127,6 @@ impl AppState {
             .transpose()
             .map_err(|e| StartupError::Secret(format!("altcha key: {e}")))?;
         Ok(Self(Arc::new(Inner {
-            cfg,
             store,
             games,
             clock,
@@ -134,6 +138,13 @@ impl AppState {
             allocations: Mutex::new(HashMap::new()),
             ws,
             altcha,
+            voice: Voice::new(&cfg.voice),
+            // Half of the admission slots at most, so waiting agents can never
+            // starve everyone else of `max_inflight`.
+            turn_waiters: Arc::new(tokio::sync::Semaphore::new(
+                (cfg.server.max_inflight / 2).max(1),
+            )),
+            cfg,
         })))
     }
 
@@ -188,12 +199,27 @@ impl AppState {
         self.0.altcha.as_ref()
     }
 
+    /// The voice chat service; `None` when `[voice]` is disabled.
+    pub fn voice(&self) -> Option<&Voice> {
+        self.0.voice.as_ref()
+    }
+
     pub(super) fn ws(&self) -> &Arc<WsShared> {
         &self.0.ws
     }
 
-    /// Tells every WebSocket connection to close (code 1001, going away).
-    /// Called when the server shuts down; new upgrades are refused.
+    pub(super) fn turn_waiters(&self) -> &Arc<tokio::sync::Semaphore> {
+        &self.0.turn_waiters
+    }
+
+    /// Turns `true` when the server shuts down: long polls end then.
+    pub(super) fn stop_signal(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.0.ws.stop_signal()
+    }
+
+    /// Tells every WebSocket connection to close (code 1001, going away) and
+    /// ends waiting turn long polls. Called when the server shuts down; new
+    /// upgrades are refused.
     pub fn close_websockets(&self) {
         self.0.ws.close_all();
     }

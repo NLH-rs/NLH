@@ -1,0 +1,120 @@
+//! `[voice]`: the WebRTC SFU for table voice and video chat (see
+//! [`crate::voice`]).
+
+use std::net::SocketAddr;
+
+use serde::Deserialize;
+
+use super::Errs;
+
+/// Most peers `voice.max_peers` may allow (each costs a few hundred KiB at
+/// peak; the cap keeps a typo from exhausting memory).
+pub const MAX_VOICE_PEERS: usize = 5000;
+
+/// `[voice]` section.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VoiceConfig {
+    /// Serve `POST .../voice` and run the SFU. Off by default; when off the
+    /// routes are not registered (plain 404) and no UDP socket is opened.
+    pub enabled: bool,
+    /// Local UDP address the SFU binds (one socket for all peers).
+    pub udp_bind: String,
+    /// The address browsers send media to: your server's public IP and the
+    /// published UDP port, not a Docker-internal address. Required when
+    /// enabled; becomes the ICE host candidate.
+    pub public_addr: Option<SocketAddr>,
+    /// Allow voice at tables whose asset is not play chips. Off by default:
+    /// talking at real-money tables enables collusion.
+    pub real_money: bool,
+    /// Most simultaneous peers (connections) across all rooms; further joins
+    /// get 503 `voice_full`.
+    pub max_peers: usize,
+}
+
+impl Default for VoiceConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            udp_bind: "0.0.0.0:3478".into(),
+            public_addr: None,
+            real_money: false,
+            max_peers: 200,
+        }
+    }
+}
+
+impl VoiceConfig {
+    pub(super) fn validate(&self, e: &mut Errs) {
+        if !self.enabled {
+            return;
+        }
+        if self.udp_bind.parse::<SocketAddr>().is_err() {
+            e.push(
+                "voice.udp_bind",
+                "must be a socket address such as 0.0.0.0:3478",
+            );
+        }
+        match self.public_addr {
+            None => e.push(
+                "voice.public_addr",
+                "is required when voice is enabled (your public IP and UDP port, e.g. 203.0.113.7:3478)",
+            ),
+            Some(a) if a.port() == 0 || a.ip().to_canonical().is_unspecified() => e.push(
+                "voice.public_addr",
+                "must be a concrete address and port, not 0.0.0.0 or port 0",
+            ),
+            Some(_) => {}
+        }
+        if !(1..=MAX_VOICE_PEERS).contains(&self.max_peers) {
+            e.push(
+                "voice.max_peers",
+                format!("must be between 1 and {MAX_VOICE_PEERS}"),
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::config::Config;
+
+    fn errors(toml: &str) -> Vec<String> {
+        Config::from_toml_str(toml)
+            .expect("parses")
+            .validate()
+            .err()
+            .map(|e| e.0.iter().map(|c| c.to_string()).collect())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn disabled_by_default_and_needs_nothing() {
+        let cfg = Config::default();
+        assert!(!cfg.voice.enabled && !cfg.voice.real_money);
+        assert_eq!(cfg.voice.max_peers, 200);
+        assert!(errors("[voice]\nmax_peers = 0").is_empty());
+    }
+
+    #[test]
+    fn enabled_requires_a_concrete_public_addr() {
+        let e = errors("[voice]\nenabled = true");
+        assert!(e.iter().any(|m| m.contains("voice.public_addr")), "{e:?}");
+        for bad in ["0.0.0.0:3478", "[::]:3478", "203.0.113.7:0"] {
+            let e = errors(&format!("[voice]\nenabled = true\npublic_addr = \"{bad}\""));
+            assert!(e.iter().any(|m| m.contains("voice.public_addr")), "{bad}");
+        }
+        let ok = "[voice]\nenabled = true\npublic_addr = \"203.0.113.7:3478\"";
+        assert!(errors(ok).is_empty());
+        assert!(Config::from_toml_str("[voice]\npublic_addr = \"nonsense\"").is_err());
+    }
+
+    #[test]
+    fn bind_and_capacity_are_checked() {
+        let e = errors(
+            "[voice]\nenabled = true\npublic_addr = \"203.0.113.7:3478\"\nudp_bind = \"x\"\nmax_peers = 0",
+        );
+        assert!(e.iter().any(|m| m.contains("voice.udp_bind")), "{e:?}");
+        assert!(e.iter().any(|m| m.contains("voice.max_peers")), "{e:?}");
+    }
+}

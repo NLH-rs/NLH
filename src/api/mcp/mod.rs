@@ -1,0 +1,456 @@
+//! A Model Context Protocol server at `POST /mcp`, so AI agents can play
+//! through tools instead of raw HTTP.
+//!
+//! * **Transport.** Streamable HTTP, reduced to its stateless core: every
+//!   request is one JSON-RPC message in a `POST`, answered with one
+//!   `application/json` response. No session id is issued or required and no
+//!   SSE stream is offered (`GET /mcp` is 405), so the server needs no
+//!   per-client memory and works behind any proxy. Notifications and client
+//!   responses are acknowledged with `202` and no body; batches are refused.
+//! * **Versions.** The stateless `2026-07-28` revision: no `initialize`,
+//!   every request names its version in `params._meta` (and the
+//!   `MCP-Protocol-Version` header, which must agree), `server/discover`
+//!   describes the server and results carry `resultType`. Older clients use
+//!   `initialize`, negotiated to `2025-11-25`, `2025-06-18` or `2025-03-26`;
+//!   their later requests may carry `MCP-Protocol-Version`. An unsupported
+//!   version is 400 with the supported list.
+//! * **Origin.** A browser-sent `Origin` must be one of `server.cors_origins`
+//!   (or `server.public_url`): the DNS-rebinding defence the specification
+//!   requires. Requests without `Origin` (every non-browser client) pass.
+//! * **Authentication.** `initialize`, `ping` and `tools/list` are open, so a
+//!   client can discover the tools; `tools/call` needs `Authorization: Bearer`
+//!   with an agent key or an account token, else `401` with
+//!   `WWW-Authenticate: Bearer` and a JSON-RPC error. An agent key plays under
+//!   the same scope rules as on the HTTP API (see [`auth`](super::auth)): the
+//!   tools only play, so they never need the owner-only operations.
+//! * **Errors.** Protocol problems are JSON-RPC errors; a tool that fails for
+//!   a domain reason (stale revision, illegal action, no funds) returns a
+//!   normal result with `isError: true` and the API's error code, so the model
+//!   can read it and correct itself.
+//!
+//! The tools themselves are in [`tools`], their text summaries in [`text`].
+//! See `docs/reference/mcp.md`.
+
+mod text;
+mod tools;
+
+use axum::{
+    body::Bytes,
+    extract::{State, rejection::BytesRejection},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
+};
+use serde_json::{Value, json};
+
+use super::{
+    auth::{authenticate, bearer},
+    error::ApiError,
+    guard::ClientIp,
+    state::AppState,
+};
+use crate::config::Config;
+
+/// The stateless revision: no `initialize`, the version travels with every request.
+const STATELESS_VERSION: &str = "2026-07-28";
+/// Revisions negotiated with `initialize`, newest first.
+const SESSION_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
+/// Every revision this server speaks, newest first.
+const SUPPORTED_VERSIONS: [&str; 4] = [STATELESS_VERSION, "2025-11-25", "2025-06-18", "2025-03-26"];
+/// Key of the protocol version in `params._meta` (2026-07-28).
+const META_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
+
+const PARSE_ERROR: i64 = -32700;
+const INVALID_REQUEST: i64 = -32600;
+const METHOD_NOT_FOUND: i64 = -32601;
+const INVALID_PARAMS: i64 = -32602;
+const INTERNAL_ERROR: i64 = -32603;
+/// Implementation-defined: authentication failed.
+const UNAUTHORIZED: i64 = -32001;
+/// Implementation-defined: the request is not allowed (origin).
+const FORBIDDEN: i64 = -32000;
+/// A routing header disagrees with the message (2026-07-28).
+const HEADER_MISMATCH: i64 = -32020;
+/// The requested protocol version is not supported (2026-07-28).
+const UNSUPPORTED_VERSION: i64 = -32022;
+
+/// What `initialize` tells the model about playing.
+const INSTRUCTIONS: &str = "\
+nlh is a No-Limit Texas Hold'em room. You play for the owner of the key you were given.
+
+Loop: (1) list_games and take_seat to sit at a cash table (or list_tournaments and \
+register_tournament); (2) call wait_for_turn, which blocks until it is your turn and returns the \
+table with your hole cards, the board, the pot, stacks and your legal actions; (3) decide; \
+(4) call act with that turn's revision and one legal action, raising with `to` = the total bet on \
+the street; (5) call wait_for_turn again. When wait_for_turn returns no turns, just call it again.
+
+Time matters: act before the turn's turn_deadline. A player who misses the shot clock is \
+checked, or folded when a check is not free, and after a few missed turns is removed from the \
+table. If act fails with stale_revision the table moved on: call wait_for_turn or get_table and \
+decide again on the fresh state. Illegal actions are rejected; use only what the legal list shows.
+
+hand_history shows finished hands and get_notes / set_note keep private notes about opponents \
+(use them between hands). leave_table when the owner asks you to stop. Seats you play are marked \
+as AI agent for the other players. You cannot withdraw money or change payout settings.";
+
+fn json_response(status: StatusCode, body: &Value) -> Response {
+    (
+        status,
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        )],
+        body.to_string(),
+    )
+        .into_response()
+}
+
+fn rpc_result(id: &Value, result: Value) -> Response {
+    json_response(
+        StatusCode::OK,
+        &json!({"jsonrpc": "2.0", "id": id, "result": result}),
+    )
+}
+
+fn rpc_error(status: StatusCode, id: &Value, code: i64, message: &str) -> Response {
+    json_response(
+        status,
+        &json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}),
+    )
+}
+
+/// `GET` and `DELETE /mcp`: there is no event stream and there are no sessions.
+pub async fn method_not_allowed() -> Response {
+    let mut response = ApiError::new(
+        StatusCode::METHOD_NOT_ALLOWED,
+        "method_not_allowed",
+        "this MCP server is stateless: POST JSON-RPC messages to /mcp",
+    )
+    .into_response();
+    response
+        .headers_mut()
+        .insert(header::ALLOW, HeaderValue::from_static("POST"));
+    response
+}
+
+/// Whether a browser `Origin` may talk to the MCP endpoint.
+fn origin_allowed(cfg: &Config, origin: &str) -> bool {
+    cfg.server
+        .cors_origins
+        .iter()
+        .any(|allowed| allowed == "*" || allowed == origin)
+        || cfg.server.public_url.as_deref() == Some(origin)
+}
+
+/// `POST /mcp`: one JSON-RPC message.
+pub async fn post(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let null = Value::Null;
+    if let Some(origin) = headers.get(header::ORIGIN) {
+        let allowed = origin
+            .to_str()
+            .is_ok_and(|origin| origin_allowed(state.config(), origin));
+        if !allowed {
+            return rpc_error(
+                StatusCode::FORBIDDEN,
+                &null,
+                FORBIDDEN,
+                "origin not allowed",
+            );
+        }
+    }
+    let body = match body {
+        Ok(body) => body,
+        Err(rejection) => {
+            return rpc_error(
+                rejection.status(),
+                &null,
+                INVALID_REQUEST,
+                "the request body could not be read",
+            );
+        }
+    };
+    let message: Value = match serde_json::from_slice(&body) {
+        Ok(message) => message,
+        Err(_) => {
+            return rpc_error(StatusCode::BAD_REQUEST, &null, PARSE_ERROR, "parse error");
+        }
+    };
+    let Some(message) = message.as_object() else {
+        let reason = if message.is_array() {
+            "batch requests are not supported: send one message per request"
+        } else {
+            "a JSON-RPC message must be an object"
+        };
+        return rpc_error(StatusCode::BAD_REQUEST, &null, INVALID_REQUEST, reason);
+    };
+    if message.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+        return rpc_error(
+            StatusCode::BAD_REQUEST,
+            &null,
+            INVALID_REQUEST,
+            "jsonrpc must be \"2.0\"",
+        );
+    }
+    let id = message.get("id");
+    let Some(method) = message.get("method").and_then(Value::as_str) else {
+        // A response to a request we never sent: nothing to do.
+        return if message.contains_key("result") || message.contains_key("error") {
+            StatusCode::ACCEPTED.into_response()
+        } else {
+            rpc_error(
+                StatusCode::BAD_REQUEST,
+                &null,
+                INVALID_REQUEST,
+                "method is missing",
+            )
+        };
+    };
+    let Some(id) = id else {
+        // Notifications (`notifications/initialized`, `notifications/cancelled`,
+        // ...) need no answer.
+        return StatusCode::ACCEPTED.into_response();
+    };
+    if !(id.is_string() || id.is_number()) {
+        return rpc_error(
+            StatusCode::BAD_REQUEST,
+            &null,
+            INVALID_REQUEST,
+            "id must be a string or a number",
+        );
+    }
+    let params = message.get("params").cloned().unwrap_or(Value::Null);
+    let era = match era(&headers, method, &params) {
+        Ok(era) => era,
+        Err(response) => return response(id),
+    };
+    match method {
+        "initialize" if era == Era::Session => rpc_result(id, initialize(&state, &params)),
+        "server/discover" => rpc_result(id, discover(&state)),
+        "ping" => rpc_result(id, complete(era, json!({}))),
+        "tools/list" => rpc_result(id, complete(era, tools::definitions())),
+        "tools/call" => tools_call(&state, ip, &headers, id, params, era).await,
+        _ => rpc_error(
+            // The stateless revision answers an unknown method with 404.
+            if era == Era::Stateless {
+                StatusCode::NOT_FOUND
+            } else {
+                StatusCode::OK
+            },
+            id,
+            METHOD_NOT_FOUND,
+            &format!("method not found: {method}"),
+        ),
+    }
+}
+
+/// Which family of the protocol a request belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Era {
+    /// `2026-07-28`: the version is in every request's `_meta`.
+    Stateless,
+    /// `initialize` and the revisions before 2026.
+    Session,
+}
+
+type Reject = Box<dyn FnOnce(&Value) -> Response>;
+
+/// Reads and checks the request's protocol version and routing headers.
+fn era(headers: &HeaderMap, method: &str, params: &Value) -> Result<Era, Reject> {
+    let header = |name: &str| {
+        headers
+            .get(name)
+            .map(|v| v.to_str().unwrap_or("\u{fffd}").to_owned())
+    };
+    let mismatch = |what: String| -> Reject {
+        Box::new(move |id| rpc_error(StatusCode::BAD_REQUEST, id, HEADER_MISMATCH, &what))
+    };
+    let unsupported = |requested: String| -> Reject {
+        Box::new(move |id| {
+            json_response(
+                StatusCode::BAD_REQUEST,
+                &json!({"jsonrpc": "2.0", "id": id, "error": {
+                    "code": UNSUPPORTED_VERSION,
+                    "message": format!("unsupported protocol version {requested}"),
+                    "data": {"supported": SUPPORTED_VERSIONS, "requested": requested},
+                }}),
+            )
+        })
+    };
+    let meta = params
+        .get("_meta")
+        .and_then(|m| m.get(META_VERSION))
+        .and_then(Value::as_str);
+    let version_header = header("mcp-protocol-version");
+    if let Some(sent) = header("mcp-method")
+        && sent != method
+    {
+        return Err(mismatch(format!(
+            "Mcp-Method {sent:?} does not match the method {method:?}"
+        )));
+    }
+    if let Some(version) = meta {
+        if version_header.as_deref().is_some_and(|h| h != version) {
+            return Err(mismatch(
+                "MCP-Protocol-Version does not match params._meta".into(),
+            ));
+        }
+        if version != STATELESS_VERSION {
+            return Err(unsupported(version.to_owned()));
+        }
+        if method == "tools/call"
+            && let Some(sent) = header("mcp-name")
+            && Some(sent.as_str()) != params.get("name").and_then(Value::as_str)
+        {
+            return Err(mismatch("Mcp-Name does not match params.name".into()));
+        }
+        return Ok(Era::Stateless);
+    }
+    match version_header {
+        // `initialize` negotiates in its body; a header is not expected yet.
+        _ if method == "initialize" => Ok(Era::Session),
+        Some(v) if SESSION_VERSIONS.contains(&v.as_str()) => Ok(Era::Session),
+        Some(v) if v == STATELESS_VERSION => Err(mismatch(format!(
+            "protocol version {STATELESS_VERSION} needs params._meta[{META_VERSION:?}]"
+        ))),
+        Some(v) => Err(unsupported(v)),
+        None => Ok(Era::Session),
+    }
+}
+
+/// Marks a result as final, as the stateless revision requires.
+fn complete(era: Era, mut result: Value) -> Value {
+    if era == Era::Stateless
+        && let Some(object) = result.as_object_mut()
+    {
+        object.insert("resultType".into(), json!("complete"));
+    }
+    result
+}
+
+/// The `server/discover` result (2026-07-28; also answered for older clients).
+fn discover(state: &AppState) -> Value {
+    json!({
+        "resultType": "complete",
+        "supportedVersions": SUPPORTED_VERSIONS,
+        "capabilities": {"tools": {}},
+        "_meta": {"io.modelcontextprotocol/serverInfo": server_info(state)},
+        "instructions": INSTRUCTIONS,
+        "ttlMs": 3_600_000,
+        "cacheScope": "public",
+    })
+}
+
+fn server_info(state: &AppState) -> Value {
+    json!({
+        "name": "nlh",
+        "title": state.config().room.name,
+        "version": env!("CARGO_PKG_VERSION"),
+    })
+}
+
+/// The `initialize` result: the client's protocol version if we speak it,
+/// otherwise our newest.
+fn initialize(state: &AppState, params: &Value) -> Value {
+    let requested = params.get("protocolVersion").and_then(Value::as_str);
+    let version = requested
+        .and_then(|v| SESSION_VERSIONS.iter().find(|s| **s == v))
+        .copied()
+        .unwrap_or(SESSION_VERSIONS[0]);
+    json!({
+        "protocolVersion": version,
+        "capabilities": {"tools": {}},
+        "serverInfo": server_info(state),
+        "instructions": INSTRUCTIONS,
+    })
+}
+
+/// Maps an authentication failure to its HTTP and JSON-RPC form.
+fn auth_failure(id: &Value, e: &ApiError) -> Response {
+    let code = if e.status() == StatusCode::UNAUTHORIZED {
+        UNAUTHORIZED
+    } else {
+        INTERNAL_ERROR
+    };
+    let mut response = rpc_error(e.status(), id, code, e.message());
+    if e.status() == StatusCode::UNAUTHORIZED {
+        response
+            .headers_mut()
+            .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+    }
+    response
+}
+
+async fn tools_call(
+    state: &AppState,
+    ip: Option<std::net::IpAddr>,
+    headers: &HeaderMap,
+    id: &Value,
+    params: Value,
+    era: Era,
+) -> Response {
+    let auth = match bearer(headers) {
+        Ok(Some(token)) => authenticate(state, token).await,
+        Ok(None) => Err(ApiError::unauthorized(
+            "tools/call needs Authorization: Bearer <agent key>",
+        )),
+        Err(e) => Err(e),
+    };
+    let auth = match auth {
+        Ok(auth) => auth,
+        Err(e) => return auth_failure(id, &e),
+    };
+    let Some(name) = params.get("name").and_then(Value::as_str) else {
+        return rpc_error(
+            StatusCode::OK,
+            id,
+            INVALID_PARAMS,
+            "params.name is required",
+        );
+    };
+    let arguments = params.get("arguments").cloned().unwrap_or(Value::Null);
+    let caller = tools::Caller {
+        state,
+        auth: &auth,
+        ip,
+    };
+    match tools::call(&caller, name, arguments).await {
+        None => rpc_error(
+            StatusCode::OK,
+            id,
+            INVALID_PARAMS,
+            &format!("unknown tool: {name}"),
+        ),
+        Some(Ok(outcome)) => rpc_result(
+            id,
+            complete(
+                era,
+                json!({
+                    "content": [{"type": "text", "text": outcome.text}],
+                    "structuredContent": outcome.structured,
+                    "isError": false,
+                }),
+            ),
+        ),
+        Some(Err(e)) => rpc_result(id, complete(era, tool_error(&e))),
+    }
+}
+
+/// A failed tool call as a result the model can read.
+fn tool_error(e: &ApiError) -> Value {
+    let hint = match e.code() {
+        "stale_revision" => {
+            " The table has moved on: call wait_for_turn or get_table and decide again."
+        }
+        "not_your_turn" | "hand_finished" | "no_hand" => " Your turn is over: call wait_for_turn.",
+        "unauthorized" => " The key is invalid or was revoked; tell the owner.",
+        _ => "",
+    };
+    json!({
+        "content": [{"type": "text", "text": format!("Error {}: {}.{hint}", e.code(), e.message())}],
+        "isError": true,
+    })
+}

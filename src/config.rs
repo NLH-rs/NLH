@@ -25,13 +25,15 @@ use crate::{
     poker::{
         RuleError,
         engine::{BASIS_POINTS, Rake},
-        tournament::check_blind_schedule,
+        tournament::{DEFAULT_INACTIVITY_TIMEOUT_SECS, check_blind_schedule},
     },
 };
 
 mod room;
+mod voice;
 
 pub use room::{RoomConfig, RoomLink, RoomTheme};
+pub use voice::VoiceConfig;
 
 /// Largest table size supported by the poker engine.
 pub const MAX_SEATS: u8 = 9;
@@ -169,6 +171,10 @@ pub struct ServerConfig {
     /// is trusted for the client address of rate limits. Empty: the TCP peer
     /// is the client.
     pub trusted_proxies: Vec<String>,
+    /// The URL clients reach this server at, as an origin such as
+    /// `https://api.example.com` (no path). `GET /llms.txt` and
+    /// `GET /skill.md` use it for absolute links; unset, they link relatively.
+    pub public_url: Option<String>,
 }
 
 impl Default for ServerConfig {
@@ -183,6 +189,7 @@ impl Default for ServerConfig {
             log_format: LogFormat::Text,
             cors_origins: Vec::new(),
             trusted_proxies: Vec::new(),
+            public_url: None,
         }
     }
 }
@@ -218,6 +225,8 @@ pub struct AccountsConfig {
     pub max_notes: u64,
     /// Longest player note in bytes.
     pub max_note_bytes: usize,
+    /// Most agent keys (`POST /v1/me/agent-keys`) one account may hold.
+    pub max_agent_keys: u64,
 }
 
 impl Default for AccountsConfig {
@@ -227,6 +236,7 @@ impl Default for AccountsConfig {
             max_name_bytes: 32,
             max_notes: 5000,
             max_note_bytes: 2000,
+            max_agent_keys: 5,
         }
     }
 }
@@ -393,19 +403,24 @@ impl RakeConfig {
     }
 }
 
-/// `[tournaments]` section: house policy for tournaments created through the
-/// API (lobby templates state their own `fee`).
+/// `[tournaments]` section: house policy. Lobby templates state their own fee.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct TournamentsConfig {
     /// House fee as basis points of the entry fee (1000 = "100+10"); the fee is
     /// rounded down and charged on top of the entry fee.
     pub fee_bps: u32,
+    /// Seconds without an accepted player action before new deals pause and
+    /// the remaining prizes are split once there are no live hands.
+    pub inactivity_timeout_secs: u64,
 }
 
 impl Default for TournamentsConfig {
     fn default() -> Self {
-        Self { fee_bps: 1000 }
+        Self {
+            fee_bps: 1000,
+            inactivity_timeout_secs: DEFAULT_INACTIVITY_TIMEOUT_SECS,
+        }
     }
 }
 
@@ -960,6 +975,8 @@ pub struct Config {
     pub lobby: LobbyConfig,
     /// `[room]`: the room's name, logo and look in the web client.
     pub room: RoomConfig,
+    /// `[voice]`: table voice and video chat through the SFU.
+    pub voice: VoiceConfig,
 }
 
 impl Default for Config {
@@ -981,6 +998,7 @@ impl Default for Config {
             assets: default_assets(),
             lobby: LobbyConfig::default(),
             room: RoomConfig::default(),
+            voice: VoiceConfig::default(),
         }
     }
 }
@@ -1104,6 +1122,7 @@ impl Config {
         self.validate_assets(&mut e);
         self.validate_lobby(&mut e);
         self.room.validate(&mut e);
+        self.voice.validate(&mut e);
         if e.0.is_empty() {
             Ok(())
         } else {
@@ -1125,6 +1144,14 @@ impl Config {
         e.positive("server.requests_per_minute", s.requests_per_minute.into());
         e.positive("server.signups_per_minute", s.signups_per_minute.into());
         validate_cors_origins(&s.cors_origins, e);
+        if let Some(url) = &s.public_url
+            && !is_origin(url)
+        {
+            e.push(
+                "server.public_url",
+                "must be an origin such as https://api.example.com (no path or trailing slash)",
+            );
+        }
         for (i, p) in s.trusted_proxies.iter().enumerate() {
             if p.parse::<IpNet>().is_err() {
                 e.push(
@@ -1164,7 +1191,12 @@ impl Config {
         if u64::from(self.tournaments.fee_bps) > BASIS_POINTS {
             e.push("tournaments.fee_bps", "must be at most 10000");
         }
+        e.positive(
+            "tournaments.inactivity_timeout_secs",
+            self.tournaments.inactivity_timeout_secs,
+        );
         e.positive("accounts.max_notes", self.accounts.max_notes);
+        e.positive("accounts.max_agent_keys", self.accounts.max_agent_keys);
         if !(1..=65_536).contains(&self.accounts.max_note_bytes) {
             e.push("accounts.max_note_bytes", "must be between 1 and 65536");
         }
@@ -1684,6 +1716,23 @@ impl Secrets {
     }
 }
 
+/// Whether `origin` is a serialized origin (`scheme://host[:port]`, http or
+/// https, lowercase host, no path), as browsers send it in `Origin`.
+fn is_origin(origin: &str) -> bool {
+    origin
+        .split_once("://")
+        .filter(|(scheme, _)| matches!(*scheme, "http" | "https"))
+        .is_some_and(|(_, authority)| {
+            !authority.is_empty()
+                && !authority.ends_with(':')
+                && authority.bytes().all(|b| {
+                    b.is_ascii_lowercase()
+                        || b.is_ascii_digit()
+                        || matches!(b, b'.' | b'-' | b':' | b'[' | b']')
+                })
+        })
+}
+
 /// Checks `server.cors_origins`: either exactly `["*"]` or distinct
 /// serialized origins (`scheme://host[:port]`, no path, lowercase host) as
 /// browsers send them in the `Origin` header.
@@ -1696,18 +1745,7 @@ fn validate_cors_origins(origins: &[String], e: &mut Errs) {
     }
     for (i, origin) in origins.iter().enumerate() {
         let key = format!("server.cors_origins[{i}]");
-        let valid = origin
-            .split_once("://")
-            .filter(|(scheme, _)| matches!(*scheme, "http" | "https"))
-            .is_some_and(|(_, authority)| {
-                !authority.is_empty()
-                    && !authority.ends_with(':')
-                    && authority.bytes().all(|b| {
-                        b.is_ascii_lowercase()
-                            || b.is_ascii_digit()
-                            || matches!(b, b'.' | b'-' | b':' | b'[' | b']')
-                    })
-            });
+        let valid = is_origin(origin);
         if !valid {
             e.push(
                 &key,
@@ -1856,6 +1894,7 @@ mod tests {
             "rake_bps",
             "rake_cap_big_blinds",
             "fee_bps",
+            "inactivity_timeout_secs",
             "fee",
             "max_connections",
             "max_subscriptions",
@@ -1865,6 +1904,11 @@ mod tests {
             "max_message_bytes",
             "max_notes",
             "max_note_bytes",
+            "udp_bind",
+            "public_addr",
+            "real_money",
+            "max_agent_keys",
+            "public_url",
             "max_number",
             "expires_secs",
             "reveal_after_secs",
@@ -1936,14 +1980,18 @@ mod tests {
 
     #[test]
     fn the_tournament_fee_is_a_rounded_down_share_of_the_entry_fee() {
-        let t = TournamentsConfig { fee_bps: 1_000 };
+        let t = TournamentsConfig::default();
         assert_eq!(
             (t.fee_for(100), t.fee_for(55), t.fee_for(9), t.fee_for(0)),
             (10, 5, 0, 0)
         );
         assert_eq!(t.fee_for(u64::MAX), u64::MAX / 10);
-        assert_eq!(TournamentsConfig { fee_bps: 0 }.fee_for(100), 0);
-        assert_eq!(TournamentsConfig { fee_bps: 10_000 }.fee_for(77), 77);
+        let with_fee = |fee_bps| TournamentsConfig {
+            fee_bps,
+            ..TournamentsConfig::default()
+        };
+        assert_eq!(with_fee(0).fee_for(100), 0);
+        assert_eq!(with_fee(10_000).fee_for(77), 77);
     }
 
     #[test]
@@ -2177,6 +2225,7 @@ mod tests {
         assert!(has(&cfg, "altcha.max_number"));
         assert!(Config::from_toml_str("[altcha]\nbogus = 1").is_err());
         assert!(Config::from_toml_str("[history]\nbogus = 1").is_err());
+        assert!(Config::from_toml_str("[voice]\nbogus = 1").is_err());
     }
 
     #[test]

@@ -191,6 +191,11 @@ impl WsShared {
         (found.expires_at > now).then_some(found.account)
     }
 
+    /// A receiver of the shutdown flag set by [`WsShared::close_all`].
+    pub(super) fn stop_signal(&self) -> watch::Receiver<bool> {
+        self.shutdown.subscribe()
+    }
+
     pub(super) fn close_all(&self) {
         // `send_replace` stores the flag even while nobody listens, so later
         // upgrades see it too.

@@ -20,7 +20,11 @@ token use, HTTP error counters).
 
 ## What it does
 
-- **Account.** Uses `NLH_TOKEN`, or the token in `--token-file`, or registers a new account
+- **Account.** Best: an **agent key** of your account in `NLH_TOKEN` (create one in the web
+  client under Profile > AI agents, or `POST /v1/me/agent-keys` with the account token). It
+  plays your account (you watch the table, your hole cards included, while the agent plays),
+  its seats carry the AI badge, and it cannot withdraw or change the payout address. Otherwise
+  the agent uses `NLH_TOKEN`, or the token in `--token-file`, or registers a new account
   (solves the `GET /v1/altcha` proof of work with SHA-256, sends the `Altcha` header) and saves
   the token to the file with mode `0600`. Tokens and API keys are never logged.
 - **Seat.** `POST /v1/tables/seat {game, buy_in}` (default buy-in: 100 big blinds within the

@@ -1,18 +1,36 @@
-//! Bearer authentication: user tokens (`nlh_...`, looked up by SHA-256) and
-//! the optional admin token (`NLH_ADMIN_TOKEN`, constant-time comparison).
+//! Bearer authentication: account tokens (`nlh_...`) and agent keys
+//! (`nlh_agent_...`), both looked up by SHA-256, and the optional admin token
+//! (`NLH_ADMIN_TOKEN`, constant-time comparison).
+//!
+//! # Scopes
+//! A request authenticates with either the **full account token** or one of the
+//! account's **agent keys**; [`Authed::scope`] says which. An agent key acts
+//! as the account for playing, but anything that moves money or changes
+//! credentials takes [`OwnerAuthed`] instead of [`Authed`]: that extractor
+//! refuses agent keys with 403 `agent_key_forbidden`. The scope is therefore
+//! decided by a handler's signature, and a new endpoint is open to agents
+//! only if its author picks the weaker extractor on purpose.
+
+use std::ops::Deref;
 
 use axum::{
     extract::FromRequestParts,
-    http::{StatusCode, header::AUTHORIZATION, request::Parts},
+    http::{HeaderMap, StatusCode, header::AUTHORIZATION, request::Parts},
 };
 use uuid::Uuid;
 
 use super::{error::ApiError, state::AppState};
-use crate::store::{Account, token_well_formed};
+use crate::{
+    games::Control,
+    store::{AGENT_TOKEN_PREFIX, Account, agent_token_well_formed, token_well_formed},
+};
+
+/// How long a recorded `last_used_at` of an agent key stays unchanged.
+const LAST_USED_GRANULARITY_MS: u64 = 60_000;
 
 /// Extracts the bearer token, if the header is present.
-fn bearer(parts: &Parts) -> Result<Option<&str>, ApiError> {
-    let Some(value) = parts.headers.get(AUTHORIZATION) else {
+pub(super) fn bearer(headers: &HeaderMap) -> Result<Option<&str>, ApiError> {
+    let Some(value) = headers.get(AUTHORIZATION) else {
         return Ok(None);
     };
     let text = value
@@ -29,7 +47,11 @@ fn bearer(parts: &Parts) -> Result<Option<&str>, ApiError> {
     Ok(Some(token.trim()))
 }
 
-async fn authenticate(state: &AppState, token: &str) -> Result<Authed, ApiError> {
+/// Authenticates a bearer token of either kind.
+pub(super) async fn authenticate(state: &AppState, token: &str) -> Result<Authed, ApiError> {
+    if token.starts_with(AGENT_TOKEN_PREFIX) {
+        return authenticate_agent(state, token).await;
+    }
     if !token_well_formed(token) {
         return Err(ApiError::unauthorized("invalid token"));
     }
@@ -42,20 +64,114 @@ async fn authenticate(state: &AppState, token: &str) -> Result<Authed, ApiError>
         })
         .await?
         .ok_or_else(|| ApiError::unauthorized("invalid token"))?;
-    let id = account
-        .id
-        .parse::<Uuid>()
-        .map_err(|_| ApiError::internal("account id is not a uuid"))?;
-    Ok(Authed { account, id })
+    Authed::new(account, Scope::Owner)
 }
 
-/// A request authenticated with a user token.
+async fn authenticate_agent(state: &AppState, token: &str) -> Result<Authed, ApiError> {
+    if !agent_token_well_formed(token) {
+        return Err(ApiError::unauthorized("invalid token"));
+    }
+    let token = token.to_owned();
+    let login = state
+        .blocking(move |s| {
+            let login = s
+                .store()
+                .with_read(|tx| tx.agent_key_auth(&token))
+                .map_err(ApiError::from)?;
+            // Record the use at most once a minute per key, so the common
+            // request stays a read.
+            if let Some(login) = &login {
+                let now = s.clock().now();
+                if login
+                    .last_used_at
+                    .is_none_or(|t| now.saturating_sub(t) >= LAST_USED_GRANULARITY_MS)
+                {
+                    s.store()
+                        .with_tx(|tx| tx.mark_agent_key_used(&login.key, now))
+                        .map_err(ApiError::from)?;
+                }
+            }
+            Ok(login)
+        })
+        .await?
+        .ok_or_else(|| ApiError::unauthorized("invalid token"))?;
+    let key = login
+        .key
+        .parse::<Uuid>()
+        .map_err(|_| ApiError::internal("agent key id is not a uuid"))?;
+    Authed::new(login.account, Scope::Agent(key))
+}
+
+/// Which credential a request used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// The full account token.
+    Owner,
+    /// An agent key (its id): play only.
+    Agent(Uuid),
+}
+
+/// A request authenticated with an account token or an agent key. Handlers
+/// that must not be reachable with an agent key take [`OwnerAuthed`] instead.
 #[derive(Debug, Clone)]
 pub struct Authed {
     /// The account.
     pub account: Account,
     /// The account id as a UUID.
     pub id: Uuid,
+    /// The credential used.
+    pub scope: Scope,
+}
+
+impl Authed {
+    fn new(account: Account, scope: Scope) -> Result<Self, ApiError> {
+        let id = account
+            .id
+            .parse::<Uuid>()
+            .map_err(|_| ApiError::internal("account id is not a uuid"))?;
+        Ok(Self { account, id, scope })
+    }
+
+    /// Who acts, for the agent mark on seats.
+    pub fn control(&self) -> Control {
+        match self.scope {
+            Scope::Owner => Control::Owner,
+            Scope::Agent(_) => Control::Agent,
+        }
+    }
+
+    /// Refuses agent keys (403 `agent_key_forbidden`).
+    pub fn owner_only(self) -> Result<OwnerAuthed, ApiError> {
+        match self.scope {
+            Scope::Owner => Ok(OwnerAuthed(self)),
+            Scope::Agent(_) => Err(ApiError::agent_key_forbidden()),
+        }
+    }
+}
+
+/// A request authenticated with the **full account token**. Use it for
+/// everything an agent key must not do: moving money, payout settings,
+/// credentials and agent-key management.
+#[derive(Debug, Clone)]
+pub struct OwnerAuthed(Authed);
+
+impl Deref for OwnerAuthed {
+    type Target = Authed;
+
+    fn deref(&self) -> &Authed {
+        &self.0
+    }
+}
+
+impl FromRequestParts<AppState> for OwnerAuthed {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        Authed::from_request_parts(parts, state).await?.owner_only()
+    }
 }
 
 impl FromRequestParts<AppState> for Authed {
@@ -65,7 +181,7 @@ impl FromRequestParts<AppState> for Authed {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let token = bearer(parts)?
+        let token = bearer(&parts.headers)?
             .ok_or_else(|| ApiError::unauthorized("missing bearer token"))?
             .to_owned();
         authenticate(state, &token).await
@@ -91,7 +207,7 @@ impl FromRequestParts<AppState> for MaybeAuthed {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        match bearer(parts)? {
+        match bearer(&parts.headers)? {
             None => Ok(Self(None)),
             Some(token) => {
                 let token = token.to_owned();
@@ -119,7 +235,8 @@ impl FromRequestParts<AppState> for AdminAuth {
                 "the admin API is disabled (NLH_ADMIN_TOKEN is not set)",
             ));
         };
-        let token = bearer(parts)?.ok_or_else(|| ApiError::unauthorized("missing bearer token"))?;
+        let token = bearer(&parts.headers)?
+            .ok_or_else(|| ApiError::unauthorized("missing bearer token"))?;
         if secret.matches(token) {
             Ok(Self)
         } else {

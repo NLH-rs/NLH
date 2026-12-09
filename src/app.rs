@@ -11,7 +11,7 @@
 //! # Shutdown
 //! On SIGTERM or SIGINT the listener stops accepting, in-flight requests are
 //! drained (bounded by `server.request_timeout_secs`), WebSocket connections
-//! are closed with code 1001, the driver finishes its current tick, the payout
+//! are closed with code 1001, voice peers get `bye` ("shutdown"), the driver finishes its current tick, the payout
 //! workers stop, and the WAL is checkpointed. Every
 //! game change is committed before it is acknowledged, so nothing else needs
 //! flushing.
@@ -149,6 +149,13 @@ pub async fn serve_on(
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> Result<(), AppError> {
     let (stop_tx, stop_rx) = watch::channel(false);
+    let voice = match state.voice() {
+        Some(v) => {
+            v.start(None, Arc::clone(state.games()), stop_rx.clone())
+                .await?
+        }
+        None => None,
+    };
     let driver = tokio::spawn(games::run_driver(
         Arc::clone(state.games()),
         state.clock().clone(),
@@ -207,6 +214,11 @@ pub async fn serve_on(
     }
     if let Err(e) = driver.await {
         tracing::error!(error = %e, "driver task failed");
+    }
+    if let Some(task) = voice
+        && let Err(e) = task.await
+    {
+        tracing::error!(error = %e, "voice task failed");
     }
     for task in payouts {
         if let Err(e) = task.await {

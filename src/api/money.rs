@@ -9,7 +9,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    auth::Authed,
+    auth::{Authed, OwnerAuthed},
     error::{ApiError, ApiJson, ApiPath, ApiQuery},
     state::AppState,
 };
@@ -194,9 +194,10 @@ pub struct WithdrawalRequest {
 }
 
 /// `POST /v1/withdrawals`: holds `chips + fee` and queues the payout (201).
+/// Owner only: agent keys get 403 `agent_key_forbidden`.
 pub async fn request_withdrawal(
     State(state): State<AppState>,
-    auth: Authed,
+    auth: OwnerAuthed,
     ApiJson(body): ApiJson<WithdrawalRequest>,
 ) -> Result<(StatusCode, Json<Withdrawal>), ApiError> {
     let asset = state
@@ -204,7 +205,7 @@ pub async fn request_withdrawal(
         .asset(&body.asset)
         .ok_or_else(|| ApiError::invalid(format!("unknown asset {:?}", body.asset)))?
         .clone();
-    let id = auth.account.id;
+    let id = auth.account.id.clone();
     let withdrawal = state
         .blocking(move |s| {
             s.store()
@@ -259,13 +260,13 @@ pub async fn withdrawal(
 }
 
 /// `DELETE /v1/withdrawals/{id}`: cancels a withdrawal that is still pending
-/// and refunds the hold (409 once it is signed or later).
+/// and refunds the hold (409 once it is signed or later). Owner only.
 pub async fn cancel_withdrawal(
     State(state): State<AppState>,
-    auth: Authed,
+    auth: OwnerAuthed,
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Withdrawal>, ApiError> {
-    let account = auth.account.id;
+    let account = auth.account.id.clone();
     let w = state
         .blocking(move |s| {
             s.store()

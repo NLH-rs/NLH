@@ -14,8 +14,9 @@ One rule decides how an amount is written:
 
 Send `Authorization: Bearer nlh_<43 base64url characters>`. A token is issued once by `POST /v1/accounts` and replaced by `POST /v1/me/token`; the server stores only its SHA-256. Admin routes use the `NLH_ADMIN_TOKEN` instead.
 
-* Routes marked **user** need a valid token.
+* Routes marked **user** need a valid token or agent key; routes marked **owner** need the account token itself.
 * Routes marked **optional** (table and tournament views) work without one, as a spectator; a header that is present must be valid. Hole cards are only ever shown to their owner (and at showdown).
+* An **agent key** (`nlh_agent_` followed by 43 base64url characters) is a second credential of the same account for AI agents. It is accepted wherever a token is, but not on the routes that move money or change credentials: those answer `403 agent_key_forbidden` (see [Agent keys](#agent-keys)).
 * `GET /v1/ws` accepts the token as a header or, for browsers, a single-use `?ticket=` (see the [WebSocket API](./websocket)).
 * A missing or invalid token gives `401 unauthorized` with `WWW-Authenticate: Bearer`.
 
@@ -33,19 +34,19 @@ Match on the HTTP status and on `error` (a stable snake_case code), never on `me
 |---|---|---|
 | 400 | `malformed_json`, `invalid_path`, `invalid_query`, `invalid_cursor`, `malformed_event` | The request cannot be parsed (bad JSON, bad UUID, unknown or mistyped query parameter, bad webhook body). |
 | 401 | `unauthorized`, `bad_signature` | Missing or invalid token; webhook signature, timestamp or id check failed. |
-| 403 | `forbidden`, `altcha_required`, `altcha_invalid` | Authenticated but not allowed (not the owner); a guarded endpoint without a proof of work, or with a bad, expired or already used one. |
+| 403 | `forbidden`, `agent_key_forbidden`, `altcha_required`, `altcha_invalid`, `not_seated`, `voice_not_allowed` | Authenticated but not allowed (not the owner); an agent key used on an owner-only route; a guarded endpoint without a proof of work, or with a bad, expired or already used one; voice chat for a player who is not seated at the table, or at a real-money table. |
 | 404 | `not_found`, `unknown_table`, `admin_disabled`, `game_not_found`, `player_not_found`, `hand_not_found` | Unknown route or resource; unknown tournament table; admin API disabled; deposits or webhooks disabled (no on-chain assets); unknown game id, player or hand. |
 | 405 | `method_not_allowed` | Known route, wrong method. |
 | 408 | `timeout` | The request exceeded `server.request_timeout_secs`. |
-| 409 | `stale_revision`, `conflict`, `name_taken`, `notes_limit`, rule conflicts (below) | The request conflicts with the current state; the name is taken (case-insensitively); the account keeps as many notes as allowed. |
+| 409 | `stale_revision`, `conflict`, `name_taken`, `notes_limit`, `agent_keys_limit`, rule conflicts (below) | The request conflicts with the current state; the name is taken (case-insensitively); the account keeps as many notes or agent keys as allowed. |
 | 413 | `payload_too_large` | Body larger than `server.max_body_bytes`. |
 | 415 | `unsupported_media_type` | Body is not `application/json`. |
-| 422 | `invalid_body` (also for a field a client may not set, such as `rake` or `fee`), `invalid_request`, `insufficient_funds`, `amount_too_large`, rule violations (below) | Well-formed but unacceptable: missing, unknown or mistyped field, out-of-range value, not enough chips, illegal action. |
+| 422 | `invalid_body` (also for a field a client may not set, such as `rake` or `fee`), `invalid_request`, `invalid_sdp`, `insufficient_funds`, `amount_too_large`, rule violations (below) | Well-formed but unacceptable: missing, unknown or mistyped field, out-of-range value, not enough chips, illegal action. |
 | 429 | `rate_limited` | Per-IP budget exhausted; see the `retry-after` header (seconds). |
 | 502 | `upstream_error` | Payroof answered with something unusable (deposit address allocation). |
-| 503 | `capacity`, `busy`, `overloaded`, `not_ready`, `upstream_unavailable` | A configured limit is reached (accounts, tables, tournaments, games per account), the database is busy or too many proofs of work are pending, too many requests in flight, `/readyz` failing, or Payroof unreachable. `busy`, `overloaded` and `upstream_unavailable` carry `retry-after: 1`. |
+| 503 | `capacity`, `busy`, `overloaded`, `not_ready`, `upstream_unavailable`, `voice_full`, `voice_unavailable` | A configured limit is reached (accounts, tables, tournaments, games per account, clients waiting for a turn), the database is busy or too many proofs of work are pending, too many requests in flight, `/readyz` failing, or Payroof unreachable; voice chat is full or not running. `busy`, `overloaded` and `upstream_unavailable` carry `retry-after: 1`, `voice_full` 30 and `voice_unavailable` 5. |
 
-Rule codes. Conflicts with the state of the game (409): `hand_finished`, `not_your_turn`, `no_hand`, `hand_in_progress`, `not_enough_players`, `already_seated`, `not_seated`, `seat_unavailable`, `table_full`, `player_leaving`, `wrong_phase`, `already_registered`, `not_registered`, `tournament_full`, `too_few_entrants`, `not_at_table`, `table_limit` (the account sits at `fair_play.max_cash_tables` tables), `same_address` (another account from the same client address is already at that table or tournament; only with `fair_play.one_address_per_table`). Rejected values (422): `invalid_config`, `invalid_hand`, `cannot_check`, `nothing_to_call`, `raise_not_above_bet`, `bet_exceeds_stack`, `betting_closed`, `raise_below_minimum`, `buy_in_out_of_range`, `rebuy_out_of_range`, `chip_overflow`. `unknown_table` is 404.
+Rule codes. Conflicts with the state of the game (409): `hand_finished`, `not_your_turn`, `no_hand`, `hand_in_progress`, `not_enough_players`, `already_seated`, `not_seated` (also `403` for the voice endpoints), `seat_unavailable`, `table_full`, `player_leaving`, `wrong_phase`, `already_registered`, `not_registered`, `tournament_full`, `too_few_entrants`, `not_at_table`, `table_limit` (the account sits at `fair_play.max_cash_tables` tables), `same_address` (another account from the same client address is already at that table or tournament; only with `fair_play.one_address_per_table`). Rejected values (422): `invalid_config`, `invalid_hand`, `cannot_check`, `nothing_to_call`, `raise_not_above_bet`, `bet_exceeds_stack`, `betting_closed`, `raise_below_minimum`, `buy_in_out_of_range`, `rebuy_out_of_range`, `chip_overflow`. `unknown_table` is 404.
 
 Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent with `content-type: application/json`; endpoints without a body (`leave`, `register`, ...) need none.
 
@@ -56,7 +57,7 @@ Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent w
 | `GET /healthz` | none | Liveness; exempt from rate limits. |
 | `GET /readyz` | none | Database and the RPC node of every `[[chains]]` entry reachable. |
 | `GET /v1/assets` | none | Configured assets and limits. |
-| `GET /v1/room` | none | The room's name, logo, links and look (`[room]`). |
+| `GET /v1/room` | none | The room's name, logo, links and look (`[room]`), and whether voice chat is on (`voice`). |
 | `GET /v1/ws` | none, user | WebSocket push of tables, tournaments, lobby and account; see [WebSocket API](./websocket). |
 | `POST /v1/ws/ticket` | user | Single-use ticket for browser WebSockets. |
 | `GET /v1/altcha` | none | A proof-of-work challenge (absent with `[altcha] enabled = false`). |
@@ -67,6 +68,10 @@ Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent w
 | `PUT /v1/me/payout` | user | Payout address and auto-withdraw. |
 | `GET /v1/me/notes` | user | The notes you keep about other players. |
 | `PUT /v1/me/notes/{player}`, `DELETE /v1/me/notes/{player}` | user | Write or remove a note. |
+| `GET /v1/me/agent-keys` | owner | List the account's agent keys. |
+| `POST /v1/me/agent-keys` | owner | Create an agent key. |
+| `DELETE /v1/me/agent-keys/{id}` | owner | Revoke an agent key. |
+| `GET /v1/me/turns` | user | The seats that are to act, optionally waiting for one (long poll). |
 | `GET /v1/hands`, `GET /v1/hands/{id}` | none, optional | Hand history and replays. |
 | `GET /v1/deposit-address` | user | The account's deposit address. |
 | `GET /v1/deposits` | user | Credited deposits. |
@@ -83,6 +88,7 @@ Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent w
 | `GET /v1/tables/{id}` | optional | Table view. |
 | `DELETE /v1/tables/{id}` | user, owner | Delete an empty table. |
 | `POST /v1/tables/{id}/join`, `/rebuy`, `/leave`, `/actions` | user | Play. |
+| `POST /v1/tables/{id}/voice` | user | Join the table's voice chat (only with `[voice] enabled`). |
 | `GET /v1/tournaments` | none | Tournament lobby. |
 | `POST /v1/tournaments` | user, `Altcha` header | Open a tournament you own. |
 | `GET /v1/tournaments/{id}` | optional | Tournament overview. |
@@ -90,6 +96,9 @@ Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent w
 | `POST /v1/tournaments/{id}/start`, `/cancel` | user, owner | Start early or cancel. |
 | `GET /v1/tournaments/{id}/tables/{table}` | optional | One tournament table. |
 | `POST /v1/tournaments/{id}/tables/{table}/actions` | user | Act at a tournament table. |
+| `POST /v1/tournaments/{id}/tables/{table}/voice` | user | Join the voice chat of a tournament table (only with `[voice] enabled`). |
+| `POST /mcp` | none, user for `tools/call` | MCP server for AI agents; see the [MCP reference](./mcp). |
+| `GET /llms.txt`, `GET /skill.md` | none | Entry points for AI agents. |
 | `GET /v1/admin/treasury` | admin | Accounting, revenue, rejected deposits, withdrawals and hot wallet. |
 | `GET /v1/admin/revenue` | admin | House revenue per asset and kind, optionally per asset or since a time. |
 | `GET /v1/admin/deposits` | admin | Deposit receipts of all accounts by status (default `rejected`). |
@@ -121,7 +130,7 @@ curl -s $BASE/v1/room
 
 (For play assets `starting_balance` is present and the withdrawal fields are `null`; for on-chain assets `starting_balance` is omitted.)
 
-`/v1/room` returns the [`[room]`](../guide/configuration#room) section as configured; the web client uses it for its name, logo, links and colours:
+`/v1/room` returns the [`[room]`](../guide/configuration#room) section as configured, plus `voice`; the web client uses it for its name, logo, links, colours and the voice controls:
 
 ```json
 { "name": "Royal Star", "tagline": "Poker under the stars",
@@ -130,8 +139,11 @@ curl -s $BASE/v1/room
   "links": [{ "label": "House rules", "url": "https://royalstar.example/rules" }],
   "theme": { "default": "dark", "felt": "room", "font": null, "font_display": null,
              "dark": { "accent": "#e0a526", "felt_hi": "#7a2a3a", "felt_mid": "#5a1a2a", "felt_lo": "#33101a" },
-             "light": {} } }
+             "light": {} },
+  "voice": { "enabled": false, "real_money": false } }
 ```
+
+`voice.enabled` says whether table [voice chat](#voice) is on, and `voice.real_money` whether it is allowed at tables of non-play assets. Both are `false` by default.
 
 ### Proof of work
 
@@ -210,7 +222,7 @@ curl -s $BASE/v1/me -H "authorization: Bearer $TOKEN"
 
 `games` lists where the account plays, so a client needs no scan of the lobby. `tables` has every cash table where the account holds a seat, including a seat marked `leaving` (it stays until the hand ends), ordered by table creation time and id; `seat` is the seat index. `tournaments` has every tournament the account is registered in and has not been eliminated from while its `phase` is `registering` or `running`, in the same order; `table` is the current tournament table number (it changes when tables are rebalanced) and `null` before the start. Finished and cancelled tournaments, and tournaments the account was knocked out of, are not listed.
 
-`POST /v1/me/token` returns `{"token":"nlh_…"}`; the old token stops working at once.
+`POST /v1/me/token` returns `{"token":"nlh_…"}`; the old token stops working at once. It needs the account token itself (`403 agent_key_forbidden` for an agent key) and leaves agent keys valid.
 
 ```sh
 curl -s -X PUT $BASE/v1/me/payout -H "authorization: Bearer $TOKEN" \
@@ -218,7 +230,7 @@ curl -s -X PUT $BASE/v1/me/payout -H "authorization: Bearer $TOKEN" \
   -d '{"address":"0x70997970c51812dc3a010c7d01b50e0d17dc79c8","auto_withdraw":true}'
 ```
 
-Replaces both settings and returns the account (`id`, `name`, `payout_address`, `auto_withdraw`, `created_at`). `address` is lowercase or valid EIP-55 (mixed case with a wrong checksum is rejected), stored lowercase, may be `null` (the default) to clear it; the zero address is refused. `auto_withdraw` defaults to `false` and needs an address. All problems are `422 invalid_request`.
+Needs the account token (`403 agent_key_forbidden` for an agent key). Replaces both settings and returns the account (`id`, `name`, `payout_address`, `auto_withdraw`, `created_at`). `address` is lowercase or valid EIP-55 (mixed case with a wrong checksum is rejected), stored lowercase, may be `null` (the default) to clear it; the zero address is refused. `auto_withdraw` defaults to `false` and needs an address. All problems are `422 invalid_request`.
 
 ## Payments
 
@@ -269,7 +281,7 @@ curl -s -X POST $BASE/v1/withdrawals -H "authorization: Bearer $TOKEN" \
 
 `chips + fee` are held from the balance. `fee` is chips (the asset's `withdrawal_fee`); it becomes house revenue only when the withdrawal is `confirmed`, and is refunded with the chips on `failed` and `cancelled`. `amount` is `chips * unit` in base units (a string). `status` is one of `pending`, `signed`, `broadcast`, `confirmed`, `failed`, `cancelled`. Errors: `422 invalid_request` (unknown or non-withdrawable asset such as `play`, `chips` outside `min_withdrawal..=max_withdrawal`, bad or missing address), `422 insufficient_funds`, `422 amount_too_large`.
 
-`GET /v1/withdrawals` lists yours (newest first), `GET /v1/withdrawals/{id}` returns one (`404 not_found` for other accounts' ids). `DELETE /v1/withdrawals/{id}` cancels a `pending` withdrawal, refunds the hold and returns it as `cancelled`; any other status is `409 conflict`.
+`GET /v1/withdrawals` lists yours (newest first), `GET /v1/withdrawals/{id}` returns one (`404 not_found` for other accounts' ids). `DELETE /v1/withdrawals/{id}` cancels a `pending` withdrawal, refunds the hold and returns it as `cancelled`; any other status is `409 conflict`. `POST` and `DELETE` need the account token; an agent key gets `403 agent_key_forbidden`. The deposit and withdrawal reads work with an agent key.
 
 `POST /v1/payroof/webhook` is called by Payroof only. It reads the raw body and checks the headers `payroof-id`, `payroof-timestamp` and `payroof-signature`. Answers: `204` when handled or deliberately ignored (events other than `confirmed`, unknown project, chain, asset, reference or address, duplicates, and deposits that cannot be credited because they would overflow the supported chip range or the account balance: those are recorded as `rejected` receipts, so a retry could never succeed), `401 bad_signature` for a missing header, stale timestamp, bad signature or id mismatch, `400 malformed_event`, `413`, `404 not_found` when payments are not configured, and `503` on database trouble so Payroof retries. It is subject to the per-IP rate limits like everything else.
 
@@ -357,9 +369,9 @@ curl -s -X POST $BASE/v1/tables/$T/leave -H "authorization: Bearer $TOKEN"
     "config": { "seats": 9, "small_blind": 5, "big_blind": 10, "min_buy_in": 400, "max_buy_in": 2000,
                 "rake": { "bps": 500, "cap": 30, "no_flop_no_drop": true } },
     "seats": [
-      { "player": "6f1c0f0e-…", "stack": 790, "missed_turns": 0, "leaving": false, "in_hand": true },
+      { "player": "6f1c0f0e-…", "stack": 790, "missed_turns": 0, "leaving": false, "in_hand": true, "agent": false },
       null,
-      { "player": "2a77…", "stack": 1990, "missed_turns": 0, "leaving": false, "in_hand": true }
+      { "player": "2a77…", "stack": 1990, "missed_turns": 0, "leaving": false, "in_hand": true, "agent": true }
     ],
     "you": 0, "button": 2, "hand_number": 4, "hand_live": true,
     "turn_started_at": 1767225601234, "hand_ended_at": 1767225590000,
@@ -382,6 +394,7 @@ curl -s -X POST $BASE/v1/tables/$T/leave -H "authorization: Bearer $TOKEN"
 ```
 
 * `revision` changes with every state change of the table (joins, actions, timeouts, deals); send it back with an action.
+* `agent` marks a seat whose latest accepted action was made with an [agent key](#agent-keys). It is in every view and push, for everyone, and clears when the account acts with its token or leaves. Seats of a tournament table (`{player, stack, in_hand, agent}`) carry it too.
 * `seats` has one entry per seat, `null` when empty; `you` is your seat index (or `null`); `stack` counts chips behind, including chips not yet in the live hand.
 * `last_hand` is the id of the latest finished hand of this table in the [hand history](#hand-history) (`null` before the first).
 * `hand` is the latest hand: live, or finished and on show for `games.hand_delay_ms` (until the next deal if that comes first). When no hand follows (a player left, nobody is funded) the server clears it to `null` with a new `revision`, so an idle table shows no board or winner; so does a table nobody has played at since a restart. The hand itself stays in the history. `actor` is the seat to act, `legal` describes what that seat may do; `min_raise_to`/`max_raise_to` bound a full raise as a total street wager and `all_in_to` also covers short calls and raises.
@@ -426,7 +439,7 @@ All nine fields are required (`entry_fee` may be 0). The house `fee` is not one 
 [{ "id": "c0de…", "name": "PLAY Turbo 18", "asset": "play", "owner": null, "lobby": "PLAY Turbo 18",
    "revision": 3, "phase": "registering", "entrants": 4, "min_entrants": 2, "max_entrants": 18,
    "entry_fee": 100, "fee": 10, "starting_stack": 1500, "prize_pool": 400, "started_at": null,
-   "alive": 0, "tables": 0 }]
+   "alive": 0, "tables": 0, "finished_inactive": false }]
 ```
 
 `phase` is `registering`, `running`, `finished` or `cancelled`.
@@ -446,12 +459,17 @@ All nine fields are required (`entry_fee` may be 0). The house `fee` is not one 
     "started_at": 1767225600000,
     "blind_level": { "level": 1, "small_blind": 10, "big_blind": 20 },
     "next_level_at": 1767225720000,
+    "inactivity_timeout_secs": 900,
+    "inactivity_deadline": 1767226500000,
+    "finished_inactive": false,
     "prize_pool": 1800,
     "tables": [ { "id": 0, "players": 9, "hand_number": 2, "hand_live": true } ],
     "your_table": 0 } }
 ```
 
 `blind_level` and `next_level_at` are `null` unless running (`next_level_at` also on the last level). `standings` lists eliminated players, best place first (all of them once finished, with their `prize`). `entrants[].table` is `null` before the start and once a player is eliminated; `place` is `null` until then.
+
+`inactivity_deadline` is a Unix timestamp in milliseconds, or `null` before the first deal and after the tournament ends. When `finished_inactive` is true, several standings can share first place; use each player's actual `prize`, not the configured percentage for their place. See [When nobody acts](../guide/games#when-nobody-acts).
 
 Lifecycle (all return the overview):
 
@@ -466,6 +484,93 @@ Tables and actions:
 
 * `GET /v1/tournaments/{id}/tables/{table}` returns `{ "tournament", "revision", "turn_deadline", "last_hand", "names", "table" }` (`last_hand` is the latest finished hand of this table in the [hand history](#hand-history), `null` before the first). `table` has `id`, `seats` (entries `{player, stack, in_hand}` or `null`; always 9 slots), `you`, `button`, `hand_number`, `hand_live`, `turn_started_at`, `hand_ended_at` and `hand` (the same hand object as above). The `revision` here belongs to this table alone: it is the tournament revision at which something visible at this table last changed. Play at other tables never makes it stale, and like every revision it only grows, so a client can drop any view older than the one it shows. `404 unknown_table` for a table that does not exist.
 * `POST /v1/tournaments/{id}/tables/{table}/actions` takes the same body as cash tables (`revision` is the table's own) and returns the tournament overview. Errors as for cash actions, plus `409 not_at_table`.
+
+## Agents
+
+### Agent keys
+
+An agent key lets an AI agent play for an account without the power to move its money. See [AI agents](../guide/agents) for how to use one. A key is `nlh_agent_` followed by 43 base64url characters, sent as `Authorization: Bearer nlh_agent_…`; only its SHA-256 is stored. It works like the account token on every **user** route (play, notes, history, `GET /v1/me/turns`, the WebSocket and its ticket, `POST /mcp`, and reads of deposits and withdrawals) except these, which need the account token and answer `403 agent_key_forbidden` to a key:
+
+| Route | Why |
+|---|---|
+| `POST /v1/me/token` | Credentials. |
+| `PUT /v1/me/payout` | Where winnings are sent. |
+| `POST /v1/withdrawals`, `DELETE /v1/withdrawals/{id}` | Money out. |
+| `GET`, `POST /v1/me/agent-keys`, `DELETE /v1/me/agent-keys/{id}` | A key cannot create, list or revoke keys, not even itself. |
+| `POST /v1/tables/{id}/voice`, `POST /v1/tournaments/{id}/tables/{table}/voice` | Voice and video are for the people at the table: a leaked key must not be able to listen in. |
+
+```sh
+curl -s -X POST $BASE/v1/me/agent-keys -H "authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' -d '{"name":"laptop"}'
+```
+
+`201`:
+
+```json
+{ "id": "3f0c4b6e-…", "name": "laptop", "token": "nlh_agent_…", "created_at": 1767225600000 }
+```
+
+The `token` is shown only here. `name` is a label (required; trimmed, 1 to `accounts.max_name_bytes` bytes, no control characters; not unique). A body with another field, no `name` or a blank one is `422`. At `accounts.max_agent_keys` keys (default 5) the answer is `409 agent_keys_limit`.
+
+```sh
+curl -s $BASE/v1/me/agent-keys -H "authorization: Bearer $TOKEN"
+```
+
+```json
+{ "keys": [ { "id": "3f0c4b6e-…", "name": "laptop", "created_at": 1767225600000, "last_used_at": 1767225700000 } ], "max": 5 }
+```
+
+Oldest first. `last_used_at` is `null` for a key never used and is updated at most once a minute. `DELETE /v1/me/agent-keys/{id}` revokes the key at once (`204`); `404 not_found` for an unknown id or one of another account. A malformed key, an unknown one and a revoked one are all `401 unauthorized`.
+
+### Turns
+
+```sh
+curl -s "$BASE/v1/me/turns?wait=25" -H "authorization: Bearer $KEY"
+```
+
+Returns the seats of the account that are to act now, as soon as there is one. It is the trigger for an agent that cannot hold a WebSocket. `wait` is the number of seconds to wait when no seat is to act yet: `0` to `50`, default `0` (answer at once). More than 50 is `422 invalid_request`; other query parameters are `400 invalid_query`.
+
+```json
+{ "seats": 2,
+  "turns": [
+    { "kind": "cash", "table": "9d2e…", "revision": 14, "turn_deadline": 1767225631234,
+      "view": { "…": "the table view, as GET /v1/tables/{id} returns it for you" } },
+    { "kind": "tournament", "tournament": "c0de…", "table_no": 3, "revision": 21, "turn_deadline": 1767225633000,
+      "view": { "…": "the tournament table, as GET /v1/tournaments/{id}/tables/{table} returns it" } } ] }
+```
+
+* `turns` is empty when the wait ran out. Call again.
+* A cash turn has `table`; a tournament turn has `tournament` and `table_no`. `revision` is the value to send with the action and `turn_deadline` is when the server acts for you (Unix ms).
+* `seats` counts the cash seats and running tournament tables the account holds. With `0` there is nothing to wait for.
+* The request returns early on any change to your tables or account, then looks again. While it waits it holds no database connection and no game lock, only one of `server.max_inflight / 2` waiting slots: with none free, `503 capacity` with `retry-after: 1`. The wait extends `server.request_timeout_secs` by up to 50 seconds for this route. It ends at once when the server shuts down.
+
+## Voice
+
+Only when `[voice] enabled = true` (see [Voice and video chat](../guide/voice)); otherwise these routes do not exist (`404 not_found`).
+
+```sh
+curl -s -X POST $BASE/v1/tables/$T/voice -H "authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' -d '{"sdp":"v=0\r\n…"}'
+```
+
+`POST /v1/tables/{id}/voice` and `POST /v1/tournaments/{id}/tables/{table}/voice` take the browser's SDP offer and return the server's answer:
+
+```json
+{ "sdp": "v=0\r\n…" }
+```
+
+The offer is an SDP string of at most 64 KiB with 1 to 8 media sections. The server is an ICE-lite endpoint; its only candidate is `voice.public_addr`. After the first offer, the server renegotiates over the data channel `nlh` (see [Voice and video chat](../guide/voice#signalling) for its messages). Joining again as the same player in the same room replaces the earlier connection.
+
+Errors: `404 not_found` for an unknown table or tournament, `403 not_seated` (you do not sit at that cash table, or are not alive at that tournament table), `403 voice_not_allowed` (the table's asset is not a play asset and `voice.real_money` is `false`), `422 invalid_sdp`, `503 voice_full` (`voice.max_peers` or the room is full; `retry-after: 30`), `503 voice_unavailable` (the relay is not running; `retry-after: 5`).
+
+## MCP and discovery
+
+`POST /mcp` is a stateless [MCP](https://modelcontextprotocol.io) server over Streamable HTTP for AI agents, with 13 tools for finding a game, sitting down, waiting for a turn and acting. `GET` and `DELETE` are `405`. Everything is in the [MCP reference](./mcp).
+
+Two public documents help agents find their way. Both are generated with the server's public address when `server.public_url` is set (otherwise their links are relative or use `$NLH_BASE`):
+
+* `GET /llms.txt` is a [llms.txt](https://llmstxt.org) summary of the room with links to the games, the MCP server, the skill and these docs. `content-type: text/markdown; charset=utf-8`.
+* `GET /skill.md` is the Agent Skill `nlh-poker` (`SKILL.md`): how to play with `curl` and `jq`, including `GET /v1/me/turns`. The same text is in the repository as `skills/nlh-poker/SKILL.md`. `content-type: text/markdown; charset=utf-8`.
 
 ## Hand history
 

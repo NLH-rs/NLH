@@ -3,6 +3,7 @@
 // the whole screen.
 
 import { h, render } from '../core/dom.js';
+import { roomLogo } from '../core/room.js';
 import { session } from '../core/session.js';
 import { account } from '../core/store.js';
 import { brandMark, roomName } from './brand.js';
@@ -29,6 +30,10 @@ export function paintDock(dock, route) {
   const entered = me?.games?.tournaments?.length ?? 0;
   const pending = (account.value?.withdrawals ?? []).filter((w) => ['pending', 'signed', 'broadcast'].includes(w.status)).length;
   const badges = { cash: seated, tournaments: entered, cashier: pending };
+  const key = JSON.stringify([active, roomName(), roomLogo(), session.id, session.name, seated, entered, pending]);
+  if (dock.dataset.key === key) return;
+  dock.dataset.key = key;
+  const focusedHref = dock.contains(document.activeElement) ? document.activeElement.href : null;
   render(
     dock,
     h('a', { class: 'dock-brand', href: '/', 'aria-label': `${roomName()} lobby` }, brandMark()),
@@ -50,4 +55,5 @@ export function paintDock(dock, route) {
       ),
     ),
   );
+  if (focusedHref) Array.from(dock.querySelectorAll('a')).find((link) => link.href === focusedHref)?.focus({ preventScroll: true });
 }

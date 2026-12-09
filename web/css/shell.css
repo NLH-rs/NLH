@@ -5,7 +5,7 @@
   --dock-space: calc(var(--dock-h) + var(--dock-edge));
   position: fixed; inset: 0; display: grid; grid-template: "screen" minmax(0, 1fr) / minmax(0, 1fr);
 }
-.screen { grid-area: screen; position: relative; min-width: 0; min-height: 0; overflow: hidden; outline: none; }
+.screen { grid-area: screen; position: relative; min-width: 0; min-height: 0; overflow: hidden auto; overscroll-behavior-y: contain; scroll-padding-block: 8px; outline: none; }
 .screen-host { height: 100%; min-height: 0; }
 
 .dock {
@@ -24,23 +24,26 @@
   -webkit-backdrop-filter: blur(18px) saturate(1.3);
 }
 .dock-brand { display: none; }
-.dock-items { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: 100%; }
-.dock-item { position: relative; display: grid; justify-items: center; align-content: center; gap: 3px; height: calc(var(--dock-h) - 12px); border-radius: 18px; color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .02em; transition: color .2s, background .2s; }
+.dock-items { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; width: 100%; }
+.dock-item { position: relative; display: grid; justify-items: center; align-content: center; gap: 3px; height: calc(var(--dock-h) - 8px); border-radius: 18px; color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .02em; transition: color .2s, background .2s; }
 .dock-item svg.icon { width: 22px; height: 22px; }
 .dock-item[aria-current="page"] { color: var(--gold-text); background: color-mix(in srgb, var(--gold) 14%, transparent); }
+.dock-item:focus-visible, .dock-brand:focus-visible { outline-offset: -2px; }
+@media (hover: hover) {
+  .dock-item:hover:not([aria-current]) { color: var(--text); background: var(--surface-2); }
+}
 .dock-avatar { width: 24px; height: 24px; font-size: 9px; }
 .dock-badge { position: absolute; top: 4px; left: calc(50% + 8px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 10px; font-weight: 800; display: grid; place-items: center; box-shadow: 0 0 0 2px var(--surface-solid); }
 
 .app.immersive { --dock-space: var(--safe-b); }
 .app.immersive .dock { display: none; }
+.app.immersive .screen { overflow: hidden; }
 
 .page {
-  height: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  min-height: 100%;
   padding: calc(16px + var(--safe-t)) calc(14px + var(--safe-r)) calc(18px + var(--dock-space)) calc(14px + var(--safe-l));
-  scroll-padding-block-end: calc(8px + var(--dock-space));
   display: grid; align-content: start; grid-auto-rows: max-content; gap: var(--gap);
   width: 100%; max-width: calc(var(--page-w) + 28px); margin: 0 auto;
-  scrollbar-gutter: stable;
 }
 .page > * { width: 100%; }
 .page-head { display: grid; gap: 4px; }
@@ -77,11 +80,16 @@
   .dock-brand { display: none; }
 }
 
+/* Reserve the dock's footprint outside the scrollport, including the safe area. */
+@media (width < 900px) {
+  .app:not(.immersive) .screen { margin-bottom: var(--dock-space); }
+  .app:not(.immersive) .screen-host, .app:not(.immersive) .boot-skeleton { --dock-space: 0px; }
+}
+
 /* A phone held sideways: a lower dock of icons, so the screens keep their height. */
 @media (max-height: 500px) and (width < 900px) {
   :root { --dock-h: 52px; }
   .app { --dock-edge: calc(6px + var(--safe-b)); }
-  .app:not(.immersive) .screen { margin-bottom: calc(var(--dock-h) + var(--dock-edge)); --dock-space: 0px; }
   .dock-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .dock-item { gap: 0; }
 }
@@ -98,4 +106,4 @@
 
 /* The boot skeleton fills the screen like the screen it stands for. */
 .boot-skeleton { height: 100%; display: block; }
-.boot-skeleton > .lobby, .boot-skeleton > .page { height: 100%; }
+.boot-skeleton > .lobby { height: 100%; }

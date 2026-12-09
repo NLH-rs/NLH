@@ -150,6 +150,10 @@ pub struct SeatView {
     pub leaving: bool,
     /// Dealt into the live hand.
     pub in_hand: bool,
+    /// The seat's latest accepted action came from an AI agent's key. The
+    /// engine does not know; the games layer fills it in.
+    #[serde(default)]
+    pub agent: bool,
 }
 
 /// Everything a client may see of a table. Contains no revision (the runtime
@@ -614,6 +618,7 @@ impl CashTable {
                         missed_turns: seat.missed_turns,
                         leaving: seat.leaving.is_some(),
                         in_hand: self.in_live_hand(index),
+                        agent: false,
                     })
                 })
                 .collect(),

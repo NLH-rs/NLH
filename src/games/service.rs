@@ -2,7 +2,7 @@
 //! documentation](super) for the commit rule all of them follow.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     net::IpAddr,
     ops::RangeInclusive,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -15,10 +15,10 @@ use super::{
     fair_play::FairState,
     ids,
     model::{
-        ActionRequest, BuyInRange, CashDoc, CashDocRef, CashEntry, CreateTable, CreateTournament,
-        GameInfo, Membership, Meta, PlayerGames, PlayerTable, PlayerTournament, QuickSeat,
-        TableDetail, TableInfo, TournamentDetail, TournamentDoc, TournamentDocRef, TournamentEntry,
-        TournamentInfo, TournamentTableDetail,
+        ActionRequest, BuyInRange, CashDoc, CashDocRef, CashEntry, Control, CreateTable,
+        CreateTournament, GameInfo, Membership, Meta, PlayerGames, PlayerTable, PlayerTournament,
+        QuickSeat, TableDetail, TableInfo, TournamentDetail, TournamentDoc, TournamentDocRef,
+        TournamentEntry, TournamentInfo, TournamentTableDetail, Turn, TurnKind, TurnView, Turns,
     },
 };
 use crate::{
@@ -527,6 +527,7 @@ impl Games {
                 created_at: now,
                 names: BTreeMap::new(),
                 ended_at: None,
+                agents: BTreeSet::new(),
             },
             table,
             revision: 1,
@@ -541,9 +542,10 @@ impl Games {
         asset: &str,
         owner: Option<Uuid>,
         lobby: Option<String>,
-        tournament: Tournament,
+        mut tournament: Tournament,
         now: u64,
     ) -> TournamentEntry {
+        set_tournament_inactivity_policy(&mut tournament, &self.cfg, &self.timing);
         TournamentEntry {
             id: Uuid::new_v4(),
             meta: Meta {
@@ -554,6 +556,7 @@ impl Games {
                 created_at: now,
                 names: BTreeMap::new(),
                 ended_at: None,
+                agents: BTreeSet::new(),
             },
             tournament,
             revision: 1,
@@ -624,6 +627,68 @@ impl Games {
             tables: tables.into_iter().map(|t| t.2).collect(),
             tournaments: tournaments.into_iter().map(|t| t.2).collect(),
         }
+    }
+
+    /// Every seat of `player`, cash tables and running tournament tables, that
+    /// is to act right now, each with the view the table endpoints give that
+    /// player. One pass over the registry. [`Turns::topics`] lists what to
+    /// watch for the next change.
+    pub fn turns(&self, player: Uuid, now: u64) -> Turns {
+        let reg = self.lock();
+        let mut out = Turns {
+            turns: Vec::new(),
+            seats: 0,
+            topics: vec![Topic::Account(player)],
+        };
+        for e in reg.cash.values().filter(|e| e.table.contains(player)) {
+            out.seats += 1;
+            out.topics.push(Topic::Table(e.id));
+            if e.table.actor() != Some(player) {
+                continue;
+            }
+            let detail = self.detail(&reg, e, Some(player), now);
+            if let Some(turn_deadline) = detail.turn_deadline {
+                out.turns.push(Turn {
+                    kind: TurnKind::Cash,
+                    table: Some(e.id),
+                    tournament: None,
+                    table_no: None,
+                    revision: detail.revision,
+                    turn_deadline,
+                    view: TurnView::Cash(Box::new(detail)),
+                });
+            }
+        }
+        for e in reg
+            .tournaments
+            .values()
+            .filter(|e| e.tournament.phase() == Phase::Running && e.tournament.is_alive(player))
+        {
+            let Some(no) = e.tournament.table_of(player) else {
+                continue;
+            };
+            out.seats += 1;
+            out.topics.push(Topic::TournamentTable(e.id, no));
+            let Ok(detail) = tournament_table_detail(e, no, Some(player), &self.timing) else {
+                continue;
+            };
+            let view = &detail.table;
+            let acting = view.hand_live
+                && view.you.is_some()
+                && view.hand.as_ref().and_then(|h| h.actor) == view.you;
+            if let (true, Some(turn_deadline)) = (acting, detail.turn_deadline) {
+                out.turns.push(Turn {
+                    kind: TurnKind::Tournament,
+                    table: None,
+                    tournament: Some(e.id),
+                    table_no: Some(no),
+                    revision: detail.revision,
+                    turn_deadline,
+                    view: TurnView::Tournament(Box::new(detail)),
+                });
+            }
+        }
+        out
     }
 
     // ---- cash tables ------------------------------------------------------
@@ -832,17 +897,20 @@ impl Games {
             |e, moves| {
                 let outs = e.table.leave(player, now)?;
                 moves.extend(Move::cash_outs(outs));
+                e.meta.set_control(player, Control::Owner);
                 Ok(())
             },
             |reg, e| self.detail(reg, e, Some(player), now),
         )
     }
 
-    /// Plays an action at a cash table.
+    /// Plays an action at a cash table. `by` says whether the owner or an
+    /// agent key acted; the seat is marked accordingly (`agent` in the view).
     pub fn act(
         &self,
         id: Uuid,
         player: Uuid,
+        by: Control,
         req: &ActionRequest,
         now: u64,
     ) -> Result<TableDetail, GameError> {
@@ -860,6 +928,7 @@ impl Games {
                 }
                 let outs = e.table.act(player, req.action.clone(), now)?;
                 moves.extend(Move::cash_outs(outs));
+                e.meta.set_control(player, by);
                 Ok(())
             },
             |reg, e| self.detail(reg, e, Some(player), now),
@@ -1110,16 +1179,7 @@ impl Games {
             .tournaments
             .get(&id)
             .ok_or(GameError::NotFound("tournament"))?;
-        let view = e.tournament.table_view(table, viewer)?;
-        let revision = e.table_revision(table).ok_or(RuleError::UnknownTable)?;
-        Ok(TournamentTableDetail {
-            tournament: id,
-            turn_deadline: turn_deadline(view.turn_started_at, &self.timing),
-            revision,
-            last_hand: e.tournament.last_hand(table),
-            names: e.meta.names.clone(),
-            table: view,
-        })
+        tournament_table_detail(e, table, viewer, &self.timing)
     }
 
     /// Opens a user-owned tournament.
@@ -1266,12 +1326,14 @@ impl Games {
     }
 
     /// Plays an action at a tournament table. `req.revision` is the table's
-    /// revision (see [`TournamentTableDetail::revision`]).
+    /// revision (see [`TournamentTableDetail::revision`]). `by` as for
+    /// [`Games::act`].
     pub fn tournament_act(
         &self,
         id: Uuid,
         table: u32,
         player: Uuid,
+        by: Control,
         req: &ActionRequest,
         now: u64,
     ) -> Result<TournamentDetail, GameError> {
@@ -1289,6 +1351,7 @@ impl Games {
                     });
                 }
                 let update = e.tournament.act(table, player, req.action.clone(), now)?;
+                e.meta.set_control(player, by);
                 if let Some(prizes) = update.settlement {
                     moves.extend(Move::prizes(prizes));
                 }
@@ -1299,7 +1362,19 @@ impl Games {
     }
 }
 
-/// Derives the pacing parameters from the configuration.
+/// Allow at least the normal wait for the next deal and its first turn.
+fn set_tournament_inactivity_policy(
+    tournament: &mut Tournament,
+    cfg: &Config,
+    timing: &TableTiming,
+) {
+    let next_turn_secs = timing
+        .hand_delay_ms
+        .saturating_add(timing.turn_timeout_ms)
+        .div_ceil(1000);
+    tournament.set_inactivity_policy(cfg.tournaments.inactivity_timeout_secs.max(next_turn_secs));
+}
+
 /// Publishes `Topic::Account` for every player whose membership differs
 /// between `before` and `after` (joined, left, moved, flagged leaving...).
 fn publish_membership(
@@ -1317,6 +1392,7 @@ fn publish_membership(
     }
 }
 
+/// Derives the pacing parameters from the configuration.
 pub(super) fn timing_of(cfg: &Config) -> Result<TableTiming, GameError> {
     let turn_timeout_ms = cfg
         .games
@@ -1428,7 +1504,7 @@ pub(super) fn table_detail(
     buy_in: Option<BuyInRange>,
     timing: &TableTiming,
 ) -> TableDetail {
-    let table = e.table.view(viewer);
+    let table = e.view(viewer);
     TableDetail {
         turn_deadline: turn_deadline(table.turn_started_at, timing),
         last_hand: e.table.last_hand(),
@@ -1442,6 +1518,25 @@ pub(super) fn table_detail(
         buy_in,
         table,
     }
+}
+
+/// One tournament table as `viewer` sees it, with its own revision.
+fn tournament_table_detail(
+    e: &TournamentEntry,
+    table: u32,
+    viewer: Option<Uuid>,
+    timing: &TableTiming,
+) -> Result<TournamentTableDetail, GameError> {
+    let view = e.table_view(table, viewer)?;
+    let revision = e.table_revision(table).ok_or(RuleError::UnknownTable)?;
+    Ok(TournamentTableDetail {
+        tournament: e.id,
+        turn_deadline: turn_deadline(view.turn_started_at, timing),
+        revision,
+        last_hand: e.tournament.last_hand(table),
+        names: e.meta.names.clone(),
+        table: view,
+    })
 }
 
 /// When the actor whose clock started at `started` times out (Unix ms).

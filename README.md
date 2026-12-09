@@ -9,11 +9,11 @@
 [![Docs](https://github.com/NLH-rs/NLH/actions/workflows/docs.yml/badge.svg)](https://NLH-rs.github.io/NLH/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Documentation](https://NLH-rs.github.io/NLH/) · [HTTP API](docs/reference/api.md) · [WebSocket API](docs/reference/websocket.md) · [Configuration](nlh.example.toml) · [Changelog](CHANGELOG.md)
+[Documentation](https://NLH-rs.github.io/NLH/) · [HTTP API](docs/reference/api.md) · [WebSocket API](docs/reference/websocket.md) · [MCP](docs/reference/mcp.md) · [AI agents](docs/guide/agents.md) · [Configuration](nlh.example.toml) · [Changelog](CHANGELOG.md)
 
 </div>
 
-NLH is a headless poker backend: players, bots and front ends talk to a JSON HTTP API, nlh runs the tables, keeps the ledger and moves the money. It starts with play chips and zero configuration, and grows into a real-money setup by adding assets, a [Payroof](https://payroof.top) project and a hot wallet.
+NLH is a headless poker backend: players, AI agents and front ends talk to a JSON HTTP API (or MCP), nlh runs the tables, keeps the ledger and moves the money. It starts with play chips and zero configuration, and grows into a real-money setup by adding assets, a [Payroof](https://payroof.top) project and a hot wallet.
 
 ## Features
 
@@ -28,6 +28,8 @@ NLH is a headless poker backend: players, bots and front ends talk to a JSON HTT
 - **One permanent deposit address per account**, credited exactly once from signed Payroof `confirmed` webhooks. nlh never holds deposit keys.
 - **Payout workers**, one per chain: sign EIP-1559 transfers with one hot wallet (per-chain nonces, fee caps and estimated gas limits), persist them before broadcast, re-broadcast after restarts and refund reverted transfers. Optional **auto-withdraw** of cash-outs and prizes.
 - **House revenue**: a configurable cash-game rake (basis points, capped in big blinds, no flop no drop, per-preset overrides), tournament fees charged on top of the entry fee and withdrawal fees, all booked in an append-only revenue ledger and reported by `GET /v1/admin/revenue`. See [Revenue](docs/guide/revenue.md).
+- **AI agents at the table**: owners create **agent keys** that can play but never withdraw or change payout settings, and seats played with one carry an *AI* badge for everyone. Agents without a shell connect over **MCP** (`POST /mcp`: Claude, Cursor, Codex, ...), agents with a shell use the **`SKILL.md`** (curl and jq), long-running bots use the WebSocket runtime in `examples/agent`; `GET /v1/me/turns?wait=` wakes any of them on their turn, and `/llms.txt` points the way. See [AI agents](docs/guide/agents.md).
+- **Voice and video at the table**: players seated together talk and see each other through a small built-in WebRTC SFU on one UDP port ([str0m](https://github.com/algesten/str0m), Opus and VP8, ICE-lite). Microphone and camera are requested only when a player turns them on; a camera becomes a big tile on the seat and the speaker's seat lights up. Play-chip tables by default. See [Voice and video](docs/guide/voice.md).
 - **Real-time WebSocket push** (`GET /v1/ws`): subscribe to the lobby, tables, tournaments and your account and receive the same JSON as the REST endpoints, coalesced to the latest state. Bots authenticate with a bearer header, browsers with a single-use ticket; commands stay on HTTP. See [WebSocket API](docs/reference/websocket.md).
 - **Append-only ledger** in a single SQLite file; every game change is committed atomically with its money movements, and `GET /v1/admin/treasury` verifies the accounting invariant (balances, escrow, holds, confirmed withdrawals and house revenue add up to deposits and grants).
 - **Small and boring to run**: `FROM scratch` image of about 14 MB, non-root, read-only friendly, about 2 MiB of RSS when idle, built-in health check, graceful shutdown.
@@ -39,7 +41,7 @@ NLH is a headless poker backend: players, bots and front ends talk to a JSON HTT
 ### Docker, play chips
 
 ```sh
-docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.6.5
+docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.7.0
 
 curl -s localhost:8080/healthz
 curl -s -X POST localhost:8080/v1/accounts -H "altcha: $(proof)" \
@@ -54,7 +56,7 @@ Sign-up is guarded by a small proof of work (`GET /v1/altcha`); [Getting started
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.6.5
+    image: ghcr.io/nlh-rs/nlh:0.7.0
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -69,7 +71,7 @@ services:
       - nlh-data:/data
       - ./nlh.toml:/etc/nlh/nlh.toml:ro
     secrets: [payroof_token, payroof_webhook, payout_key, admin_token]
-    ports: ["127.0.0.1:8080:8080"]
+    ports: ["127.0.0.1:8080:8080", "3478:3478/udp"]   # the UDP port only with [voice] enabled
     healthcheck:
       test: ["CMD", "/usr/local/bin/nlh", "healthcheck"]
       interval: 15s
@@ -117,11 +119,13 @@ Bearer tokens (`Authorization: Bearer nlh_…`), JSON bodies, errors as `{"error
 |---|---|
 | Service | `GET /healthz`, `GET /readyz`, `GET /v1/assets`, `GET /v1/room`, `GET /v1/altcha` |
 | Account | `POST /v1/accounts` (with an `Altcha` header), `GET /v1/me`, `POST /v1/me/token`, `PUT /v1/me/payout` |
+| AI agents | `GET` `POST /v1/me/agent-keys`, `DELETE /v1/me/agent-keys/{id}`, `GET /v1/me/turns?wait=` (long poll), `POST /mcp` (MCP), `GET /llms.txt`, `GET /skill.md` |
 | Players | `GET /v1/players/{id}` (id or name), `GET /v1/me/notes`, `PUT` `DELETE /v1/me/notes/{player}` |
 | Hand history | `GET /v1/hands` (`?table=` `?tournament=` `?player=` `before` `limit`), `GET /v1/hands/{id}` |
 | Payments | `GET /v1/deposit-address`, `GET /v1/deposits`, `POST` `GET` `DELETE /v1/withdrawals[/{id}]`, `POST /v1/payroof/webhook` |
 | Cash tables | `GET /v1/games`, `GET /v1/games/{id}`, `GET` `POST /v1/tables` (`POST` needs `Altcha`), `POST /v1/tables/seat`, `GET` `DELETE /v1/tables/{id}`, `POST /v1/tables/{id}/join` `rebuy` `leave` `actions` |
 | Tournaments | `GET` `POST /v1/tournaments` (`POST` needs `Altcha`), `GET /v1/tournaments/{id}`, `POST …/register` `unregister` `start` `cancel`, `GET …/tables/{table}`, `POST …/tables/{table}/actions` |
+| Voice and video | `POST /v1/tables/{id}/voice`, `POST /v1/tournaments/{id}/tables/{table}/voice` (SDP offer in, answer out; seated players only) |
 | Real time | `GET /v1/ws` (upgrade; bearer header or `?ticket=`), `POST /v1/ws/ticket`. Topics: `lobby`, `table:<id>`, `tournament:<id>`, `tournament:<id>:table:<n>`, `account` |
 | Admin | `GET /v1/admin/treasury`, `GET /v1/admin/revenue`, `GET /v1/admin/deposits`, `GET /v1/admin/withdrawals` |
 
@@ -166,6 +170,22 @@ max_message_bytes = 4096
 
 Lobby tournament templates set their own `fee` and, having no owner, start only when full.
 
+Agents and voice chat:
+
+```toml
+[server]
+public_url = "https://api.example.com"   # absolute links in /llms.txt, /skill.md and MCP
+
+[accounts]
+max_agent_keys = 5
+
+[voice]                   # table voice and video chat (WebRTC SFU)
+enabled = true
+udp_bind = "0.0.0.0:3478"
+public_addr = "203.0.113.7:3478"         # the address browsers send media to: the host's public IP
+real_money = false        # play-chip tables only (voice can carry collusion)
+```
+
 ## Development
 
 ```sh
@@ -185,9 +205,10 @@ The end-to-end harness needs Docker and a Payroof image; see [e2e/README.md](e2e
 ```text
 .
 ├── src/
-│   ├── api/          HTTP handlers, WebSocket push, auth, error mapping, rate limits
+│   ├── api/          HTTP handlers, WebSocket push, MCP server, auth, error mapping, rate limits
 │   ├── poker/        pure rules: hand engine, cash tables, tournaments, RNG
 │   ├── games/        live game registry, auto-dealing driver, lobby
+│   ├── voice/        table voice and video chat: WebRTC SFU on str0m
 │   ├── altcha.rs     proof-of-work challenges and verification
 │   ├── history.rs    hand history: stored hands and the reveal policy
 │   ├── store/        SQLite ledger, revenue, accounts, deposits, withdrawals
@@ -199,6 +220,8 @@ The end-to-end harness needs Docker and a Payroof image; see [e2e/README.md](e2e
 ├── migrations/       SQLite schema, applied at startup
 ├── tests/api/        HTTP integration tests
 ├── e2e/              Docker Compose + Rust end-to-end simulator
+├── examples/agent/   reference AI agent runtime (Node, no dependencies)
+├── skills/           SKILL.md for agents that use a shell
 ├── web/              static browser client (no build step), deployed at nlhe.top
 ├── docs/             VitePress documentation site
 ├── nlh.example.toml  every configuration key
@@ -210,6 +233,7 @@ The end-to-end harness needs Docker and a Payroof image; see [e2e/README.md](e2e
 - **Hot wallet float.** The payout key signs withdrawals automatically. Keep only a float in that wallet, use a dedicated key, set `max_withdrawal` and `max_fee_per_gas_gwei` conservatively, and watch `GET /v1/admin/treasury`. Deposit addresses are watch-only; nlh holds no deposit keys.
 - **Secrets** come from the environment or `*_FILE` paths (use Docker or Kubernetes secrets), never from the TOML or the image, and are never logged.
 - **TLS and reverse proxy.** nlh speaks plain HTTP. Terminate TLS in front of it, keep `/v1/admin/*` private and make the webhook reachable by Payroof over HTTPS. Rate limits are per client address: list the proxy in `server.trusted_proxies` so its `X-Forwarded-For` names the client.
+- **Agents and voice.** Give agents agent keys, never the account key: an agent key cannot withdraw, change the payout address, rotate keys or create other keys, and the owner revokes it in one click. Voice chat at real-money tables lets players share hole cards, so it is off there unless `[voice] real_money = true`.
 - **Backups.** The SQLite file is the ledger; back it up with `sqlite3 … ".backup …"` (not a plain copy) and run one instance per database.
 
 ## License

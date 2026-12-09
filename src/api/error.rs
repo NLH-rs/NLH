@@ -59,6 +59,15 @@ impl ApiError {
         Self::new(StatusCode::UNAUTHORIZED, "unauthorized", message)
     }
 
+    /// 403 for an agent key used on an owner-only endpoint.
+    pub fn agent_key_forbidden() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "agent_key_forbidden",
+            "agent keys may play but cannot do this; use the account token",
+        )
+    }
+
     /// 404 for an unknown resource.
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::new(StatusCode::NOT_FOUND, "not_found", message)
@@ -159,6 +168,7 @@ impl From<StoreError> for ApiError {
             StoreError::Conflict(_) => client(StatusCode::CONFLICT, "conflict"),
             StoreError::NameTaken => client(StatusCode::CONFLICT, "name_taken"),
             StoreError::NotesLimit(_) => client(StatusCode::CONFLICT, "notes_limit"),
+            StoreError::AgentKeysLimit(_) => client(StatusCode::CONFLICT, "agent_keys_limit"),
             StoreError::UnknownPlayer => client(StatusCode::NOT_FOUND, "player_not_found"),
             StoreError::LimitReached(_) => client(StatusCode::SERVICE_UNAVAILABLE, "capacity"),
             _ if e.is_busy() => Self::new(

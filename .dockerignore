@@ -3,5 +3,7 @@
 !Cargo.lock
 !migrations/
 !migrations/**
+!skills/
+!skills/**
 !src/
 !src/**

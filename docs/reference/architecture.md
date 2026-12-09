@@ -11,7 +11,9 @@ The crate is a library plus a thin binary (`src/main.rs` calls `nlh::cli::main`)
 | `src/poker/` | Pure rules, no I/O and no clock: `engine` (one hand), `cash` (a table with seats, rebuys, timeouts and auto-deal), `tournament` (multi-table), `rng` (the only randomness, OS entropy through `getrandom`). |
 | `src/games/` | Runtime: the in-memory registry of tables and tournaments, every player-facing operation, the background driver and lobby maintenance, and the in-memory state of the `[fair_play]` rules (recent cash-outs, seat addresses; never persisted). |
 | `src/store/` | SQLite: accounts, the append-only journal, the append-only revenue ledger, deposits (credited and rejected receipts), withdrawals, the payout nonce, game escrow and snapshots, and the treasury report. Embedded migrations in `migrations/`, tracked by `PRAGMA user_version`. |
-| `src/api/` | The axum HTTP API: routes, auth, error mapping, rate limits, the admin endpoints and the Payroof webhook; `ws.rs` is the WebSocket push endpoint. |
+| `src/api/` | The axum HTTP API: routes, auth, error mapping, rate limits, the admin endpoints and the Payroof webhook; `ws.rs` is the WebSocket push endpoint, `auth.rs` the two kinds of credential (account token and agent key, with the owner-only extractor), `agents.rs` the agent-key endpoints, `turns.rs` the turn long poll, `voice.rs` the voice signalling, `discovery.rs` the served `/llms.txt` and `/skill.md`. |
+| `src/api/mcp/` | The MCP server at `POST /mcp`: JSON-RPC transport and version handling (`mod.rs`), the 13 tools (`tools.rs`) and their text summaries for models (`text.rs`). The tools call the same service functions as the HTTP handlers. See the [MCP reference](./mcp). |
+| `src/voice/` | Table voice and video chat: a WebRTC relay (SFU, str0m) on one UDP socket. `sfu.rs` is the task that owns every connection, `subs.rs` the per-peer track bookkeeping, `proto.rs` the data channel messages. See [Voice and video chat](../guide/voice). |
 | `src/notify.rs` | The change hub behind the WebSocket: topics, per-connection dirty sets and wake-ups. |
 | `src/payroof.rs` | Deposit address allocation and webhook verification. |
 | `src/chain/`, `src/payout.rs` | EVM JSON-RPC client, addresses, EIP-1559 signing, and the hot wallet payout worker. |
@@ -21,7 +23,7 @@ The crate is edition 2024 with `#![forbid(unsafe_code)]`, and lints with clippy 
 
 ## Concurrency model
 
-A single-threaded tokio runtime: the server is I/O bound and SQLite is the serialisation point anyway (one writer, `synchronous=FULL`). All blocking work (database, game mutations) runs on tokio's blocking pool, whose size follows `server.max_inflight`, so the event loop is never stalled. WebSocket connections are tasks of the same runtime. Three tasks run next to the HTTP server: the **game driver** (every `tick_ms`: deals due hands, expires turns, advances tournaments, maintains the lobby and closes finished tournaments), the **payout worker** (when enabled) and the signal handler.
+A single-threaded tokio runtime: the server is I/O bound and SQLite is the serialisation point anyway (one writer, `synchronous=FULL`). All blocking work (database, game mutations) runs on tokio's blocking pool, whose size follows `server.max_inflight`, so the event loop is never stalled. WebSocket connections are tasks of the same runtime. Up to four tasks run next to the HTTP server: the **game driver** (every `tick_ms`: deals due hands, expires turns, advances tournaments, maintains the lobby and closes finished tournaments), the **payout worker** (when enabled), the **voice relay** (when `[voice]` is enabled; one task owns every WebRTC connection and the UDP socket, with no locks around them, and it re-checks seats through the games registry every 2 s) and the signal handler. Waiting requests (`GET /v1/me/turns`, the MCP `wait_for_turn` tool) subscribe to the same change hub as WebSockets and hold no database connection while they sleep.
 
 Every game mutation, whether a player request or a driver tick, follows one pattern:
 
@@ -55,7 +57,7 @@ The table limit is counted from the registry. Anti-ratholing and the one-address
 
 ## Security model
 
-* Bearer tokens are `nlh_` plus 32 random bytes (base64url), stored only as SHA-256. The admin token is compared in constant time.
+* Bearer tokens are `nlh_` plus 32 random bytes (base64url), stored only as SHA-256. Agent keys (`nlh_agent_` plus the same) are stored the same way. A handler decides who may call it by the extractor in its signature: `Authed` takes either credential, `OwnerAuthed` refuses agent keys with `403 agent_key_forbidden`, so a new route is closed to agents unless its author picks the weaker one on purpose. The admin token is compared in constant time.
 * Webhooks are authenticated by HMAC-SHA256 with a timestamp window, compared in constant time.
 * Secrets come only from the environment or `NAME_FILE` paths, are redacted in `Debug` output and are never logged.
 * nlh holds no deposit keys. Only the hot wallet key exists, and it should hold only a float.

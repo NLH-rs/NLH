@@ -31,14 +31,16 @@ mod fair_play;
 pub mod ids;
 mod model;
 mod service;
+mod voice;
 
 pub use driver::{TickReport, run_driver};
 pub use model::{
-    ActionRequest, BuyInRange, CreateTable, CreateTournament, GameInfo, PlayerGames, PlayerTable,
-    PlayerTournament, QuickSeat, TableDetail, TableInfo, TournamentDetail, TournamentInfo,
-    TournamentTableDetail,
+    ActionRequest, BuyInRange, Control, CreateTable, CreateTournament, GameInfo, PlayerGames,
+    PlayerTable, PlayerTournament, QuickSeat, TableDetail, TableInfo, TournamentDetail,
+    TournamentInfo, TournamentTableDetail, Turn, TurnKind, TurnView, Turns,
 };
 pub use service::Games;
+pub use voice::VoiceRoom;
 
 use crate::{
     config::{CashPreset, RakeConfig, TournamentTemplate},

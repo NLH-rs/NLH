@@ -170,6 +170,46 @@
 .seat.hero .seat-hand { top: auto; bottom: calc(100% + 2px); }
 .seat.hero.folded { opacity: .6; }
 
+/* Voice and video chat. A camera replaces the small avatar with a tile that
+   fills the seat above the plate (a little taller than the seat box), so a
+   face is the biggest thing on the seat; the hole cards stay on top of it.
+   Speech lights the plate's outline, the microphone state is a glyph on it. */
+.seat-video { position: absolute; z-index: 0; left: 50%; translate: -50% 0; width: calc(var(--w) * 1.35); bottom: calc(var(--ph) * .5); height: calc(var(--w) * 1.35 * .75); padding: 0; cursor: zoom-in; border-radius: 14px; overflow: hidden; background: #05070c; border: 1px solid rgba(255, 255, 255, .16); box-shadow: 0 8px 20px rgba(0, 0, 0, .45); transition: border-color .15s, box-shadow .15s; }
+.seat.has-video .seat-cards { z-index: 1; }
+.seat.has-video:not(.hero) .seat-avatar { display: none; }
+.seat-video:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* A camera shown large over the felt (tap a tile; tap again or Escape to close). */
+.video-spotlight { position: absolute; z-index: 7; inset: 8% 6% 6%; display: grid; place-items: center; }
+.video-spotlight video { width: 100%; height: 100%; object-fit: contain; border-radius: 18px; background: #05070c; box-shadow: 0 18px 50px rgba(0, 0, 0, .6); cursor: zoom-out; }
+.video-spotlight .vs-name { position: absolute; left: 14px; bottom: 12px; padding: 3px 10px; border-radius: var(--r-pill); background: rgba(0, 0, 0, .6); color: #fff; font-weight: 700; font-size: 13px; }
+.video-spotlight .icon-btn { position: absolute; top: 10px; right: 10px; }
+.video-spotlight.speaking video { box-shadow: 0 0 0 3px var(--ok), 0 18px 50px rgba(0, 0, 0, .6); }
+.seat-video-el { display: block; width: 100%; height: 100%; object-fit: cover; background: #05070c; }
+.seat-video-el.is-local { transform: scaleX(-1); }
+.seat-cam { display: block; width: 100%; height: 100%; border-radius: 50%; overflow: hidden; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .22); }
+.seat-voice { flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-left: -4px; color: var(--muted); }
+.seat-voice svg { width: 14px; height: 14px; }
+.seat-voice.is-mic { color: var(--ok); }
+.seat-plate { transition: outline-color .15s; outline: 2px solid transparent; outline-offset: 2px; }
+.seat.speaking .seat-plate { outline-color: var(--ok); }
+.seat.speaking .seat-video { border-color: var(--ok); box-shadow: 0 0 0 2px var(--ok), 0 0 22px color-mix(in srgb, var(--ok) 55%, transparent); }
+.seat.speaking .seat-avatar .avatar, .seat.speaking .seat-cam { box-shadow: 0 0 0 2px var(--ok); animation: speak 1.1s ease-in-out infinite; }
+@keyframes speak { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 45%, transparent); } }
+.seat-ai { display: inline-block; margin-right: 4px; padding: 0 4px; border-radius: 4px; background: var(--info); color: #04121f; font: 800 9px/1.45 var(--font); letter-spacing: .04em; text-decoration: none; vertical-align: 1px; cursor: help; }
+.tbar-voices { display: flex; gap: 6px; flex: none; }
+.tbar .tbar-voice { width: 36px; height: 36px; }
+.tbar-voice svg { width: 18px; height: 18px; }
+.tbar .tbar-voice.is-on { background: color-mix(in srgb, var(--ok) 24%, var(--surface)); border-color: color-mix(in srgb, var(--ok) 70%, transparent); }
+.tbar-voice.is-pending { animation: voice-wait 1.2s ease-in-out infinite; }
+@keyframes voice-wait { 50% { opacity: .45; } }
+@media (max-width: 400px) {
+  /* Phones: the microphone and camera stay; listening is in the table menu. */
+  .tbar-voice:first-child:not(.is-on) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .seat.speaking .seat-avatar .avatar, .seat.speaking .seat-cam, .tbar-voice.is-pending { animation: none; }
+}
+
 /* Empty seats */
 .seat-empty { cursor: pointer; justify-content: center; gap: 4px; color: rgba(255, 255, 255, .7); }
 .seat-empty:disabled { cursor: default; opacity: .4; }

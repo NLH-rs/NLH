@@ -6,11 +6,14 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
 
 ## Design
 
-- **Mobile first, one screen.** The page never scrolls. The table owns the
+- **Mobile first, one screen.** The document never scrolls. The table owns the
   whole viewport (bar, felt, action dock) from a 320 px phone to 4K and on
-  phones held sideways, where the dock moves to a column on the right. Other
-  screens scroll inside their own panel. Content clears the bottom dock,
-  and the desktop rail compacts and scrolls in short windows.
+  phones held sideways, where the dock moves to a column on the right.
+  Pages such as Profile and Cashier scroll across the entire screen area,
+  including their side gutters. Long balance lists scroll independently
+  but pass scrolling back to the page at either end. The bottom navigation
+  sits outside the scroll area, and the desktop rail compacts and scrolls
+  in short windows.
 - **One rhythm.** Every page is one full-width column (`--page-w`) with one
   panel padding and gap (`--pad`, `--gap`) and three control heights
   (`--h-sm` 36, `--h` 44, `--h-lg` 52), so buttons side by side match. Inputs
@@ -87,7 +90,7 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   address. See "Replays and who sees which cards".
 - **Players and private notes.** Tap a seat's plate, at a table or in a
   replay, and an inline pane (no modal) shows the player with a link to
-  `/player/<id>` and your private note: free text and a colour. Noted players
+  `/player/<id>` in a new tab and your private note: free text and a colour. Noted players
   carry a small dot of that colour on their seats everywhere. Hover or
   keyboard-focus the plate to preview your note and colour; on touch, tap
   the plate to open the player pane. The player page
@@ -97,6 +100,21 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   from a tournament. On Profile, *My hands* opens a dialog and requests only
   one page of 20 hands at a time. Use *Newer*, *Older*, or *Newest* to browse
   the history, and select a hand to open its replay.
+- **Voice and video at the table.** Seated players see three toggles in the
+  table bar: listen, microphone, camera (where the room's `[voice]` allows
+  it; `GET /v1/room` says so). Nothing asks for a device until the player
+  turns it on, and turning it off releases it (the camera light goes out).
+  A camera replaces the small avatar with a big tile that fills the seat,
+  with the hole cards on top; your own preview is in your plate. The plate of
+  whoever is speaking lights up and the microphone state is a glyph on it,
+  measured locally from the audio (no server round trip). Media goes through
+  the server's SFU (`js/rtc/voice.js`); a tournament move takes the chat to
+  the new table. See the server's docs/guide/voice.md.
+- **AI agents.** Profile has an *AI agents* card: create and revoke agent
+  keys (shown once) and copy the setup for MCP clients (Claude, Cursor,
+  Codex), for shell agents (the `SKILL.md`) and for the reference runtime.
+  Seats played with an agent key carry an *AI* badge for everyone, while the
+  owner watches the same account, hole cards included.
 - **Proof of work, not a CAPTCHA.** Creating an account (and opening a table or
   tournament) needs a solved Altcha challenge. It is solved in a Web Worker
   while the visitor types, so submitting rarely waits. See "Altcha".
@@ -132,8 +150,9 @@ your other tables.
 | `js/core/` | `room` (the room's name, logo and look from `GET /v1/room`), `api` (HTTP, server clock), `live` (WebSocket, backoff, polling), `store` (feeds, assets, account), `session`, `router`, `prefs`, `format` (exact BigInt money), `dom` |
 | `css/replay.css` | Replay, hand lists, notes, the table's side pane |
 | `js/workers/` | `altcha` (proof-of-work solver, a module worker) |
+| `js/rtc/` | `voice` (the table's voice and video chat: WebRTC to the server's SFU, speaking meters) |
 | `js/poker/` | `cards`, `geometry` (seat layout), `handrank` (hand names), `replay` (a recorded hand into steps; pure) |
-| `js/ui/` | `components` (chips, tabs, virtual list, combobox, amount control, toasts), `stage` (the felt, shared by table and replay), `seat`, `hands` (hand lists), `playerpanel`, `notes`, `dock`, `join`, `icons`, `brand`, `qr` (QR encoder), `feedback` (sound, vibration) |
+| `js/ui/` | `components` (chips, tabs, virtual list, combobox, amount control, toasts), `stage` (the felt, shared by table and replay), `seat`, `hands` (hand lists), `playerpanel`, `notes`, `dock`, `join`, `icons`, `brand`, `qr` (QR encoder), `feedback` (sound, vibration), `agents` (agent keys and setup) |
 | `js/screens/` | `lobby`, `table`, `tournament`, `hand` (replay), `player`, `cashier`, `profile`, `notfound` |
 
 ## Routes
@@ -210,6 +229,20 @@ nlhe.top {
 		Referrer-Policy no-referrer
 	}
 }
+```
+
+Voice chat needs a secure context (HTTPS, or `localhost` while testing) and
+nothing more from the policy: WebRTC media is not governed by `connect-src`
+(the signalling request goes to the API origin, which is already listed). Do
+not send a `Permissions-Policy` that disables `microphone` or `camera`. The
+server's UDP port (`[voice] udp_bind`) must be reachable from browsers.
+
+To serve the agents' entry points on the site's own domain too, forward
+them to the API (they are generated there with its public URL):
+
+```caddy
+	@agents path /llms.txt /skill.md
+	reverse_proxy @agents nlh:8080
 ```
 
 A room's `logo` and `stylesheet` are paths on this site (or a `data:` image),

@@ -396,3 +396,122 @@ start = "full"
     assert_eq!(if winner == a.id.to_string() { wa } else { wb }, 10_010);
     app.assert_books();
 }
+
+#[tokio::test]
+async fn tournament_inactivity_allows_http_return_and_settles_once_after_restart() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut cfg = nlh::config::Config::from_toml_str(&play_config(
+        "[tournaments]\ninactivity_timeout_secs = 25",
+    ))
+    .expect("config");
+    cfg.database.path = dir.path().join("nlh.sqlite").to_string_lossy().into_owned();
+    let clock = nlh::Clock::manual(START);
+    let open = |cfg: &nlh::config::Config| {
+        let store = nlh::store::Store::open(&cfg.database).expect("store");
+        App::with_store(cfg.clone(), &secrets(false), store, clock.clone())
+    };
+    let app = open(&cfg);
+    let players = [app.signup("a").await, app.signup("b").await];
+    let mut req = mtt("No socket needed", 100, 2, 2);
+    req["blinds"] = json!([[100, 200]]);
+    req["payouts_bps"] = json!([10_000]);
+    let (status, created) = app.post("/v1/tournaments", &players[0].token, req).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let path = format!("/v1/tournaments/{}", created["id"].as_str().unwrap());
+    let table = format!("{path}/tables/0");
+    let actions = format!("{table}/actions");
+
+    for p in &players {
+        let (status, v) = app.post_empty(&format!("{path}/register"), &p.token).await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+    }
+    app.tick(1_000); // all are absent at the automatic start
+    let (_, first) = app.get(&table, None).await;
+    let first_actor = first["table"]["hand"]["actor"].as_u64().unwrap() as usize;
+    let who = first["table"]["seats"][first_actor]["player"]
+        .as_str()
+        .unwrap();
+    let returning = players.iter().find(|p| p.id.to_string() == who).unwrap();
+    for _ in 0..2 {
+        app.tick(10_000);
+        app.tick(1_000);
+    }
+    // Both have missed a turn; their seats are intact at the third deal.
+    let (_, view) = app.get(&table, Some(&returning.token)).await;
+    assert_eq!(view["table"]["hand_number"], 3);
+    assert_eq!(view["table"]["hand"]["actor"], view["table"]["you"]);
+    let (_, before) = app.get(&path, Some(&returning.token)).await;
+    assert_eq!(before["tournament"]["inactivity_deadline"], START + 26_000);
+    let (status, v) = app
+        .post(
+            &actions,
+            &returning.token,
+            json!({"revision": first["revision"], "action": {"type": "call"}}),
+        )
+        .await;
+    assert_error(status, &v, StatusCode::CONFLICT, "stale_revision");
+    let (_, after) = app.get(&path, Some(&returning.token)).await;
+    assert_eq!(after["tournament"]["inactivity_deadline"], START + 26_000);
+    app.tick(1_000);
+    let (status, played) = app
+        .post(
+            &actions,
+            &returning.token,
+            json!({"revision": view["revision"], "action": {"type": "call"}}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{played}");
+    assert_eq!(played["tournament"]["inactivity_deadline"], START + 49_000);
+    app.assert_books();
+    drop(app);
+
+    // Reload the live hand and its deadline. Changing operator policy affects
+    // new tournaments, not ones whose terms were already set.
+    cfg.tournaments.inactivity_timeout_secs = 60;
+    let app = open(&cfg);
+    let (_, restored) = app.get(&path, None).await;
+    assert_eq!(
+        restored["tournament"]["inactivity_deadline"],
+        START + 49_000
+    );
+    assert_eq!(restored["tournament"]["inactivity_timeout_secs"], 25);
+    app.tick(25_000);
+    let (_, pending) = app.get(&path, None).await;
+    assert_eq!(pending["tournament"]["phase"], "running");
+    assert_eq!(pending["tournament"]["tables"][0]["hand_live"], true);
+    for _ in 0..6 {
+        app.tick(10_000); // remaining post-flop checks under the ordinary clock
+    }
+    let (_, finished) = app.get(&path, None).await;
+    assert_eq!(finished["tournament"]["phase"], "finished");
+    assert_eq!(finished["tournament"]["finished_inactive"], true);
+    assert_eq!(finished["tournament"]["tables"][0]["hand_number"], 3);
+    assert_eq!(
+        finished["tournament"]["standings"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    for row in finished["tournament"]["standings"].as_array().unwrap() {
+        assert_eq!(row["place"], 1);
+        assert_eq!(row["prize"], 100);
+    }
+    app.assert_books();
+    drop(app);
+
+    // A new driver and repeated ticks after the terminal snapshot cannot
+    // duplicate the split or charge house fees again.
+    let app = open(&cfg);
+    app.tick(0);
+    app.tick(1_000);
+    assert_eq!(
+        app.get(&path, None).await.1["revision"],
+        finished["revision"]
+    );
+    for p in &players {
+        assert_eq!(app.balance(p, "play").await, 9_990);
+    }
+    assert_eq!(app.revenue("play", "tournament_fee").await, 20);
+    app.assert_books();
+}

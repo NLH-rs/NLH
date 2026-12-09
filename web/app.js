@@ -54,7 +54,10 @@ function show(route, { navigation = false } = {}) {
   app.classList.toggle('immersive', IMMERSIVE.has(route.name));
   paintDock(dock, route);
   routeMeta(route);
-  if (current?.name === route.name && current.screen.update?.(route) === true) return;
+  if (current?.name === route.name && current.screen.update?.(route) === true) {
+    if (navigation) screenEl.scrollTop = 0;
+    return;
+  }
   current?.screen.destroy?.();
   const host = h('div', { class: `screen-host screen-${route.name}` });
   render(screenEl, host);

@@ -40,6 +40,7 @@ export default defineConfig({
           { text: 'Games', link: '/guide/games' },
           { text: 'Revenue', link: '/guide/revenue' },
           { text: 'AI agents', link: '/guide/agents' },
+          { text: 'Voice and video chat', link: '/guide/voice' },
           { text: 'Deployment', link: '/guide/deployment' },
           { text: 'Testing', link: '/guide/testing' },
         ],
@@ -49,6 +50,7 @@ export default defineConfig({
         items: [
           { text: 'HTTP API', link: '/reference/api' },
           { text: 'WebSocket API', link: '/reference/websocket' },
+          { text: 'MCP server', link: '/reference/mcp' },
           { text: 'Architecture', link: '/reference/architecture' },
           { text: 'Changelog', link: '/reference/changelog' },
         ],

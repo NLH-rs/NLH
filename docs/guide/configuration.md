@@ -65,6 +65,7 @@ docker run … -e NLH_PAYROOF_TOKEN_FILE=/run/secrets/payroof_token …
 | `log_format` | `"text"` | `"text"` or `"json"`. |
 | `trusted_proxies` | `[]` | Reverse proxies, as IP addresses or CIDR blocks (`"172.30.53.2/32"`, `"10.0.0.0/8"`), whose `X-Forwarded-For` header names the client for rate limits. Empty: the TCP peer is the client. |
 | `cors_origins` | `[]` | Browser origins allowed to call the API cross-origin, such as `["https://play.example.com"]` (exact `scheme://host[:port]`, no path). `["*"]` allows any origin; that is safe because tokens travel in the `Authorization` header, never in cookies. Empty disables CORS, which suits a front end served from the same origin. |
+| `public_url` | unset | The origin clients reach this server at, such as `"https://api.example.com"` (no path, no trailing slash). `GET /llms.txt` and `GET /skill.md` use it for absolute links and to fill in the server address; `POST /mcp` also accepts browser requests from it. Unset: those documents link relatively. |
 
 The limits are per client address (IPv6 per /64): the TCP peer, or, for requests from a `trusted_proxies` peer, the right-most `X-Forwarded-For` entry that is not a trusted proxy; see [Deployment](./deployment#reverse-proxy-and-tls). `GET /healthz` is exempt from all limits.
 
@@ -83,6 +84,7 @@ The limits are per client address (IPv6 per /64): the TCP peer, or, for requests
 | `max_name_bytes` | `32` | Maximum display name length in bytes, `1..=256`. Names are unique case-insensitively (compared trimmed, lowercased, with inner whitespace collapsed); a taken name is `409 name_taken`. |
 | `max_notes` | `5000` | Most [player notes](../reference/api#player-notes) one account may keep (`409 notes_limit` beyond it). Must be greater than 0. |
 | `max_note_bytes` | `2000` | Longest player note in bytes, `1..=65536`. |
+| `max_agent_keys` | `5` | Most [agent keys](./agents#agent-keys) one account may hold (`409 agent_keys_limit` beyond it). Must be greater than 0. |
 
 ## `[games]`
 
@@ -129,6 +131,7 @@ These values apply to every table created through `POST /v1/tables` (clients can
 | Key | Default | Description |
 |---|---|---|
 | `fee_bps` | `1000` | House fee of tournaments created through the API: `fee = floor(entry_fee * fee_bps / 10000)`, charged on top of the entry fee ("100+10" for 10%). At most `10000`. Lobby templates ignore it and set their own `fee`. |
+| `inactivity_timeout_secs` | `900` | Seconds without an accepted player action before a running tournament stops dealing, lets live hands finish and splits the remaining prizes (extended if needed to cover the delay between hands plus one turn). See [When nobody acts](./games#when-nobody-acts). Must be greater than 0. |
 
 ## `[websocket]`
 
@@ -145,6 +148,18 @@ Push updates over `GET /v1/ws`; see the [WebSocket reference](../reference/webso
 | `max_message_bytes` | `4096` | Largest client frame; bigger ones close the connection with `1009`. |
 
 Each connection may also send at most `server.requests_per_minute` operations per minute.
+
+## `[voice]`
+
+Table voice and video chat through a built-in WebRTC relay; see [Voice and video chat](./voice). Off by default. The keys are only checked when `enabled` is `true`.
+
+| Key | Default | Description |
+|---|---|---|
+| `enabled` | `false` | `true` adds `POST /v1/tables/{id}/voice` and `POST /v1/tournaments/{id}/tables/{table}/voice`, opens the UDP socket and sets `voice.enabled` in `GET /v1/room`. |
+| `udp_bind` | `"0.0.0.0:3478"` | The local UDP socket for all media; an IP literal and a port. |
+| `public_addr` | unset | **Required when enabled.** `IP:port` that browsers send media to: the server's public IP and the published UDP port (not a container address, not a host name, not `0.0.0.0`, not port 0). |
+| `real_money` | `false` | Allow voice at tables whose asset is not play chips. Off, because talking enables collusion (`403 voice_not_allowed`). |
+| `max_peers` | `200` | Simultaneous connections across all rooms, `1..=5000` (`503 voice_full` beyond it). |
 
 ## `[altcha]`
 

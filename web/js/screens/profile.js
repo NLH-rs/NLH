@@ -17,6 +17,7 @@ import { avatar, busy, confirmButton, copyButton, errorText, notify, segmented, 
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
 import { handRow } from '../ui/hands.js';
+import { agentsCard } from '../ui/agents.js';
 
 const FAIR_PLAY = [
   ['shield', 'One seat per player', 'An account sits at a table once, and plays a limited number of tables at a time.'],
@@ -33,6 +34,7 @@ export function mountProfile(root) {
   let revealed = null;
   let handsDialog = null;
   let handsButton = null;
+  let agents = null; // the AI agents card: kept across repaints (it shows a new key once)
 
   function paint() {
     if (handsDialog && handsDialog.player !== session.id) closeHands(false);
@@ -50,7 +52,8 @@ export function mountProfile(root) {
     const me = account.value?.me;
     const restoreHandsFocus = handsButton && document.activeElement === handsButton;
     handsButton = h('button', { type: 'button', class: 'btn profile-hands-open', 'aria-haspopup': 'dialog', onclick: openHands }, icon('history'), 'My hands', icon('chevron'));
-    render(page, identity(me), handsButton, notesCard(), keyCard(), me ? payoutCard(me) : payoutSkeleton(), preferences(), fairPlay(), about());
+    agents ??= agentsCard();
+    render(page, identity(me), handsButton, notesCard(), keyCard(), agents, me ? payoutCard(me) : payoutSkeleton(), preferences(), fairPlay(), about());
     if (restoreHandsFocus) handsButton.focus({ preventScroll: true });
   }
 
@@ -251,7 +254,7 @@ export function mountProfile(root) {
   }
 
   paint();
-  const releases = [notesChanged.on(() => !page.contains(document.activeElement) && paint()), sessionChanged.on(() => ((revealed = null), paint())), account.changed.on(() => !page.contains(document.activeElement) && paint()), prefsChanged.on((key) => key !== 'sound' && key !== 'haptics' && paint())];
+  const releases = [notesChanged.on(() => !page.contains(document.activeElement) && paint()), sessionChanged.on(() => ((revealed = null), (agents = null), paint())), account.changed.on(() => !page.contains(document.activeElement) && paint()), prefsChanged.on((key) => key !== 'sound' && key !== 'haptics' && paint())];
   return {
     destroy() {
       closeHands(false);

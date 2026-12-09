@@ -1,6 +1,6 @@
 [package]
 name = "nlh"
-version = "0.6.5"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.95"
 description = "A compact no-limit Texas Hold'em server with crypto bankrolls: cash tables, multi-table tournaments, ETH and ERC-20 deposits and payouts"
@@ -12,7 +12,7 @@ readme = "README.md"
 keywords = ["poker", "holdem", "server", "crypto", "ethereum"]
 categories = ["games", "command-line-utilities"]
 include = [
-    "/src/**", "/tests/**", "/migrations/**",
+    "/src/**", "/tests/**", "/migrations/**", "/skills/**",
     "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICENSE", "/nlh.example.toml",
 ]
 
@@ -42,6 +42,7 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
 webpki-roots = "1"
 tower-http = { version = "0.7.1", default-features = false, features = ["cors"] }
+str0m = { version = "0.26.0", default-features = false, features = ["aws-lc-rs"] }
 
 [dev-dependencies]
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }

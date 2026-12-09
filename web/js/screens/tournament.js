@@ -75,6 +75,11 @@ export function mountTournament(root, route) {
         t.phase === 'running' ? stat('Players left', `${fmtInt(t.alive)} / ${fmtInt(t.entrants.length)}`, `${plural(t.tables.length, 'table')}`) : stat('Starting stack', fmtInt(c.starting_stack), `levels every ${fmtSpan(c.level_secs)}`),
       ),
       t.phase === 'registering' ? h('div', { class: 'th-progress' }, h('div', { class: 'bar', vars: { fill: `${Math.round(fill * 100)}%` } })) : null,
+      t.finished_inactive
+        ? h('p', { class: 'th-notice' }, 'Play ended because no player acted. Players still in contention split the remaining prizes.')
+        : t.inactivity_timeout_secs && (t.phase === 'registering' || t.phase === 'running')
+          ? h('p', { class: 'th-notice' }, `If nobody acts for ${fmtSpan(t.inactivity_timeout_secs)}, the tournament finishes after the current hands and the remaining prizes are split.`)
+          : null,
     );
   }
 
@@ -108,7 +113,7 @@ export function mountTournament(root, route) {
               }),
           });
           const start = owner && t.entrants.length >= t.config.min_entrants ? h('button', { type: 'button', class: 'btn btn-primary', onclick: (e) => busy(e.currentTarget, async () => feed.offer(await api.post(`/v1/tournaments/${id}/start`))) }, icon('bolt'), 'Start now') : null;
-          return h('div', { class: 'cta-card ok' }, icon('check'), h('div', null, h('strong', null, 'You are registered'), h('p', null, 'We take you to your table as soon as it starts. Keep this page open or come back any time.')), h('div', { class: 'cta-actions' }, leave, start));
+          return h('div', { class: 'cta-card ok' }, icon('check'), h('div', null, h('strong', null, 'You are registered'), h('p', null, 'Keep this page open to go straight to your table at the start. If you are away, your turn can time out and you still pay the blinds.')), h('div', { class: 'cta-actions' }, leave, start));
         }
         const register = h('button', { type: 'button', class: 'btn btn-primary btn-lg', disabled: balance < cost }, icon('trophy'), `Register for ${money(cost, asset, { mode: 'coin' })}`);
         register.addEventListener('click', () =>
@@ -132,7 +137,8 @@ export function mountTournament(root, route) {
     }
     if (entrant?.place) {
       const standing = t.standings.find((s) => s.player === session.id);
-      keyed(cta, `out:${entrant.place}`, () => h('div', { class: 'cta-card' }, icon('trophy'), h('div', null, h('strong', null, `You finished #${entrant.place}`), h('p', null, standing?.prize ? `Prize ${money(standing.prize, asset, { mode: 'coin' })} was added to your balance.` : 'Better luck next time.'))));
+      const title = t.finished_inactive && entrant.place === 1 ? 'You shared first place' : `You finished #${entrant.place}`;
+      keyed(cta, `out:${title}:${standing?.prize}`, () => h('div', { class: 'cta-card' }, icon('trophy'), h('div', null, h('strong', null, title), h('p', null, standing?.prize ? `Prize ${money(standing.prize, asset, { mode: 'coin' })} was added to your balance.` : 'Better luck next time.'))));
       return;
     }
     keyed(cta, 'none', () => null);
@@ -181,6 +187,12 @@ export function mountTournament(root, route) {
         ),
       );
     } else if (tab === 'payouts') {
+      if (t.finished_inactive) {
+        render(body, h('ul', { class: 'payouts', 'aria-label': 'Actual payouts' }, t.standings.filter((s) => s.prize > 0).map((s) =>
+          h('li', { class: `payout payout-actual place-${s.place}` }, h('span', { class: 'medal' }, String(s.place)), h('strong', null, data.names[s.player] ?? 'Player'), h('span', null, money(s.prize, asset, { mode: 'coin' }))),
+        )));
+        return;
+      }
       const pool = t.prize_pool || c.entry_fee * Math.max(t.entrants.length, c.min_entrants);
       render(
         body,

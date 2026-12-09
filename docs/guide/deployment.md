@@ -2,17 +2,17 @@
 
 ## The image
 
-`ghcr.io/nlh-rs/nlh:0.6.5` (also tagged `latest`; each release publishes `X.Y.Z` and `latest` for `linux/amd64` and `linux/arm64`) is built `FROM scratch`: one static musl binary at `/usr/local/bin/nlh` plus two directories, about 14 MB and roughly 2 MiB of resident memory when idle. There is no shell, no `curl` and no CA bundle (outbound HTTPS uses compiled-in roots).
+`ghcr.io/nlh-rs/nlh:0.7.0` (also tagged `latest`; each release publishes `X.Y.Z` and `latest` for `linux/amd64` and `linux/arm64`) is built `FROM scratch`: one static musl binary at `/usr/local/bin/nlh` plus two directories, about 14 MB and roughly 2 MiB of resident memory when idle. There is no shell, no `curl` and no CA bundle (outbound HTTPS uses compiled-in roots).
 
 * Runs as user `65532:65532`. `/data` is the working directory and a `VOLUME`, owned by that user, so a fresh **named** volume inherits the right ownership. For a bind mount, `chown 65532:65532` the directory.
-* `NLH_BIND=0.0.0.0:8080` is preset and port 8080 is exposed. Without `NLH_CONFIG` the built-in defaults serve play chips and keep the database in `/data/nlh.sqlite`.
+* `NLH_BIND=0.0.0.0:8080` is preset and port 8080 is exposed, as is `3478/udp` for [voice chat](./voice) (nothing listens there unless `[voice]` is enabled). Without `NLH_CONFIG` the built-in defaults serve play chips and keep the database in `/data/nlh.sqlite`.
 * `HEALTHCHECK` runs `nlh healthcheck` (a plain HTTP probe of `/healthz` on the address of `NLH_BIND`; a wildcard bind such as the image's `0.0.0.0:8080` is probed through `127.0.0.1`, a bind to one specific IP is probed on that IP), every 10 s with a 10 s start period.
 * The root filesystem can be read-only; the only writable path nlh needs is `/data`. `SIGTERM` triggers a graceful shutdown (`STOPSIGNAL`).
 
 Quick start with play chips:
 
 ```sh
-docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.6.5
+docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.7.0
 ```
 
 ## Docker Compose
@@ -22,7 +22,7 @@ A hardened service with a config file, a named volume on `/data` and secrets fro
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.6.5
+    image: ghcr.io/nlh-rs/nlh:0.7.0
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -37,7 +37,9 @@ services:
       - nlh-data:/data
       - ./nlh.toml:/etc/nlh/nlh.toml:ro
     secrets: [payroof_token, payroof_webhook, payout_key, admin_token]
-    ports: ["127.0.0.1:8080:8080"]
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "3478:3478/udp"      # voice chat media; only needed with [voice] enabled
     healthcheck:
       test: ["CMD", "/usr/local/bin/nlh", "healthcheck"]
       interval: 15s
@@ -78,6 +80,25 @@ poker.example.com {
 * **Rate limits are per client address.** Put the proxy's address in `server.trusted_proxies` (for example `["172.30.53.2/32"]`): for requests from it, the client is the right-most `X-Forwarded-For` entry that is not itself a trusted proxy. The proxy must set or append that header (Caddy and nginx do) and must be the only way in; from any other peer the header is ignored. `GET /healthz` is exempt.
 * **WebSockets** (`GET /v1/ws`) need the upgrade to be forwarded. Caddy's `reverse_proxy` does it; for nginx add `proxy_http_version 1.1;`, `proxy_set_header Upgrade $http_upgrade;`, `proxy_set_header Connection "upgrade";` and a `proxy_read_timeout` above `websocket.ping_interval_secs`. Browsers connect with `wss://` and a ticket; see [WebSocket API](../reference/websocket).
 * Do not expose the game API without TLS: bearer tokens travel in a header.
+* **Agent entry points.** `GET /llms.txt` and `GET /skill.md` describe the room to AI agents, and `POST /mcp` is its MCP server. Set `server.public_url` to the API's public origin so the documents carry absolute links. If the web client lives on its own domain, forward the two documents from there to the API (the Caddy snippet is in the [web client's README](https://github.com/NLH-rs/NLH/blob/main/web/README.md#deploy)):
+
+  ```text
+  @agents path /llms.txt /skill.md
+  reverse_proxy @agents 127.0.0.1:8080
+  ```
+
+  Hosted MCP connectors (claude.ai) need `https://<api>/mcp` reachable from the internet. `POST /mcp` may hold a request open for up to 50 seconds (`wait_for_turn`), so keep the proxy's read timeout above that (Caddy's default has none; for nginx set `proxy_read_timeout` to at least 60s).
+
+## Voice chat
+
+[Voice and video chat](./voice) is off by default. To switch it on:
+
+1. Set `[voice] enabled = true` and `public_addr = "<public IP>:3478"` in `nlh.toml`. `public_addr` is the **host's** public IP and the published UDP port, not a container address.
+2. Publish the port: `-p 3478:3478/udp` (the `ports` line in the Compose file above).
+3. Open **UDP** 3478 in the firewall and in the cloud security group. The reverse proxy does not carry media.
+4. Serve the web client over HTTPS: browsers allow the microphone and camera only in a secure context.
+
+Check the log for `voice chat listening (UDP)`. Voice is limited to play-chip tables unless `voice.real_money` is set; read the [fair-play notes](./voice#fair-play) before changing that.
 
 ## Browser client
 

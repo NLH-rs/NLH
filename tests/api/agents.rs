@@ -1,0 +1,587 @@
+//! Agent keys, their scope, the agent mark on seats and the turn long poll.
+
+use std::{sync::Arc, time::Duration};
+
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+use tokio::time::Instant;
+
+use crate::common::*;
+
+pub const SEAT: fn() -> Value = || json!({"preset": "PLAY 1/2", "buy_in": 100});
+
+/// Mints an agent key for `p` with its account token.
+pub async fn agent_key(app: &App, p: &Player, name: &str) -> (String, String) {
+    let (s, v) = app
+        .post("/v1/me/agent-keys", &p.token, json!({"name": name}))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    (
+        v["id"].as_str().expect("id").to_owned(),
+        v["token"].as_str().expect("token").to_owned(),
+    )
+}
+
+/// Seats `a` and `b` at one table and deals; returns the table id.
+pub async fn heads_up(app: &App, a: &Player, b: &Player) -> String {
+    let (s, v) = app.post("/v1/tables/seat", &a.token, SEAT()).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let table = v["id"].as_str().expect("table").to_owned();
+    let (s, v) = app
+        .post(
+            &format!("/v1/tables/{table}/join"),
+            &b.token,
+            json!({"buy_in": 100}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    app.tick(0);
+    table
+}
+
+async fn table(app: &App, id: &str, token: Option<&str>) -> Value {
+    let (s, v) = app.get(&format!("/v1/tables/{id}"), token).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    v
+}
+
+/// The player to act at `table` and the other one.
+fn actor_first<'a>(view: &Value, a: &'a Player, b: &'a Player) -> (&'a Player, &'a Player) {
+    let seat = view["table"]["hand"]["actor"].as_u64().expect("actor") as usize;
+    let who = view["table"]["seats"][seat]["player"].as_str().expect("id");
+    if a.id.to_string() == who {
+        (a, b)
+    } else {
+        (b, a)
+    }
+}
+
+#[tokio::test]
+async fn agent_key_lifecycle_and_last_use() {
+    let app = App::play("");
+    let alice = app.signup("alice").await;
+    let (s, v) = app.get("/v1/me/agent-keys", Some(&alice.token)).await;
+    assert_eq!((s, &v), (StatusCode::OK, &json!({"keys": [], "max": 5})));
+
+    let (s, created) = app
+        .post(
+            "/v1/me/agent-keys",
+            &alice.token,
+            json!({"name": " laptop "}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{created}");
+    let token = created["token"].as_str().expect("token").to_owned();
+    assert!(
+        token.starts_with("nlh_agent_") && token.len() == 10 + 43,
+        "{token}"
+    );
+    assert_eq!(created["name"], "laptop");
+    assert_eq!(created["created_at"], START);
+    let id = created["id"].as_str().expect("id").to_owned();
+
+    // Listing never reveals the secret.
+    let (_, listed) = app.get("/v1/me/agent-keys", Some(&alice.token)).await;
+    assert_eq!(listed["keys"][0]["id"], id);
+    assert!(
+        listed["keys"][0].get("token").is_none() && listed["keys"][0]["last_used_at"].is_null()
+    );
+
+    // The key authenticates as the account.
+    let (s, me) = app.get("/v1/me", Some(&token)).await;
+    assert_eq!(s, StatusCode::OK, "{me}");
+    assert_eq!(me["id"], alice.id.to_string());
+    let used = |v: &Value| v["keys"][0]["last_used_at"].as_u64();
+    let (_, listed) = app.get("/v1/me/agent-keys", Some(&alice.token)).await;
+    assert_eq!(used(&listed), Some(START));
+    // The use is recorded at most once a minute.
+    app.clock.advance(30_000);
+    app.get("/v1/me", Some(&token)).await;
+    let (_, listed) = app.get("/v1/me/agent-keys", Some(&alice.token)).await;
+    assert_eq!(used(&listed), Some(START));
+    app.clock.advance(31_000);
+    app.get("/v1/me", Some(&token)).await;
+    let (_, listed) = app.get("/v1/me/agent-keys", Some(&alice.token)).await;
+    assert_eq!(used(&listed), Some(START + 61_000));
+
+    // Bodies are strict.
+    for body in [
+        json!({"name": "x", "scope": "all"}),
+        json!({}),
+        json!({"name": "  "}),
+    ] {
+        let (s, v) = app.post("/v1/me/agent-keys", &alice.token, body).await;
+        assert!(s == StatusCode::UNPROCESSABLE_ENTITY, "{s} {v}");
+    }
+
+    // Revocation is immediate, and only the owner's own key can be revoked.
+    let bob = app.signup("bob").await;
+    let (s, v) = app
+        .call(
+            "DELETE",
+            &format!("/v1/me/agent-keys/{id}"),
+            Some(&bob.token),
+            None,
+        )
+        .await;
+    assert_error(s, &v, StatusCode::NOT_FOUND, "not_found");
+    let (s, _) = app
+        .call(
+            "DELETE",
+            &format!("/v1/me/agent-keys/{id}"),
+            Some(&alice.token),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, v) = app.get("/v1/me", Some(&token)).await;
+    assert_error(s, &v, StatusCode::UNAUTHORIZED, "unauthorized");
+    let (s, v) = app
+        .call(
+            "DELETE",
+            &format!("/v1/me/agent-keys/{id}"),
+            Some(&alice.token),
+            None,
+        )
+        .await;
+    assert_error(s, &v, StatusCode::NOT_FOUND, "not_found");
+
+    // Malformed keys never reach the database.
+    for bad in ["nlh_agent_short", &format!("nlh_agent_{}", "!".repeat(43))] {
+        let (s, v) = app.get("/v1/me", Some(bad)).await;
+        assert_error(s, &v, StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+}
+
+#[tokio::test]
+async fn keys_per_account_are_capped_by_config() {
+    let app = App::play("");
+    let alice = app.signup("alice").await;
+    for i in 0..5 {
+        agent_key(&app, &alice, &format!("key {i}")).await;
+    }
+    let (s, v) = app
+        .post(
+            "/v1/me/agent-keys",
+            &alice.token,
+            json!({"name": "one too many"}),
+        )
+        .await;
+    assert_error(s, &v, StatusCode::CONFLICT, "agent_keys_limit");
+    // The cap is per account.
+    let bob = app.signup("bob").await;
+    agent_key(&app, &bob, "bob's").await;
+}
+
+#[tokio::test]
+async fn agent_keys_cannot_reach_owner_only_endpoints() {
+    let app = App::play("");
+    let alice = app.signup("alice").await;
+    let (id, key) = agent_key(&app, &alice, "bot").await;
+    let owner_only = [
+        ("POST", "/v1/me/token", None),
+        ("PUT", "/v1/me/payout", Some(json!({"address": null}))),
+        (
+            "POST",
+            "/v1/withdrawals",
+            Some(json!({"asset": "play", "chips": 1})),
+        ),
+        ("DELETE", "/v1/withdrawals/anything", None),
+        ("GET", "/v1/me/agent-keys", None),
+        ("POST", "/v1/me/agent-keys", Some(json!({"name": "child"}))),
+    ];
+    for (method, path, body) in owner_only {
+        let (s, v) = app.call(method, path, Some(&key), body).await;
+        assert_error(s, &v, StatusCode::FORBIDDEN, "agent_key_forbidden");
+    }
+    let (s, v) = app
+        .call(
+            "DELETE",
+            &format!("/v1/me/agent-keys/{id}"),
+            Some(&key),
+            None,
+        )
+        .await;
+    assert_error(s, &v, StatusCode::FORBIDDEN, "agent_key_forbidden");
+    // Nothing happened: the key is still there and the payout untouched.
+    let (_, listed) = app.get("/v1/me/agent-keys", Some(&alice.token)).await;
+    assert_eq!(listed["keys"].as_array().expect("keys").len(), 1);
+
+    // Everything a player needs works with the key.
+    for (method, path, body) in [
+        ("GET", "/v1/me", None),
+        ("GET", "/v1/me/notes", None),
+        ("GET", "/v1/me/turns", None),
+        ("GET", "/v1/withdrawals", None),
+        ("POST", "/v1/ws/ticket", None),
+        ("POST", "/v1/tables/seat", Some(SEAT())),
+    ] {
+        let (s, v) = app.call(method, path, Some(&key), body).await;
+        assert_eq!(s, StatusCode::OK, "{method} {path}: {v}");
+    }
+
+    // Rotating the account token does not touch agent keys.
+    let (s, v) = app.post_empty("/v1/me/token", &alice.token).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, _) = app.get("/v1/me", Some(&key)).await;
+    assert_eq!(s, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn the_agent_mark_follows_who_acted() {
+    let app = App::play("");
+    let (alice, bob) = (app.signup("alice").await, app.signup("bob").await);
+    let (_, key_a) = agent_key(&app, &alice, "a").await;
+    let table_id = heads_up(&app, &alice, &bob).await;
+    let flags = |v: &Value| -> Vec<bool> {
+        v["table"]["seats"]
+            .as_array()
+            .expect("seats")
+            .iter()
+            .filter(|s| !s.is_null())
+            .map(|s| s["agent"].as_bool().expect("every seat has the flag"))
+            .collect()
+    };
+    let seat_of = |v: &Value, p: &Player| -> usize {
+        v["table"]["seats"]
+            .as_array()
+            .expect("seats")
+            .iter()
+            .position(|s| s["player"] == p.id.to_string())
+            .expect("seated")
+    };
+    let v = table(&app, &table_id, None).await;
+    assert_eq!(flags(&v), [false, false]);
+
+    // Whoever is to act plays; make alice act through her agent key.
+    let order = |v: &Value| actor_first(v, &alice, &bob).0.id == alice.id;
+    if !order(&v) {
+        let (s, r) = app
+            .post(
+                &format!("/v1/tables/{table_id}/actions"),
+                &bob.token,
+                json!({"revision": v["revision"], "action": {"type": "call"}}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{r}");
+    }
+    let v = table(&app, &table_id, None).await;
+    assert!(order(&v), "alice acts now");
+    let (s, r) = app
+        .post(
+            &format!("/v1/tables/{table_id}/actions"),
+            &key_a,
+            json!({"revision": v["revision"], "action": {"type": "raise", "to": 6}}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let v = table(&app, &table_id, None).await;
+    let a = seat_of(&v, &alice);
+    assert_eq!(
+        v["table"]["seats"][a]["agent"], true,
+        "alice's seat is marked for everyone"
+    );
+    assert_eq!(v["table"]["seats"][seat_of(&v, &bob)]["agent"], false);
+    // The flag is part of the player's own view too, and of the turn long poll.
+    let (_, mine) = app.get("/v1/me/turns", Some(&bob.token)).await;
+    assert_eq!(mine["turns"][0]["view"]["table"]["seats"][a]["agent"], true);
+
+    // Bob (full token) calls; then alice takes back control with her account token.
+    let (s, r) = app
+        .post(
+            &format!("/v1/tables/{table_id}/actions"),
+            &bob.token,
+            json!({"revision": v["revision"], "action": {"type": "call"}}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let v = table(&app, &table_id, None).await;
+    assert_eq!(
+        v["table"]["seats"][a]["agent"], true,
+        "other players' actions do not clear it"
+    );
+    app.tick(1_100);
+    let v = table(&app, &table_id, Some(&alice.token)).await;
+    if v["table"]["hand"]["actor"].as_u64() == Some(a as u64) {
+        let (s, r) = app
+            .post(
+                &format!("/v1/tables/{table_id}/actions"),
+                &alice.token,
+                json!({"revision": v["revision"], "action": {"type": "check"}}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{r}");
+        let v = table(&app, &table_id, None).await;
+        assert_eq!(
+            v["table"]["seats"][a]["agent"], false,
+            "the owner took control back"
+        );
+        // An agent action sets it again, and leaving clears it.
+        let (_, turns) = app.get("/v1/me/turns", Some(&key_a)).await;
+        if let Some(turn) = turns["turns"].get(0) {
+            let (s, r) = app
+                .post(
+                    &format!("/v1/tables/{table_id}/actions"),
+                    &key_a,
+                    json!({"revision": turn["revision"], "action": {"type": "check"}}),
+                )
+                .await;
+            assert_eq!(s, StatusCode::OK, "{r}");
+            let v = table(&app, &table_id, None).await;
+            assert_eq!(v["table"]["seats"][a]["agent"], true);
+        }
+    }
+    let (s, r) = app
+        .post_empty(&format!("/v1/tables/{table_id}/leave"), &key_a)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let v = table(&app, &table_id, None).await;
+    let still_seated = v["table"]["seats"]
+        .as_array()
+        .expect("seats")
+        .iter()
+        .any(|s| s["player"] == alice.id.to_string());
+    if still_seated {
+        assert_eq!(
+            v["table"]["seats"][a]["agent"], false,
+            "leaving clears the mark"
+        );
+    }
+    app.assert_books();
+}
+
+#[tokio::test]
+async fn the_agent_mark_is_persisted_with_the_table() {
+    let app = App::play("");
+    let (alice, bob) = (app.signup("alice").await, app.signup("bob").await);
+    let (_, key_a) = agent_key(&app, &alice, "a").await;
+    let (_, key_b) = agent_key(&app, &bob, "b").await;
+    let table_id = heads_up(&app, &alice, &bob).await;
+    let v = table(&app, &table_id, None).await;
+    let (first, _) = actor_first(&v, &alice, &bob);
+    let key = if first.id == alice.id { &key_a } else { &key_b };
+    let (s, r) = app
+        .post(
+            &format!("/v1/tables/{table_id}/actions"),
+            key,
+            json!({"revision": v["revision"], "action": {"type": "call"}}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    // A restart restores the games from their snapshots.
+    let games = nlh::games::Games::load(
+        app.state.store().clone(),
+        Arc::new(app.state.config().clone()),
+        app.clock.now(),
+    )
+    .expect("restore");
+    let detail = games
+        .table(table_id.parse().expect("uuid"), None, app.clock.now())
+        .expect("table");
+    let marked = detail
+        .table
+        .seats
+        .iter()
+        .flatten()
+        .filter(|s| s.agent)
+        .count();
+    assert_eq!(marked, 1);
+}
+
+#[tokio::test]
+async fn turns_answer_at_once_when_it_is_your_turn() {
+    let app = App::play("");
+    let (alice, bob) = (app.signup("alice").await, app.signup("bob").await);
+    let (s, v) = app.get("/v1/me/turns", Some(&alice.token)).await;
+    assert_eq!((s, &v), (StatusCode::OK, &json!({"turns": [], "seats": 0})));
+    let table_id = heads_up(&app, &alice, &bob).await;
+    let v = table(&app, &table_id, None).await;
+    let (actor, other) = actor_first(&v, &alice, &bob);
+
+    let started = Instant::now();
+    let (s, mine) = app.get("/v1/me/turns?wait=30", Some(&actor.token)).await;
+    assert_eq!(s, StatusCode::OK, "{mine}");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "a pending turn does not wait"
+    );
+    assert_eq!(mine["seats"], 1);
+    let turn = &mine["turns"][0];
+    assert_eq!(turn["kind"], "cash");
+    assert_eq!(turn["table"], table_id);
+    assert_eq!(turn["revision"], v["revision"]);
+    assert_eq!(turn["turn_deadline"], v["turn_deadline"]);
+    // The view is exactly what the table endpoint shows this viewer.
+    let own = table(&app, &table_id, Some(&actor.token)).await;
+    assert_eq!(turn["view"], own);
+    assert!(
+        turn["view"]["table"]["hand"]["players"]
+            .as_array()
+            .expect("players")
+            .iter()
+            .any(|p| p["hole_cards"].is_array())
+    );
+    assert!(turn.get("tournament").is_none() && turn.get("table_no").is_none());
+
+    let (s, theirs) = app.get("/v1/me/turns", Some(&other.token)).await;
+    assert_eq!(
+        (s, &theirs),
+        (StatusCode::OK, &json!({"turns": [], "seats": 1}))
+    );
+    // The wait is validated.
+    let (s, v) = app.get("/v1/me/turns?wait=51", Some(&actor.token)).await;
+    assert_error(s, &v, StatusCode::UNPROCESSABLE_ENTITY, "invalid_request");
+    let (s, v) = app.get("/v1/me/turns?waiting=1", Some(&actor.token)).await;
+    assert_error(s, &v, StatusCode::BAD_REQUEST, "invalid_query");
+    let (s, v) = app.get("/v1/me/turns", None).await;
+    assert_error(s, &v, StatusCode::UNAUTHORIZED, "unauthorized");
+}
+
+#[tokio::test]
+async fn turns_wake_when_the_action_reaches_you_and_when_a_hand_is_dealt() {
+    let app = Arc::new(App::play(""));
+    let (alice, bob) = (app.signup("alice").await, app.signup("bob").await);
+    let (s, v) = app.post("/v1/tables/seat", &alice.token, SEAT()).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let table_id = v["id"].as_str().expect("id").to_owned();
+    let (s, v) = app
+        .post(
+            &format!("/v1/tables/{table_id}/join"),
+            &bob.token,
+            json!({"buy_in": 100}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+
+    // Nobody is to act before the deal; both wait.
+    let poll = |app: &Arc<App>, p: &Player| {
+        let (app, token) = (Arc::clone(app), p.token.clone());
+        tokio::spawn(async move { app.get("/v1/me/turns?wait=20", Some(&token)).await })
+    };
+    let (wa, wb) = (poll(&app, &alice), poll(&app, &bob));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!wa.is_finished() && !wb.is_finished());
+    app.tick(0);
+    let v = table(&app, &table_id, None).await;
+    let (actor, other) = actor_first(&v, &alice, &bob);
+    let (first, second) = if actor.id == alice.id {
+        (wa, wb)
+    } else {
+        (wb, wa)
+    };
+    let (s, got) = tokio::time::timeout(Duration::from_secs(5), first)
+        .await
+        .expect("the deal wakes the actor")
+        .expect("task");
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(got["turns"][0]["table"], table_id);
+    assert!(!second.is_finished(), "the other player keeps waiting");
+
+    // The action reaches the other player: his wait ends with the turn.
+    let (s, r) = app
+        .post(
+            &format!("/v1/tables/{table_id}/actions"),
+            &actor.token,
+            json!({"revision": got["turns"][0]["revision"], "action": {"type": "call"}}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let (s, got) = tokio::time::timeout(Duration::from_secs(5), second)
+        .await
+        .expect("the action wakes the other player")
+        .expect("task");
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        got["turns"][0]["view"]["table"]["you"],
+        table(&app, &table_id, Some(&other.token)).await["table"]["you"]
+    );
+}
+
+#[tokio::test]
+async fn turns_time_out_empty_and_release_their_slot() {
+    let app = App::play("");
+    let alice = app.signup("alice").await;
+    let started = Instant::now();
+    let (s, v) = app.get("/v1/me/turns?wait=1", Some(&alice.token)).await;
+    assert_eq!((s, &v), (StatusCode::OK, &json!({"turns": [], "seats": 0})));
+    let waited = started.elapsed();
+    assert!(
+        waited >= Duration::from_millis(900) && waited < Duration::from_secs(5),
+        "{waited:?}"
+    );
+    // Waiters leave no subscriptions behind.
+    assert_eq!(app.state.store().hub().topics(), 0);
+}
+
+#[tokio::test]
+async fn turns_cover_tournament_tables() {
+    let extra = r#"
+[[lobby.tournaments]]
+name = "HU Sit&Go"
+asset = "play"
+entry_fee = 10
+min_entrants = 2
+max_entrants = 2
+starting_stack = 200
+level_secs = 5
+blinds = [[10,20],[20,40],[40,80],[80,160],[160,320]]
+payouts_bps = [10000]
+start = "full"
+"#;
+    let app = App::play(extra);
+    app.tick(0);
+    let (_, list) = app.get("/v1/tournaments", None).await;
+    let id = list[0]["id"].as_str().expect("id").to_owned();
+    let (a, b) = (app.signup("a").await, app.signup("b").await);
+    let (_, key_a) = agent_key(&app, &a, "bot").await;
+    let (_, key_b) = agent_key(&app, &b, "bot").await;
+    for key in [&key_a, &key_b] {
+        let (s, v) = app
+            .post_empty(&format!("/v1/tournaments/{id}/register"), key)
+            .await;
+        assert_eq!(s, StatusCode::OK, "agent keys may register: {v}");
+    }
+    app.tick(1_100);
+    let (s, ta) = app.get("/v1/me/turns", Some(&key_a)).await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, tb) = app.get("/v1/me/turns", Some(&key_b)).await;
+    let (turns, key) = if ta["turns"].as_array().expect("turns").is_empty() {
+        (&tb, &key_b)
+    } else {
+        (&ta, &key_a)
+    };
+    assert_eq!(
+        (ta["seats"].clone(), tb["seats"].clone()),
+        (json!(1), json!(1))
+    );
+    let turn = &turns["turns"][0];
+    assert_eq!(turn["kind"], "tournament");
+    assert_eq!(turn["tournament"], id);
+    let no = turn["table_no"].as_u64().expect("table_no");
+    assert!(turn.get("table").is_none());
+    let (_, own) = app
+        .get(&format!("/v1/tournaments/{id}/tables/{no}"), Some(key))
+        .await;
+    assert_eq!(turn["view"], own);
+    assert_eq!(turn["revision"], own["revision"]);
+
+    // An agent acts, and the seat is marked in the spectator's view.
+    let (s, r) = app
+        .post(
+            &format!("/v1/tournaments/{id}/tables/{no}/actions"),
+            key,
+            json!({"revision": turn["revision"], "action": {"type": "call"}}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let (_, spectator) = app
+        .get(&format!("/v1/tournaments/{id}/tables/{no}"), None)
+        .await;
+    let marked: Vec<&Value> = spectator["table"]["seats"]
+        .as_array()
+        .expect("seats")
+        .iter()
+        .filter(|s| s["agent"] == true)
+        .collect();
+    assert_eq!(marked.len(), 1);
+}

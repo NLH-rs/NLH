@@ -158,3 +158,43 @@ pub async fn get(
         })
         .await
 }
+
+/// The newest `limit` hands matching `filter`, each in full as `viewer` may
+/// see it (shared with the MCP `hand_history` tool).
+pub(super) async fn recent_details(
+    state: &AppState,
+    filter: HandFilter,
+    limit: usize,
+    viewer: Option<Uuid>,
+) -> Result<Vec<HandDetail>, ApiError> {
+    state
+        .blocking(move |s| {
+            let rows = s
+                .store()
+                .with_read(|tx| {
+                    let rows = tx.list_hands(&filter, None, limit)?;
+                    rows.into_iter()
+                        .map(|json| {
+                            let tournament = stored(&json).ok().and_then(|h| h.tournament);
+                            let finished_at = match tournament {
+                                Some(t) => tx.tournament_finished_at(&t.to_string())?,
+                                None => None,
+                            };
+                            Ok((json, finished_at))
+                        })
+                        .collect::<Result<Vec<_>, crate::store::StoreError>>()
+                })
+                .map_err(ApiError::from)?;
+            let policy = RevealPolicy::new(&s.config().history);
+            let viewer = Viewer {
+                player: viewer,
+                now: s.clock().now(),
+            };
+            rows.iter()
+                .map(|(json, finished_at)| {
+                    Ok(HandDetail::of(&stored(json)?, viewer, policy, *finished_at))
+                })
+                .collect()
+        })
+        .await
+}

@@ -19,7 +19,7 @@ export function playerPanel({ id, name }) {
     'div',
     { class: 'player-panel' },
     h('div', { class: 'pp-head' }, avatar(name, id, 'xl'), h('div', null, h('h3', null, name), facts)),
-    h('a', { class: 'btn btn-ghost btn-sm pp-open', href: href('player', id) }, icon('profile'), 'Open player page'),
+    h('a', { class: 'btn btn-ghost btn-sm pp-open', href: href('player', id), target: '_blank', rel: 'noopener' }, icon('profile'), 'Open player page'),
     note ? note.el : h('p', { class: 'note-hint' }, icon('info'), h('span', null, 'This is you. ', h('a', { href: '/profile' }, 'Your profile'))),
   );
   let alive = true;

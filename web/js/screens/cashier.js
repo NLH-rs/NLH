@@ -137,6 +137,9 @@ function paintBalances(body) {
     },
     empty: () => h('div', { class: 'cb-empty' }, 'No token matches.'),
   });
+  list.el.tabIndex = 0;
+  list.el.setAttribute('role', 'region');
+  list.el.setAttribute('aria-label', 'Token balances');
 
   function rows() {
     return allAssets()

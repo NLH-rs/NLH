@@ -21,6 +21,8 @@ export const DEFAULT_ROOM = Object.freeze({
   links: [],
   theme: { default: null, felt: null, font: null, font_display: null, dark: {}, light: {} },
   stylesheet: null,
+  // Server features: voice and video chat at the tables (`[voice]`).
+  voice: { enabled: false, real_money: false },
 });
 
 /** Theme keys from the server mapped to the CSS custom properties they set. */
@@ -62,7 +64,7 @@ function read() {
 
 function normalize(value) {
   const theme = { ...DEFAULT_ROOM.theme, ...(value.theme ?? {}) };
-  return { ...DEFAULT_ROOM, ...value, theme: { ...theme, dark: { ...(theme.dark ?? {}) }, light: { ...(theme.light ?? {}) } }, links: Array.isArray(value.links) ? value.links : [] };
+  return { ...DEFAULT_ROOM, ...value, voice: { ...DEFAULT_ROOM.voice, ...(value.voice ?? {}) }, theme: { ...theme, dark: { ...(theme.dark ?? {}) }, light: { ...(theme.light ?? {}) } }, links: Array.isArray(value.links) ? value.links : [] };
 }
 
 /** The current room (cached, then the server's). */

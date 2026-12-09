@@ -6,7 +6,9 @@
 //!   of `server.trusted_proxies`: then it is the right-most `X-Forwarded-For`
 //!   entry that is not a trusted proxy itself.
 //! * At most `server.max_inflight` requests are handled at once (503 beyond).
-//! * Each request is cut off after `server.request_timeout_secs` (408).
+//! * Each request is cut off after `server.request_timeout_secs` (408); the
+//!   endpoints that may wait for a turn (`GET /v1/me/turns`, `POST /mcp`) get
+//!   the longest wait they allow on top (see [`super::turns`]).
 //! * `GET /healthz` bypasses all of it, so liveness stays answerable under load.
 //! * Every response carries `cache-control: no-store` and
 //!   `x-content-type-options: nosniff`.
@@ -179,6 +181,11 @@ fn seconds_up(d: Duration) -> u64 {
     d.as_secs() + u64::from(d.subsec_nanos() != 0)
 }
 
+/// Whether requests to `path` may block waiting for a turn.
+fn may_wait(path: &str) -> bool {
+    matches!(path, "/v1/me/turns" | "/mcp")
+}
+
 /// Middleware enforcing the limits above.
 pub async fn admit(State(guard): State<Arc<Guard>>, mut request: Request, next: Next) -> Response {
     let path = request.uri().path();
@@ -218,7 +225,12 @@ pub async fn admit(State(guard): State<Arc<Guard>>, mut request: Request, next: 
     let method = request.method().clone();
     let path = request.uri().path().to_owned();
     let started = Instant::now();
-    let response = match tokio::time::timeout(guard.timeout, next.run(request)).await {
+    let budget = if may_wait(&path) {
+        guard.timeout + Duration::from_secs(super::turns::MAX_WAIT_SECS)
+    } else {
+        guard.timeout
+    };
+    let response = match tokio::time::timeout(budget, next.run(request)).await {
         Ok(response) => response,
         Err(_) => ApiError::new(
             StatusCode::REQUEST_TIMEOUT,
