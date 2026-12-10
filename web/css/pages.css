@@ -221,3 +221,35 @@
 .agent-revealed { display: grid; gap: 8px; }
 .agent-revealed p { margin: 0; }
 @media (max-width: 420px) { .agent-new { grid-template-columns: 1fr; } }
+
+/* Connecting an AI agent (OAuth consent): one card in the middle of the
+   screen: who asks, as which player, what the agent can and can never do,
+   and Allow beside Deny. A visitor creates their player in the same card. */
+.auth-page { min-height: 100%; align-content: center; justify-items: center; }
+.auth-card { width: min(460px, 100%); display: grid; gap: 18px; padding: 20px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line-strong); box-shadow: var(--shadow-2); backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2); }
+.auth-card > .empty { background: none; border: 0; box-shadow: none; padding: 16px 0 4px; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.auth-head { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.auth-head .brand-mark { width: 28px; height: 28px; }
+.auth-client { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.auth-client .avatar { width: 56px; height: 56px; font-size: 20px; border-radius: 16px; }
+.auth-client > div { display: grid; gap: 2px; min-width: 0; }
+.auth-client h1 { font-size: 22px; overflow-wrap: anywhere; }
+.auth-client p { color: var(--text-2); font-size: 14px; }
+.auth-return { display: flex; align-items: center; gap: 6px; margin-top: 2px; color: var(--muted) !important; font-size: 13px !important; }
+.auth-return svg { width: 15px; height: 15px; flex: none; }
+.auth-player { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--r); background: var(--surface-2); border: 1px solid var(--line); }
+.auth-player > span { display: grid; line-height: 1.25; min-width: 0; }
+.auth-player small { color: var(--muted); font-size: 12px; }
+.auth-player strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.auth-scope { display: grid; gap: 10px; }
+.auth-scope ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.auth-scope li { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; line-height: 1.35; }
+.auth-scope li svg { width: 18px; height: 18px; flex: none; margin-top: 1px; }
+.auth-can svg { color: var(--ok); }
+.auth-cannot { padding-top: 10px !important; border-top: 1px solid var(--line-2); }
+.auth-cannot li { color: var(--text-2); }
+.auth-cannot svg { color: var(--danger); }
+.auth-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 10px; }
+.auth-actions .btn { min-height: var(--h-lg); }
+.auth-card .join-card { padding: 14px; box-shadow: none; }
+.auth-done { display: grid; justify-items: center; gap: 12px; padding: 24px 0 8px; text-align: center; color: var(--text-2); }

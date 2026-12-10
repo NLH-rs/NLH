@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-10
+
+### Added
+
+- **OAuth 2.1 for MCP.** Claude, Claude Code, VS Code, Cursor and other MCP clients connect with just `https://<api>/mcp`: the server answers `401` with `WWW-Authenticate: Bearer resource_metadata=…`, the client discovers it (RFC 9728 and RFC 8414 documents under `/.well-known/`), registers (client ID metadata documents with SSRF guards, or `POST /register`, RFC 7591) and opens `GET /authorize` (PKCE `S256`, `resource`, `iss` in the response); the person approves on the web client's consent page (`server.web_url`, via `GET /v1/oauth/requests/{id}` and `POST …/approve` or `…/deny`), and the client exchanges the code at `POST /token` for an access token (1 hour) and a rotating refresh token (90 days, reuse revokes the grant). `POST /revoke` follows RFC 7009. A connected app is an agent key: it lists in `GET /v1/me/agent-keys` with an `app` object, counts toward `accounts.max_agent_keys`, acts with the agent scope and is disconnected by deleting the key. Access tokens work at `/mcp` only; agent keys and account tokens keep working there. New config: `server.web_url` and the `[oauth]` section (`enabled`, `access_token_secs`, `refresh_token_days`, `request_secs`, `max_clients`, `registration`); on as soon as `server.public_url` and `server.web_url` are set. With OAuth on, `/mcp` needs a credential for every request. The tables are in the existing migrations: start from a new database.
+- **Connecting an app in the browser.** The web client's consent page, `/authorize`, shows which app asks, where it returns you, what an agent may and may never do, and *Allow* beside *Deny*; a visitor creates their player (or signs in with their key) in the same card first. Expired requests and refused clients get a plain explanation. *Profile* lists connected apps among the agent keys (*Disconnect*) and, where the server offers OAuth, starts its setups with *Connect an app with your browser* (just the URL).
+- **Name my hand** (table menu and *Profile*): your best hand under your cards is now off by default.
+
+### Changed
+
+- The felt's brand is fainter (0.1) and no longer changes during a hand.
+- The bet tray fits the narrowest phones: presets fill rows of equal buttons and never widen the tray; the raise button reads *Raise* with the amount under it, and on screens under 360 px the main action takes more of the row.
+- The OAuth schema is part of the existing migrations: start from a new database.
+- `POST /register`, like sign-up, counts against `server.signups_per_minute`, and `POST /token` and `POST /revoke` against a tenth of `server.requests_per_minute`, per client address.
+
 ## [0.9.3] - 2026-12-10
 
 ### Changed
@@ -438,6 +453,7 @@ First public release.
 - The end-to-end harness's `bootstrap-payroof` works against HTTPS Payroof
   deployments.
 
+[0.10.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.10.0
 [0.9.3]: https://github.com/NLH-rs/NLH/releases/tag/v0.9.3
 [0.9.2]: https://github.com/NLH-rs/NLH/releases/tag/v0.9.2
 [0.9.1]: https://github.com/NLH-rs/NLH/releases/tag/v0.9.1

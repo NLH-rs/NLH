@@ -372,6 +372,7 @@ export function mountTable(root, route) {
       }, h('em', null, amountsLabel)),
       item(prefs.sound ? 'sound' : 'mute', 'Turn sound', () => setPref('sound', !prefs.sound), h('em', null, prefs.sound ? 'On' : 'Off')),
       item('vibrate', 'Vibration', () => setPref('haptics', !prefs.haptics), h('em', null, prefs.haptics ? 'On' : 'Off')),
+      item('eye', 'Name my hand', () => setPref('handHints', !prefs.handHints), h('em', null, prefs.handHints ? 'On' : 'Off')),
       item('cards', 'Deck colours', () => setPref('deck', prefs.deck === 'four' ? 'two' : 'four'), h('em', null, prefs.deck === 'four' ? 'Four' : 'Two')),
       item('felt', 'Felt', () => {
         const order = felts();
@@ -486,7 +487,8 @@ export function mountTable(root, route) {
     else if (!inHand && m.handLive) tag = tag ?? 'Next hand';
     const holeCards = inHand && !folded ? p.hole_cards ?? [null, null] : hero && inHand && p?.hole_cards ? p.hole_cards : null;
     const showdown = Boolean(m.hand?.finished && p?.hole_cards && !hero);
-    const label = hero && p?.hole_cards && m.hand ? handLabel(p.hole_cards, m.hand.board) : showdown ? handLabel(p.hole_cards, m.hand.board) : '';
+    // The viewer's own hand is named only when they ask for it (table menu); tabled hands always are.
+    const label = hero && prefs.handHints && p?.hole_cards && m.hand ? handLabel(p.hole_cards, m.hand.board) : showdown ? handLabel(p.hole_cards, m.hand.board) : '';
     const timer = acting && deadline ? h('span', { class: 'timer', dataset: { deadline: String(deadline), start: String(m.turnStartedAt ?? deadline - 30000) } }) : null;
     return playerSeat({
       spot,
@@ -855,7 +857,7 @@ export function mountTable(root, route) {
       const sizing = amountControl({ min: legal.min_raise_to, max: legal.max_raise_to, value: legal.min_raise_to, asset: m.asset, label: opening ? 'Bet size' : 'Raise to', presets, onChange: (v) => split?.set(v) });
       tray = { id: 'raise', title: opening ? 'Bet size' : 'Raise to', content: sizing.el };
       // The button always plays the amount it shows: the minimum until the player sizes it.
-      const label = (v) => [...actLabel(v >= legal.max_raise_to ? 'All-in' : opening ? 'Bet' : 'Raise to', fmt(v)), kbd('R')];
+      const label = (v) => [...actLabel(v >= legal.max_raise_to ? 'All-in' : opening ? 'Bet' : 'Raise', fmt(v)), kbd('R')];
       split = splitAction({ main, tray, wide, value: sizing.value, label });
       if (wide) side = sizing.el;
       main.addEventListener('click', () => {

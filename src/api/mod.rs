@@ -16,7 +16,9 @@
 //! | `GET /v1/me`, `POST /v1/me/token`, `PUT /v1/me/payout` | player (token rotation and payout: owner only) | account |
 //! | `GET/POST /v1/me/agent-keys`, `GET /v1/me/agent-keys/default`, `DELETE /v1/me/agent-keys/{id}` | owner only | scoped keys for AI agents |
 //! | `GET /v1/me/turns?wait=` | player | long poll: seats that are to act |
-//! | `POST /mcp` | none for discovery, player for `tools/call` | MCP server for AI agents |
+//! | `POST /mcp` | none for discovery, player for `tools/call`; with OAuth a credential for everything | MCP server for AI agents |
+//! | `GET /.well-known/oauth-protected-resource[/mcp]`, `GET /.well-known/oauth-authorization-server`, `GET /authorize`, `POST /token`, `POST /register`, `POST /revoke` | none | OAuth 2.1 for MCP clients, when `[oauth]` is on (see [`oauth`]) |
+//! | `GET /v1/oauth/requests/{id}`, `POST .../approve` (owner only), `POST .../deny` | none (approve: owner) | the web client's consent page |
 //! | `GET /` (same as `GET /llms.txt`), `GET /skill.md` | none | agent discovery documents |
 //! | `GET /table/{id}`, `GET /tournament/{id}`, `GET /tournament/{id}/table/{n}` | none | markdown guide for one game, at the web client's own paths |
 //! | `GET /v1/me/notes`, `PUT/DELETE /v1/me/notes/{player}` | player | private player notes |
@@ -66,6 +68,7 @@ mod guide;
 mod hands;
 mod mcp;
 mod money;
+pub mod oauth;
 mod players;
 mod state;
 mod tables;
@@ -99,7 +102,8 @@ pub fn router(state: AppState) -> Router {
     let guard = Guard::new(server);
     let body_limit = server.max_body_bytes;
     let websocket = state.config().websocket.enabled;
-    let cors = cors_layer(&server.cors_origins);
+    let oauth = state.oauth().is_some();
+    let cors = cors_layer(&server.cors_origins, oauth);
     let app = Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
@@ -191,6 +195,11 @@ pub fn router(state: AppState) -> Router {
     } else {
         app
     };
+    let app = if oauth {
+        app.merge(oauth::routes())
+    } else {
+        app
+    };
     let app = if websocket {
         app.route("/v1/ws", get(ws::upgrade))
             .route("/v1/ws/ticket", post(ws::ticket))
@@ -210,22 +219,27 @@ pub fn router(state: AppState) -> Router {
 
 /// Builds the CORS policy from validated `server.cors_origins`; an empty list
 /// yields a layer that adds no headers, so browsers keep same-origin rules.
-fn cors_layer(origins: &[String]) -> tower_http::cors::CorsLayer {
+/// With `oauth`, the OAuth metadata, token, registration and revocation paths
+/// answer every origin (browser-based MCP clients live anywhere; see
+/// [`oauth::open_cors_path`]), whatever the list says.
+fn cors_layer(origins: &[String], oauth: bool) -> tower_http::cors::CorsLayer {
     use axum::http::{HeaderValue, Method, header};
     use tower_http::cors::{AllowOrigin, CorsLayer};
 
+    if origins.is_empty() && !oauth {
+        return CorsLayer::new();
+    }
     let allow_origin = if origins.iter().any(|origin| origin == "*") {
         AllowOrigin::any()
     } else {
-        AllowOrigin::list(
-            origins
-                .iter()
-                .filter_map(|origin| HeaderValue::from_str(origin).ok()),
-        )
+        let listed: Vec<HeaderValue> = origins
+            .iter()
+            .filter_map(|origin| HeaderValue::from_str(origin).ok())
+            .collect();
+        AllowOrigin::predicate(move |origin, parts| {
+            (oauth && oauth::open_cors_path(parts.uri.path())) || listed.contains(origin)
+        })
     };
-    if origins.is_empty() {
-        return CorsLayer::new();
-    }
     CorsLayer::new()
         .allow_origin(allow_origin)
         .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])

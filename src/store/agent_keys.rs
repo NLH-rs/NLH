@@ -7,6 +7,10 @@
 //! never collide and a leaked key is recognisable by secret scanners. Only the
 //! SHA-256 is stored.
 //!
+//! An OAuth grant is also a row of this table (with `oauth_client` set, see
+//! [`store::oauth`](super::oauth)): a key whose secret nobody holds, listed with
+//! its `app` and revoked like any key.
+//!
 //! # The default key
 //!
 //! Every account has one **default key**, so that an owner who knows nothing
@@ -72,6 +76,18 @@ pub struct AgentKey {
     pub last_used_at: Option<u64>,
     /// The account's default key: the owner can have it shown again.
     pub default: bool,
+    /// The OAuth app this key is the grant of, if it is one (see
+    /// [`store::oauth`](super::oauth)); `null` for ordinary keys.
+    pub app: Option<AgentApp>,
+}
+
+/// The app an OAuth grant belongs to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AgentApp {
+    /// The client id: a registered id or the URL of its metadata document.
+    pub client_id: String,
+    /// The app's name as it showed on the approval page.
+    pub name: String,
 }
 
 /// The result of authenticating with an agent key.
@@ -148,6 +164,7 @@ impl Tx<'_> {
             created_at: now,
             last_used_at: None,
             default: false,
+            app: None,
         };
         Ok((key, token))
     }
@@ -195,6 +212,7 @@ impl Tx<'_> {
                 created_at: to_u64(created_at)?,
                 last_used_at: last_used_at.map(to_u64).transpose()?,
                 default: true,
+                app: None,
             };
             return Ok((key, token));
         }
@@ -227,6 +245,7 @@ impl Tx<'_> {
             created_at: now,
             last_used_at: None,
             default: true,
+            app: None,
         };
         Ok((key, token))
     }
@@ -257,7 +276,8 @@ impl Tx<'_> {
     /// The account's keys: the default key first, then oldest first.
     pub fn agent_keys(&self, account: &str) -> Result<Vec<AgentKey>> {
         let mut stmt = self.conn().prepare(
-            "SELECT id, name, created_at, last_used_at, is_default FROM agent_keys
+            "SELECT id, name, created_at, last_used_at, is_default, oauth_client, oauth_client_name
+               FROM agent_keys
               WHERE account = ?1 ORDER BY is_default DESC, created_at, id",
         )?;
         let rows = stmt.query_map([account], |r| {
@@ -267,22 +287,29 @@ impl Tx<'_> {
                 r.get(2)?,
                 r.get::<_, Option<i64>>(3)?,
                 r.get::<_, i64>(4)?,
+                r.get::<_, Option<String>>(5)?,
+                r.get::<_, Option<String>>(6)?,
             ))
         })?;
         rows.map(|row| {
-            let (id, name, created_at, last_used_at, default) = row?;
+            let (id, name, created_at, last_used_at, default, client, app_name) = row?;
             Ok(AgentKey {
                 id,
                 name,
                 created_at: to_u64(created_at)?,
                 last_used_at: last_used_at.map(to_u64).transpose()?,
                 default: default != 0,
+                app: client.map(|client_id| AgentApp {
+                    name: app_name.unwrap_or_else(|| client_id.clone()),
+                    client_id,
+                }),
             })
         })
         .collect()
     }
 
-    /// Revokes a key of `account`; it stops working at once. Revoking the
+    /// Revokes a key of `account`; it stops working at once (an OAuth grant
+    /// takes its access and refresh tokens along). Revoking the
     /// default key resets it: the next [`Tx::ensure_default_agent_key`]
     /// provisions a new one.
     pub fn delete_agent_key(&self, account: &str, id: &str) -> Result<()> {

@@ -17,12 +17,22 @@
 //! * **Origin.** A browser-sent `Origin` must be one of `server.cors_origins`
 //!   (or `server.public_url`): the DNS-rebinding defence the specification
 //!   requires. Requests without `Origin` (every non-browser client) pass.
-//! * **Authentication.** `initialize`, `ping` and `tools/list` are open, so a
-//!   client can discover the tools; `tools/call` needs `Authorization: Bearer`
-//!   with an agent key or an account token, else `401` with
-//!   `WWW-Authenticate: Bearer` and a JSON-RPC error. An agent key plays under
-//!   the same scope rules as on the HTTP API (see [`auth`](super::auth)): the
-//!   tools only play, so they never need the owner-only operations.
+//! * **Authentication.** Without `[oauth]`, `initialize`, `ping` and
+//!   `tools/list` are open, so a client can discover the tools; `tools/call`
+//!   needs `Authorization: Bearer` with an agent key or an account token, else
+//!   `401` with `WWW-Authenticate: Bearer` and a JSON-RPC error. With `[oauth]`
+//!   (see [`oauth`](super::oauth)) the endpoint is a protected resource in the
+//!   MCP authorization sense: **every** request, whatever its method (`GET` and
+//!   `DELETE` included) or message, needs a valid credential, else `401` with
+//!   `WWW-Authenticate: Bearer resource_metadata="<public_url>/.well-known/
+//!   oauth-protected-resource/mcp", scope="play"` (plus `error="invalid_token"`
+//!   when a token was sent and is not valid), which is how a client learns to
+//!   start the OAuth flow. Accepted credentials: OAuth access tokens, agent keys
+//!   and account tokens (a manual setup keeps working). An agent key, and so an
+//!   OAuth grant, plays under the same scope rules as on the HTTP API (see
+//!   [`auth`](super::auth)): the tools only play, so they never need the
+//!   owner-only operations. OAuth access tokens are accepted here only: the rest
+//!   of the API answers them with 401.
 //! * **Errors.** Protocol problems are JSON-RPC errors; a tool that fails for
 //!   a domain reason (stale revision, illegal action, no funds) returns a
 //!   normal result with `isError: true` and the API's error code, so the model
@@ -43,7 +53,7 @@ use axum::{
 use serde_json::{Value, json};
 
 use super::{
-    auth::{authenticate, bearer},
+    auth::{Authed, authenticate, authenticate_mcp, bearer},
     error::ApiError,
     guard::ClientIp,
     state::AppState,
@@ -120,7 +130,12 @@ fn rpc_error(status: StatusCode, id: &Value, code: i64, message: &str) -> Respon
 }
 
 /// `GET` and `DELETE /mcp`: there is no event stream and there are no sessions.
-pub async fn method_not_allowed() -> Response {
+/// With OAuth the answer to a request without a credential is still the 401
+/// that starts the flow.
+pub async fn method_not_allowed(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(response) = credential(&state, &headers).await {
+        return response;
+    }
     let mut response = ApiError::new(
         StatusCode::METHOD_NOT_ALLOWED,
         "method_not_allowed",
@@ -140,6 +155,41 @@ fn origin_allowed(cfg: &Config, origin: &str) -> bool {
         .iter()
         .any(|allowed| allowed == "*" || allowed == origin)
         || cfg.server.public_url.as_deref() == Some(origin)
+}
+
+/// With OAuth on, the request's credential; the 401 that starts the OAuth flow
+/// otherwise. `Ok(None)` when OAuth is off (credentials are then checked per
+/// tool call).
+async fn credential(state: &AppState, headers: &HeaderMap) -> Result<Option<Authed>, Response> {
+    let Some(oauth) = state.oauth() else {
+        return Ok(None);
+    };
+    let challenge = |invalid_token: bool, message: &str| {
+        let mut response = rpc_error(
+            StatusCode::UNAUTHORIZED,
+            &Value::Null,
+            UNAUTHORIZED,
+            message,
+        );
+        response
+            .headers_mut()
+            .insert(header::WWW_AUTHENTICATE, oauth.challenge(invalid_token));
+        response
+    };
+    match bearer(headers) {
+        Ok(Some(token)) => match authenticate_mcp(state, token).await {
+            Ok(auth) => Ok(Some(auth)),
+            Err(e) if e.status() == StatusCode::UNAUTHORIZED => Err(challenge(
+                true,
+                "the access token is invalid, expired or revoked",
+            )),
+            Err(e) => Err(auth_failure(&Value::Null, &e)),
+        },
+        _ => Err(challenge(
+            false,
+            "authorization is required: sign in with OAuth or send Authorization: Bearer <agent key>",
+        )),
+    }
 }
 
 /// `POST /mcp`: one JSON-RPC message.
@@ -163,6 +213,10 @@ pub async fn post(
             );
         }
     }
+    let authed = match credential(&state, &headers).await {
+        Ok(authed) => authed,
+        Err(response) => return response,
+    };
     let body = match body {
         Ok(body) => body,
         Err(rejection) => {
@@ -233,7 +287,7 @@ pub async fn post(
         "server/discover" => rpc_result(id, discover(&state)),
         "ping" => rpc_result(id, complete(era, json!({}))),
         "tools/list" => rpc_result(id, cacheable(era, tools::definitions())),
-        "tools/call" => tools_call(&state, ip, &headers, id, params, era).await,
+        "tools/call" => tools_call(&state, ip, &headers, authed, id, params, era).await,
         _ => rpc_error(
             // The stateless revision answers an unknown method with 404.
             if era == Era::Stateless {
@@ -406,16 +460,18 @@ async fn tools_call(
     state: &AppState,
     ip: Option<std::net::IpAddr>,
     headers: &HeaderMap,
+    authed: Option<Authed>,
     id: &Value,
     params: Value,
     era: Era,
 ) -> Response {
-    let auth = match bearer(headers) {
-        Ok(Some(token)) => authenticate(state, token).await,
-        Ok(None) => Err(ApiError::unauthorized(
+    let auth = match (authed, bearer(headers)) {
+        (Some(auth), _) => Ok(auth),
+        (None, Ok(Some(token))) => authenticate(state, token).await,
+        (None, Ok(None)) => Err(ApiError::unauthorized(
             "tools/call needs Authorization: Bearer <agent key>",
         )),
-        Err(e) => Err(e),
+        (None, Err(e)) => Err(e),
     };
     let auth = match auth {
         Ok(auth) => auth,

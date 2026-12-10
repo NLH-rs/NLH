@@ -72,6 +72,9 @@ Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent w
 | `GET /v1/me/agent-keys/default` | owner | The default agent key, with its secret. |
 | `POST /v1/me/agent-keys` | owner | Create an agent key. |
 | `DELETE /v1/me/agent-keys/{id}` | owner | Revoke an agent key. |
+| `GET /v1/oauth/requests/{id}` | none | The pending OAuth request the consent page shows (only with `[oauth]`). |
+| `POST /v1/oauth/requests/{id}/approve` | owner | Allow the app: returns the address to send the browser to. |
+| `POST /v1/oauth/requests/{id}/deny` | none | Refuse: returns the address to send the browser to. |
 | `GET /v1/me/turns` | user | The seats that are to act, optionally waiting for one (long poll). |
 | `GET /v1/hands`, `GET /v1/hands/{id}` | none, optional | Hand history and replays. |
 | `GET /v1/deposit-address` | user | The account's deposit address. |
@@ -519,12 +522,33 @@ curl -s $BASE/v1/me/agent-keys -H "authorization: Bearer $TOKEN"
 ```
 
 ```json
-{ "keys": [ { "id": "11aa…", "name": "Default", "created_at": 1767225000000, "last_used_at": null, "default": true },
-            { "id": "3f0c4b6e-…", "name": "laptop", "created_at": 1767225600000, "last_used_at": 1767225700000, "default": false } ],
+{ "keys": [ { "id": "11aa…", "name": "Default", "created_at": 1767225000000, "last_used_at": null, "default": true, "app": null },
+            { "id": "3f0c4b6e-…", "name": "laptop", "created_at": 1767225600000, "last_used_at": 1767225700000, "default": false, "app": null },
+            { "id": "9d21…", "name": "Claude", "created_at": 1767225800000, "last_used_at": null, "default": false,
+              "app": { "client_id": "https://claude.ai/oauth/client.json", "name": "Claude" } } ],
   "max": 5 }
 ```
 
+`app` is `null` for an ordinary key. A key with an `app` is the grant of an app connected over [OAuth](./mcp#authentication): it has no secret anyone can see, counts toward the limit, and deleting it disconnects the app (its access and refresh tokens stop working at once).
+
 The default key first, then oldest first. `last_used_at` is `null` for a key never used and is updated at most once a minute. `DELETE /v1/me/agent-keys/{id}` revokes the key at once (`204`); `404 not_found` for an unknown id or one of another account. A malformed key, an unknown one and a revoked one are all `401 unauthorized`.
+
+#### OAuth consent endpoints
+
+Only with `[oauth]` on (otherwise `404`). They are what the web client's consent page (`{web_url}/authorize?request=<id>`) calls; the request `id` is the capability, so it is a long random string. A request lives `oauth.request_secs` (default 10 minutes) and is single use. See [MCP authentication](./mcp#authentication) for the whole flow. CORS follows `server.cors_origins`.
+
+```sh
+curl -s $BASE/v1/oauth/requests/$ID
+```
+
+```json
+{ "id": "…", "client": { "id": "https://claude.ai/oauth/client.json", "name": "Claude", "uri": "https://claude.ai/", "logo_uri": null, "verified": true },
+  "redirect_host": "claude.ai", "scope": "play", "expires_at": 1767226200000 }
+```
+
+`verified` is `true` for a client identified by a metadata document at its own HTTPS URL and `false` for a registered one. `redirect_host` is where the browser returns to (a host, or `scheme://host` for an app scheme such as `cursor://…`). `404 oauth_request_not_found` once the request is unknown, expired or answered.
+
+`POST /v1/oauth/requests/{id}/approve` needs the account token (`403 agent_key_forbidden` for an agent key, `401` without one). It creates the account's grant for the client, replacing the one it had, and returns `{"redirect_to": "<redirect_uri>?code=…&state=…&iss=…"}`; the page then navigates there. `409 agent_keys_limit` when a new grant would exceed `accounts.max_agent_keys` (the request stays open, so the owner can revoke a key in Profile and approve again). `POST /v1/oauth/requests/{id}/deny` needs no authentication and returns `{"redirect_to": "<redirect_uri>?error=access_denied&state=…&iss=…"}`. Both consume the request.
 
 #### The default key
 

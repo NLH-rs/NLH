@@ -236,6 +236,7 @@ export function mountProfile(root) {
       prefRow('Amounts', segmented({ label: 'Show amounts in', value: prefs.amounts, items: [{ key: 'chips', label: 'Chips' }, { key: 'coin', label: 'Token' }, { key: 'bb', label: 'Big blinds' }], onChange: (v) => setPref('amounts', v) })),
       toggle({ label: 'Sound on your turn', checked: prefs.sound, onChange: (v) => setPref('sound', v) }),
       toggle({ label: 'Vibrate on your turn', hint: 'On phones that support it', checked: prefs.haptics, onChange: (v) => setPref('haptics', v) }),
+      toggle({ label: 'Name my hand', hint: 'Show your best hand (such as "Pair of Kings") under your cards', checked: prefs.handHints, onChange: (v) => setPref('handHints', v) }),
     );
   }
 

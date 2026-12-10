@@ -29,9 +29,11 @@ use crate::{
     },
 };
 
+mod oauth;
 mod room;
 mod voice;
 
+pub use oauth::OauthConfig;
 pub use room::{RoomConfig, RoomLink, RoomTheme};
 pub use voice::VoiceConfig;
 
@@ -177,6 +179,10 @@ pub struct ServerConfig {
     /// `https://api.example.com` (no path). `GET /llms.txt` and
     /// `GET /skill.md` use it for absolute links; unset, they link relatively.
     pub public_url: Option<String>,
+    /// The origin of the web client, such as `https://play.example.com` (no
+    /// path). It hosts the consent page of the OAuth flow for MCP clients
+    /// (`{web_url}/authorize`); see [`OauthConfig`].
+    pub web_url: Option<String>,
 }
 
 impl Default for ServerConfig {
@@ -192,6 +198,7 @@ impl Default for ServerConfig {
             cors_origins: Vec::new(),
             trusted_proxies: Vec::new(),
             public_url: None,
+            web_url: None,
         }
     }
 }
@@ -979,6 +986,8 @@ pub struct Config {
     pub room: RoomConfig,
     /// `[voice]`: table voice and video chat through the SFU.
     pub voice: VoiceConfig,
+    /// `[oauth]`: OAuth 2.1 for MCP clients.
+    pub oauth: OauthConfig,
 }
 
 impl Default for Config {
@@ -1001,6 +1010,7 @@ impl Default for Config {
             lobby: LobbyConfig::default(),
             room: RoomConfig::default(),
             voice: VoiceConfig::default(),
+            oauth: OauthConfig::default(),
         }
     }
 }
@@ -1133,6 +1143,7 @@ impl Config {
         self.validate_lobby(&mut e);
         self.room.validate(&mut e);
         self.voice.validate(&mut e);
+        self.oauth.validate(&self.server, &mut e);
         if e.0.is_empty() {
             Ok(())
         } else {
@@ -1160,6 +1171,14 @@ impl Config {
             e.push(
                 "server.public_url",
                 "must be an origin such as https://api.example.com (no path or trailing slash)",
+            );
+        }
+        if let Some(url) = &s.web_url
+            && !is_origin(url)
+        {
+            e.push(
+                "server.web_url",
+                "must be an origin such as https://play.example.com (no path or trailing slash)",
             );
         }
         for (i, p) in s.trusted_proxies.iter().enumerate() {
@@ -1920,6 +1939,12 @@ mod tests {
             "real_money",
             "max_agent_keys",
             "public_url",
+            "web_url",
+            "access_token_secs",
+            "refresh_token_days",
+            "request_secs",
+            "max_clients",
+            "registration",
             "max_number",
             "expires_secs",
             "reveal_after_secs",

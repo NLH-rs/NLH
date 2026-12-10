@@ -23,6 +23,7 @@ signups_per_minute = 60        # per peer IP
 log_format = "text"            # "text" | "json"
 cors_origins = []              # browser origins allowed cross-origin, e.g. ["https://play.example.com"]; ["*"] = any
 # public_url = "https://api.example.com"  # where clients reach this server (origin, no path); GET /llms.txt and /skill.md link to it; unset = relative links
+# web_url = "https://play.example.com"    # origin of the web client; hosts the OAuth consent page (needed for [oauth])
 trusted_proxies = []           # reverse proxies (IPs or CIDRs) whose X-Forwarded-For names the client for rate limits
 
 [database]
@@ -95,6 +96,19 @@ tcp = true                     # also accept ICE-TCP on the same address and por
 #                                   # server's public IP and the published UDP port, not a Docker-internal one
 real_money = false             # allow voice at tables whose asset is not play chips (enables collusion; leave off)
 max_peers = 200                # simultaneous connections across all rooms; more get 503 voice_full
+
+# OAuth 2.1 for MCP clients (Claude, Claude Code, VS Code, Cursor...): they connect with just the URL
+# https://<public_url>/mcp and the owner approves in the browser, on the web client's page
+# <web_url>/authorize. The server is its own authorization server (issuer = public_url).
+# Unset `enabled` means on as soon as server.public_url and server.web_url are both set.
+# When off, POST /mcp keeps accepting agent keys and account tokens only (discovery stays open).
+[oauth]
+# enabled = false              # unset: on when public_url and web_url are set; false: always off; true: both required
+access_token_secs = 3600       # access token lifetime (1..=86400)
+refresh_token_days = 90        # refresh token lifetime, renewed on every use (1..=3650)
+request_secs = 600             # a pending authorization request and an authorization code stay valid this long (1..=86400)
+max_clients = 10000            # dynamically registered clients kept; the oldest never-approved ones go first
+registration = true            # offer POST /register (dynamic client registration; Cursor needs it)
 
 # Proof of work (Altcha v1, https://altcha.org) in front of the endpoints that create load:
 # POST /v1/accounts, POST /v1/tables and POST /v1/tournaments need an `Altcha` header holding a

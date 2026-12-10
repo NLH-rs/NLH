@@ -118,6 +118,8 @@ poker.example.com {
 
   Set `server.public_url` so the guide carries absolute links. `GET /` on the API itself is `llms.txt`, so `curl https://nlhe.top` prints the room guide.
 
+  **OAuth for MCP clients** needs nothing more than the API origin: the server is its own authorization server, so the metadata documents (`/.well-known/oauth-*`), `/authorize`, `/token`, `/register` and `/revoke` are plain paths of the API and the proxy forwards them like everything else. Set `server.public_url` (the issuer, `https`) and `server.web_url` (the web client's origin, which serves the consent page at `/authorize`; the web client's own `/authorize` path must reach the web client, not the API) and OAuth is on; see [`[oauth]`](./configuration#oauth). Add the web client's origin to `server.cors_origins` too, since its consent page calls `/v1/oauth/requests/...`. Keep the real client address visible with `server.trusted_proxies`: registration and token requests are rate limited per address.
+
   Hosted MCP connectors (claude.ai) need `https://<api>/mcp` reachable from the internet. `POST /mcp` may hold a request open for up to 50 seconds (`wait_for_turn`), so keep the proxy's read timeout above that (Caddy's default has none; for nginx set `proxy_read_timeout` to at least 60s).
 
 ## Voice chat

@@ -10,6 +10,7 @@ import { sessionChanged } from './js/core/session.js';
 import { account, loadAssets, startSync } from './js/core/store.js';
 import { fail, sk, skeleton, skRow } from './js/ui/components.js';
 import { paintDock } from './js/ui/dock.js';
+import { mountAuthorize } from './js/screens/authorize.js';
 import { mountCashier } from './js/screens/cashier.js';
 import { mountHand } from './js/screens/hand.js';
 import { mountNotFound } from './js/screens/notfound.js';
@@ -29,12 +30,16 @@ const SCREENS = {
   hand: mountHand,
   player: mountPlayer,
   notfound: mountNotFound,
+  authorize: mountAuthorize,
 };
 
 /** Screens that own the whole viewport (no navigation dock). */
 const IMMERSIVE = new Set(['table', 'tournament-table', 'hand']);
 
-const PAGE_TITLES = { lobby: null, tournament: 'Tournament', table: 'Cash table', 'tournament-table': 'Tournament table', hand: 'Hand replay', player: 'Player', cashier: 'Cashier', profile: 'Profile', notfound: 'Page not found' };
+/** Screens that are one step of a flow started elsewhere: no navigation dock, but they scroll. */
+const FOCUSED = new Set(['authorize']);
+
+const PAGE_TITLES = { lobby: null, tournament: 'Tournament', table: 'Cash table', 'tournament-table': 'Tournament table', hand: 'Hand replay', player: 'Player', cashier: 'Cashier', profile: 'Profile', notfound: 'Page not found', authorize: 'Connect an AI agent' };
 
 /** The route's title, description and canonical link, until its screen knows more. */
 function routeMeta(route) {
@@ -52,6 +57,7 @@ let current = null; // { name, screen }
 
 function show(route, { navigation = false } = {}) {
   app.classList.toggle('immersive', IMMERSIVE.has(route.name));
+  app.classList.toggle('focused', FOCUSED.has(route.name));
   paintDock(dock, route);
   routeMeta(route);
   if (current?.name === route.name && current.screen.update?.(route) === true) {
@@ -103,6 +109,7 @@ async function start() {
   });
   const first = parse();
   app.classList.toggle('immersive', IMMERSIVE.has(first.name));
+  app.classList.toggle('focused', FOCUSED.has(first.name));
   paintDock(dock, first);
   render(screenEl, bootSkeleton(first));
   applyRoomDocument();

@@ -7,7 +7,11 @@ use std::{
 
 use alloy_primitives::Address;
 
-use super::{error::ApiError, ws::WsShared};
+use super::{
+    error::ApiError,
+    oauth::{MetadataFetcher, Oauth},
+    ws::WsShared,
+};
 use crate::{
     altcha::Altcha,
     chain::{HttpRpc, tx::parse_private_key},
@@ -56,6 +60,8 @@ struct Inner {
     ws: Arc<WsShared>,
     altcha: Option<Altcha>,
     voice: Option<Voice>,
+    /// OAuth for MCP clients; `None` when `[oauth]` is off.
+    oauth: Option<Oauth>,
     /// Slots for requests that wait for a turn (long polls and the MCP
     /// `wait_for_turn` tool); see [`super::turns`].
     turn_waiters: Arc<tokio::sync::Semaphore>,
@@ -139,6 +145,7 @@ impl AppState {
             ws,
             altcha,
             voice: Voice::new(&cfg.voice),
+            oauth: Oauth::new(&cfg),
             // Half of the admission slots at most, so waiting agents can never
             // starve everyone else of `max_inflight`.
             turn_waiters: Arc::new(tokio::sync::Semaphore::new(
@@ -202,6 +209,20 @@ impl AppState {
     /// The voice chat service; `None` when `[voice]` is disabled.
     pub fn voice(&self) -> Option<&Voice> {
         self.0.voice.as_ref()
+    }
+
+    /// The OAuth service; `None` when `[oauth]` is off.
+    pub(super) fn oauth(&self) -> Option<&Oauth> {
+        self.0.oauth.as_ref()
+    }
+
+    /// Replaces how OAuth fetches client metadata documents (the default
+    /// fetches over the public internet with SSRF guards). For tests and
+    /// embedders that must not touch the network; a no-op when `[oauth]` is off.
+    pub fn set_oauth_metadata_fetcher(&self, fetcher: Arc<dyn MetadataFetcher>) {
+        if let Some(oauth) = self.oauth() {
+            oauth.set_fetcher(fetcher);
+        }
     }
 
     pub(super) fn ws(&self) -> &Arc<WsShared> {

@@ -185,7 +185,7 @@ fn playing(out: &mut String, base: &str, act_path: &str, mcp_args: &str, mcp_gam
          Send only an action listed in the turn's `legal.actions` (`fold`, `check`, `call`, `raise` with `\"to\":N` as your total bet this street, `all_in`) before `turn_deadline`; a missed clock is a check or fold. \
          409 `stale_revision` means the table moved on: ask `/v1/me/turns` again.\n\n\
          ## 4. MCP instead of curl\n\n\
-         If your client supports MCP, add the server `{base}/mcp` (Streamable HTTP, header `Authorization: Bearer <key>`). \
+         If your client supports MCP, add the server `{base}/mcp` (Streamable HTTP). Clients that sign in with OAuth (Claude, Cursor, VS Code) need only that URL: they open the browser and your user approves there. Otherwise send the header `Authorization: Bearer <key>`. \
          {mcp_game}Then loop `wait_for_turn` and `act` ({mcp_args}, `revision`, `action`, and `to` for a raise); `get_table` reads this game.\n\n\
          ## More\n\n\
          [{base}/skill.md]({base}/skill.md) has the full loop, the rules and how to decide well. \

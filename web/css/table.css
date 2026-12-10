@@ -72,11 +72,11 @@
 .felt-center, .seats-layer, .chips-layer { position: absolute; inset: 0; }
 .chips-layer { pointer-events: none; }
 
-/* The room's brand printed in the middle of the felt, faint (0.2): mark,
+/* The room's brand printed in the middle of the felt, faint (0.1): mark,
    name and site, then the table's short line (name, size). Its unit (--u) is
    fitted in JS to the free area between the seats, so it never runs past the
    rail on short or narrow screens. */
-.felt-brand { --u: 10px; position: absolute; left: var(--x); top: var(--y); translate: -50% -50%; display: grid; justify-items: center; gap: calc(var(--u) * .45); pointer-events: none; opacity: .2; color: #fff; text-align: center; white-space: nowrap; transition: opacity .3s; }
+.felt-brand { --u: 10px; position: absolute; left: var(--x); top: var(--y); translate: -50% -50%; display: grid; justify-items: center; gap: calc(var(--u) * .45); pointer-events: none; opacity: .1; color: #fff; text-align: center; white-space: nowrap; transition: opacity .3s; }
 .felt-brand.measuring { visibility: hidden; }
 .felt-brand .brand-mark { width: calc(var(--u) * 6.4); height: calc(var(--u) * 6.4); object-fit: contain; }
 .felt-brand .bm-frame { fill: none; stroke: rgba(255, 255, 255, .85); }
@@ -88,7 +88,6 @@
 /* The table's line: legible, tabular, never wider than the free area (the fit measures it). */
 .felt-brand > .fb-info { max-width: var(--info-w, 240px); overflow: hidden; text-overflow: ellipsis; margin-top: calc(var(--u) * .35); font: 650 clamp(10px, calc(var(--u) * 1.2), 14px)/16px var(--font); letter-spacing: .02em; padding: 0; text-transform: none; font-variant-numeric: tabular-nums; }
 .felt-brand.is-tight > :not(.fb-info) { display: none; }
-.stage.hand-on .felt-brand { opacity: .14; }
 
 /* Board, pot, result */
 .board-wrap { position: absolute; left: var(--x); top: var(--y); translate: -50% -50%; display: grid; justify-items: center; gap: 6px; }
@@ -334,8 +333,8 @@
 .act-row .btn > span { overflow: hidden; text-overflow: ellipsis; }
 /* An action's two lines: the verb, and the amount under it. */
 .act-row .btn:has(> .act-amt) { flex-direction: column; gap: 2px; padding-block: 4px; }
-.act-verb { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.act-amt { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 750; font-variant-numeric: tabular-nums; opacity: .86; }
+.act-verb { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-amt { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 750; font-variant-numeric: tabular-nums; opacity: .86; }
 /* The main choice gets the room: sit, join, top up, and raise with its amount. */
 .act-row > .grow { flex-grow: 2; }
 .act-row > .act-split, .act-row > .act-raise { flex-grow: 1.5; }
@@ -378,8 +377,10 @@
 @keyframes tray-up { from { opacity: 0; translate: 0 12px; } }
 .act-tray .join { gap: 10px; }
 .act-tray .amount-control { gap: 8px; }
-.act-tray .ac-presets { flex-wrap: nowrap; }
-.act-tray .ac-preset { min-width: 0; padding: 0 4px; }
+/* Presets fill rows of equal buttons, as many per row as fit (five on a
+   phone, fewer on the narrowest screens), and never push the tray wider. */
+.act-tray .ac-presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(54px, 1fr)); gap: 6px; }
+.act-tray .ac-preset { min-width: 0; padding: 0 4px; white-space: nowrap; }
 
 /* Wide screens: sizing beside the buttons, in the same fixed height. */
 @media (min-width: 1000px) and (min-height: 640px) {
@@ -460,4 +461,11 @@
   .pre-btn[aria-pressed="true"]::before { content: ""; width: 9px; height: 5px; border: solid currentColor; border-width: 0 0 2px 2px; rotate: -45deg; }
 }
 .act-row > .pre-btn { font-size: 14px; }
-@media (max-width: 359px) { .act-row > .pre-btn, .act-row > .btn { font-size: 13px; padding: 0 6px; } }
+@media (max-width: 359px) {
+  .act-row > .pre-btn, .act-row .btn { font-size: 13px; padding: 0 6px; }
+  /* The main action keeps room for its words and amount; the caret slims. */
+  .act-row > .act-split { flex-grow: 2; }
+  .act-row .act-split > .act-caret { width: 32px; }
+  .act-tray { padding: 8px 10px 10px; }
+  .act-tray .ac-step { width: 32px; height: 32px; }
+}

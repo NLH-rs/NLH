@@ -15,6 +15,14 @@ pub struct ClientError(String);
 
 /// Builds a client with the given total request timeout.
 pub fn build_client(timeout: Duration) -> Result<reqwest::Client, ClientError> {
+    client_builder(timeout)?
+        .build()
+        .map_err(|e| ClientError(e.to_string()))
+}
+
+/// The builder behind [`build_client`], for callers that add settings of their
+/// own (such as pinning a host to addresses they validated).
+pub fn client_builder(timeout: Duration) -> Result<reqwest::ClientBuilder, ClientError> {
     let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
         rustls::crypto::aws_lc_rs::default_provider(),
@@ -23,14 +31,12 @@ pub fn build_client(timeout: Duration) -> Result<reqwest::Client, ClientError> {
     .map_err(|e| ClientError(e.to_string()))?
     .with_root_certificates(roots)
     .with_no_client_auth();
-    reqwest::Client::builder()
+    Ok(reqwest::Client::builder()
         .tls_backend_preconfigured(tls)
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(timeout.min(Duration::from_secs(5)))
-        .timeout(timeout)
-        .build()
-        .map_err(|e| ClientError(e.to_string()))
+        .timeout(timeout))
 }
 
 #[cfg(test)]

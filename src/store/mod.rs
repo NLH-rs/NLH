@@ -27,6 +27,7 @@ mod deposits;
 mod hands;
 mod ledger;
 mod notes;
+mod oauth;
 mod revenue;
 mod treasury;
 mod withdrawals;
@@ -49,7 +50,7 @@ pub use accounts::{
     Account, NewAccount, TOKEN_PREFIX, generate_token, hash_token, name_key, token_well_formed,
     validate_name,
 };
-pub use agent_keys::{AGENT_TOKEN_PREFIX, AgentKey, AgentLogin, agent_token_well_formed};
+pub use agent_keys::{AGENT_TOKEN_PREFIX, AgentApp, AgentKey, AgentLogin, agent_token_well_formed};
 pub use deposits::{
     DepositAddress, DepositInput, DepositOutcome, DepositReceipt, ReceiptStatus,
     account_id_from_reference, reference_for_account,
@@ -57,6 +58,10 @@ pub use deposits::{
 pub use hands::{HandFilter, HandRow};
 pub use ledger::Snapshot;
 pub use notes::{Note, NoteLabel};
+pub use oauth::{
+    ACCESS_TOKEN_PREFIX, IssuedTokens, OauthClient, REFRESH_TOKEN_PREFIX, Refresh,
+    access_token_well_formed,
+};
 pub use revenue::{AssetRevenue, RevenueKind, RevenueTotals};
 pub use treasury::{AssetTreasury, TreasuryReport};
 pub use withdrawals::{Withdrawal, WithdrawalStatus};

@@ -1,7 +1,10 @@
 //! Admission control and response hardening.
 //!
 //! * Per client IP: `server.requests_per_minute` and
-//!   `server.signups_per_minute` in a fixed one-minute window, answered with
+//!   `server.signups_per_minute` in a fixed one-minute window (sign-ups and
+//!   `POST /register`, which both create records on demand; `POST /token` and
+//!   `POST /revoke` have a budget of a tenth of `requests_per_minute`, since MCP
+//!   clients of many people may share one address), answered with
 //!   429 and `retry-after`. The client is the TCP peer, unless the peer is one
 //!   of `server.trusted_proxies`: then it is the right-most `X-Forwarded-For`
 //!   entry that is not a trusted proxy itself.
@@ -74,6 +77,26 @@ pub struct Guard {
 struct Limits {
     requests: u32,
     signups: u32,
+    /// OAuth token and revocation requests.
+    tokens: u32,
+}
+
+/// What a request is counted against besides the general budget.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Plain,
+    Signup,
+    Token,
+}
+
+impl Kind {
+    fn of(method: &Method, path: &str) -> Self {
+        match (method, path) {
+            (&Method::POST, "/v1/accounts" | "/register") => Self::Signup,
+            (&Method::POST, "/token" | "/revoke") => Self::Token,
+            _ => Self::Plain,
+        }
+    }
 }
 
 struct Budget {
@@ -85,6 +108,7 @@ struct Budget {
 struct Counts {
     requests: u32,
     signups: u32,
+    tokens: u32,
 }
 
 impl Guard {
@@ -96,6 +120,7 @@ impl Guard {
             limits: Limits {
                 requests: cfg.requests_per_minute,
                 signups: cfg.signups_per_minute,
+                tokens: (cfg.requests_per_minute / 10).max(1),
             },
             // Validated with the configuration.
             proxies: cfg
@@ -117,7 +142,7 @@ impl Budget {
         &mut self,
         limits: Limits,
         ip: IpAddr,
-        signup: bool,
+        kind: Kind,
         now: Instant,
     ) -> Result<(), Duration> {
         if now.saturating_duration_since(self.start) >= WINDOW {
@@ -130,12 +155,17 @@ impl Budget {
             return Err(remaining);
         }
         let counts = self.peers.entry(peer).or_default();
-        if counts.requests >= limits.requests || (signup && counts.signups >= limits.signups) {
+        if counts.requests >= limits.requests
+            || (kind == Kind::Signup && counts.signups >= limits.signups)
+            || (kind == Kind::Token && counts.tokens >= limits.tokens)
+        {
             return Err(remaining);
         }
         counts.requests += 1;
-        if signup {
-            counts.signups += 1;
+        match kind {
+            Kind::Plain => {}
+            Kind::Signup => counts.signups += 1,
+            Kind::Token => counts.tokens += 1,
         }
         Ok(())
     }
@@ -193,13 +223,13 @@ pub async fn admit(State(guard): State<Arc<Guard>>, mut request: Request, next: 
         return next.run(request).await;
     }
     if let Some(ConnectInfo(peer)) = request.extensions().get::<ConnectInfo<SocketAddr>>() {
-        let signup = request.method() == Method::POST && path == "/v1/accounts";
+        let kind = Kind::of(request.method(), path);
         let client = guard.client_ip(peer.ip(), request.headers());
         let verdict = guard
             .budget
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .admit(guard.limits, client, signup, Instant::now());
+            .admit(guard.limits, client, kind, Instant::now());
         request
             .extensions_mut()
             .insert(ClientIp(Some(network_ip(client))));
@@ -443,6 +473,7 @@ mod tests {
         let limits = Limits {
             requests: 2,
             signups: 1,
+            tokens: 1,
         };
         let now = Instant::now();
         let mut budget = Budget {
@@ -450,10 +481,10 @@ mod tests {
             peers: HashMap::new(),
         };
         let a: IpAddr = "10.0.0.1".parse().expect("ip");
-        assert!(budget.admit(limits, a, false, now).is_ok());
-        assert!(budget.admit(limits, a, false, now).is_ok());
-        assert_eq!(budget.admit(limits, a, false, now), Err(WINDOW));
-        assert!(budget.admit(limits, a, false, now + WINDOW).is_ok());
+        assert!(budget.admit(limits, a, Kind::Plain, now).is_ok());
+        assert!(budget.admit(limits, a, Kind::Plain, now).is_ok());
+        assert_eq!(budget.admit(limits, a, Kind::Plain, now), Err(WINDOW));
+        assert!(budget.admit(limits, a, Kind::Plain, now + WINDOW).is_ok());
 
         let mut budget = Budget {
             start: now,
@@ -461,11 +492,15 @@ mod tests {
         };
         for i in 0..MAX_TRACKED_PEERS {
             let ip = IpAddr::from((i as u32).to_be_bytes());
-            assert!(budget.admit(limits, ip, false, now).is_ok());
+            assert!(budget.admit(limits, ip, Kind::Plain, now).is_ok());
         }
         let fresh: IpAddr = "2001:db8::1".parse().expect("ip");
-        assert_eq!(budget.admit(limits, fresh, false, now), Err(WINDOW));
-        assert!(budget.admit(limits, fresh, false, now + WINDOW).is_ok());
+        assert_eq!(budget.admit(limits, fresh, Kind::Plain, now), Err(WINDOW));
+        assert!(
+            budget
+                .admit(limits, fresh, Kind::Plain, now + WINDOW)
+                .is_ok()
+        );
         assert_eq!(
             network_ip(fresh),
             network_ip("2001:db8::4242".parse().expect("ip"))

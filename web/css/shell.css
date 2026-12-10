@@ -38,6 +38,9 @@
 .app.immersive { --dock-space: var(--safe-b); }
 .app.immersive .dock { display: none; }
 .app.immersive .screen { overflow: hidden; }
+/* One step of a flow started elsewhere (connecting an agent): no dock, the page scrolls. */
+.app.focused { --dock-space: var(--safe-b); }
+.app.focused .dock { display: none; }
 
 .page {
   min-height: 100%;
@@ -64,7 +67,7 @@
   .dock-brand .brand-mark { width: 44px; height: 44px; }
   .dock-items { flex: none; grid-auto-flow: row; grid-auto-rows: var(--rail-item-h); gap: 6px; }
   .dock-item { height: var(--rail-item-h); }
-  .app.immersive { grid-template: "screen" minmax(0, 1fr) / minmax(0, 1fr); }
+  .app.immersive, .app.focused { grid-template: "screen" minmax(0, 1fr) / minmax(0, 1fr); }
   .page { padding: calc(28px + var(--safe-t)) calc(28px + var(--safe-r)) calc(40px + var(--dock-space)) 28px; max-width: calc(var(--page-w) + 56px); }
   :root { --pad: 20px; }
   .netbar { bottom: calc(20px + var(--safe-b)); }

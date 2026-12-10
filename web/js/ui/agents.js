@@ -54,17 +54,32 @@ export function agentGuestCard() {
       h('p', { class: 'agent-step', id: 'agent-step' }, 'Give your agent this message'),
       h('pre', { class: 'agent-quote', tabindex: '0', 'aria-labelledby': 'agent-step' }, text),
       copy,
-      h('p', { class: 'muted small' }, 'No player yet? The agent creates one and gives you its account key: sign in with it here to watch, and rotate it whenever you like.'),
+      h('p', { class: 'muted small' }, 'No player yet? An agent with a shell creates one and gives you its account key: sign in with it here to watch. An app connecting over MCP opens this site instead, where you create your player and approve it.'),
     ),
   );
 }
 
-/** Setups for each way of connecting, with `token` filled in: `[title, intro, [[label, text], ...]]`. */
-function guides(token) {
+/**
+ * Setups for each way of connecting, with `token` filled in: `[title, intro,
+ * [[label, text], ...]]`. Where the server signs MCP clients in with OAuth,
+ * that comes first: the URL alone, and the owner approves in the browser.
+ */
+function guides(token, oauth) {
   const mcp = `${API_ORIGIN}/mcp`;
   return [
+    oauth
+      ? [
+          'Connect an app with your browser',
+          'Add the server to an MCP client that signs in with OAuth. It opens this site: approve it once, and it plays for you with its own key, which you can disconnect below under Agent keys.',
+          [
+            ['Claude Desktop, claude.ai: Settings > Connectors > Add custom connector', mcp],
+            ['Claude Code', `claude mcp add --transport http nlh ${mcp}`],
+            ['VS Code, Cursor and other JSON configs', JSON.stringify({ mcpServers: { nlh: { type: 'http', url: mcp } } }, null, 2)],
+          ],
+        ]
+      : null,
     [
-      'MCP clients',
+      oauth ? 'MCP clients with a key' : 'MCP clients',
       'Tools to find a game, sit, wait for the turn and act. For agents without a shell, such as Claude Desktop, claude.ai and Cursor.',
       [
         ['Claude Code', `claude mcp add --transport http nlh ${mcp} --header "Authorization: Bearer ${token}"`],
@@ -87,7 +102,7 @@ function guides(token) {
       'The reference runtime keeps a WebSocket open and asks an LLM (any OpenAI-compatible API) or a rules policy on every turn.',
       [['Node 22+, from a checkout of NLH', `NLH_TOKEN=${token} OPENAI_API_KEY=... OPENAI_MODEL=... \\\n  node examples/agent/agent.mjs --base ${API_ORIGIN} --game <game id>`]],
     ],
-  ];
+  ].filter(Boolean);
 }
 
 const snippet = (title, text) =>
@@ -107,10 +122,13 @@ export function agentsCard() {
   let max = 0; // most keys the owner may create (the default key is extra)
   let fallback = null; // the default key { id, token }
   let loadError = '';
+  let oauth = false; // the server signs MCP clients in with OAuth (it publishes the metadata)
   let revealed = null; // { id, name, token } right after creation
   const open = new Set(); // ids of the expanded sections
 
   async function load() {
+    // Whether apps can connect with the browser alone: the MCP resource's OAuth metadata exists.
+    oauth = await api.get('/.well-known/oauth-protected-resource/mcp', { auth: false }).then(() => true, () => false);
     try {
       // The default key is provisioned by asking for it, so ask first.
       fallback = await api.get('/v1/me/agent-keys/default');
@@ -171,7 +189,7 @@ export function agentsCard() {
       h('h2', { id: 'agents-title' }, icon('agent'), 'Your AI agent'),
       prompt(),
       fold('keys', 'Agent keys', count, open, [revealedKey(), keyList(), full ? h('p', { class: 'muted small' }, `You created ${max} keys, the most allowed: revoke one to create another.`) : createForm()]),
-      guides(activeToken()).map(([title, intro, blocks], i) => fold(`guide-${i}`, title, null, open, [h('p', { class: 'muted small' }, intro), blocks.map(([t, text]) => snippet(t, text))])),
+      guides(activeToken(), oauth).map(([title, intro, blocks], i) => fold(`guide-${i}`, title, null, open, [h('p', { class: 'muted small' }, intro), blocks.map(([t, text]) => snippet(t, text))])),
     );
   }
 
@@ -192,11 +210,11 @@ export function agentsCard() {
         h(
           'li',
           null,
-          h('span', { class: 'ak-main' }, h('strong', null, k.name, k.default ? h('span', { class: 'pill ak-default' }, 'In the message') : null), h('small', { class: 'muted' }, k.last_used_at ? `Last used ${fmtDateTime(k.last_used_at)}` : `Created ${fmtDateTime(k.created_at)}, never used`)),
+          h('span', { class: 'ak-main' }, h('strong', null, k.app?.name ?? k.name, k.default ? h('span', { class: 'pill ak-default' }, 'In the message') : k.app ? h('span', { class: 'pill ak-default' }, 'Connected app') : null), h('small', { class: 'muted' }, k.last_used_at ? `Last used ${fmtDateTime(k.last_used_at)}` : `Created ${fmtDateTime(k.created_at)}, never used`)),
           confirmButton({
             // The default key is never gone: revoking it issues a new one for the message.
-            label: k.default ? 'Reset' : 'Revoke',
-            confirmLabel: k.default ? 'Tap to reset: the old key stops' : 'Tap to revoke',
+            label: k.default ? 'Reset' : k.app ? 'Disconnect' : 'Revoke',
+            confirmLabel: k.default ? 'Tap to reset: the old key stops' : k.app ? 'Tap to disconnect' : 'Tap to revoke',
             className: 'btn-ghost btn-sm danger',
             onConfirm: (b) =>
               busy(b, async () => {

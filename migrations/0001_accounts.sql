@@ -149,7 +149,14 @@ CREATE TABLE agent_keys (
     -- The default key: the owner can always see it again without the server
     -- storing it. Its secret is derived from the account token and the key id
     -- (see `store::agent_keys`), so a token rotation re-derives the hash.
-    is_default   INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1))
+    is_default   INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+    -- An app connected with OAuth (see `api::oauth`): its client (a registered
+    -- id or its metadata document URL) and name. Approving a client creates
+    -- this row with a random secret that is never shown, so the app lists in
+    -- the owner's Profile, counts toward `accounts.max_agent_keys` and is
+    -- disconnected like any key is revoked. NULL for ordinary keys.
+    oauth_client      TEXT,
+    oauth_client_name TEXT
 ) STRICT, WITHOUT ROWID;
 
 CREATE INDEX agent_keys_account ON agent_keys(account, created_at, id);
@@ -157,6 +164,42 @@ CREATE INDEX agent_keys_account ON agent_keys(account, created_at, id);
 -- At most one default key per account. Revoking it makes the owner's next
 -- request provision a fresh one (new id, hence a new secret).
 CREATE UNIQUE INDEX agent_keys_default ON agent_keys(account) WHERE is_default = 1;
+
+-- One grant per account and app: approving again replaces it.
+CREATE UNIQUE INDEX agent_keys_oauth ON agent_keys(account, oauth_client) WHERE oauth_client IS NOT NULL;
+
+-- Apps registered with `POST /register` (RFC 7591). Apps identified by a
+-- metadata document URL (CIMD) are fetched and cached in memory, not stored.
+CREATE TABLE oauth_clients (
+    id            TEXT PRIMARY KEY NOT NULL,
+    name          TEXT NOT NULL,
+    -- JSON array of redirect URIs, validated when registered.
+    redirect_uris TEXT NOT NULL,
+    client_uri    TEXT,
+    logo_uri      TEXT,
+    created_at    INTEGER NOT NULL,
+    -- Set when an owner approves the client; never-used clients are evicted
+    -- first when `oauth.max_clients` is reached.
+    last_used_at  INTEGER
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX oauth_clients_age ON oauth_clients(last_used_at, created_at);
+
+-- OAuth access and refresh tokens of a grant, by SHA-256 like every other
+-- secret; they go with the grant's agent key.
+CREATE TABLE oauth_tokens (
+    token_hash BLOB PRIMARY KEY NOT NULL CHECK (length(token_hash) = 32),
+    kind       TEXT NOT NULL CHECK (kind IN ('access', 'refresh')),
+    key_id     TEXT NOT NULL REFERENCES agent_keys(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    -- A refresh token is single use: once rotated it stays on record until it
+    -- expires, so presenting it again (a stolen copy) revokes the whole grant.
+    used       INTEGER NOT NULL DEFAULT 0 CHECK (used IN (0, 1))
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX oauth_tokens_key ON oauth_tokens(key_id);
+CREATE INDEX oauth_tokens_expiry ON oauth_tokens(expires_at);
 
 -- What `account` privately remembers about `player`. A note has text, a colour
 -- label, or both; clearing both deletes the row.

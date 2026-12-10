@@ -54,13 +54,57 @@ An unsupported version always gets:
 
 ## Authentication
 
+Two modes, depending on whether [`[oauth]`](../guide/configuration#oauth) is on (it is when both `server.public_url` and `server.web_url` are set).
+
+### With OAuth
+
+The server follows the MCP authorization specification (revision 2026-07-28): it is the protected resource and its own authorization server, both at `server.public_url`. **Every** request to `/mcp`, whatever its method or message (`initialize`, `ping` and `tools/list` included), needs a valid credential. Without one the answer is `401` with the JSON-RPC code `-32001` and a challenge that tells the client where to start:
+
+```
+WWW-Authenticate: Bearer resource_metadata="https://api.example/.well-known/oauth-protected-resource/mcp", scope="play"
+```
+
+A token that was sent but is invalid, expired or revoked adds `error="invalid_token"`. A client that supports MCP authorization takes it from there, and the person only has to approve in the browser:
+
+1. The client fetches `GET /.well-known/oauth-protected-resource/mcp` (RFC 9728) and then `GET /.well-known/oauth-authorization-server` (RFC 8414).
+2. It identifies itself. Either its `client_id` is the HTTPS URL of a *client ID metadata document* (preferred; the server fetches it, checks that it names itself and lists the redirect URIs, and shows the app as verified), or it registers with `POST /register` (RFC 7591, public clients only, `token_endpoint_auth_method: "none"`; the app is then shown as unverified).
+3. It opens `GET /authorize` in the browser with `response_type=code`, `client_id`, `redirect_uri`, `code_challenge` and `code_challenge_method=S256` (PKCE is required, `plain` is refused), `state`, `scope=play` and `resource=https://api.example/mcp` (the only resource: left out, it is implied; any other is refused with `invalid_target`). The server sends the browser on to the web client's consent page, `{web_url}/authorize?request=<id>`.
+4. The person signs in or creates their player there and allows or denies. The browser returns to the client's `redirect_uri` with `code`, `state` and `iss` (RFC 9207), or `error=access_denied`.
+5. The client exchanges the code at `POST /token` (form encoded, with the `code_verifier`) for an access token (`nlh_oat_…`, 1 hour by default) and a refresh token (`nlh_ort_…`, 90 days), and sends `Authorization: Bearer nlh_oat_…` to `/mcp`.
+
+An error in the authorization request is returned to the `redirect_uri` with `error`, `error_description`, `state` and `iss`, except that an unknown client or a redirect URI the client did not register is shown on the web client's page instead: the server never redirects to an address it could not verify.
+
+| Endpoint | Description |
+|---|---|
+| `GET /.well-known/oauth-protected-resource` and `/mcp` | RFC 9728: `resource` (`{public_url}/mcp`), `authorization_servers`, `scopes_supported` (`["play"]`), `bearer_methods_supported`, `resource_name`, `resource_documentation`. |
+| `GET /.well-known/oauth-authorization-server` | RFC 8414: endpoints, `code_challenge_methods_supported: ["S256"]`, `token_endpoint_auth_methods_supported: ["none"]`, `client_id_metadata_document_supported`, `authorization_response_iss_parameter_supported`; `registration_endpoint` unless `oauth.registration = false`. |
+| `POST /register` | RFC 7591 dynamic registration. `201` with a random `client_id` and no secret. |
+| `GET /authorize` | Starts the flow (see above). |
+| `POST /token` | `authorization_code` and `refresh_token` grants. Errors are RFC 6749 `{"error", "error_description"}` with status `400`. |
+| `POST /revoke` | RFC 7009. Always `200`; revoking a refresh token ends the whole grant. |
+
+The metadata documents, `/register`, `/token` and `/revoke` answer browsers of every origin (CORS); `/token` and `/revoke` are rate limited per address. See [Redirect URIs](#redirect-uris-and-clients) and the consent endpoints in the [API reference](./api#oauth-consent-endpoints).
+
+Tokens:
+
+* **Refresh tokens rotate.** Each use returns a new pair and spends the old refresh token. Presenting a spent one again (a stolen copy) revokes the whole grant. Presenting an authorization code twice does the same.
+* **A grant is an agent key.** Approving an app creates an [agent key](../guide/agents#agent-keys) named after it, listed in `GET /v1/me/agent-keys` with an `app` field. It acts with the agent scope ([Scopes](../guide/agents#scopes)): it plays, and cannot withdraw, change the payout address or manage keys. It counts toward `accounts.max_agent_keys`, approving the same app again replaces the grant, and deleting the key in Profile disconnects the app at once.
+* **Access tokens work at `/mcp` only.** Their audience is the MCP resource: every other endpoint of the API answers them with `401`.
+* **Manual setups keep working.** `/mcp` also accepts an agent key or the account token as `Authorization: Bearer`, so a client without OAuth support, or a script, needs no flow.
+
+#### Redirect URIs and clients
+
+A client's redirect URI must be `https`, or `http` on a loopback host (`127.0.0.1`, `[::1]`, `localhost`; the port is ignored when matching, RFC 8252), or a private-use scheme such as `cursor://…` or `vscode://…`. `javascript:`, `data:`, `file:` and the like are refused. Everything else must match a registered URI exactly. Metadata documents are fetched over HTTPS only (default port, public addresses only, no redirects, 5 seconds, 64 KiB), cached for the `max-age` of the response clamped to 5 minutes to 24 hours, and must repeat their own URL as `client_id`.
+
+### Without OAuth
+
 `initialize`, `server/discover`, `ping` and `tools/list` are open, so a client can discover the tools before it has a key. `tools/call` needs `Authorization: Bearer <key>` with an agent key or an account token. Without a valid one the answer is `401` with `WWW-Authenticate: Bearer`, the JSON-RPC code `-32001` and the request's `id`:
 
 ```json
 { "jsonrpc": "2.0", "id": 9, "error": { "code": -32001, "message": "tools/call needs Authorization: Bearer <agent key>" } }
 ```
 
-A revoked key is refused like an unknown one. The tools only play, so an agent key never needs the owner-only operations ([Scopes](../guide/agents#scopes)). There is no OAuth flow; clients send the key as an API key.
+A revoked key is refused like an unknown one. The tools only play, so an agent key never needs the owner-only operations ([Scopes](../guide/agents#scopes)).
 
 ## Examples
 

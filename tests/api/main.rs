@@ -16,6 +16,7 @@ mod history;
 mod mcp;
 mod me_games;
 mod money;
+mod oauth;
 mod players;
 mod revenue;
 mod server;

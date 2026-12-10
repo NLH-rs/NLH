@@ -65,7 +65,8 @@ docker run … -e NLH_PAYROOF_TOKEN_FILE=/run/secrets/payroof_token …
 | `log_format` | `"text"` | `"text"` or `"json"`. |
 | `trusted_proxies` | `[]` | Reverse proxies, as IP addresses or CIDR blocks (`"172.30.53.2/32"`, `"10.0.0.0/8"`), whose `X-Forwarded-For` header names the client for rate limits. Empty: the TCP peer is the client. |
 | `cors_origins` | `[]` | Browser origins allowed to call the API cross-origin, such as `["https://play.example.com"]` (exact `scheme://host[:port]`, no path). `["*"]` allows any origin; that is safe because tokens travel in the `Authorization` header, never in cookies. Empty disables CORS, which suits a front end served from the same origin. |
-| `public_url` | unset | The origin clients reach this server at, such as `"https://api.example.com"` (no path, no trailing slash). `GET /llms.txt` and `GET /skill.md` use it for absolute links and to fill in the server address; `POST /mcp` also accepts browser requests from it. Unset: those documents link relatively. |
+| `public_url` | unset | The origin clients reach this server at, such as `"https://api.example.com"` (no path, no trailing slash). `GET /llms.txt` and `GET /skill.md` use it for absolute links and to fill in the server address; `POST /mcp` also accepts browser requests from it. Unset: those documents link relatively. It is also the OAuth issuer (see [`[oauth]`](#oauth)). |
+| `web_url` | unset | The origin of the web client, such as `"https://play.example.com"` (no path, no trailing slash). Where an MCP client's OAuth request sends the person to approve, `{web_url}/authorize`. Needed for [`[oauth]`](#oauth). |
 
 The limits are per client address (IPv6 per /64): the TCP peer, or, for requests from a `trusted_proxies` peer, the right-most `X-Forwarded-For` entry that is not a trusted proxy; see [Deployment](./deployment#reverse-proxy-and-tls). `GET /healthz` is exempt from all limits.
 
@@ -161,6 +162,19 @@ Table voice and video chat through a built-in WebRTC relay; see [Voice and video
 | `public_addr` | unset | **Turns voice on.** `IP:port` that browsers send media to: the server's public IP and the published UDP port (not a container address, not a host name, not `0.0.0.0`, not port 0). `NLH_VOICE_PUBLIC_ADDR` overrides it. |
 | `real_money` | `false` | Allow voice at tables whose asset is not play chips. Off, because talking enables collusion (`403 voice_not_allowed`). |
 | `max_peers` | `200` | Simultaneous connections across all rooms, `1..=5000` (`503 voice_full` beyond it). |
+
+## `[oauth]`
+
+OAuth 2.1 for MCP clients: Claude, Claude Code, VS Code, Cursor and others connect with the URL `{public_url}/mcp` alone and the person approves in the browser; see [AI agents](./agents#mcp-no-shell-needed) and the [MCP reference](../reference/mcp#authentication). The server is its own authorization server (the issuer is `server.public_url`), and the consent page is part of the web client at `server.web_url`. It turns on as soon as both are set, unless `enabled = false`. Without it, `POST /mcp` accepts agent keys and account tokens only and its discovery stays open. The issuer should be an `https` URL; MCP clients refuse anything else except for local development.
+
+| Key | Default | Description |
+|---|---|---|
+| `enabled` | unset | Unset: on when `server.public_url` and `server.web_url` are both set. `false`: off even then. `true`: on, and a missing URL is a configuration error. When off the OAuth routes are not registered (plain `404`). |
+| `access_token_secs` | `3600` | Lifetime of an access token, `1..=86400`. |
+| `refresh_token_days` | `90` | Lifetime of a refresh token, renewed with every use, `1..=3650`. An app unused for this long is approved again. |
+| `request_secs` | `600` | How long a pending authorization request and an authorization code stay valid, `1..=86400`. |
+| `max_clients` | `10000` | Dynamically registered clients kept. Beyond it the oldest never-approved registrations are dropped; if every one was approved, registering answers `503`. |
+| `registration` | `true` | Offer `POST /register` (RFC 7591), which Cursor and older clients need. Clients that publish a metadata document at their `client_id` URL need no registration. Registration is limited per address by `server.signups_per_minute`; `POST /token` and `POST /revoke` by a tenth of `server.requests_per_minute`. |
 
 ## `[altcha]`
 

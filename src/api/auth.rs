@@ -10,6 +10,10 @@
 //! refuses agent keys with 403 `agent_key_forbidden`. The scope is therefore
 //! decided by a handler's signature, and a new endpoint is open to agents
 //! only if its author picks the weaker extractor on purpose.
+//!
+//! OAuth access tokens (`nlh_oat_...`, see [`oauth`](super::oauth)) are agent
+//! scope credentials for `POST /mcp` only: [`authenticate_mcp`] takes them,
+//! [`authenticate`] (every other route) answers them with 401.
 
 use std::ops::Deref;
 
@@ -22,7 +26,10 @@ use uuid::Uuid;
 use super::{error::ApiError, state::AppState};
 use crate::{
     games::Control,
-    store::{AGENT_TOKEN_PREFIX, Account, agent_token_well_formed, token_well_formed},
+    store::{
+        ACCESS_TOKEN_PREFIX, AGENT_TOKEN_PREFIX, Account, AgentLogin, access_token_well_formed,
+        agent_token_well_formed, token_well_formed,
+    },
 };
 
 /// How long a recorded `last_used_at` of an agent key stays unchanged.
@@ -52,6 +59,11 @@ pub(super) async fn authenticate(state: &AppState, token: &str) -> Result<Authed
     if token.starts_with(AGENT_TOKEN_PREFIX) {
         return authenticate_agent(state, token).await;
     }
+    if token.starts_with(ACCESS_TOKEN_PREFIX) {
+        return Err(ApiError::unauthorized(
+            "OAuth access tokens are accepted at /mcp only",
+        ));
+    }
     if !token_well_formed(token) {
         return Err(ApiError::unauthorized("invalid token"));
     }
@@ -68,17 +80,48 @@ pub(super) async fn authenticate(state: &AppState, token: &str) -> Result<Authed
     Authed::new(account, Scope::Owner, Some(Secret(token_owned)))
 }
 
+/// Authenticates at `POST /mcp`, the one place that also takes OAuth access
+/// tokens (`nlh_oat_...`, audience: the MCP resource): the grant they belong to
+/// is an agent key, so they act with the agent scope. Everything else behaves as
+/// [`authenticate`].
+pub(super) async fn authenticate_mcp(state: &AppState, token: &str) -> Result<Authed, ApiError> {
+    if !token.starts_with(ACCESS_TOKEN_PREFIX) {
+        return authenticate(state, token).await;
+    }
+    if !access_token_well_formed(token) {
+        return Err(ApiError::unauthorized("invalid token"));
+    }
+    let token = token.to_owned();
+    login_agent(state, move |s| {
+        s.store()
+            .with_read(|tx| tx.oauth_access_auth(&token, s.clock().now()))
+            .map_err(ApiError::from)
+    })
+    .await
+}
+
 async fn authenticate_agent(state: &AppState, token: &str) -> Result<Authed, ApiError> {
     if !agent_token_well_formed(token) {
         return Err(ApiError::unauthorized("invalid token"));
     }
     let token = token.to_owned();
+    login_agent(state, move |s| {
+        s.store()
+            .with_read(|tx| tx.agent_key_auth(&token))
+            .map_err(ApiError::from)
+    })
+    .await
+}
+
+/// Looks an agent key (or OAuth grant) up with `find`, records its use and
+/// builds the request's identity.
+async fn login_agent(
+    state: &AppState,
+    find: impl FnOnce(&AppState) -> Result<Option<AgentLogin>, ApiError> + Send + 'static,
+) -> Result<Authed, ApiError> {
     let login = state
         .blocking(move |s| {
-            let login = s
-                .store()
-                .with_read(|tx| tx.agent_key_auth(&token))
-                .map_err(ApiError::from)?;
+            let login = find(s)?;
             // Record the use at most once a minute per key, so the common
             // request stays a read.
             if let Some(login) = &login {
