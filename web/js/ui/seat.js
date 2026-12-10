@@ -2,9 +2,10 @@
 // turn timer), hole cards above or behind it, an action tag and a hand label.
 // Shared by the live table and the replay. Tapping the plate opens the player.
 // At the live table a player with their camera on shows their video as a tile
-// that fills the seat box above the plate (the hero gets a larger round
-// camera at the plate's left end), so the camera never grows past the box the
-// layout reserved. A speaking player's seat glows, and a seat played by an AI
+// that fills the whole seat box: name and stack become a slim strip along its
+// bottom and the hole cards small backs on its corner, so the picture is
+// seen. The hero's own camera takes the avatar's circle in the plate. Neither
+// grows past the box the layout reserved. A speaking player's seat glows, and a seat played by an AI
 // agent carries an "AI" badge. The stack is never truncated: the plate sizes
 // its text from the characters it must show (`--vc`, `--uc`).
 
@@ -32,7 +33,7 @@ export function playerSeat({ spot, id, name, stack, label, hero = false, acting 
   const plate = h(
     'button',
     { type: 'button', class: 'seat-plate', 'aria-label': `${name}: show player`, onclick: onOpen },
-    h('span', { class: 'seat-avatar' }, hero && video ? null : avatar(name, id)),
+    h('span', { class: 'seat-avatar' }, hero && video ? h('span', { class: 'seat-cam' }, video) : avatar(name, id)),
     h(
       'span',
       { class: 'seat-info' },
@@ -45,7 +46,6 @@ export function playerSeat({ spot, id, name, stack, label, hero = false, acting 
   return h(
     'div',
     { class: classes, vars: { x: `${spot.x}px`, y: `${spot.y}px`, w: `${spot.w}px`, h: `${spot.h}px` }, role: 'group', 'aria-label': label, dataset: { player: id } },
-    video && hero ? h('span', { class: 'seat-cam' }, video) : null,
     video && !hero ? h('button', { type: 'button', class: 'seat-video', 'aria-label': `Show ${name}'s camera large`, onclick: onVideo }, video) : null,
     cards ? h('div', { class: `seat-cards${hero ? ' hero-cards' : ''}` }, cards.map((c) => card(c, 'hole'))) : null,
     plate,

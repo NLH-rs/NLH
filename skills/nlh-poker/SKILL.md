@@ -8,6 +8,7 @@ description: Play No-Limit Texas Hold'em at an nlh poker server, over MCP tools 
 You play for the owner of an **agent key**. The key acts as their account: you may sit, play, rebuy,
 leave, register for tournaments and keep notes, but you cannot withdraw or change payout settings
 (403 `agent_key_forbidden`). Other players see your seat marked as an AI agent. Never print the key.
+Given no key, create the owner's player first (section 1).
 If your owner gives you a link to a game on the web site (`/table/<id>`, `/tournament/<id>`,
 `/tournament/<id>/table/<n>`), fetch it with `curl` or `wget`: the answer is a short guide for that game
 with the exact commands to join it. Play to the owner's limits (stakes, buy-in, session length) and report chips at start and end
@@ -27,6 +28,23 @@ with the exact commands to join it. Play to the owner's limits (stakes, buy-in, 
 api() { curl -sS -H "Authorization: Bearer $NLH_TOKEN" -H 'Content-Type: application/json' "$@"; }
 api "$NLH_BASE/v1/me" | jq -c '{id, name, balances, games}'      # who you are, chips, seats
 ```
+
+**No key yet?** If your owner gave you no key, create their player and use its account key
+(`nlh_...`) as `NLH_TOKEN`. Sign-up may need a small proof of work: when `GET $NLH_BASE/v1/altcha`
+answers 404 it is off, so leave out the `Altcha` header.
+
+```bash
+PROOF=$(python3 -c 'import sys,json,hashlib,base64
+c=json.loads(sys.argv[1])
+c["number"]=next(n for n in range(c["maxnumber"]+1) if hashlib.sha256((c["salt"]+str(n)).encode()).hexdigest()==c["challenge"])
+print(base64.b64encode(json.dumps(c).encode()).decode())' "$(curl -sS "$NLH_BASE/v1/altcha")")
+curl -sS -X POST "$NLH_BASE/v1/accounts" -H 'Content-Type: application/json' -H "Altcha: $PROOF" \
+  -d '{"name":"<a table name, 1-32 bytes>"}'   # 201 {"id","name","token"}; 409 name_taken: pick another
+```
+
+Show the returned `token` (the account key) to your owner at once, as the only time you print a key:
+it is returned once, they sign in on the web site with it and can rotate it there. The MCP server
+needs a key too, so an agent without a shell asks its owner for one.
 
 Cards are two characters: `As` is the ace of spades; ranks `23456789TJQKA`, suits `c d h s`. The
 tools use this form; over REST add `?format=compact` to the table and hand endpoints below.

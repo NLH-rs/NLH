@@ -33,7 +33,6 @@ import { room, roomChanged } from '../core/room.js';
 import { VoiceRoom, voiceSupported } from '../rtc/voice.js';
 import { betChips, chipStack, createStage, dealerButton } from '../ui/stage.js';
 
-const STREETS = { preflop: 'Pre-flop', flop: 'Flop', turn: 'Turn', river: 'River', showdown: 'Showdown' };
 
 // ----- model ---------------------------------------------------------------------------
 
@@ -449,8 +448,10 @@ export function mountTable(root, route) {
     const s = m.seats[seat];
     const base = { x: `${spot.x}px`, y: `${spot.y}px`, w: `${spot.w}px`, h: `${spot.h}px` };
     if (!s) {
-      if (kind !== 'cash') return null;
-      const canSit = m.you === null && session.signedIn && !seatedElsewhere(m);
+      // A free seat is drawn only for a viewer who could take it: to seated
+      // players (here or at another table of this game) it is noise.
+      if (kind !== 'cash' || m.you !== null || seatedElsewhere(m)) return null;
+      const canSit = session.signedIn;
       return h(
         'button',
         {
@@ -458,7 +459,6 @@ export function mountTable(root, route) {
           class: `seat seat-empty${chosenSeat === seat ? ' chosen' : ''}${spot.hero ? ' hero-spot' : ''}`,
           vars: base,
           'aria-label': canSit ? `Sit at seat ${seat + 1}` : `Seat ${seat + 1} is free`,
-          disabled: m.you !== null || Boolean(seatedElsewhere(m)),
           onclick: () => {
             chosenSeat = seat;
             dockMode = null;
@@ -467,7 +467,7 @@ export function mountTable(root, route) {
           },
         },
         h('span', { class: 'empty-ring' }, icon('plus')),
-        h('span', { class: 'empty-label' }, m.you === null && !seatedElsewhere(m) ? 'Sit here' : 'Open'),
+        h('span', { class: 'empty-label' }, 'Sit here'),
       );
     }
     const p = playerOf(m, seat);
@@ -587,7 +587,9 @@ export function mountTable(root, route) {
   // put sizing controls inline instead.
 
   const FINE_POINTER = window.matchMedia('(pointer: fine)');
-  const WIDE = window.matchMedia('(min-width: 1000px) and (min-height: 640px), (orientation: landscape) and (min-width: 560px) and (max-height: 560px)');
+  // Sizing sits inline only where there is room for it; phones (also held
+  // sideways) and short windows size in the tray from the split button.
+  const WIDE = window.matchMedia('(min-width: 1000px) and (min-height: 640px)');
   let trayWanted = null; // the tray the player opened: 'raise' | 'amount' | 'join'
   let trayEl = null;
   let trayDef = null;
@@ -864,10 +866,9 @@ export function mountTable(root, route) {
     } else if (legal.all_in_to && !legal.can_call) {
       raise = h('button', { type: 'button', class: 'btn btn-primary act-raise', 'aria-keyshortcuts': 'R', onclick: () => send({ type: 'all_in' }) }, actLabel('All-in', fmt(legal.all_in_to)), kbd('R'));
     }
-    const toCall = legal.can_call ? Math.min(legal.to_call, p.stack) : 0;
     dock({
-      status: [h('span', null, h('strong', null, 'Your turn'), ` | ${STREETS[m.hand.street] ?? ''}${toCall ? ` | ${fmt(toCall)} to call` : ''}`)],
-      meta: ['Pot ', h('strong', null, fmt(m.hand.pot))],
+      // The pot is on the felt, the street on the board and the call on its button.
+      status: [h('span', null, h('strong', null, 'Your turn'))],
       side,
       row: [fold, passive, raise],
       tray: wide ? null : tray,
@@ -883,10 +884,9 @@ export function mountTable(root, route) {
     const p = playerOf(m, m.you);
     const live = m.hand && !m.hand.finished && s?.in_hand && p && !p.folded && !p.all_in;
     const fmt = (c) => money(c, m.asset, { mode: prefs.amounts, bigBlind: m.config.big_blind });
-    const stack = `Stack ${fmt(live || (p && s?.in_hand) ? p.stack : s?.stack ?? 0)}`;
     const topUp = (primary) => h('button', { type: 'button', class: `btn ${primary ? 'btn-primary grow' : 'btn-ghost act-icon'}`, 'aria-label': primary ? null : 'Top up chips', title: primary ? null : 'Top up', onclick: () => ((dockMode = 'topup'), paintActions(true)) }, icon('topup'), h('span', null, 'Top up'));
     if (s?.leaving) {
-      return dock({ status: status('leave', 'You leave the table when this hand ends.'), meta: stack, row: [h('a', { class: 'btn btn-ghost', href: back }, icon('back'), 'Lobby')] });
+      return dock({ status: status('leave', 'You leave the table when this hand ends.'), row: [h('a', { class: 'btn btn-ghost', href: back }, icon('back'), 'Lobby')] });
     }
     if (kind === 'cash' && s && s.stack === 0 && !(p && s.in_hand && !p.folded)) {
       return dock({ status: status('topup', 'Out of chips. Top up to keep playing.'), row: [leaveButton(), topUp(true)] });
@@ -895,7 +895,6 @@ export function mountTable(root, route) {
       const note = !m.handLive ? waitingText(m) : m.hand?.finished ? 'Next hand shortly...' : p?.folded ? 'Folded. Waiting for the next hand.' : p?.all_in ? 'All-in. Good luck!' : 'You are dealt in from the next hand.';
       return dock({
         status: status(p?.all_in && m.handLive ? 'bolt' : 'clock', note),
-        meta: stack,
         row: kind === 'cash' ? [leaveButton(), topUp(false)] : [h('a', { class: 'btn btn-ghost', href: back }, icon('trophy'), 'Tournament lobby')],
       });
     }
@@ -914,8 +913,7 @@ export function mountTable(root, route) {
         ];
     const chosen = preAction ? (preAction.call ? `call:${preAction.call}` : preAction.kind) : null;
     dock({
-      status: [icon('clock'), h('span', null, `${STREETS[m.hand.street] ?? ''} | ${nameOf(m, m.hand.actor) || 'The next player'} to act`)],
-      meta: stack,
+      status: [icon('clock'), h('span', null, `${nameOf(m, m.hand.actor) || 'The next player'} to act`)],
       row: options.map((o) =>
         h(
           'button',

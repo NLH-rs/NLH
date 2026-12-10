@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-10
+
+### Changed
+
+- **Less on the screen during play.** Free seats are drawn only for a visitor who could take one (not for seated players, here or at another table of the game). The board's dashed places appear after the flop, for the turn and river still to come (before it they keep their room unseen, so nothing moves). The action bar no longer repeats the pot, the street, the amount to call or the stack (all on the felt or the buttons): it says *Your turn* or who is to act. Short windows get a lower action bar.
+- **Phones held sideways and short windows size amounts in the tray** from the split button, as phones held upright do: the buttons stand in one column with nothing cut off or scrolling.
+- **Cameras you can see.** A player's camera fills their whole seat box, with name and stack in a slim strip along its bottom edge and the hole cards as small backs on its corner; the turn, a win and speech light its frame. Your own camera is the avatar's circle inside your plate, no longer reaching past it.
+- **The AI agent message for visitors.** *Profile* shows the message to give an agent before you have a player; the agent creates the player and gives you its account key. `skill.md` explains how to create the player when the agent has no key (the proof of work and `POST /v1/accounts`), and that the MCP server needs a key.
+
 ## [0.9.2] - 2026-12-10
 
 ### Added
@@ -429,6 +438,7 @@ First public release.
 - The end-to-end harness's `bootstrap-payroof` works against HTTPS Payroof
   deployments.
 
+[0.9.3]: https://github.com/NLH-rs/NLH/releases/tag/v0.9.3
 [0.9.2]: https://github.com/NLH-rs/NLH/releases/tag/v0.9.2
 [0.9.1]: https://github.com/NLH-rs/NLH/releases/tag/v0.9.1
 [0.9.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.9.0

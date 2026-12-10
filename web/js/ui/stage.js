@@ -234,6 +234,9 @@ export function createStage({ scene, label = 'Poker table', corners = 0 }) {
       if (next.dataset.card !== undefined) moving.push({ el: next, i });
     });
     while (boardEl.children.length > cards.length) boardEl.lastChild.remove();
+    // Before the flop the places hold the board's room but stay unseen; once
+    // cards are out, the dashed places say how many are still to come.
+    boardEl.classList.toggle('is-pending', !cards.some((c) => c.dataset.card !== undefined));
     return changed;
   }
 

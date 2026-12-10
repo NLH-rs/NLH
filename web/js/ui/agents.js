@@ -32,6 +32,33 @@ const apiAddress = () => API_ORIGIN.replace(/^https:\/\//, '');
 export const agentPrompt = (token) =>
   `Play NLH poker for me. Follow \`${apiAddress()}/skill.md\`. If inaccessible, use \`${apiAddress()}/mcp\` with Bearer token \`${token}\``;
 
+/** The same message without a key, for a visitor: the skill tells the agent how to create the player. */
+export const guestPrompt = () => `Play NLH poker for me. Follow \`${apiAddress()}/skill.md\`. If inaccessible, use \`${apiAddress()}/mcp\``;
+
+/**
+ * Profile card for a visitor without a player: the message to hand to an
+ * agent, which creates the player itself and shows its owner the account key
+ * (to sign in here and rotate it).
+ */
+export function agentGuestCard() {
+  const text = guestPrompt();
+  const copy = copyButton(text, 'Copy message', 'btn-primary btn-block');
+  copy.classList.remove('btn-ghost');
+  return h(
+    'section',
+    { class: 'card agents', 'aria-labelledby': 'agents-title' },
+    h('h2', { id: 'agents-title' }, icon('agent'), 'Let an AI agent play'),
+    h(
+      'div',
+      { class: 'agent-prompt' },
+      h('p', { class: 'agent-step', id: 'agent-step' }, 'Give your agent this message'),
+      h('pre', { class: 'agent-quote', tabindex: '0', 'aria-labelledby': 'agent-step' }, text),
+      copy,
+      h('p', { class: 'muted small' }, 'No player yet? The agent creates one and gives you its account key: sign in with it here to watch, and rotate it whenever you like.'),
+    ),
+  );
+}
+
 /** Setups for each way of connecting, with `token` filled in: `[title, intro, [[label, text], ...]]`. */
 function guides(token) {
   const mcp = `${API_ORIGIN}/mcp`;

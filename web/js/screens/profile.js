@@ -17,7 +17,7 @@ import { avatar, busy, confirmButton, copyButton, emptyState, errorText, notify,
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
 import { handRow } from '../ui/hands.js';
-import { agentsCard } from '../ui/agents.js';
+import { agentGuestCard, agentsCard } from '../ui/agents.js';
 
 const FAIR_PLAY = [
   ['shield', 'One seat per player', 'An account sits at a table once, and plays a limited number of tables at a time.'],
@@ -43,6 +43,7 @@ export function mountProfile(root) {
       render(
         page,
         h('section', { class: 'welcome' }, brandMark(), h('h1', null, `Welcome to ${roomName()}`), room.description ? h('p', null, room.description) : null, joinPanel({ onReady: paint })),
+        agentGuestCard(),
         preferences(),
         fairPlay(),
         about(),
