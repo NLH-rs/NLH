@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The consent page names a verified app's own domain apart from the address it returns you to.
+
 ## [0.10.0] - 2026-12-10
 
 ### Added

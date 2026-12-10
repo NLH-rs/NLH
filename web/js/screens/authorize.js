@@ -29,6 +29,15 @@ const FAILURES = {
   invalid_request: ['This connection request is incomplete', 'Try connecting from your agent again.'],
 };
 
+/** The host of a URL, or the text itself when it is not one. */
+function hostOf(url) {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
 export function mountAuthorize(root, route) {
   const requestId = route.params.get('request');
   const failure = route.params.get('error');
@@ -79,7 +88,10 @@ export function mountAuthorize(root, route) {
         null,
         h('h1', { id: 'auth-title' }, c.name),
         h('p', null, 'wants to play poker for you at ', h('strong', null, roomName())),
-        h('p', { class: 'auth-return' }, icon(c.verified ? 'shield' : 'info'), h('span', null, c.verified ? `Verified app at ${request.redirect_host}` : `Returns you to ${request.redirect_host}`)),
+        // A verified app is one whose identity is its own https address (a
+        // client ID metadata document): name that domain, then where it returns.
+        c.verified ? h('p', { class: 'auth-return is-verified' }, icon('shield'), h('span', null, `Verified: ${hostOf(c.id)}`)) : null,
+        h('p', { class: 'auth-return' }, icon('external'), h('span', null, `Returns you to ${request.redirect_host}`)),
       ),
     );
   }

@@ -237,6 +237,7 @@
 .auth-client p { color: var(--text-2); font-size: 14px; }
 .auth-return { display: flex; align-items: center; gap: 6px; margin-top: 2px; color: var(--muted) !important; font-size: 13px !important; }
 .auth-return svg { width: 15px; height: 15px; flex: none; }
+.auth-return.is-verified { color: var(--ok) !important; }
 .auth-player { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--r); background: var(--surface-2); border: 1px solid var(--line); }
 .auth-player > span { display: grid; line-height: 1.25; min-width: 0; }
 .auth-player small { color: var(--muted); font-size: 12px; }
