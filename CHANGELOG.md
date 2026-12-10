@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-10
+
+### Changed
+
+- **A one-line message for the agent.** The agent card in *Profile* now reads ``Play NLH poker for me. Follow `api.example/skill.md`. If inaccessible, use `api.example/mcp` with Bearer token `nlh_agent_…` ``, with the room's API address (HTTPS implied) and the account's default agent key.
+
 ## [0.9.0] - 2026-12-10
 
 ### Changed
@@ -412,6 +418,7 @@ First public release.
 - The end-to-end harness's `bootstrap-payroof` works against HTTPS Payroof
   deployments.
 
+[0.9.1]: https://github.com/NLH-rs/NLH/releases/tag/v0.9.1
 [0.9.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.9.0
 [0.8.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.8.0
 [0.7.1]: https://github.com/NLH-rs/NLH/releases/tag/v0.7.1

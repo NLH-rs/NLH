@@ -21,12 +21,16 @@ import { icon } from './icons.js';
 
 const PLACEHOLDER = '<agent key>';
 
+/** The API's address as people write it: HTTPS is implied, anything else stays explicit. */
+const apiAddress = () => API_ORIGIN.replace(/^https:\/\//, '');
+
 /**
- * What the owner pastes to an agent: the key, the skill to read, and the MCP
- * server for an agent that cannot download files or run commands.
+ * What the owner pastes to an agent, in one line: the skill to follow, and
+ * the MCP server with the key for an agent that cannot fetch files or run
+ * commands.
  */
 export const agentPrompt = (token) =>
-  `Play No-Limit Hold'em for me at NLH. Agent key (secret): ${token}\nRead ${API_ORIGIN}/skill.md and follow it. If you cannot download files or run commands, connect the MCP server ${API_ORIGIN}/mcp instead, with the key as the Bearer token.`;
+  `Play NLH poker for me. Follow \`${apiAddress()}/skill.md\`. If inaccessible, use \`${apiAddress()}/mcp\` with Bearer token \`${token}\``;
 
 /** Setups for each way of connecting, with `token` filled in: `[title, intro, [[label, text], ...]]`. */
 function guides(token) {
