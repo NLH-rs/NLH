@@ -57,9 +57,8 @@ pub struct DefaultAgentKey {
 }
 
 /// `GET /v1/me/agent-keys/default`: the account's default key with its
-/// secret, provisioned on first use (accounts created before default keys
-/// existed get theirs here). Owner only; 404 `no_default_agent_key` once the
-/// owner has revoked it, after which it is never provisioned again.
+/// secret. Owner only. An account without a default key (the owner revoked
+/// it) gets a fresh one here, so there is always one to hand to an agent.
 pub async fn default_key(
     State(state): State<AppState>,
     auth: OwnerAuthed,
@@ -72,14 +71,7 @@ pub async fn default_key(
                 .with_tx(|tx| tx.ensure_default_agent_key(&id, &token, s.clock().now()))
                 .map_err(ApiError::from)
         })
-        .await?
-        .ok_or_else(|| {
-            ApiError::new(
-                StatusCode::NOT_FOUND,
-                "no_default_agent_key",
-                "the default agent key was revoked; create a key instead",
-            )
-        })?;
+        .await?;
     Ok(Json(DefaultAgentKey {
         id: key.id,
         token: secret,

@@ -195,7 +195,7 @@ function gameDetail(g, { onClose }) {
   function paintAction() {
     if (!session.signedIn) {
       control = null;
-      keyed(body, 'join', () => h('div', { class: 'detail-section' }, h('h3', null, 'Join the room to play'), joinPanel({ onReady: () => paintAction() })));
+      keyed(body, 'join', () => joinPanel({ title: 'Join the room to play', intro: 'Pick a table name to take a seat. No e-mail, no password: your device keeps a private key.', onReady: () => paintAction() }));
       render(action, watchButton());
       return;
     }
@@ -452,10 +452,10 @@ export function mountLobby(root, route) {
 
   // A game that is not in the (capped) list is looked up by its id, so a
   // shared link opens it however many games the room runs.
-  let lookup = { id: null, game: null, missing: false };
-  function lookUp(id) {
-    if (lookup.id === id) return;
-    lookup = { id, game: null, missing: false };
+  let lookup = { id: null, game: null, missing: false, failed: false };
+  function lookUp(id, retry = false) {
+    if (lookup.id === id && !retry) return;
+    lookup = { id, game: null, missing: false, failed: false };
     api.fetchGame(id).then(
       (game) => {
         if (lookup.id !== id) return;
@@ -465,6 +465,7 @@ export function mountLobby(root, route) {
       (error) => {
         if (lookup.id !== id) return;
         lookup.missing = error.status === 404;
+        lookup.failed = !lookup.missing;
         paintDetail();
       },
     );
@@ -495,7 +496,7 @@ export function mountLobby(root, route) {
       pane.dataset.key = '';
       detail?.destroy();
       detail = null;
-      render(pane, section === 'cash' ? h('div', { class: 'pane-hint' }, brandMark(), h('p', null, data && selected && lookup.missing ? 'This game is not running any more.' : 'Choose a game to see its stakes and take a seat.')) : null);
+      render(pane, section === 'cash' ? h('div', { class: 'pane-hint' }, brandMark(), h('p', null, data && selected && lookup.missing ? 'This game is not running any more.' : data && selected && lookup.failed ? 'Could not load this game.' : 'Choose a game to see its stakes and take a seat.'), data && selected && lookup.failed ? h('button', { type: 'button', class: 'btn btn-primary', onclick: () => lookUp(selected, true) }, 'Try again') : null) : null);
     }
   }
 

@@ -139,14 +139,14 @@
   border: 1px solid var(--line-strong); border-radius: var(--r-lg);
   background: var(--surface-solid); color: var(--text); box-shadow: var(--shadow-2);
 }
-.profile-hands-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.profile-hands-dialog[open] { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
 .profile-hands-dialog::backdrop { background: rgba(0, 0, 0, .6); }
 .profile-hands-dialog > header, .profile-hands-dialog > footer { display: flex; align-items: center; gap: 8px; padding: 8px var(--pad); }
 .profile-hands-dialog > header { justify-content: space-between; border-bottom: 1px solid var(--line-2); }
 .profile-hands-dialog > header h2 { font-size: 18px; }
 .profile-hands-dialog > footer { border-top: 1px solid var(--line-2); }
-.profile-hands-dialog > footer .btn { flex: 1; }
-.profile-hands-results { overflow-y: auto; overscroll-behavior: contain; padding: var(--pad); }
+.profile-hands-dialog > footer .btn { flex: 1 1 0; min-width: 0; padding: 0 10px; }
+.profile-hands-results { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; padding: var(--pad); }
 .profile-hands-results:focus-visible { outline-offset: -2px; }
 .profile-hands-results .hand-list { list-style: none; margin: 0; padding: 0; }
 .profile-hands-status { margin-bottom: 8px; font-size: 14px; }
@@ -193,7 +193,11 @@
 .room-links a { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--h); font-weight: 600; }
 .room-links a svg { color: var(--gold); width: 16px; height: 16px; }
 
-/* Profile: AI agents. One sentence to copy up front, everything else folded. */
+/* Profile: AI agents. The message to copy up front, everything else folded. */
+.agent-prompt { display: grid; gap: 10px; }
+.agent-prompt > p { margin: 0; }
+.agent-step { font-size: 13px; font-weight: 700; color: var(--text-2); }
+.ak-default { margin-left: 8px; height: 18px; padding: 0 7px; font-size: 10px; vertical-align: 2px; background: var(--sel-bg); color: var(--gold-text); }
 .agent-quote { margin: 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-solid); border: 1px dashed var(--line-strong); font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .agent-fold { border-top: 1px solid var(--line-2); }
 .agent-fold summary { display: flex; align-items: center; gap: 8px; min-height: var(--h); cursor: pointer; list-style: none; font-weight: 650; }

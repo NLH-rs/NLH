@@ -64,36 +64,16 @@ pub use withdrawals::{Withdrawal, WithdrawalStatus};
 /// Embedded migrations, applied in order; `PRAGMA user_version` is the number applied.
 pub const MIGRATIONS: &[(&str, &str)] = &[
     (
-        "0001_ledger",
-        include_str!("../../migrations/0001_ledger.sql"),
+        "0001_accounts",
+        include_str!("../../migrations/0001_accounts.sql"),
     ),
     (
-        "0002_deposits",
-        include_str!("../../migrations/0002_deposits.sql"),
+        "0002_payments",
+        include_str!("../../migrations/0002_payments.sql"),
     ),
     (
-        "0003_withdrawals",
-        include_str!("../../migrations/0003_withdrawals.sql"),
-    ),
-    (
-        "0004_games",
-        include_str!("../../migrations/0004_games.sql"),
-    ),
-    (
-        "0005_players",
-        include_str!("../../migrations/0005_players.sql"),
-    ),
-    (
-        "0006_agent_keys",
-        include_str!("../../migrations/0006_agent_keys.sql"),
-    ),
-    (
-        "0007_tournament_inactivity",
-        include_str!("../../migrations/0007_tournament_inactivity.sql"),
-    ),
-    (
-        "0008_default_agent_key",
-        include_str!("../../migrations/0008_default_agent_key.sql"),
+        "0003_games",
+        include_str!("../../migrations/0003_games.sql"),
     ),
 ];
 
@@ -288,10 +268,6 @@ fn migrate(conn: &mut Connection) -> Result<()> {
     for (name, sql) in &MIGRATIONS[applied..] {
         tx.execute_batch(sql)
             .map_err(|e| StoreError::Setup(format!("migration {name}: {e}")))?;
-        // Data work SQL cannot express runs in the same transaction.
-        if *name == accounts::NAME_KEYS_MIGRATION {
-            accounts::backfill_name_keys(&tx)?;
-        }
         tracing::info!(migration = name, "applied database migration");
     }
     if applied < MIGRATIONS.len() {

@@ -11,6 +11,7 @@ mod errors;
 mod fair_play;
 mod fuzz;
 mod games;
+mod guide;
 mod history;
 mod mcp;
 mod me_games;

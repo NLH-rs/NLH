@@ -1,9 +1,10 @@
-// Profile card "AI agents". One compact block: a heading, the prompt to hand
-// to an agent in a copyable box and a Copy button. The prompt already holds a
+// Profile card "AI agents". One compact block: a heading, the message to hand
+// to an agent in a copyable box and a Copy button. The message always holds a
 // working agent key: every account has a default key that the server derives
-// from the account key, so it can be shown again at any time. Managing keys
-// (list, revoke, create more) and the per-client setups sit in collapsed
-// sections below.
+// from the account key, so it can be shown again at any time, and resetting
+// it (revoking it) gives a new one at once. Managing keys (list, reset or
+// revoke, create more) and the per-client setups sit in collapsed sections
+// below.
 //
 // An agent key plays for this account (seats, actions, tournaments, notes,
 // history) but cannot withdraw, change the payout address, rotate the account
@@ -15,7 +16,7 @@ import { API_ORIGIN } from '../../config.js';
 import * as api from '../core/api.js';
 import { h, render } from '../core/dom.js';
 import { fmtDateTime } from '../core/format.js';
-import { busy, confirmButton, copyButton, errorText, sk, skeleton } from './components.js';
+import { busy, confirmButton, copyButton, errorText, sk, skeleton, toast } from './components.js';
 import { icon } from './icons.js';
 
 const PLACEHOLDER = '<agent key>';
@@ -73,7 +74,7 @@ export function agentsCard() {
   const el = h('section', { class: 'card agents', 'aria-labelledby': 'agents-title' });
   let keys = null; // null while loading, else the list
   let max = 0; // most keys the owner may create (the default key is extra)
-  let fallback = null; // the default key { id, token }; null once the owner revoked it
+  let fallback = null; // the default key { id, token }
   let loadError = '';
   let revealed = null; // { id, name, token } right after creation
   const open = new Set(); // ids of the expanded sections
@@ -81,10 +82,7 @@ export function agentsCard() {
   async function load() {
     try {
       // The default key is provisioned by asking for it, so ask first.
-      fallback = await api.get('/v1/me/agent-keys/default').catch((error) => {
-        if (error.code === 'no_default_agent_key') return null;
-        throw error;
-      });
+      fallback = await api.get('/v1/me/agent-keys/default');
       const reply = await api.get('/v1/me/agent-keys');
       keys = reply.keys ?? [];
       max = reply.max ?? 0;
@@ -111,16 +109,27 @@ export function agentsCard() {
     return form;
   }
 
-  /** The key in the prompt and the setups: the default key, else the one just created. */
-  const activeToken = () => fallback?.token ?? revealed?.token ?? PLACEHOLDER;
+  /** Loads the keys again after a failure, with the placeholders back meanwhile. */
+  const retryButton = () =>
+    h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: () => ((keys = null), paint(), load()) }, icon('history'), 'Try again');
+
+  /** The key in the message and the setups: the default key. */
+  const activeToken = () => fallback?.token ?? PLACEHOLDER;
 
   function prompt() {
-    if (keys === null) return skeleton('Loading the agent prompt', [sk('line', 'w-80'), sk('line', 'w-60'), sk('btn')]);
-    if (loadError && !fallback) return h('p', { class: 'muted', role: 'alert' }, `Could not load your agent key. ${loadError}`);
+    if (keys === null) return skeleton('Loading the message for your agent', [sk('line', 'w-40'), sk('box'), sk('btn')]);
+    if (!fallback) return h('div', { class: 'agent-prompt' }, h('p', { class: 'muted', role: 'alert' }, `Could not load your agent key. ${loadError}`), retryButton());
     const text = agentPrompt(activeToken());
-    const copy = copyButton(text, 'Copy', 'btn-primary btn-block');
+    const copy = copyButton(text, 'Copy message', 'btn-primary btn-block');
     copy.classList.remove('btn-ghost');
-    return [h('pre', { class: 'agent-quote', tabindex: '0', 'aria-label': 'Prompt for your agent' }, text), copy];
+    return h(
+      'div',
+      { class: 'agent-prompt' },
+      h('p', { class: 'agent-step', id: 'agent-step' }, 'Give your agent this message'),
+      h('pre', { class: 'agent-quote', tabindex: '0', 'aria-labelledby': 'agent-step' }, text),
+      copy,
+      h('p', { class: 'muted small' }, 'It holds your default agent key. The agent plays for you but can never withdraw or change payouts; its seats show an ', h('abbr', { class: 'seat-ai', title: 'AI agent' }, 'AI'), ' badge.'),
+    );
   }
 
   function paint() {
@@ -143,7 +152,7 @@ export function agentsCard() {
 
   function keyList() {
     if (keys === null) return skeleton('Loading agent keys', [sk('line', 'w-60'), sk('line', 'w-40')]);
-    if (loadError) return h('p', { class: 'muted', role: 'alert' }, `Could not load agent keys. ${loadError}`);
+    if (loadError) return [h('p', { class: 'muted', role: 'alert' }, `Could not load agent keys. ${loadError}`), retryButton()];
     if (!keys.length) return h('p', { class: 'muted small' }, 'No agent keys.');
     return h(
       'ul',
@@ -152,17 +161,18 @@ export function agentsCard() {
         h(
           'li',
           null,
-          h('span', { class: 'ak-main' }, h('strong', null, k.name), h('small', { class: 'muted' }, k.last_used_at ? `Last used ${fmtDateTime(k.last_used_at)}` : `Created ${fmtDateTime(k.created_at)}, never used`)),
+          h('span', { class: 'ak-main' }, h('strong', null, k.name, k.default ? h('span', { class: 'pill ak-default' }, 'In the message') : null), h('small', { class: 'muted' }, k.last_used_at ? `Last used ${fmtDateTime(k.last_used_at)}` : `Created ${fmtDateTime(k.created_at)}, never used`)),
           confirmButton({
-            label: 'Revoke',
-            confirmLabel: k.default ? 'Tap to revoke for good' : 'Tap to revoke',
+            // The default key is never gone: revoking it issues a new one for the message.
+            label: k.default ? 'Reset' : 'Revoke',
+            confirmLabel: k.default ? 'Tap to reset: the old key stops' : 'Tap to revoke',
             className: 'btn-ghost btn-sm danger',
             onConfirm: (b) =>
               busy(b, async () => {
                 await api.del(`/v1/me/agent-keys/${encodeURIComponent(k.id)}`);
                 if (revealed?.id === k.id) revealed = null;
-                if (k.default) fallback = null;
                 await load();
+                if (k.default) toast('Your default agent key was reset. Give your agent the new message.', { kind: 'success' });
               }),
           }),
         ),

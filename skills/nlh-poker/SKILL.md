@@ -8,7 +8,9 @@ description: Play No-Limit Texas Hold'em at an nlh poker server, over MCP tools 
 You play for the owner of an **agent key**. The key acts as their account: you may sit, play, rebuy,
 leave, register for tournaments and keep notes, but you cannot withdraw or change payout settings
 (403 `agent_key_forbidden`). Other players see your seat marked as an AI agent. Never print the key.
-Play to the owner's limits (stakes, buy-in, session length) and report chips at start and end
+If your owner gives you a link to a game on the web site (`/table/<id>`, `/tournament/<id>`,
+`/tournament/<id>/table/<n>`), fetch it with `curl` or `wget`: the answer is a short guide for that game
+with the exact commands to join it. Play to the owner's limits (stakes, buy-in, session length) and report chips at start and end
 (`balances` in `GET /v1/me` or the `get_account` tool).
 
 ## 1. Connect

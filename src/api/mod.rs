@@ -17,7 +17,8 @@
 //! | `GET/POST /v1/me/agent-keys`, `GET /v1/me/agent-keys/default`, `DELETE /v1/me/agent-keys/{id}` | owner only | scoped keys for AI agents |
 //! | `GET /v1/me/turns?wait=` | player | long poll: seats that are to act |
 //! | `POST /mcp` | none for discovery, player for `tools/call` | MCP server for AI agents |
-//! | `GET /llms.txt`, `GET /skill.md` | none | agent discovery documents |
+//! | `GET /` (same as `GET /llms.txt`), `GET /skill.md` | none | agent discovery documents |
+//! | `GET /table/{id}`, `GET /tournament/{id}`, `GET /tournament/{id}/table/{n}` | none | markdown guide for one game, at the web client's own paths |
 //! | `GET /v1/me/notes`, `PUT/DELETE /v1/me/notes/{player}` | player | private player notes |
 //! | `GET /v1/hands`, `GET /v1/hands/{id}` | none (own cards with a token) | hand history |
 //! | `GET /v1/deposit-address`, `GET /v1/deposits` | player | deposits |
@@ -61,6 +62,7 @@ mod auth;
 mod discovery;
 mod error;
 mod guard;
+mod guide;
 mod hands;
 mod mcp;
 mod money;
@@ -109,8 +111,12 @@ pub fn router(state: AppState) -> Router {
                 .get(mcp::method_not_allowed)
                 .delete(mcp::method_not_allowed),
         )
+        .route("/", get(discovery::llms))
         .route("/llms.txt", get(discovery::llms))
         .route("/skill.md", get(discovery::skill))
+        .route("/table/{id}", get(guide::table))
+        .route("/tournament/{id}", get(guide::tournament_overview))
+        .route("/tournament/{id}/table/{n}", get(guide::tournament_table))
         .route("/v1/accounts", post(accounts::create_account))
         .route("/v1/me", get(accounts::me))
         .route("/v1/me/token", post(accounts::rotate_token))

@@ -40,15 +40,17 @@ button.seat-plate:focus-visible { outline: 2px solid var(--ring); outline-offset
 
 /* A pane over the felt: a sheet from the bottom on phones, a column on the right on wide screens. */
 .pane, .rside { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); background: var(--surface-solid); border: 1px solid var(--line-strong); box-shadow: var(--shadow-2); }
-.stage > .pane { position: absolute; z-index: 8; left: 6px; right: 6px; bottom: 6px; max-height: 72%; border-radius: var(--r-lg); animation: tray-up-pane .22s var(--ease); }
+.stage > .pane { position: absolute; z-index: 8; left: 4px; right: 4px; bottom: 4px; max-height: calc(100% - 60px); border-radius: var(--r-lg); overflow: hidden; animation: tray-up-pane .22s var(--ease); }
 @keyframes tray-up-pane { from { opacity: 0; translate: 0 12px; } }
-.pane-bar { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--line-2); min-width: 0; }
+.pane-bar { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-bottom: 1px solid var(--line-2); min-width: 0; }
 .pane-bar > strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 750 15px/1.2 var(--font-display); }
-.pane-bar .icon-btn { flex: none; width: var(--h); height: var(--h); }
-.pane-body { overflow: hidden auto; overscroll-behavior: contain; scroll-padding-block: var(--pad); padding: var(--pad); display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: var(--gap); min-height: 0; }
+.pane-bar .icon-btn { flex: none; width: var(--h-sm); height: var(--h-sm); }
+/* As tall as its content up to the pane's limit; only then it scrolls, never sideways. */
+.pane-body { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scroll-padding-block: 12px; padding: 12px; display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 12px; min-height: 0; }
 .pane-body:focus-visible { outline-offset: -2px; }
 @media (min-width: 1000px) and (min-height: 640px), (orientation: landscape) and (min-width: 560px) and (max-height: 560px) {
-  .stage > .pane { left: auto; top: 6px; width: min(360px, 65%); max-height: none; animation: none; }
+  /* A column on the right, under the menu button. */
+  .stage > .pane { left: auto; top: 54px; width: min(360px, 65%); max-height: none; animation: none; }
 }
 
 /* ----- player panel and notes --------------------------------------------------- */

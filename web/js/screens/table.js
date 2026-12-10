@@ -1,6 +1,9 @@
 // The table: one screen for cash and tournament tables. It owns the whole
-// viewport (the dock is hidden): a slim bar on top, the felt in the middle
-// and the action dock at the bottom, with no page scrolling at any size.
+// viewport (the dock is hidden): the felt fills it, with the back and menu
+// buttons floating in its top corners and the action island at the bottom,
+// with no page scrolling at any size. The table's name, stakes and size are
+// printed on the felt under the room's brand; voice and video chat, the
+// player's other tables and the settings live in the table menu.
 //
 // State flows one way: every view (push, poll or command response) goes
 // through a revision-gated feed, and the screen renders the feed's latest
@@ -19,7 +22,7 @@ import { account, assetById, refreshAccount, tableFeed, tournamentFeed, tourname
 import { card, cardSlot } from '../poker/cards.js';
 import { bestHand, describe, handLabel } from '../poker/handrank.js';
 import { roomName } from '../ui/brand.js';
-import { amountControl, avatar, busy, confirmButton, fail, sk, toast } from '../ui/components.js';
+import { amountControl, busy, confirmButton, emptyState, fail, sk, toast } from '../ui/components.js';
 import { hurry, yourTurn } from '../ui/feedback.js';
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
@@ -136,10 +139,12 @@ export function mountTable(root, route) {
   let voice = null; // VoiceRoom while the viewer uses the voice chat here
   let speaking = new Set();
   let spotlight = null; // player whose camera is shown large
+  const others = new Map(); // the viewer's other cash tables: id -> { info, turn, release }
 
-  const bar = h('header', { class: 'tbar' });
-  const switcher = h('nav', { class: 'tswitch', 'aria-label': 'Your other tables' });
-  const stageView = createStage({ scene: () => buildScene(), label: 'Poker table' });
+  const bar = h('header', { class: 'tbar tbar-float' });
+  const heading = h('h1', { class: 'sr-only' }, 'Poker table');
+  // The corner buttons are 40px with an 8px margin: keep seats from under them.
+  const stageView = createStage({ scene: () => buildScene(), label: 'Poker table', corners: 52 });
   const stage = stageView.el;
   const spotVideo = h('video', { class: 'seat-video-el', autoplay: true, playsinline: true, 'aria-hidden': 'true', onclick: () => closeSpotlight() });
   spotVideo.muted = true;
@@ -154,38 +159,44 @@ export function mountTable(root, route) {
   const actions = h('footer', { class: 'actions', 'aria-label': 'Your actions' });
   const menu = h('div', { class: 'tmenu', hidden: true, role: 'menu' });
   const announcer = h('p', { class: 'sr-only', 'aria-live': 'assertive' });
-  const screen = h('div', { class: 'table-screen' }, bar, switcher, stage, actions, menu, announcer);
+  const screen = h('div', { class: 'table-screen' }, heading, stage, bar, actions, menu, announcer);
   render(root, screen);
 
   // ----- rendering -----
 
-  function paintBar() {
-    const m = model;
-    const asset = m?.asset;
-    const stakes = m ? `${fmtInt(m.config.small_blind)}/${fmtInt(m.config.big_blind)}` : '';
+  /** The table's line on the felt: stakes, size, network and name (or the blind level). */
+  function tableInfo(m) {
+    if (!m) return null;
+    const stakes = `${fmtInt(m.config.small_blind)}/${fmtInt(m.config.big_blind)}`;
+    // Most telling first: a narrow felt cuts the line from its end.
+    if (kind === 'cash') return [`NLH ${stakes}`, m.config.seats === 2 ? 'Heads-up' : `${m.config.seats}-max`, m.asset?.chain ?? 'Play money', m.name].join(' · ');
     const level = tournament?.tournament?.blind_level;
     const next = tournament?.tournament?.next_level_at;
+    const parts = [`Table ${tableNo + 1}`, level ? `Level ${level.level} · ${stakes}` : stakes];
+    return next ? h('span', null, parts.join(' · '), h('span', { class: 'next-level', dataset: { at: String(next) } }, nextLevelText(next))) : parts.join(' · ');
+  }
+
+  const nextLevelText = (at) => ` · Next in ${fmtClock(Math.max(0, at - api.serverNow()) / 1000)}`;
+
+  /** The corner buttons over the felt: back, and the menu with what is going on behind it. */
+  function paintBar() {
+    const m = model;
+    const turnElsewhere = [...others.values()].some((entry) => entry.turn);
+    const live = voice?.state === 'connected';
+    const badge = turnElsewhere ? 'turn' : live ? 'voice' : voice?.active ? 'voice-wait' : '';
+    const label = `Table menu${turnElsewhere ? ': your turn at another table' : live ? ': voice chat on' : ''}`;
+    const info = tableInfo(m);
+    heading.textContent = info ? (info instanceof Node ? info.textContent : info) : 'Poker table';
+    stage.setAttribute('aria-label', m ? `Poker table ${m.name}` : 'Poker table');
     render(
       bar,
       h('a', { class: 'icon-btn tbar-back', href: back, 'aria-label': kind === 'cash' ? 'Back to the lobby' : 'Back to the tournament' }, icon('back')),
       h(
-        'div',
-        { class: 'tbar-title' },
-        h('strong', null, m?.name ?? 'Loading table...'),
-        m
-          ? h(
-              'span',
-              null,
-              kind === 'cash'
-                ? `${asset?.chain ?? 'Play money'} | NLH ${stakes} | ${m.config.seats === 2 ? 'Heads-up' : `${m.config.seats}-max`}`
-                : level
-                  ? h('span', { class: 'level' }, `Level ${level.level} | ${stakes}`, next ? h('span', { class: 'next-level', dataset: { at: String(next) } }, '') : null)
-                  : stakes,
-            )
-          : sk('line'),
+        'button',
+        { type: 'button', class: 'icon-btn tbar-menu', 'aria-label': label, 'aria-haspopup': 'menu', 'aria-expanded': String(menuOpen), onclick: toggleMenu },
+        icon('more'),
+        badge ? h('span', { class: `tbar-badge is-${badge}`, 'aria-hidden': 'true' }) : null,
       ),
-      voiceControls(m),
-      h('button', { type: 'button', class: 'icon-btn tbar-menu', 'aria-label': 'Table menu', 'aria-expanded': String(menuOpen), onclick: toggleMenu }, icon('more')),
     );
   }
 
@@ -210,7 +221,7 @@ export function mountTable(root, route) {
       if (voice.state === 'connected' && shown !== 'connected') {
         const joined = voice;
         setTimeout(() => {
-          if (joined === voice && joined.state === 'connected' && !joined.peers.size) toast('Nobody else is in the voice chat yet. Players at this table hear you once they tap the headphones.');
+          if (joined === voice && joined.state === 'connected' && !joined.peers.size) toast('Nobody else is in the voice chat yet. Players at this table hear you once they join it from the table menu.');
         }, 2500);
       }
       shown = voice.state;
@@ -234,50 +245,52 @@ export function mountTable(root, route) {
     } catch (error) {
       toast(error.message, { kind: 'error' });
     }
-    button?.isConnected && button.focus({ preventScroll: true });
+    // The menu repaints with the new state: keep the focus on the same toggle.
+    const target = menu.querySelector(`[data-voice="${which}"]`) ?? button;
+    if (target?.isConnected && (button === document.activeElement || !document.activeElement || document.activeElement === document.body)) target.focus({ preventScroll: true });
   }
 
   /**
-   * Listen, microphone and camera toggles where the room offers voice. Phones
-   * show the headphones alone until the player joins, then all three; a
-   * spectator gets the headphones as a hint to take a seat.
+   * Voice and video chat in the table menu: listen, microphone and camera as
+   * three toggles in one row (the microphone and camera join the chat too).
+   * A spectator sees why they cannot join yet.
    */
-  function voiceControls(m) {
+  function voiceGroup(m) {
     if (!voiceOffered(m)) return null;
     if (!voiceAllowed(m)) {
-      const label = 'Voice chat: take a seat to join';
-      return h(
-        'div',
-        { class: 'tbar-voices', role: 'group', 'aria-label': 'Voice and video chat' },
-        h('button', { type: 'button', class: 'icon-btn tbar-voice is-locked', 'aria-disabled': 'true', 'aria-label': label, title: label, onclick: () => toast('Take a seat to talk, listen and show your camera at this table.') }, icon('headphones')),
-      );
+      return h('div', { class: 'tmenu-group' }, h('p', { class: 'tmenu-note' }, icon('headphones'), h('span', null, 'Take a seat to talk, listen and show your camera at this table.')));
     }
     const v = voice;
     const on = Boolean(v?.active);
     const pending = v?.state === 'connecting';
     const live = v?.state === 'connected';
-    const others = live ? v.peers.size : 0;
-    const toggle = (which, active, iconOn, iconOff, label, extra = null) =>
+    const peers = live ? v.peers.size : 0;
+    const state = !on ? 'Off' : pending ? (v.reconnecting ? 'Reconnecting…' : 'Connecting…') : peers ? `${peers} other${peers === 1 ? '' : 's'} in it` : 'Nobody else yet';
+    const toggle = (which, active, iconOn, iconOff, text, label) =>
       h(
         'button',
         {
           type: 'button',
-          class: `icon-btn tbar-voice${which === 'listen' ? '' : ' tbar-voice-dev'}${active && (which !== 'listen' || live) ? ' is-on' : ''}${which === 'listen' && pending ? ' is-pending' : ''}`,
+          class: `tmenu-toggle${active && (which !== 'listen' || live) ? ' is-on' : ''}${which === 'listen' && pending ? ' is-pending' : ''}`,
           'aria-pressed': String(active),
           'aria-label': label,
-          title: label,
+          dataset: { voice: which },
           onclick: (event) => voiceToggle(which, event.currentTarget),
         },
         icon(active ? iconOn : iconOff),
-        extra,
+        h('span', null, text),
       );
-    const listenLabel = !on ? 'Join the voice chat' : pending ? (v.reconnecting ? 'Reconnecting to the voice chat… (tap to leave)' : 'Connecting to the voice chat… (tap to leave)') : others ? `Leave the voice chat (${others} other${others === 1 ? '' : 's'} in it)` : 'Leave the voice chat (nobody else in it yet)';
     return h(
       'div',
-      { class: `tbar-voices${on ? ' is-joined' : ''}`, role: 'group', 'aria-label': 'Voice and video chat' },
-      toggle('listen', on, 'headphones', 'headphones', listenLabel, live ? h('b', { class: 'tbar-voice-count', 'aria-hidden': 'true' }, String(others)) : null),
-      toggle('mic', Boolean(v?.mic), 'mic', 'mic_off', v?.mic ? 'Turn your microphone off' : 'Turn your microphone on'),
-      toggle('cam', Boolean(v?.cam), 'cam', 'cam_off', v?.cam ? 'Turn your camera off' : 'Turn your camera on'),
+      { class: 'tmenu-group', role: 'group', 'aria-label': 'Voice and video chat' },
+      h('p', { class: 'tmenu-label' }, h('span', null, 'Voice and video'), h('em', null, state)),
+      h(
+        'div',
+        { class: 'tmenu-toggles' },
+        toggle('listen', on, 'headphones', 'headphones', on ? 'Leave' : 'Join', on ? 'Leave the voice chat' : 'Join the voice chat'),
+        toggle('mic', Boolean(v?.mic), 'mic', 'mic_off', 'Mic', v?.mic ? 'Turn your microphone off' : 'Turn your microphone on'),
+        toggle('cam', Boolean(v?.cam), 'cam', 'cam_off', 'Camera', v?.cam ? 'Turn your camera off' : 'Turn your camera on'),
+      ),
     );
   }
 
@@ -325,8 +338,22 @@ export function mountTable(root, route) {
     const seated = m?.you !== null && m?.you !== undefined;
     const item = (iconName, label, onclick, extra = null) => h('button', { type: 'button', role: 'menuitem', class: 'tmenu-item', onclick }, icon(iconName), h('span', null, label), extra);
     const amountsLabel = { chips: 'Chips', coin: m?.asset?.symbol ?? 'Token', bb: 'Big blinds' }[prefs.amounts];
+    const elsewhere = [...others.values()];
     render(
       menu,
+      elsewhere.length
+        ? [
+            h(
+              'nav',
+              { class: 'tmenu-group', 'aria-label': 'Your other tables' },
+              h('p', { class: 'tmenu-label' }, h('span', null, 'Your other tables')),
+              elsewhere.map(({ info, turn }) =>
+                h('a', { role: 'menuitem', class: `tmenu-item tmenu-table${turn ? ' turn' : ''}`, href: href('table', info.id), 'aria-label': `${info.name}${turn ? ', your turn' : ''}` }, h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', null, info.name), turn ? h('em', null, 'Your turn') : null),
+              ),
+            ),
+            h('hr'),
+          ]
+        : null,
       kind === 'cash' && seated
         ? [
             item('topup', 'Top up chips', () => {
@@ -341,7 +368,7 @@ export function mountTable(root, route) {
             h('hr'),
           ]
         : null,
-      voiceAllowed(m) ? item('headphones', 'Voice chat', () => voiceToggle('listen'), h('em', null, voice?.state === 'connected' ? 'On' : voice?.active ? (voice.reconnecting ? 'Reconnecting…' : 'Connecting…') : 'Off')) : null,
+      voiceOffered(m) ? [voiceGroup(m), h('hr')] : null,
       item('history', 'Hand history', () => {
         closeMenu();
         openHistory();
@@ -407,6 +434,7 @@ export function mountTable(root, route) {
       round: hand ? `${m.handNumber}` : 'none',
       hero: m.you !== null,
       live: Boolean(hand && !hand.finished),
+      info: tableInfo(m),
       board: showBoard ? boardCards : null,
       pot: hand && !hand.finished && hand.pot ? h('span', { class: 'pot', title: collected !== hand.pot ? `${fmt(collected)} in the middle` : null }, chipStack(hand.pot), h('small', null, 'Pot'), fmt(hand.pot)) : null,
       result: winners.length ? winnersText(m, winners) : '',
@@ -572,8 +600,8 @@ export function mountTable(root, route) {
   let dockKind = '';
 
   function dockKey(m) {
-    if (!m) return 'loading';
     if (gone) return 'gone';
+    if (!m) return 'loading';
     const seated = m.you !== null;
     if (!seated) return `out:${session.signedIn}:${chosenSeat}:${JSON.stringify(m.buyIn)}:${account.value ? account.balance(m.asset?.id) : '-'}:${tournamentPlace()}:${m.seats.filter((x) => !x).length}:${m.handLive}`;
     if (dockMode === 'topup') return `topup:${m.seats[m.you]?.stack}:${account.value ? account.balance(m.asset?.id) : '-'}`;
@@ -594,8 +622,8 @@ export function mountTable(root, route) {
     actions.dataset.key = key;
     actions.className = 'actions';
     const m = model;
+    if (gone) return dock({ status: status('info', m ? 'This table has closed.' : 'There is no table here.'), row: [h('a', { class: 'btn btn-primary', href: back }, kind === 'cash' ? 'Back to the lobby' : 'Back to the tournament')] });
     if (!m) return dock({ status: [h('span', { class: 'spinner' }), h('span', null, 'Opening the table...')], row: skeletonRow() });
-    if (gone) return dock({ status: status('info', 'This table has closed.'), row: [h('a', { class: 'btn btn-primary', href: back }, kind === 'cash' ? 'Back to the lobby' : 'Back to the tournament')] });
     if (m.you === null) return paintOutside(m);
     if (dockMode === 'topup') return paintTopUp(m);
     if (myTurn(m)) return paintTurn(m);
@@ -644,11 +672,26 @@ export function mountTable(root, route) {
 
   const toggleTray = (def) => (trayWanted === def.id && trayEl ? closeTray() : openTray(def));
 
-  /** A button showing an amount that opens its sizing tray (narrow screens). */
-  function amountButton(def, value) {
-    const text = h('span', null, fmtInt(value));
-    const button = h('button', { type: 'button', class: 'btn btn-ghost act-amount', 'aria-label': `${def.title}: change the amount`, onclick: () => toggleTray(def) }, icon('down'), text);
-    return { el: button, set: (v) => (text.textContent = fmtInt(v)) };
+  /** A button's two lines: what it does and, under it, the amount. */
+  const actLabel = (verb, amount = null) => [h('span', { class: 'act-verb' }, verb), amount === null ? null : h('b', { class: 'act-amt' }, amount)];
+
+  /**
+   * The main action with its amount, and beside it (narrow screens) a caret
+   * that opens the sizing tray. One tap plays the amount shown, so the common
+   * size (the minimum raise, the usual buy-in) never needs the tray.
+   * `label(value)` gives the main button's lines for an amount.
+   */
+  function splitAction({ main, tray, label, value, wide }) {
+    const set = (v) => render(main, label(v));
+    set(value);
+    if (wide) return { el: main, set };
+    const caret = h('button', { type: 'button', class: 'btn act-caret', 'aria-label': `${tray.title}: choose the amount`, 'aria-expanded': String(trayWanted === tray.id), onclick: () => toggleTray(tray) }, icon('down'));
+    const onToggle = tray.onToggle;
+    tray.onToggle = (open) => {
+      caret.setAttribute('aria-expanded', String(open));
+      onToggle?.(open);
+    };
+    return { el: h('div', { class: `act-split${main.classList.contains('btn-primary') ? ' is-primary' : ''}`, role: 'group', 'aria-label': tray.title }, main, caret), set };
   }
 
   function tournamentPlace() {
@@ -670,7 +713,7 @@ export function mountTable(root, route) {
       return dock({ status: status('eye', m.handLive ? 'You are watching this table' : waitingText(m)), row: [h('a', { class: 'btn btn-ghost', href: back }, icon('back'), 'Tournament lobby')] });
     }
     const free = m.seats.filter((x) => !x).length;
-    const lobby = () => h('a', { class: 'btn btn-ghost', href: back }, icon('back'), 'Lobby');
+    const lobby = () => h('a', { class: 'btn btn-ghost act-icon', href: back, 'aria-label': 'Back to the lobby', title: 'Lobby' }, icon('back'), h('span', null, 'Lobby'));
     if (!session.signedIn) {
       const join = { id: 'join', title: 'Join to play', content: joinPanel({ intro: 'Pick a table name to take a seat. No e-mail, no password.', onReady: () => (closeTray(), paintActions(true)) }) };
       return dock({
@@ -696,7 +739,7 @@ export function mountTable(root, route) {
     const bb = m.config.big_blind;
     const start = Math.min(max, Math.max(range.min, bb * 100));
     const def = { id: 'amount', title: range.min > m.config.min_buy_in ? 'Buy-in (at least what you left with)' : 'Buy-in', content: null };
-    let amount = null;
+    let split = null;
     const control = amountControl({
       min: range.min,
       max,
@@ -708,11 +751,11 @@ export function mountTable(root, route) {
         { label: '100 BB', value: start },
         { label: 'Max', value: max },
       ],
-      onChange: (v) => amount?.set(v),
+      onChange: (v) => split?.set(v),
     });
     def.content = control.el;
-    amount = amountButton(def, control.value);
-    const sit = h('button', { type: 'button', class: 'btn btn-primary grow' }, icon('seat'), h('span', null, chosenSeat === null ? 'Sit at any seat' : `Sit at seat ${chosenSeat + 1}`));
+    const sit = h('button', { type: 'button', class: 'btn btn-primary act-main' });
+    split = splitAction({ main: sit, tray: def, wide, value: control.value, label: (v) => actLabel(chosenSeat === null ? 'Sit down' : `Sit at seat ${chosenSeat + 1}`, `Buy in ${money(v, m.asset, { mode: 'coin' })}`) });
     sit.addEventListener('click', () =>
       busy(sit, async () => {
         try {
@@ -731,7 +774,7 @@ export function mountTable(root, route) {
       status: status('seat', chosenSeat !== null ? `Seat ${chosenSeat + 1}: buy in to sit down` : m.handLive ? 'Pick a seat, or sit anywhere' : waitingText(m)),
       meta: `Balance ${money(balance, m.asset, { mode: 'coin' })}`,
       side: wide ? control.el : null,
-      row: wide ? [sit] : [amount.el, sit],
+      row: [split.el],
       tray: wide ? null : def,
     });
   }
@@ -741,18 +784,18 @@ export function mountTable(root, route) {
     const balance = account.balance(m.asset?.id);
     const minAdd = Math.max(1, m.config.min_buy_in - s.stack);
     const maxAdd = Math.min(m.config.max_buy_in - s.stack, balance);
-    const cancel = h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => ((dockMode = null), paintActions(true)) }, 'Cancel');
+    const cancel = h('button', { type: 'button', class: 'btn btn-ghost act-icon', 'aria-label': 'Cancel the top-up', title: 'Cancel', onclick: () => ((dockMode = null), paintActions(true)) }, icon('close'), h('span', null, 'Cancel'));
     const meta = `Stack ${fmtInt(s.stack)} | Balance ${money(balance, m.asset, { mode: 'coin' })}`;
     if (maxAdd < minAdd) {
       return dock({ status: status('info', s.stack >= m.config.max_buy_in ? 'Your stack is at the table maximum.' : 'Not enough balance to top up.'), meta, row: [cancel] });
     }
     const wide = WIDE.matches;
     const def = { id: 'amount', title: 'Top up', content: null };
-    let amount = null;
-    const control = amountControl({ min: minAdd, max: maxAdd, value: maxAdd, asset: m.asset, label: 'Top up', presets: [{ label: 'Min', value: minAdd }, { label: 'To max', value: maxAdd }], onChange: (v) => amount?.set(v) });
+    let split = null;
+    const control = amountControl({ min: minAdd, max: maxAdd, value: maxAdd, asset: m.asset, label: 'Top up', presets: [{ label: 'Min', value: minAdd }, { label: 'To max', value: maxAdd }], onChange: (v) => split?.set(v) });
     def.content = control.el;
-    amount = amountButton(def, control.value);
-    const add = h('button', { type: 'button', class: 'btn btn-primary' }, icon('topup'), h('span', null, 'Add chips'));
+    const add = h('button', { type: 'button', class: 'btn btn-primary act-main' });
+    split = splitAction({ main: add, tray: def, wide, value: control.value, label: (v) => actLabel('Add chips', fmtInt(v)) });
     add.addEventListener('click', () =>
       busy(add, async () => {
         const view = await api.post(`/v1/tables/${m.id}/rebuy`, { chips: control.value });
@@ -764,7 +807,7 @@ export function mountTable(root, route) {
         toast('Chips added. They play from the next hand.', { kind: 'success' });
       }),
     );
-    return dock({ status: status('topup', 'Top up your stack'), meta, side: wide ? control.el : null, row: wide ? [cancel, add] : [cancel, amount.el, add], tray: wide ? null : def });
+    return dock({ status: status('topup', 'Top up your stack'), meta, side: wide ? control.el : null, row: [cancel, split.el], tray: wide ? null : def });
   }
 
   function paintTurn(m) {
@@ -775,13 +818,14 @@ export function mountTable(root, route) {
     const canRaise = legal.min_raise_to !== null && legal.min_raise_to !== undefined && legal.max_raise_to >= legal.min_raise_to;
     const opening = m.hand.current_bet === 0;
     const wide = WIDE.matches;
-    const fold = h('button', { type: 'button', class: 'btn act-fold', 'aria-keyshortcuts': 'F', onclick: () => send({ type: 'fold' }) }, h('span', null, 'Fold'), h('kbd', null, 'F'));
+    const kbd = (key) => (wide ? h('kbd', null, key) : null);
+    const fold = h('button', { type: 'button', class: 'btn act-fold', 'aria-keyshortcuts': 'F', onclick: () => send({ type: 'fold' }) }, actLabel('Fold'), kbd('F'));
     const passive = legal.can_check
-      ? h('button', { type: 'button', class: 'btn act-call', 'aria-keyshortcuts': 'C', onclick: () => send({ type: 'check' }) }, h('span', null, 'Check'), h('kbd', null, 'C'))
+      ? h('button', { type: 'button', class: 'btn act-call', 'aria-keyshortcuts': 'C', onclick: () => send({ type: 'check' }) }, actLabel('Check'), kbd('C'))
       : legal.can_call
-        ? h('button', { type: 'button', class: 'btn act-call', 'aria-keyshortcuts': 'C', onclick: () => send({ type: 'call' }) }, h('span', null, `Call ${fmt(Math.min(legal.to_call, p.stack))}`), h('kbd', null, 'C'))
+        ? h('button', { type: 'button', class: 'btn act-call', 'aria-keyshortcuts': 'C', onclick: () => send({ type: 'call' }) }, actLabel('Call', fmt(Math.min(legal.to_call, p.stack))), kbd('C'))
         : null;
-    let raiseBtn = null;
+    let raise = null;
     let side = null;
     let tray = null;
     if (canRaise) {
@@ -789,36 +833,33 @@ export function mountTable(root, route) {
       const fraction = (f) => Math.round(street + legal.to_call + f * potAfterCall);
       const presets = [
         { label: 'Min', value: legal.min_raise_to },
-        { label: '1/2 pot', value: fraction(0.5) },
-        { label: '3/4 pot', value: fraction(0.75) },
+        { label: '½ pot', value: fraction(0.5) },
+        { label: '¾ pot', value: fraction(0.75) },
         { label: 'Pot', value: fraction(1) },
         { label: 'All-in', value: legal.max_raise_to },
       ].filter((x, i, arr) => x.value >= legal.min_raise_to && x.value <= legal.max_raise_to && arr.findIndex((y) => y.value === x.value) === i);
-      const label = h('span', null, '');
-      raiseBtn = h('button', { type: 'button', class: 'btn btn-primary act-raise', 'aria-keyshortcuts': 'R' }, label, wide ? h('kbd', null, 'R') : icon('down'));
-      const sizing = amountControl({ min: legal.min_raise_to, max: legal.max_raise_to, value: legal.min_raise_to, asset: m.asset, label: opening ? 'Bet size' : 'Raise to', presets, onChange: (v) => paintRaise(v) });
-      // Narrow screens: the first tap opens sizing, the button then names the amount.
-      const paintRaise = (v) => {
-        const sized = wide || trayWanted === 'raise';
-        label.textContent = !sized ? (opening ? 'Bet' : 'Raise') : v >= legal.max_raise_to ? `All-in ${fmt(v)}` : `${opening ? 'Bet' : 'Raise to'} ${fmt(v)}`;
-      };
-      tray = { id: 'raise', title: opening ? 'Bet size' : 'Raise to', content: sizing.el, onToggle: () => paintRaise(sizing.value) };
+      const main = h('button', { type: 'button', class: 'btn btn-primary act-raise', 'aria-keyshortcuts': 'R' });
+      let split = null;
+      const sizing = amountControl({ min: legal.min_raise_to, max: legal.max_raise_to, value: legal.min_raise_to, asset: m.asset, label: opening ? 'Bet size' : 'Raise to', presets, onChange: (v) => split?.set(v) });
+      tray = { id: 'raise', title: opening ? 'Bet size' : 'Raise to', content: sizing.el };
+      // The button always plays the amount it shows: the minimum until the player sizes it.
+      const label = (v) => [...actLabel(v >= legal.max_raise_to ? 'All-in' : opening ? 'Bet' : 'Raise to', fmt(v)), kbd('R')];
+      split = splitAction({ main, tray, wide, value: sizing.value, label });
       if (wide) side = sizing.el;
-      paintRaise(sizing.value);
-      raiseBtn.addEventListener('click', () => {
-        if (!wide && trayWanted !== 'raise') return openTray(tray);
+      main.addEventListener('click', () => {
         const to = sizing.value;
         send(to >= legal.max_raise_to && legal.all_in_to === legal.max_raise_to ? { type: 'all_in' } : { type: 'raise', to });
       });
+      raise = split.el;
     } else if (legal.all_in_to && !legal.can_call) {
-      raiseBtn = h('button', { type: 'button', class: 'btn btn-primary act-raise', onclick: () => send({ type: 'all_in' }) }, h('span', null, `All-in ${fmt(legal.all_in_to)}`));
+      raise = h('button', { type: 'button', class: 'btn btn-primary act-raise', 'aria-keyshortcuts': 'R', onclick: () => send({ type: 'all_in' }) }, actLabel('All-in', fmt(legal.all_in_to)), kbd('R'));
     }
     const toCall = legal.can_call ? Math.min(legal.to_call, p.stack) : 0;
     dock({
       status: [h('span', null, h('strong', null, 'Your turn'), ` | ${STREETS[m.hand.street] ?? ''}${toCall ? ` | ${fmt(toCall)} to call` : ''}`)],
       meta: ['Pot ', h('strong', null, fmt(m.hand.pot))],
       side,
-      row: [fold, passive, raiseBtn],
+      row: [fold, passive, raise],
       tray: wide ? null : tray,
     });
     actions.classList.add('turn');
@@ -833,7 +874,7 @@ export function mountTable(root, route) {
     const live = m.hand && !m.hand.finished && s?.in_hand && p && !p.folded && !p.all_in;
     const fmt = (c) => money(c, m.asset, { mode: prefs.amounts, bigBlind: m.config.big_blind });
     const stack = `Stack ${fmt(live || (p && s?.in_hand) ? p.stack : s?.stack ?? 0)}`;
-    const topUp = (primary) => h('button', { type: 'button', class: `btn ${primary ? 'btn-primary grow' : 'btn-ghost'}`, onclick: () => ((dockMode = 'topup'), paintActions(true)) }, icon('topup'), h('span', null, 'Top up'));
+    const topUp = (primary) => h('button', { type: 'button', class: `btn ${primary ? 'btn-primary grow' : 'btn-ghost act-icon'}`, 'aria-label': primary ? null : 'Top up chips', title: primary ? null : 'Top up', onclick: () => ((dockMode = 'topup'), paintActions(true)) }, icon('topup'), h('span', null, 'Top up'));
     if (s?.leaving) {
       return dock({ status: status('leave', 'You leave the table when this hand ends.'), meta: stack, row: [h('a', { class: 'btn btn-ghost', href: back }, icon('back'), 'Lobby')] });
     }
@@ -887,7 +928,10 @@ export function mountTable(root, route) {
   }
 
   function leaveButton() {
-    return confirmButton({ label: 'Leave', confirmLabel: 'Tap again to leave', iconName: 'leave', className: 'btn-ghost', onConfirm: () => leave() });
+    const button = confirmButton({ label: 'Leave', confirmLabel: 'Tap again to leave', iconName: 'leave', className: 'btn-ghost act-icon', onConfirm: () => leave() });
+    button.setAttribute('aria-label', 'Leave the table');
+    button.title = 'Leave';
+    return button;
   }
 
 
@@ -979,8 +1023,8 @@ export function mountTable(root, route) {
         hurry();
       }
     }
-    const next = bar.querySelector('.next-level');
-    if (next) next.textContent = ` | Next in ${fmtClock((Number(next.dataset.at) - now) / 1000)}`;
+    const next = stage.querySelector('.next-level');
+    if (next) next.textContent = nextLevelText(Number(next.dataset.at));
     rafId = requestAnimationFrame(tick);
   }
 
@@ -989,6 +1033,13 @@ export function mountTable(root, route) {
   function apply(view) {
     if (!view) {
       gone = true;
+      voice?.leave();
+      // Never opened: say so where the felt would be instead of showing it loading.
+      if (!model) {
+        render(stageView.center, emptyState({ iconName: 'search', title: kind === 'cash' ? 'Table not found' : 'Tournament table not found', text: 'It has closed, or the link is wrong.' }));
+        setMeta({ title: 'Table not found', noindex: true });
+      }
+      paintBar();
       paintActions();
       return;
     }
@@ -1046,14 +1097,15 @@ export function mountTable(root, route) {
         if (model) {
           model = normalize(kind, feed.value, tournament);
           paintBar();
+          paintStage();
         }
         paintActions();
       }),
     );
   }
 
-  // The switcher: other cash tables you sit at, flashing when it is your turn there.
-  const others = new Map();
+  // The viewer's other cash tables: listed in the menu, whose button shows a
+  // badge while it is their turn at one of them.
   function syncOthers() {
     const tables = (account.value?.me?.games?.tables ?? []).filter((t) => t.id !== route.id);
     const ids = new Set(tables.map((t) => t.id));
@@ -1070,21 +1122,16 @@ export function mountTable(root, route) {
         const turn = Boolean(view && view.table.you !== null && view.table.hand && !view.table.hand.finished && view.table.hand.actor === view.table.you);
         if (turn !== entry.turn) {
           entry.turn = turn;
-          paintSwitcher();
+          paintOthers();
         }
       });
       others.set(t.id, entry);
     }
-    paintSwitcher();
+    paintOthers();
   }
-  function paintSwitcher() {
-    switcher.hidden = others.size === 0;
-    render(
-      switcher,
-      [...others.values()].map(({ info, turn }) =>
-        h('a', { class: `tswitch-item${turn ? ' turn' : ''}`, href: href('table', info.id), 'aria-label': `${info.name}${turn ? ', your turn' : ''}` }, h('span', { class: 'dot' }), info.name),
-      ),
-    );
+  function paintOthers() {
+    paintBar();
+    if (menuOpen) paintMenu();
   }
   if (kind === 'cash') {
     releases.push(account.changed.on(syncOthers));

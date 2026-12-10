@@ -94,7 +94,7 @@ export function mountTournament(root, route) {
     const owner = data.owner && data.owner === session.id;
     if (t.phase === 'registering') {
       if (!session.signedIn) {
-        keyed(cta, 'join', () => h('div', { class: 'cta-card' }, h('h3', null, 'Join the room to register'), joinPanel({ onReady: () => paintCta() })));
+        keyed(cta, 'join', () => joinPanel({ title: 'Join the room to register', intro: 'Pick a table name to enter this tournament. No e-mail, no password: your device keeps a private key.', onReady: () => paintCta() }));
         return;
       }
       const cost = t.config.entry_fee + t.config.fee;
@@ -235,6 +235,8 @@ export function mountTournament(root, route) {
         render(page, backLink(), emptyState({ iconName: 'trophy', title: 'This tournament is closed', text: 'Finished tournaments stay visible for a while, then close.', action: h('a', { class: 'btn btn-primary', href: '/tournaments' }, 'All tournaments') }));
         return;
       }
+      // Back from a "closed" message (a 404 that passed): put the page back together.
+      if (!body.isConnected) render(page, backLink(), hero, cta, tabsEl, body);
       data = value;
       const t = data.tournament;
       const entrant = me();

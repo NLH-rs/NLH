@@ -8,7 +8,7 @@ import { assetLabel, baseAmount, fmtInt, fmtWhen, isOnchain, networkOf, PLAY_NET
 import { go, href } from '../core/router.js';
 import { session, sessionChanged } from '../core/session.js';
 import { account, allAssets, assetById, refreshAccount } from '../core/store.js';
-import { assetCombobox, busy, chips, confirmButton, copyButton, emptyState, notify, searchField, segmented, sk, skeleton, skRow, toggle, tokenAmountField, tokenMark, VirtualList } from '../ui/components.js';
+import { assetCombobox, busy, chips, confirmButton, copyButton, emptyState, errorText, notify, searchField, segmented, sk, skeleton, skRow, toggle, tokenAmountField, tokenMark, VirtualList } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
 import { qrSvg } from '../ui/qr.js';
@@ -197,7 +197,7 @@ function paintDeposit(body, wanted) {
       depositAddress ??= await api.get('/v1/deposit-address');
       if (alive) paint();
     } catch (error) {
-      if (alive) render(card, emptyState({ iconName: 'info', title: 'Deposits are unavailable', text: error.message }));
+      if (alive) render(card, emptyState({ iconName: 'info', title: 'Deposits are unavailable', text: errorText(error), action: h('button', { type: 'button', class: 'btn btn-primary', onclick: () => (render(card, depositSkeleton()), load()) }, 'Try again') }));
     }
   }
 

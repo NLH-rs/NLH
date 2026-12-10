@@ -26,13 +26,14 @@
 //! derive it, but the token already grants more than the key.
 //!
 //! * New accounts get the key when they are created.
-//! * Existing accounts get it on their next owner request
-//!   ([`Tx::ensure_default_agent_key`]): a migration cannot, it never sees a
-//!   token.
+//! * Any account without one gets it on its next owner request
+//!   ([`Tx::ensure_default_agent_key`]): only a request carrying the token can
+//!   derive the secret.
 //! * Rotating the account token re-derives the key, so **the default key
 //!   changes with the token** (the old secret stops working at once).
-//! * Revoking the default key records `default_agent_key_dismissed`, and it is
-//!   never provisioned again; the owner can still mint ordinary keys.
+//! * Revoking the default key invalidates it; the next owner request provisions
+//!   a fresh one (new id, hence a new secret). Revoking it is a reset: the
+//!   owner always has a default key to hand to an agent.
 //! * The default key does not count towards `accounts.max_agent_keys`.
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -152,7 +153,7 @@ impl Tx<'_> {
     }
 
     /// The account's default key with its secret, provisioning it first if the
-    /// account never had one and its owner did not revoke it (`None` then).
+    /// account has none (it never had one, or the owner revoked it).
     /// `account_token` is the verified plaintext account token of the current
     /// owner request. An existing key whose hash no longer matches the token
     /// is re-derived, so the result always authenticates.
@@ -161,7 +162,7 @@ impl Tx<'_> {
         account: &str,
         account_token: &str,
         now: u64,
-    ) -> Result<Option<(AgentKey, String)>> {
+    ) -> Result<(AgentKey, String)> {
         let existing = self
             .conn()
             .query_row(
@@ -195,18 +196,9 @@ impl Tx<'_> {
                 last_used_at: last_used_at.map(to_u64).transpose()?,
                 default: true,
             };
-            return Ok(Some((key, token)));
-        }
-        let dismissed: i64 = self.conn().query_row(
-            "SELECT default_agent_key_dismissed FROM accounts WHERE id = ?1",
-            [account],
-            |r| r.get(0),
-        )?;
-        if dismissed != 0 {
-            return Ok(None);
+            return Ok((key, token));
         }
         self.create_default_agent_key(account, account_token, now)
-            .map(Some)
     }
 
     /// Inserts the default key of a new account.
@@ -291,26 +283,15 @@ impl Tx<'_> {
     }
 
     /// Revokes a key of `account`; it stops working at once. Revoking the
-    /// default key also stops it from ever being provisioned again.
+    /// default key resets it: the next [`Tx::ensure_default_agent_key`]
+    /// provisions a new one.
     pub fn delete_agent_key(&self, account: &str, id: &str) -> Result<()> {
-        let default: i64 = self
-            .conn()
-            .query_row(
-                "SELECT is_default FROM agent_keys WHERE id = ?1 AND account = ?2",
-                params![id, account],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or(StoreError::NotFound)?;
-        self.conn().execute(
+        let deleted = self.conn().execute(
             "DELETE FROM agent_keys WHERE id = ?1 AND account = ?2",
             params![id, account],
         )?;
-        if default != 0 {
-            self.conn().execute(
-                "UPDATE accounts SET default_agent_key_dismissed = 1 WHERE id = ?1",
-                [account],
-            )?;
+        if deleted == 0 {
+            return Err(StoreError::NotFound);
         }
         Ok(())
     }
@@ -473,15 +454,13 @@ mod tests {
 
         let (key, secret) = s
             .with_tx(|tx| tx.ensure_default_agent_key(&alice.id, &token, 2000))
-            .expect("ensure")
-            .expect("key");
+            .expect("ensure");
         assert_eq!(key.id, keys[0].id);
         assert!(agent_token_well_formed(&secret));
         // Deterministic: asking again re-displays the same secret.
         let (_, again) = s
             .with_tx(|tx| tx.ensure_default_agent_key(&alice.id, &token, 3000))
-            .expect("ensure")
-            .expect("key");
+            .expect("ensure");
         assert_eq!(again, secret);
         // It authenticates, and only its hash is stored.
         let login = s
@@ -505,8 +484,7 @@ mod tests {
         let (alice, token) = signup(&s, "alice");
         let (_, old) = s
             .with_tx(|tx| tx.ensure_default_agent_key(&alice.id, &token, 1))
-            .expect("ensure")
-            .expect("key");
+            .expect("ensure");
         let (_, other) = s
             .with_tx(|tx| tx.create_agent_key(&alice.id, "laptop", &cfg().accounts, 5))
             .expect("create");
@@ -518,8 +496,7 @@ mod tests {
         );
         let (_, new) = s
             .with_tx(|tx| tx.ensure_default_agent_key(&alice.id, &new_token, 6))
-            .expect("ensure")
-            .expect("key");
+            .expect("ensure");
         assert_ne!(new, old);
         assert!(
             s.with_read(|tx| tx.agent_key_auth(&new))
@@ -543,8 +520,7 @@ mod tests {
         .expect("corrupt");
         let (_, healed) = s
             .with_tx(|tx| tx.ensure_default_agent_key(&alice.id, &new_token, 7))
-            .expect("ensure")
-            .expect("key");
+            .expect("ensure");
         assert_eq!(healed, new);
         assert!(
             s.with_read(|tx| tx.agent_key_auth(&healed))
@@ -554,47 +530,47 @@ mod tests {
     }
 
     #[test]
-    fn accounts_without_a_default_key_get_one_until_it_is_revoked() {
+    fn revoking_the_default_key_resets_it() {
         let s = store();
         let (alice, token) = signup(&s, "alice");
-        // An account from before default keys existed.
-        s.with_tx(|tx| {
-            tx.conn()
-                .execute("DELETE FROM agent_keys WHERE account = ?1", [&alice.id])?;
-            Ok(())
-        })
-        .expect("legacy");
-        let (key, _) = s
-            .with_tx(|tx| tx.ensure_default_agent_key(&alice.id, &token, 9))
-            .expect("ensure")
-            .expect("provisioned on first sight");
-        assert_eq!(key.created_at, 9);
-        // Revoking it is final: no key now, and none ever again.
+        let (key, old) = s
+            .with_tx(|tx| tx.ensure_default_agent_key(&alice.id, &token, 1))
+            .expect("ensure");
         s.with_tx(|tx| tx.delete_agent_key(&alice.id, &key.id))
             .expect("revoke");
-        for now in [10, 11] {
-            assert!(
-                s.with_tx(|tx| tx.ensure_default_agent_key(&alice.id, &token, now))
-                    .expect("ensure")
-                    .is_none()
-            );
-        }
         assert!(
             s.with_read(|tx| tx.agent_keys(&alice.id))
                 .expect("list")
                 .is_empty()
         );
-        // Revoking an ordinary key does not dismiss anything.
-        let (bob, bob_token) = signup(&s, "bob");
-        let (k, _) = s
-            .with_tx(|tx| tx.create_agent_key(&bob.id, "x", &cfg().accounts, 1))
-            .expect("create");
-        s.with_tx(|tx| tx.delete_agent_key(&bob.id, &k.id))
-            .expect("revoke");
         assert!(
-            s.with_tx(|tx| tx.ensure_default_agent_key(&bob.id, &bob_token, 2))
-                .expect("ensure")
+            s.with_read(|tx| tx.agent_key_auth(&old))
+                .expect("auth")
+                .is_none(),
+            "the revoked secret stops working"
+        );
+        // The next request provisions a fresh key with a different secret.
+        let (fresh, secret) = s
+            .with_tx(|tx| tx.ensure_default_agent_key(&alice.id, &token, 9))
+            .expect("ensure");
+        assert_ne!(fresh.id, key.id);
+        assert_ne!(secret, old);
+        assert_eq!(fresh.created_at, 9);
+        assert!(fresh.default);
+        assert!(
+            s.with_read(|tx| tx.agent_key_auth(&secret))
+                .expect("auth")
                 .is_some()
         );
+        // And it is stable from then on.
+        let (same, again) = s
+            .with_tx(|tx| tx.ensure_default_agent_key(&alice.id, &token, 10))
+            .expect("ensure");
+        assert_eq!((same.id, again), (fresh.id, secret));
+        // Revoking an unknown or foreign key is NotFound.
+        assert!(matches!(
+            s.with_tx(|tx| tx.delete_agent_key(&alice.id, "nope")),
+            Err(StoreError::NotFound)
+        ));
     }
 }

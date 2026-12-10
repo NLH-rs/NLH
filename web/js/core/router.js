@@ -13,7 +13,8 @@
 //   /player/<id>                a player
 //   /cashier[/<tab>]            balances, deposit, withdraw, history
 //   /profile                    account and settings
-//   anything else               the "not found" screen
+//   anything else               the "not found" screen (also for an <id>
+//                               that is not a UUID: no such game can exist)
 
 import { Emitter } from './emitter.js';
 
@@ -21,6 +22,10 @@ export const routeChanged = new Emitter();
 
 /** Private pages: not for search engines. */
 const PRIVATE = new Set(['cashier', 'profile']);
+
+/** Tables, tournaments and hands are named by UUIDs; anything else cannot exist. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isId = (part) => UUID.test(part ?? '');
 
 /** Parses a path (and query) into a route. `canonical` is the path search engines should index. */
 export function parse(location_ = location) {
@@ -38,13 +43,15 @@ export function parse(location_ = location) {
     case 'tournaments':
       return a === undefined ? lobby('tournaments') : notFound;
     case 'tournament':
-      if (a === undefined) return notFound;
+      if (!isId(a)) return notFound;
       if (b === undefined) return one('tournament', a);
-      if (b === 'table' && /^\d+$/.test(c ?? '')) return { ...base, name: 'tournament-table', id: a, table: Number(c), canonical: href('tournament', a, 'table', c) };
+      if (b === 'table' && /^\d{1,6}$/.test(c ?? '')) return { ...base, name: 'tournament-table', id: a, table: Number(c), canonical: href('tournament', a, 'table', c) };
       return notFound;
     case 'table':
     case 'hand':
+      return isId(a) && b === undefined ? one(head, a) : notFound;
     case 'player':
+      // A player is found by id or by name.
       return a !== undefined && b === undefined ? one(head, a) : notFound;
     case 'cashier':
       return c === undefined && b === undefined ? { ...base, name: 'cashier', tab: a ?? 'balances', canonical: null } : notFound;

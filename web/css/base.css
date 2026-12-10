@@ -70,17 +70,20 @@ hr { border: 0; border-top: 1px solid var(--line-2); margin: var(--sp-2) 0; }
 .btn:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
 .btn svg.icon { width: 18px; height: 18px; }
 
+/* Primary: a solid brass fill with a soft sheen and one quiet shadow. Its
+   text and icons are only the fill's own contrast shade (--on-gold, dark on
+   dark themes, light on light), never a status colour, in every state. */
 .btn-primary {
-  --btn-bg: linear-gradient(180deg, var(--fill-hi), var(--fill) 55%, var(--fill-lo));
+  --btn-bg: linear-gradient(180deg, color-mix(in srgb, var(--fill-hi) 70%, var(--fill)), var(--fill));
   --btn-bg-hover: var(--btn-bg);
-  --btn-border: var(--fill-rim);
-  color: var(--on-gold);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), inset 0 -1px 0 rgba(0, 0, 0, .18), 0 6px 16px -6px var(--fill-glow), 0 1px 2px rgba(0, 0, 0, .25);
+  --btn-border: transparent;
+  color: var(--on-gold); font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 1px 2px rgba(0, 0, 0, .22), 0 6px 14px -8px var(--fill-glow);
 }
-[data-theme="light"] .btn-primary { text-shadow: 0 1px 1px rgba(40, 20, 0, .35); }
-.btn-primary:hover:not(:disabled) { --btn-border: var(--fill-rim); filter: brightness(var(--fill-hover)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), inset 0 -1px 0 rgba(0, 0, 0, .18), 0 8px 22px -6px var(--fill-glow), 0 1px 2px rgba(0, 0, 0, .25); }
-.btn-primary:active:not(:disabled) { filter: brightness(var(--fill-press)); box-shadow: inset 0 2px 6px rgba(0, 0, 0, .35), 0 2px 6px -4px var(--fill-glow); }
-.btn-primary:disabled { opacity: 1; --btn-bg: var(--surface-3); --btn-border: var(--line); background: var(--surface-3); color: var(--muted); text-shadow: none; filter: none; }
+.btn-primary:hover:not(:disabled) { --btn-border: transparent; filter: brightness(var(--fill-hover)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 2px 4px rgba(0, 0, 0, .2), 0 10px 22px -10px var(--fill-glow); }
+.btn-primary:active:not(:disabled) { filter: brightness(var(--fill-press)); box-shadow: inset 0 2px 4px rgba(0, 0, 0, .25); }
+.btn-primary:focus-visible { outline-color: var(--ring); }
+.btn-primary:disabled { opacity: 1; --btn-bg: var(--surface-3); --btn-border: var(--line); background: var(--surface-3); color: var(--muted); filter: none; box-shadow: none; }
 
 .btn-ghost { --btn-bg: transparent; --btn-bg-hover: var(--surface-2); box-shadow: none; }
 .btn-ghost:active:not(:disabled) { background: var(--surface-3); box-shadow: none; }
@@ -100,6 +103,7 @@ hr { border: 0; border-top: 1px solid var(--line-2); margin: var(--sp-2) 0; }
 .btn.is-busy::after { content: ""; position: absolute; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--text); border-right-color: transparent; animation: spin .7s linear infinite; }
 .btn-primary.is-busy::after { border-color: var(--on-gold); border-right-color: transparent; }
 .btn.copy.done { color: var(--ok); }
+.btn-primary.copy.done { color: var(--on-gold); }
 .icon-btn { display: inline-grid; place-items: center; width: var(--h); height: var(--h); border-radius: 50%; background: linear-gradient(180deg, color-mix(in srgb, var(--surface-3) 55%, var(--surface-2)), var(--surface-2)); border: 1px solid var(--line); color: var(--text); flex: none; box-shadow: inset 0 1px 0 var(--glass-hi); transition: transform .12s var(--ease), border-color .2s, background .2s; }
 .icon-btn:hover { border-color: var(--line-strong); background: var(--surface-3); }
 .icon-btn:active { transform: scale(.94); }
@@ -303,10 +307,19 @@ hr { border: 0; border-top: 1px solid var(--line-2); margin: var(--sp-2) 0; }
 .app.immersive ~ .netbar { bottom: auto; top: calc(58px + var(--safe-t)); }
 
 /* Join and key */
+/* Joining: one form everywhere (a lobby game, a tournament, the cashier, the
+   profile, the table's tray). With a title it is its own card: a badge, the
+   step in a few words, then the field and the main button. */
 .join { display: grid; gap: 12px; }
-.join-form { display: grid; gap: 12px; }
-.join-form .btn-link { justify-self: center; }
-.join-intro { color: var(--text-2); font-size: 14px; }
+.join-form { display: grid; gap: 10px; }
+.join-intro { color: var(--text-2); font-size: 14px; line-height: 1.4; }
+.join-card { padding: var(--pad); border-radius: var(--r-lg); background: linear-gradient(180deg, color-mix(in srgb, var(--gold) 10%, transparent), transparent 70%), var(--surface); border: 1px solid var(--line-strong); box-shadow: var(--shadow-1); }
+.join-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 2px; }
+.join-head h3 { font-size: 17px; margin-bottom: 2px; }
+.join-badge { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--sel-bg); border: 1px solid var(--line-strong); color: var(--gold-text); }
+.join-badge svg { width: 20px; height: 20px; }
+.join-alt { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 4px; font-size: 13px; color: var(--muted); }
+.join-alt .btn-link { min-height: 32px; padding: 0 4px; font-size: 13px; }
 .key-reveal { display: grid; gap: 12px; }
 .key-head { display: flex; gap: 8px; align-items: center; color: var(--gold-text); }
 .key-value { display: block; padding: 12px; border-radius: var(--r-sm); background: var(--surface-2); border: 1px dashed var(--line-strong); word-break: break-all; font-size: 13px; user-select: all; }

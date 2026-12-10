@@ -15,10 +15,12 @@ let registration = null;
 
 /**
  * `onReady()` runs once the account exists and its key was acknowledged.
- * `intro` explains why an account is needed here.
+ * `intro` explains why an account is needed here. `title` gives the panel
+ * its own heading and card (where nothing around it names the step); without
+ * it the panel fills the card, tray or welcome it is placed in.
  */
-export function joinPanel({ intro = 'Pick a table name to play. No e-mail, no password: your device keeps a private key.', onReady = () => {} } = {}) {
-  const root = h('div', { class: 'join' });
+export function joinPanel({ title = null, intro = 'Pick a table name to play. No e-mail, no password: your device keeps a private key.', onReady = () => {} } = {}) {
+  const root = h('div', { class: `join${title ? ' join-card' : ''}` });
   let mode = 'new';
   const canRestoreFocus = () => root.isConnected && (root.contains(document.activeElement) || document.activeElement === document.body);
 
@@ -37,6 +39,9 @@ export function joinPanel({ intro = 'Pick a table name to play. No e-mail, no pa
       enterkeyhint: 'go',
     });
     const submit = h('button', { type: 'submit', class: `btn btn-primary btn-block${isNew ? ' join-submit' : ''}` }, isNew ? 'Create my player' : 'Sign in');
+    const head = title
+      ? h('div', { class: 'join-head' }, h('span', { class: 'join-badge', 'aria-hidden': 'true' }, icon(isNew ? 'seat' : 'key')), h('div', null, h('h3', null, isNew ? title : 'Sign in with your key'), h('p', { class: 'join-intro' }, isNew ? intro : 'Paste the key you saved when you created your player.')))
+      : h('p', { class: 'join-intro' }, isNew ? intro : 'Paste the key you saved when you created your player.');
     const problem = h('p', { class: 'field-error', id: 'join-problem', role: 'alert', hidden: true });
     const status = isNew ? h('p', { class: 'sr-only', role: 'status' }) : null;
     let submitting = false;
@@ -55,7 +60,7 @@ export function joinPanel({ intro = 'Pick a table name to play. No e-mail, no pa
         mode = isNew ? 'key' : 'new';
         paintForm();
       },
-    }, isNew ? 'I already have a key' : 'Create a new player instead');
+    }, isNew ? 'Sign in' : 'Create one');
 
     const setSubmitting = (pending) => {
       submitting = pending;
@@ -78,12 +83,12 @@ export function joinPanel({ intro = 'Pick a table name to play. No e-mail, no pa
     const form = h(
       'form',
       { class: 'join-form', novalidate: true },
-      h('p', { class: 'join-intro' }, isNew ? intro : 'Paste the key you saved when you created your player.'),
+      head,
       field,
       problem,
       submit,
       status,
-      switchMode,
+      h('p', { class: 'join-alt' }, h('span', null, isNew ? 'Already have an account key?' : 'No player yet?'), switchMode),
     );
 
     async function complete(request) {

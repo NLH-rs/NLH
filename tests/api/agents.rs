@@ -268,7 +268,7 @@ async fn rotating_the_account_token_changes_the_default_key_only() {
 }
 
 #[tokio::test]
-async fn revoking_the_default_key_is_final() {
+async fn revoking_the_default_key_resets_it() {
     let app = App::play("");
     let alice = app.signup("alice").await;
     let (_, shown) = default_key(&app, &alice.token).await;
@@ -287,15 +287,32 @@ async fn revoking_the_default_key_is_final() {
     assert_eq!(s, StatusCode::NO_CONTENT);
     let (s, v) = app.get("/v1/me", Some(&key)).await;
     assert_error(s, &v, StatusCode::UNAUTHORIZED, "unauthorized");
-    // Not provisioned again, not even after the token rotates.
-    let (s, v) = default_key(&app, &alice.token).await;
-    assert_error(s, &v, StatusCode::NOT_FOUND, "no_default_agent_key");
+    // The owner always has a default key: the next request provisions a new
+    // one with another id and another working secret.
+    let (s, fresh) = default_key(&app, &alice.token).await;
+    assert_eq!(s, StatusCode::OK, "{fresh}");
+    assert_ne!(fresh["id"], shown["id"]);
+    assert_ne!(fresh["token"], shown["token"]);
+    let fresh_key = fresh["token"].as_str().expect("token").to_owned();
+    let (s, _) = app.get("/v1/me", Some(&fresh_key)).await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, again) = default_key(&app, &alice.token).await;
+    assert_eq!(again, fresh, "stable until revoked again");
+    let (_, listed) = app.get("/v1/me/agent-keys", Some(&alice.token)).await;
+    assert_eq!(listed["keys"].as_array().expect("keys").len(), 1);
+    // A rotation of the account token still re-derives it.
     let (_, rotated) = app.post_empty("/v1/me/token", &alice.token).await;
     let token = rotated["token"].as_str().expect("token").to_owned();
-    let (s, v) = default_key(&app, &token).await;
-    assert_error(s, &v, StatusCode::NOT_FOUND, "no_default_agent_key");
-    let (_, listed) = app.get("/v1/me/agent-keys", Some(&token)).await;
-    assert_eq!(listed["keys"], json!([]));
+    let (s, v) = app.get("/v1/me", Some(&fresh_key)).await;
+    assert_error(s, &v, StatusCode::UNAUTHORIZED, "unauthorized");
+    let (s, rederived) = default_key(&app, &token).await;
+    assert_eq!(s, StatusCode::OK, "{rederived}");
+    assert_eq!(rederived["id"], fresh["id"]);
+    assert_ne!(rederived["token"], fresh["token"]);
+    let (s, _) = app
+        .get("/v1/me", Some(rederived["token"].as_str().expect("token")))
+        .await;
+    assert_eq!(s, StatusCode::OK);
     // Ordinary keys still work, with the full limit.
     for i in 0..5 {
         agent_key(

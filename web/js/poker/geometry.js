@@ -95,22 +95,26 @@ export function placeHandLabel(label, bounds, blockers, gap = 3) {
  * Layout for `count` seats in a `width` x `height` stage. Returns the felt
  * (centre, radii, exponent), reserved seat bounds, rendered seat boxes with
  * bet and dealer-button anchors, and the board's card width and centre.
- * Index 0 is the bottom seat.
+ * Index 0 is the bottom seat. `corners` is the side of a square kept free of
+ * seats in each top corner (controls float there): the felt's top edge comes
+ * down only as far as the seats near the corners need, before seats shrink.
  */
-export function layoutTable(width, height, count, { hero = true } = {}) {
+export function layoutTable(width, height, count, { hero = true, corners = 0 } = {}) {
   const portrait = height > width * 1.05;
   const n = portrait ? 3.4 : 3.8;
   const cx = width / 2;
   const gap = 4;
   let seatW = Math.max(60, Math.min(118, Math.min(width, height) * (portrait ? (count > 6 ? 0.205 : 0.24) : 0.2)));
+  const reserved = corners > 0 ? [{ x: corners / 2, y: corners / 2, w: corners, h: corners }, { x: width - corners / 2, y: corners / 2, w: corners, h: corners }] : [];
+  let lift = 0;
   let result = null;
-  for (let round = 0; round < 24; round += 1) {
+  for (let round = 0; round < 64; round += 1) {
     const seatH = seatW * 0.74;
     const heroW = seatW * 1.3;
     const heroH = seatH * 1.75;
     // Keep the seat bounds inside the stage with their centres on the rail.
     const a = width / 2 - heroW / 2 - 2;
-    const top = seatH / 2 + 2;
+    const top = seatH / 2 + 2 + lift;
     const bottom = heroH / 2 + 2;
     const b = (height - top - bottom) / 2;
     const ccy = top + b;
@@ -130,7 +134,14 @@ export function layoutTable(width, height, count, { hero = true } = {}) {
       }
     }
     result = { width, height, portrait, felt: { cx, cy: ccy, a, b, n }, seatW, seatH, seatBounds };
-    if (!clash || seatW <= 46) break;
+    // A seat under a corner control: bring the top of the rail down a little
+    // (up to a corner's height), then shrink the seats like any other clash.
+    const covered = seatBounds.some((seat, k) => k > 0 && reserved.some((box) => overlaps(seat, box, 0)));
+    if (covered && lift < corners) {
+      lift += 4;
+      continue;
+    }
+    if (!(clash || covered) || seatW <= 46) break;
     seatW *= 0.94;
   }
   const { felt, seatBounds, seatH } = result;

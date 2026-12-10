@@ -13,7 +13,7 @@ import { session, sessionChanged } from '../core/session.js';
 import { account, refreshAccount } from '../core/store.js';
 import { card } from '../poker/cards.js';
 import { brandMark, roomName } from '../ui/brand.js';
-import { avatar, busy, confirmButton, copyButton, errorText, notify, segmented, sk, skeleton, skRow, toggle } from '../ui/components.js';
+import { avatar, busy, confirmButton, copyButton, emptyState, errorText, notify, segmented, sk, skeleton, skRow, toggle } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
 import { handRow } from '../ui/hands.js';
@@ -89,6 +89,7 @@ export function mountProfile(root) {
     const newest = h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => load(null, 1) }, 'Newest');
     const newer = h('button', { type: 'button', class: 'btn btn-ghost', disabled: true }, 'Newer');
     const older = h('button', { type: 'button', class: 'btn btn-ghost', disabled: true }, 'Older');
+    const footer = h('footer', null, newest, newer, older);
     const dialog = h(
       'dialog',
       {
@@ -104,7 +105,7 @@ export function mountProfile(root) {
         h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close My hands', autofocus: true, onclick: () => closeHands() }, icon('close')),
       ),
       results,
-      h('footer', null, newest, newer, older),
+      footer,
     );
     const opened = { el: dialog, player };
     handsDialog = opened;
@@ -126,11 +127,16 @@ export function mountProfile(root) {
       try {
         const { hands, next } = await api.fetchHands({ player, before });
         if (handsDialog !== opened) return;
+        status.classList.toggle('sr-only', !hands.length);
+        // Paging means nothing until there is a page to leave.
+        footer.hidden = number === 1 && !hands.length;
         if (hands.length) {
           render(content, h('ul', { class: 'hand-list', role: 'list' }, hands.map((hand) => h('li', null, handRow(hand, player)))));
           status.textContent = `Page ${number}. ${hands.length} ${hands.length === 1 ? 'hand' : 'hands'}.`;
         } else {
+          // The placeholder goes in every outcome: an empty page says so in its place.
           status.textContent = before ? 'No older hands.' : 'You have not played any hands yet.';
+          render(content, emptyState({ iconName: 'history', title: before ? 'No older hands' : 'No hands yet', text: before ? 'That was the first hand you played.' : 'Every hand you play shows up here, with its replay.' }));
         }
         if (next) {
           older.onclick = () => load(next, number + 1);

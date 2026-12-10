@@ -927,6 +927,12 @@ async fn llms_txt_and_skill_md_are_served_as_markdown() {
     }
     assert!(llms.contains("\n## Optional\n") && !llms.contains("{{"));
 
+    // The API root prints the same guide, with the same headers.
+    let (s, root_headers, root) = get("/").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(root_headers[header::CONTENT_TYPE], h[header::CONTENT_TYPE]);
+    assert_eq!(root, llms);
+
     let (s, h, skill) = get("/skill.md").await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(h[header::CONTENT_TYPE], "text/markdown; charset=utf-8");
@@ -936,6 +942,10 @@ async fn llms_txt_and_skill_md_are_served_as_markdown() {
     );
     assert!(skill.contains("https://api.example/v1/me/turns?wait=25"));
     assert!(!skill.contains("$NLH_BASE"));
+    assert_eq!(
+        skill,
+        include_str!("../../skills/nlh-poker/SKILL.md").replace("$NLH_BASE", PUBLIC)
+    );
 
     // Without a public URL the links are relative and the skill keeps its variable.
     let app = App::play("");

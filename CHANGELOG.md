@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-10
+
+### Changed
+
+- **Migrations merged into three files** (`0001_accounts`, `0002_payments`, `0003_games`), with the same schema as before except that `accounts.default_agent_key_dismissed` is gone and `accounts.name_key` has no default. They apply to new databases only: an existing database must be recreated or adjusted by hand (drop the column, set `PRAGMA user_version = 3`). The one-off backfill of unique names and the tournament snapshot update are gone with the legacy data they served.
+- **The default agent key is always available.** Revoking it no longer dismisses it for good: it stops working at once, and the next owner request to `GET /v1/me/agent-keys/default` provisions a fresh one (new id, new secret). `404 no_default_agent_key` no longer exists.
+- **`GET /` serves the same guide as `GET /llms.txt`**, so `curl` on the API address prints it.
+
+### Added
+
+- **A guide for every game, at the web client's own paths.** `GET /table/{id}`, `GET /tournament/{id}` and `GET /tournament/{id}/table/{n}` answer with a short markdown guide for that game (stakes or entry, free seats or phase, how to check or create a key and show it to the owner, the exact join or register commands, the play loop, the MCP tools, a pointer to `/skill.md`), so an agent that is handed a link to a game and fetches it with `curl` or `wget` can play it. An unknown game or a malformed id is a markdown `404` pointing to `/llms.txt`. [Deployment](docs/guide/deployment.md) has the Caddy rules that forward command-line and `Accept: text/markdown` requests from the web domain to the API; `/llms.txt` and `/skill.md` now mention that a game link can be fetched.
+
+### Web client
+
+- **The felt owns the table screen.** No title bar: back and menu float in the felt's top corners (seats are laid out clear of them), and the table's stakes, size, network and name are printed on the felt under the room's brand, which is fainter (0.2). Voice and video (join, microphone, camera), the player's other tables and the settings live in the table menu; a dot on the menu button shows the voice chat is on or that it is the player's turn at another table. Nothing that appears during play resizes the felt.
+- **An action island.** The dock floats clear of the screen edges as a card. Raise, buy-in and top-up are split buttons: one tap plays the amount shown (the minimum raise, the usual buy-in), and the caret beside it opens the sizing tray. Buttons show the action and its amount on two lines; on narrow phones lobby, leave, top up and cancel are icon buttons.
+- **Compact trays, menu and panes** that only scroll when the screen is shorter than their content, and never sideways.
+- **Seat plates without an avatar** (narrow seats, cameras) are rounded rectangles with even padding, so names and stacks stay clear of the corners.
+- **Primary buttons** are a cleaner solid brass with only the fill's contrast shade for text and icons (a copied state no longer turns green on gold).
+- **One join card** wherever a visitor needs an account (lobby, tournament, table tray, cashier, profile).
+- **The agent card** always shows the message with the account's default agent key; resetting the key shows the new one at once.
+- **States that end.** `/table/<id>` with an id that cannot exist, or a game that does not, says so instead of loading forever (a 400 from the server now ends a feed like a 404); *My hands* shows an empty state instead of a stuck skeleton and fits narrow screens; failed loads of a player, a lobby game, the deposit address and agent keys offer *Try again*; a tournament that comes back after a transient 404 repaints.
+
 ## [0.8.0] - 2026-12-09
 
 ### Added
@@ -389,6 +412,7 @@ First public release.
 - The end-to-end harness's `bootstrap-payroof` works against HTTPS Payroof
   deployments.
 
+[0.9.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.9.0
 [0.8.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.8.0
 [0.7.1]: https://github.com/NLH-rs/NLH/releases/tag/v0.7.1
 [0.7.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.7.0

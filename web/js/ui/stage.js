@@ -12,7 +12,13 @@
 //   pot     the pot element, or null
 //   result  text under the board
 //   live    a hand is in progress (dims the brand)
+//   info    the table's own line under the brand (name, stakes, size), or
+//           null for the engine credit
 // }
+//
+// `corners` reserves a square in each top corner of the stage for controls
+// that float over it (the table's back and menu buttons): no seat is laid out
+// under them, so they never cover a player.
 
 import { h, render, vars } from '../core/dom.js';
 import { roomSite } from '../core/room.js';
@@ -48,18 +54,22 @@ function svgFelt(w, hgt, felt, rail) {
   return svg;
 }
 
-/** The room's brand for the middle of the felt: mark, name, site and the engine. */
-function feltBrand(felt) {
+/**
+ * The room's brand for the middle of the felt: mark, name and site, then a
+ * tag line: the table's own line (`info`) or the engine credit.
+ */
+function feltBrand(felt, info) {
   const name = roomName();
   const site = roomSite();
   const credit = name.trim().toUpperCase() === ENGINE_NAME ? roomTagline() : `Powered by ${ENGINE_NAME}`;
+  const tag = info ?? credit;
   return h(
     'div',
     { class: 'felt-brand measuring', 'aria-hidden': 'true', vars: { x: `${felt.cx}px`, y: `${felt.cy}px` } },
     brandMark(),
     h('span', { class: 'fb-name' }, name),
     site ? h('span', { class: 'fb-site' }, site) : null,
-    credit ? h('span', { class: 'fb-tag' }, credit) : null,
+    tag ? h('span', { class: `fb-tag${info ? ' fb-info' : ''}` }, tag) : null,
   );
 }
 
@@ -78,15 +88,26 @@ function brandArea({ felt, seatBounds }) {
   return { w: halfW * 2, h: halfH * 2 };
 }
 
-/** Scales the brand (its unit --u) to fill the free area without crossing the rail. */
+/**
+ * Scales the brand (its unit --u) to fill the free area without crossing the
+ * rail. The table's line keeps a readable size of its own: it takes one line
+ * of the area's height and is cut to its width. Where the brand would be too
+ * small to read, only the table's line stays.
+ */
 function fitBrand(el, geo) {
   const area = brandArea(geo);
+  const info = el.querySelector('.fb-info');
+  if (info) info.hidden = true;
   const w = el.offsetWidth;
   const hh = el.offsetHeight;
+  if (info) info.hidden = false;
   if (!w || !hh) return;
-  const u = 10 * Math.min(area.w / w, area.h / hh);
-  el.hidden = u < 2.6;
-  vars(el, { u: `${Math.min(15, u).toFixed(2)}px` });
+  const line = info ? 20 : 0;
+  const u = 10 * Math.min(area.w / w, Math.max(0, area.h - line) / hh);
+  const tight = u < 2.6;
+  el.hidden = tight && !info;
+  el.classList.toggle('is-tight', tight);
+  vars(el, { u: `${Math.min(15, u).toFixed(2)}px`, 'info-w': `${Math.max(0, Math.floor(area.w))}px` });
   el.classList.remove('measuring');
 }
 
@@ -175,7 +196,7 @@ function reconcile(layer, items, { settled, rounds }) {
   return result;
 }
 
-export function createStage({ scene, label = 'Poker table' }) {
+export function createStage({ scene, label = 'Poker table', corners = 0 }) {
   const feltSvg = h('div', { class: 'felt-layer', 'aria-hidden': 'true' });
   const center = h('div', { class: 'felt-center' });
   const seatsLayer = h('div', { class: 'seats-layer' });
@@ -221,7 +242,7 @@ export function createStage({ scene, label = 'Poker table' }) {
     const hgt = el.clientHeight;
     const s = scene();
     if (!s || w < 50 || hgt < 50) return;
-    const geo = layoutTable(w, hgt, Math.max(2, s.count), { hero: s.hero });
+    const geo = layoutTable(w, hgt, Math.max(2, s.count), { hero: s.hero, corners });
     const { felt, board } = geo;
     const count = Math.min(s.count, geo.seats.length);
 
@@ -243,7 +264,7 @@ export function createStage({ scene, label = 'Poker table' }) {
 
     // The skeleton (or anything else) a screen put in the centre is replaced once.
     if (wrap.parentNode !== center) render(center, wrap);
-    const brand = feltBrand(felt);
+    const brand = feltBrand(felt, s.info ?? null);
     const nextBrand = `${geoKey}|${brand.outerHTML}`;
     if (nextBrand !== brandKey || !brandEl?.isConnected) {
       brandKey = nextBrand;

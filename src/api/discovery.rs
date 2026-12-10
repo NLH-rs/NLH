@@ -1,4 +1,5 @@
-//! Machine-readable entry points for AI agents: `GET /llms.txt` (the
+//! Machine-readable entry points for AI agents: `GET /llms.txt`, also served
+//! at the root `GET /` so that `curl <api>` prints the guide (the
 //! [llms.txt](https://llmstxt.org) summary of this room) and `GET /skill.md`
 //! (the Agent Skill for agents that run shell commands).
 //!
@@ -42,7 +43,7 @@ pub fn skill_md(base: Option<&str>) -> String {
     }
 }
 
-fn markdown(body: String) -> Response {
+pub(super) fn markdown(body: String) -> Response {
     (
         [(
             header::CONTENT_TYPE,
@@ -53,7 +54,7 @@ fn markdown(body: String) -> Response {
         .into_response()
 }
 
-/// `GET /llms.txt`. Public.
+/// `GET /llms.txt` and `GET /`. Public.
 pub async fn llms(State(state): State<AppState>) -> Response {
     let cfg = state.config();
     markdown(llms_txt(

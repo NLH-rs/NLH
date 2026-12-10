@@ -152,7 +152,9 @@ class Live {
       const data = await entry.poll();
       if (generation === this.#generation && this.#topics.get(topic) === entry) entry.deliver(data, null);
     } catch (error) {
-      if (error.status === 404 && this.#topics.get(topic) === entry) entry.gone?.();
+      // A path the server rejects (no such game, or an id it cannot parse) never
+      // starts to exist: say so. Anything else (offline, 5xx) is retried by polling.
+      if ((error.status === 404 || error.status === 400) && this.#topics.get(topic) === entry) entry.gone?.();
     }
   }
 }

@@ -1,9 +1,14 @@
--- Accounts, per-asset balances, per-game escrow, the append-only journal and
--- the append-only house revenue ledger.
+-- Accounts, the balance ledger (balances, escrow, journal, house revenue),
+-- agent keys and private player notes.
 -- Balances and escrow are maintained ONLY by the journal trigger (and, for
 -- chips leaving a game as house revenue, by the revenue trigger); every
 -- balance-changing operation is a journal or revenue insert.
 
+-- Accounts: the player identity. Only the SHA-256 of the account token is stored.
+-- `name_key` is the normalized name (see `store::name_key`: trimmed,
+-- Unicode-lowercased, inner whitespace collapsed); names are unique
+-- case-insensitively and the unique index is the source of truth, so two
+-- sign-ups racing for one name cannot both succeed.
 CREATE TABLE accounts (
     id             TEXT PRIMARY KEY NOT NULL,
     name           TEXT NOT NULL,
@@ -11,9 +16,21 @@ CREATE TABLE accounts (
     payout_address TEXT,
     auto_withdraw  INTEGER NOT NULL DEFAULT 0 CHECK (auto_withdraw IN (0, 1)),
     created_at     INTEGER NOT NULL,
+    name_key       TEXT NOT NULL,
     CHECK (auto_withdraw = 0 OR payout_address IS NOT NULL)
 ) STRICT;
 
+CREATE UNIQUE INDEX accounts_name_key ON accounts(name_key) WHERE name_key <> '';
+
+CREATE TRIGGER accounts_name_key_required BEFORE INSERT ON accounts
+WHEN NEW.name_key = ''
+BEGIN SELECT RAISE(ABORT, 'accounts.name_key is required'); END;
+
+CREATE TRIGGER accounts_name_key_kept BEFORE UPDATE OF name_key ON accounts
+WHEN NEW.name_key = ''
+BEGIN SELECT RAISE(ABORT, 'accounts.name_key is required'); END;
+
+-- Per-asset balances: maintained ONLY by the journal trigger below.
 CREATE TABLE balances (
     account TEXT NOT NULL REFERENCES accounts(id),
     asset   TEXT NOT NULL,
@@ -21,12 +38,15 @@ CREATE TABLE balances (
     PRIMARY KEY (account, asset)
 ) STRICT, WITHOUT ROWID;
 
+-- Chips held by a game (table or tournament), per game id; maintained by the
+-- journal and revenue triggers.
 CREATE TABLE escrow (
     game  TEXT PRIMARY KEY NOT NULL,
     asset TEXT NOT NULL,
     chips INTEGER NOT NULL CHECK (chips >= 0)
 ) STRICT;
 
+-- The append-only ledger of every balance change; `delta` is the signed chip amount.
 CREATE TABLE journal (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     account    TEXT NOT NULL REFERENCES accounts(id),
@@ -80,7 +100,7 @@ END;
 -- House revenue, one append-only row per booking. Rake and tournament fees are
 -- taken out of a game's escrow (ref = game id) in the same transaction that
 -- persists the game; withdrawal fees (ref = withdrawal id) are booked by the
--- trigger in 0003 when the withdrawal is confirmed. Revenue is the only way
+-- trigger in 0002_payments when the withdrawal is confirmed. Revenue is the only way
 -- chips leave the books besides confirmed withdrawals.
 CREATE TABLE revenue (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -113,3 +133,40 @@ WHEN NEW.kind IN ('rake', 'tournament_fee')
 BEGIN
     UPDATE escrow SET chips = chips - NEW.chips WHERE game = NEW.ref;
 END;
+
+-- Agent keys: scoped credentials an owner hands to an AI agent. A key acts as
+-- its account for playing (seats, actions, notes, hand history) but can never
+-- touch money settings; the API enforces that scope (`api::auth::OwnerAuthed`).
+-- Like account tokens, only the SHA-256 of the key is stored.
+CREATE TABLE agent_keys (
+    id           TEXT PRIMARY KEY NOT NULL,
+    account      TEXT NOT NULL REFERENCES accounts(id),
+    name         TEXT NOT NULL,
+    token_hash   BLOB NOT NULL UNIQUE CHECK (length(token_hash) = 32),
+    created_at   INTEGER NOT NULL,
+    -- Refreshed at most once a minute (see `Tx::agent_key_auth`).
+    last_used_at INTEGER,
+    -- The default key: the owner can always see it again without the server
+    -- storing it. Its secret is derived from the account token and the key id
+    -- (see `store::agent_keys`), so a token rotation re-derives the hash.
+    is_default   INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1))
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX agent_keys_account ON agent_keys(account, created_at, id);
+
+-- At most one default key per account. Revoking it makes the owner's next
+-- request provision a fresh one (new id, hence a new secret).
+CREATE UNIQUE INDEX agent_keys_default ON agent_keys(account) WHERE is_default = 1;
+
+-- What `account` privately remembers about `player`. A note has text, a colour
+-- label, or both; clearing both deletes the row.
+CREATE TABLE player_notes (
+    account    TEXT NOT NULL REFERENCES accounts(id),
+    player     TEXT NOT NULL REFERENCES accounts(id),
+    text       TEXT NOT NULL,
+    label      TEXT CHECK (label IS NULL OR label IN ('red', 'orange', 'yellow', 'green', 'blue', 'purple')),
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (account, player),
+    CHECK (account <> player),
+    CHECK (text <> '' OR label IS NOT NULL)
+) STRICT, WITHOUT ROWID;

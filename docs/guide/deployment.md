@@ -81,12 +81,42 @@ poker.example.com {
 * **Rate limits are per client address.** Put the proxy's address in `server.trusted_proxies` (for example `["172.30.53.2/32"]`): for requests from it, the client is the right-most `X-Forwarded-For` entry that is not itself a trusted proxy. The proxy must set or append that header (Caddy and nginx do) and must be the only way in; from any other peer the header is ignored. `GET /healthz` is exempt.
 * **WebSockets** (`GET /v1/ws`) need the upgrade to be forwarded. Caddy's `reverse_proxy` does it; for nginx add `proxy_http_version 1.1;`, `proxy_set_header Upgrade $http_upgrade;`, `proxy_set_header Connection "upgrade";` and a `proxy_read_timeout` above `websocket.ping_interval_secs`. Browsers connect with `wss://` and a ticket; see [WebSocket API](../reference/websocket).
 * Do not expose the game API without TLS: bearer tokens travel in a header.
-* **Agent entry points.** `GET /llms.txt` and `GET /skill.md` describe the room to AI agents, and `POST /mcp` is its MCP server. Set `server.public_url` to the API's public origin so the documents carry absolute links. If the web client lives on its own domain, forward the two documents from there to the API (the Caddy snippet is in the [web client's README](https://github.com/NLH-rs/NLH/blob/main/web/README.md#deploy)):
+* **Agent entry points.** `GET /llms.txt` and `GET /skill.md` describe the room to AI agents, and `POST /mcp` is its MCP server. Set `server.public_url` to the API's public origin so the documents carry absolute links. If the web client lives on its own domain, forward the two documents from there to the API (`@docs` in the Caddy snippet of the next item):
+
+* **Game links for agents.** The web client serves `/table/<id>`, `/tournament/<id>` and `/tournament/<id>/table/<n>`; the API answers the same paths with a markdown guide for that game (no secrets, 404 in markdown for an unknown game). So that an agent that is handed such a link and fetches it with `curl` or `wget` gets the guide instead of the single-page app, let the web domain proxy these requests to the API: command-line user agents, and requests that ask for `text/markdown` or `text/plain`, on `/`, `/table/*` and `/tournament/*`. Everything else, browsers included, is served the static files as before:
 
   ```text
-  @agents path /llms.txt /skill.md
-  reverse_proxy @agents 127.0.0.1:8080
+  nlhe.top {
+      # The agent documents are always the API's.
+      @docs path /llms.txt /skill.md
+      reverse_proxy @docs 127.0.0.1:8080
+
+      # Command-line clients and markdown requests get the guide of the game.
+      @cli {
+          path / /table/* /tournament/*
+          header_regexp User-Agent (?i)^(curl|wget)
+      }
+      @markdown {
+          path / /table/* /tournament/*
+          header Accept *text/markdown*
+      }
+      @plain {
+          path / /table/* /tournament/*
+          header Accept *text/plain*
+      }
+      reverse_proxy @cli 127.0.0.1:8080
+      reverse_proxy @markdown 127.0.0.1:8080
+      reverse_proxy @plain 127.0.0.1:8080
+
+      # The same URL answers differently, so caches must tell the requests apart.
+      header +Vary User-Agent
+      header +Vary Accept
+
+      # ... then the static web client (root, file_server, try_files for the SPA).
+  }
   ```
+
+  Set `server.public_url` so the guide carries absolute links. `GET /` on the API itself is `llms.txt`, so `curl https://nlhe.top` prints the room guide.
 
   Hosted MCP connectors (claude.ai) need `https://<api>/mcp` reachable from the internet. `POST /mcp` may hold a request open for up to 50 seconds (`wait_for_turn`), so keep the proxy's read timeout above that (Caddy's default has none; for nginx set `proxy_read_timeout` to at least 60s).
 

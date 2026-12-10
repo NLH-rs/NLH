@@ -7,8 +7,13 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
 ## Design
 
 - **Mobile first, one screen.** The document never scrolls. The table owns the
-  whole viewport (bar, felt, action dock) from a 320 px phone to 4K and on
-  phones held sideways, where the dock moves to a column on the right.
+  whole viewport (felt and action island) from a 320 px phone to 4K and on
+  phones held sideways, where the island moves to a column on the right.
+  There is no title bar: the back and menu buttons float in the felt's top
+  corners (the layout keeps seats out from under them), and the table's
+  stakes, size, network and name are printed on the felt under the room's
+  brand. Voice and video, the player's other tables (with a badge on the
+  menu button when it is their turn there) and the settings are in the menu.
   Pages such as Profile and Cashier scroll across the entire screen area,
   including their side gutters. Long balance lists scroll independently
   but pass scrolling back to the page at either end. The bottom navigation
@@ -65,13 +70,17 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   theme) drawn with CSS gradients, glass panels (empty states are glass too), a wooden rail, four felt
   colours, the room's mark on the felt and on the card backs, two- or
   four-colour decks, and amounts in chips, tokens or big blinds.
-- **A dock that never jumps.** The action dock has one height in every
-  state (watching, buying in, waiting, pre-actions, your turn, top-up): a
-  status line and one row of controls, so the felt never resizes when the
-  player's situation changes. Bet sizing, the buy-in amount, top-ups and
-  sign-up open in a tray that slides up over the felt. On wide screens and
-  phones held sideways, sizing sits inline in the dock. Keyboard focus goes
-  to Check/Call, never to Fold.
+- **An island that never jumps.** The action island floats clear of the
+  screen's edges and has one height in every state (watching, buying in,
+  waiting, pre-actions, your turn, top-up): a status line and one row of
+  controls, so the felt never resizes when the player's situation changes.
+  Amount buttons are split: the main half plays the amount it shows (the
+  minimum raise, the usual buy-in, the full top-up) in one tap, and the caret
+  beside it opens a tray over the felt to choose another. On narrow phones
+  secondary actions (lobby, leave, top up, cancel) are icon buttons. On wide
+  screens and phones held sideways, sizing sits inline. Trays, the menu and
+  the side pane are as tall as their content and only scroll when the screen
+  is shorter than that. Keyboard focus goes to Check/Call, never to Fold.
 - **Seats as one piece.** A seat's plate is one pill: avatar inside its left
   end, name and stack beside it, the turn timer along its bottom edge. The
   stack is never truncated: the name ellipsizes, and the stack's font size is
@@ -103,7 +112,7 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   slider and an exact field; pre-actions (check/fold, check, call, call any);
   a shot clock ring and dock bar; turn chime and vibration; keyboard
   shortcuts F, C, R; the hero's hand strength; showdown hands; winners on the
-  felt; a switcher that flashes when it is your turn at another table.
+  felt; a menu badge that flashes when it is your turn at another table.
 - **Replays.** Every finished hand has a page, `/hand/<id>`: the table's own
   felt plays the hand back one event at a time (the deal, each blind and
   action, each street, the result) with play/pause, first/previous/next/last,
@@ -125,11 +134,11 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   from a tournament. On Profile, *My hands* opens a dialog and requests only
   one page of 20 hands at a time. Use *Newer*, *Older*, or *Newest* to browse
   the history, and select a hand to open its replay.
-- **Voice and video at the table.** Seated players see three toggles in the
-  table bar: listen (headphones), microphone, camera (where the room's
-  `[voice]` allows it; `GET /v1/room` says so). On phones the headphones
-  stand alone until the player joins; spectators see them dimmed with a hint
-  to take a seat. A badge counts the others in the chat, and a player alone
+- **Voice and video at the table.** Seated players find three toggles in the
+  table menu: join/leave, microphone, camera (where the room's `[voice]`
+  allows it; `GET /v1/room` says so); the microphone and camera join the
+  chat by themselves. Spectators read a hint to take a seat. A dot on the
+  menu button shows the chat is on, the menu counts the others in it, and a player alone
   in it is told that the others must join to hear them. Audio the browser
   refuses to autoplay starts on the next tap. Nothing asks for a device until the player
   turns it on, and turning it off releases it (the camera light goes out).
@@ -272,11 +281,23 @@ not send a `Permissions-Policy` that disables `microphone` or `camera`. The
 server's UDP port (`[voice] udp_bind`) must be reachable from browsers.
 
 To serve the agents' entry points on the site's own domain too, forward
-them to the API (they are generated there with its public URL):
+them to the API (they are generated there with its public URL), and give
+command-line clients (an agent running `curl` or `wget` on a link it was
+handed) the text guide instead of the app: the room's guide at `/`, and a
+guide to that game for `/table/<id>` and `/tournament/<id>[/table/<n>]`:
 
 ```caddy
 	@agents path /llms.txt /skill.md
 	reverse_proxy @agents nlh:8080
+	@cli {
+		method GET HEAD
+		path / /table/* /tournament/*
+		header_regexp User-Agent (?i)^(curl|wget)
+	}
+	handle @cli {
+		header +Vary User-Agent
+		reverse_proxy nlh:8080
+	}
 ```
 
 A room's `logo` and `stylesheet` are paths on this site (or a `data:` image),
