@@ -203,6 +203,21 @@ function gameDetail(g, { onClose }) {
       keyed(body, 'loading', () => skeleton('Loading your balance', [h('div', { class: 'section-row' }, sk('line', 'lg w-30'), sk('line', 'w-40')), h('div', { class: 'sk-row' }, sk('btn', 'w-30'), sk('btn', 'w-30'), sk('btn', 'w-30')), sk('line'), sk('btn', 'lg')]));
       return;
     }
+    // One seat per game: a player already at one of its tables is sent there.
+    const mine = account.value.me.games?.tables?.find((t) => t.game === g.id);
+    if (mine) {
+      control = null;
+      keyed(body, `seated:${mine.id}`, () =>
+        h(
+          'div',
+          { class: 'detail-section notice' },
+          icon('seat'),
+          h('div', null, h('strong', null, `You play this game at ${mine.name}`), h('p', null, mine.leaving ? 'You leave that table when its hand ends; then you can sit here again.' : 'One seat per game: go back to your table, or leave it to sit at another.')),
+        ),
+      );
+      render(action, h('a', { class: 'btn btn-primary btn-block btn-lg', href: href('table', mine.id) }, icon('seat'), 'Go to your table'), watchButton());
+      return;
+    }
     const balance = account.balance(g.asset);
     const max = Math.min(g.max_buy_in, balance);
     if (max < g.min_buy_in) {
@@ -230,10 +245,16 @@ function gameDetail(g, { onClose }) {
       const sit = h('button', { type: 'button', class: 'btn btn-primary btn-block btn-lg' }, icon('seat'), 'Take a seat');
       sit.addEventListener('click', () =>
         busy(sit, async () => {
-          const view = await api.post('/v1/tables/seat', { game: g.id, buy_in: control.value });
-          tableFeed(view.id).offer(view);
-          refreshAccount();
-          go(href('table', view.id));
+          try {
+            const view = await api.post('/v1/tables/seat', { game: g.id, buy_in: control.value });
+            tableFeed(view.id).offer(view);
+            refreshAccount();
+            go(href('table', view.id));
+          } catch (error) {
+            // Seated here from another tab or device: the account update shows the way to that table.
+            if (error.code === 'already_seated') refreshAccount();
+            throw error;
+          }
         }),
       );
       render(action, sit, watchButton());

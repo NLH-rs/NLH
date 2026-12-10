@@ -595,6 +595,11 @@ impl Games {
                     e.id,
                     PlayerTable {
                         id: e.id,
+                        game: ids::game_id(
+                            e.meta.lobby.as_deref(),
+                            &e.meta.asset,
+                            &e.table.summary().config,
+                        ),
                         name: e.meta.name.clone(),
                         asset: e.meta.asset.clone(),
                         seat,
@@ -727,10 +732,7 @@ impl Games {
                 e.meta.lobby.clone(),
             );
             let game = games.entry(key).or_insert_with(|| GameInfo {
-                id: match &e.meta.lobby {
-                    Some(preset) => ids::slug(preset),
-                    None => ids::table_game_id(&e.meta.asset, &c),
-                },
+                id: ids::game_id(e.meta.lobby.as_deref(), &e.meta.asset, &c),
                 asset: e.meta.asset.clone(),
                 preset: e.meta.lobby.clone(),
                 seats: c.seats,
@@ -1513,6 +1515,11 @@ pub(super) fn table_detail(
         asset: e.meta.asset.clone(),
         owner: e.meta.owner,
         lobby: e.meta.lobby.clone(),
+        game: ids::game_id(
+            e.meta.lobby.as_deref(),
+            &e.meta.asset,
+            &e.table.summary().config,
+        ),
         revision: e.revision,
         names: e.meta.names.clone(),
         buy_in,

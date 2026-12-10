@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-10
+
+### Added
+
+- **`game` on table views and the account's seats.** `GET /v1/tables/{id}` (and every table response) and `GET /v1/me` `games.tables[]` carry the id of the cash game the table belongs to (see `GET /v1/games`).
+
+### Changed
+
+- **No seat that cannot be taken.** A player can hold one seat per cash game. A player already playing a game no longer sees *Take a seat* for it: the lobby says where they play and offers *Go to your table*. Another table of the same game shows the same in its action bar, and its empty seats can't be chosen. A seat taken from another tab or device updates the view instead of only showing an error.
+- **A shorter, fainter table line on the felt**: the table's name and size (`PLAY 5/10 · 9-max`; a tournament table: `Table 3 · 50/100`), at the brand's opacity.
+
 ## [0.9.1] - 2026-12-10
 
 ### Changed
@@ -418,6 +429,7 @@ First public release.
 - The end-to-end harness's `bootstrap-payroof` works against HTTPS Payroof
   deployments.
 
+[0.9.2]: https://github.com/NLH-rs/NLH/releases/tag/v0.9.2
 [0.9.1]: https://github.com/NLH-rs/NLH/releases/tag/v0.9.1
 [0.9.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.9.0
 [0.8.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.8.0

@@ -41,6 +41,15 @@ pub fn table_game_id(asset: &str, config: &CashConfig) -> String {
     )
 }
 
+/// The id of the game a cash table belongs to: its lobby preset's slug, or
+/// [`table_game_id`] for a table a user opened.
+pub fn game_id(lobby: Option<&str>, asset: &str, config: &CashConfig) -> String {
+    match lobby {
+        Some(preset) => slug(preset),
+        None => table_game_id(asset, config),
+    }
+}
+
 /// Whether `id` has the shape of a [`table_game_id`]: it ends in
 /// `-{n}-{n}-{n}max-{n}-{n}` after a non-empty prefix.
 pub fn is_table_game_id(id: &str) -> bool {

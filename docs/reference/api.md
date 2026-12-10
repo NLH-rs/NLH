@@ -216,13 +216,13 @@ curl -s $BASE/v1/me -H "authorization: Bearer $TOKEN"
 { "id": "6f1c0f0e-…", "name": "alice", "balances": { "play": 10000, "eth": 0 },
   "payout_address": null, "auto_withdraw": false, "created_at": 1767225600000,
   "games": {
-    "tables": [ { "id": "0b5c…", "name": "PLAY 5/10", "asset": "play", "seat": 3, "leaving": false } ],
+    "tables": [ { "id": "0b5c…", "game": "play-5-10", "name": "PLAY 5/10", "asset": "play", "seat": 3, "leaving": false } ],
     "tournaments": [ { "id": "9d2e…", "name": "PLAY Turbo 6", "asset": "play", "phase": "running", "table": 0 } ] } }
 ```
 
 `balances` has one entry per configured asset, in chips; chips sitting at a table or in a tournament are not included.
 
-`games` lists where the account plays, so a client needs no scan of the lobby. `tables` has every cash table where the account holds a seat, including a seat marked `leaving` (it stays until the hand ends), ordered by table creation time and id; `seat` is the seat index. `tournaments` has every tournament the account is registered in and has not been eliminated from while its `phase` is `registering` or `running`, in the same order; `table` is the current tournament table number (it changes when tables are rebalanced) and `null` before the start. Finished and cancelled tournaments, and tournaments the account was knocked out of, are not listed.
+`games` lists where the account plays, so a client needs no scan of the lobby. `tables` has every cash table where the account holds a seat, including a seat marked `leaving` (it stays until the hand ends), ordered by table creation time and id; `seat` is the seat index and `game` the [cash game](#games) of the table (an account holds at most one seat per game, so a client can send the player to their table instead of offering a seat). `tournaments` has every tournament the account is registered in and has not been eliminated from while its `phase` is `registering` or `running`, in the same order; `table` is the current tournament table number (it changes when tables are rebalanced) and `null` before the start. Finished and cancelled tournaments, and tournaments the account was knocked out of, are not listed.
 
 `POST /v1/me/token` returns `{"token":"nlh_…"}`; the old token stops working at once. It needs the account token itself (`403 agent_key_forbidden` for an agent key) and leaves agent keys valid.
 
@@ -363,7 +363,7 @@ curl -s -X POST $BASE/v1/tables/$T/leave -H "authorization: Bearer $TOKEN"
 
 ```json
 {
-  "id": "9d2e…", "name": "PLAY 5/10", "asset": "play", "owner": null, "lobby": "PLAY 5/10",
+  "id": "9d2e…", "name": "PLAY 5/10", "asset": "play", "owner": null, "lobby": "PLAY 5/10", "game": "play-5-10",
   "revision": 13, "turn_deadline": 1767225631234, "last_hand": "5b0d…",
   "names": { "6f1c0f0e-…": "alice", "2a77…": "bob" },
   "buy_in": { "min": 400, "max": 2000 },

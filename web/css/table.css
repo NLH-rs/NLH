@@ -72,13 +72,11 @@
 .felt-center, .seats-layer, .chips-layer { position: absolute; inset: 0; }
 .chips-layer { pointer-events: none; }
 
-/* The room's brand printed in the middle of the felt: mark, name and site,
-   faint, then the table's own line (name, stakes, size) a little clearer so
-   it reads at a glance. Its unit (--u) is fitted in JS to the free area
-   between the seats, so it never runs past the rail on short or narrow
-   screens. */
-.felt-brand { --u: 10px; --brand-a: .2; position: absolute; left: var(--x); top: var(--y); translate: -50% -50%; display: grid; justify-items: center; gap: calc(var(--u) * .45); pointer-events: none; color: #fff; text-align: center; white-space: nowrap; }
-.felt-brand > * { opacity: var(--brand-a); transition: opacity .3s; }
+/* The room's brand printed in the middle of the felt, faint (0.2): mark,
+   name and site, then the table's short line (name, size). Its unit (--u) is
+   fitted in JS to the free area between the seats, so it never runs past the
+   rail on short or narrow screens. */
+.felt-brand { --u: 10px; position: absolute; left: var(--x); top: var(--y); translate: -50% -50%; display: grid; justify-items: center; gap: calc(var(--u) * .45); pointer-events: none; opacity: .2; color: #fff; text-align: center; white-space: nowrap; transition: opacity .3s; }
 .felt-brand.measuring { visibility: hidden; }
 .felt-brand .brand-mark { width: calc(var(--u) * 6.4); height: calc(var(--u) * 6.4); object-fit: contain; }
 .felt-brand .bm-frame { fill: none; stroke: rgba(255, 255, 255, .85); }
@@ -88,10 +86,9 @@
 .fb-site { font: 700 calc(var(--u) * 1.35)/1 var(--font); letter-spacing: .14em; padding-left: .14em; text-transform: uppercase; }
 .fb-tag { font: 600 calc(var(--u) * 1)/1 var(--font); letter-spacing: .3em; padding-left: .3em; text-transform: uppercase; }
 /* The table's line: legible, tabular, never wider than the free area (the fit measures it). */
-.felt-brand > .fb-info { --brand-a: .62; max-width: var(--info-w, 240px); overflow: hidden; text-overflow: ellipsis; margin-top: calc(var(--u) * .35); font: 650 clamp(10px, calc(var(--u) * 1.2), 14px)/16px var(--font); letter-spacing: .02em; padding: 0; text-transform: none; font-variant-numeric: tabular-nums; }
+.felt-brand > .fb-info { max-width: var(--info-w, 240px); overflow: hidden; text-overflow: ellipsis; margin-top: calc(var(--u) * .35); font: 650 clamp(10px, calc(var(--u) * 1.2), 14px)/16px var(--font); letter-spacing: .02em; padding: 0; text-transform: none; font-variant-numeric: tabular-nums; }
 .felt-brand.is-tight > :not(.fb-info) { display: none; }
-.stage.hand-on .felt-brand { --brand-a: .14; }
-.stage.hand-on .felt-brand > .fb-info { --brand-a: .5; }
+.stage.hand-on .felt-brand { opacity: .14; }
 
 /* Board, pot, result */
 .board-wrap { position: absolute; left: var(--x); top: var(--y); translate: -50% -50%; display: grid; justify-items: center; gap: 6px; }

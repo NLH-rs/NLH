@@ -108,6 +108,11 @@ async fn quick_seat_takes_a_game_id() {
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["lobby"], "PLAY 1/2");
+    // The table view and the account's seats name the game, one seat per game.
+    assert_eq!(v["game"], "play-1-2");
+    let (_, me) = app.get("/v1/me", Some(&a.token)).await;
+    assert_eq!(me["games"]["tables"][0]["id"], v["id"]);
+    assert_eq!(me["games"]["tables"][0]["game"], "play-1-2");
 
     // By the id of a user-created game, which has no preset to open tables from.
     let (s, t) = app
@@ -125,6 +130,7 @@ async fn quick_seat_takes_a_game_id() {
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["id"], t["id"]);
     assert!(v["lobby"].is_null());
+    assert_eq!(v["game"], game);
     let (s, v) = app
         .post(
             "/v1/tables/seat",

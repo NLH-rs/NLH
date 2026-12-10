@@ -12,7 +12,7 @@
 
 import * as api from '../core/api.js';
 import { h, render, vars } from '../core/dom.js';
-import { fmtClock, fmtInt, money } from '../core/format.js';
+import { fmtInt, money } from '../core/format.js';
 import { felts, prefs, prefsChanged, setPref } from '../core/prefs.js';
 import { go, href } from '../core/router.js';
 import { setMeta } from '../core/meta.js';
@@ -64,6 +64,7 @@ function normalize(kind, view, tournament) {
     handEndedAt: t.hand_ended_at ?? null,
     config,
     buyIn: kind === 'cash' ? view.buy_in ?? null : null,
+    game: kind === 'cash' ? view.game : null,
   };
 }
 
@@ -164,19 +165,12 @@ export function mountTable(root, route) {
 
   // ----- rendering -----
 
-  /** The table's line on the felt: stakes, size, network and name (or the blind level). */
+  /** The table's short line on the felt: its name and size (a tournament: the table and the blinds). */
   function tableInfo(m) {
     if (!m) return null;
-    const stakes = `${fmtInt(m.config.small_blind)}/${fmtInt(m.config.big_blind)}`;
-    // Most telling first: a narrow felt cuts the line from its end.
-    if (kind === 'cash') return [`NLH ${stakes}`, m.config.seats === 2 ? 'Heads-up' : `${m.config.seats}-max`, m.asset?.chain ?? 'Play money', m.name].join(' · ');
-    const level = tournament?.tournament?.blind_level;
-    const next = tournament?.tournament?.next_level_at;
-    const parts = [`Table ${tableNo + 1}`, level ? `Level ${level.level} · ${stakes}` : stakes];
-    return next ? h('span', null, parts.join(' · '), h('span', { class: 'next-level', dataset: { at: String(next) } }, nextLevelText(next))) : parts.join(' · ');
+    if (kind === 'cash') return `${m.name} · ${m.config.seats === 2 ? 'Heads-up' : `${m.config.seats}-max`}`;
+    return `Table ${tableNo + 1} · ${fmtInt(m.config.small_blind)}/${fmtInt(m.config.big_blind)}`;
   }
-
-  const nextLevelText = (at) => ` · Next in ${fmtClock(Math.max(0, at - api.serverNow()) / 1000)}`;
 
   /** The corner buttons over the felt: back, and the menu with what is going on behind it. */
   function paintBar() {
@@ -186,7 +180,7 @@ export function mountTable(root, route) {
     const badge = turnElsewhere ? 'turn' : live ? 'voice' : voice?.active ? 'voice-wait' : '';
     const label = `Table menu${turnElsewhere ? ': your turn at another table' : live ? ': voice chat on' : ''}`;
     const info = tableInfo(m);
-    heading.textContent = info ? (info instanceof Node ? info.textContent : info) : 'Poker table';
+    heading.textContent = info ?? 'Poker table';
     stage.setAttribute('aria-label', m ? `Poker table ${m.name}` : 'Poker table');
     render(
       bar,
@@ -456,7 +450,7 @@ export function mountTable(root, route) {
     const base = { x: `${spot.x}px`, y: `${spot.y}px`, w: `${spot.w}px`, h: `${spot.h}px` };
     if (!s) {
       if (kind !== 'cash') return null;
-      const canSit = m.you === null && session.signedIn;
+      const canSit = m.you === null && session.signedIn && !seatedElsewhere(m);
       return h(
         'button',
         {
@@ -464,7 +458,7 @@ export function mountTable(root, route) {
           class: `seat seat-empty${chosenSeat === seat ? ' chosen' : ''}${spot.hero ? ' hero-spot' : ''}`,
           vars: base,
           'aria-label': canSit ? `Sit at seat ${seat + 1}` : `Seat ${seat + 1} is free`,
-          disabled: m.you !== null,
+          disabled: m.you !== null || Boolean(seatedElsewhere(m)),
           onclick: () => {
             chosenSeat = seat;
             dockMode = null;
@@ -473,7 +467,7 @@ export function mountTable(root, route) {
           },
         },
         h('span', { class: 'empty-ring' }, icon('plus')),
-        h('span', { class: 'empty-label' }, m.you === null ? 'Sit here' : 'Open'),
+        h('span', { class: 'empty-label' }, m.you === null && !seatedElsewhere(m) ? 'Sit here' : 'Open'),
       );
     }
     const p = playerOf(m, seat);
@@ -603,7 +597,7 @@ export function mountTable(root, route) {
     if (gone) return 'gone';
     if (!m) return 'loading';
     const seated = m.you !== null;
-    if (!seated) return `out:${session.signedIn}:${chosenSeat}:${JSON.stringify(m.buyIn)}:${account.value ? account.balance(m.asset?.id) : '-'}:${tournamentPlace()}:${m.seats.filter((x) => !x).length}:${m.handLive}`;
+    if (!seated) return `out:${session.signedIn}:${seatedElsewhere(m)?.id ?? ''}:${chosenSeat}:${JSON.stringify(m.buyIn)}:${account.value ? account.balance(m.asset?.id) : '-'}:${tournamentPlace()}:${m.seats.filter((x) => !x).length}:${m.handLive}`;
     if (dockMode === 'topup') return `topup:${m.seats[m.you]?.stack}:${account.value ? account.balance(m.asset?.id) : '-'}`;
     if (myTurn(m)) return `turn:${m.revision}`;
     const p = playerOf(m, m.you);
@@ -694,6 +688,12 @@ export function mountTable(root, route) {
     return { el: h('div', { class: `act-split${main.classList.contains('btn-primary') ? ' is-primary' : ''}`, role: 'group', 'aria-label': tray.title }, main, caret), set };
   }
 
+  /** The viewer's seat at another table of this cash game: one seat per game, so they cannot sit here too. */
+  function seatedElsewhere(m) {
+    if (kind !== 'cash' || m.you !== null || !session.signedIn) return null;
+    return account.value?.me?.games?.tables?.find((t) => t.game === m.game && t.id !== m.id) ?? null;
+  }
+
   function tournamentPlace() {
     const me = tournament?.tournament?.entrants?.find((e) => e.player === session.id);
     return me?.place ?? '';
@@ -721,6 +721,14 @@ export function mountTable(root, route) {
         meta: free ? `${free} ${free === 1 ? 'seat' : 'seats'} open` : 'Table full',
         row: [lobby(), h('button', { type: 'button', class: 'btn btn-primary grow', onclick: () => toggleTray(join) }, icon('seat'), 'Join to play')],
         tray: join,
+      });
+    }
+    const elsewhere = seatedElsewhere(m);
+    if (elsewhere) {
+      return dock({
+        status: status('seat', `You play this game at ${elsewhere.name}`),
+        meta: 'One seat per game',
+        row: [lobby(), h('a', { class: 'btn btn-primary grow', href: href('table', elsewhere.id) }, icon('seat'), h('span', null, 'Go to your table'))],
       });
     }
     if (!free) return dock({ status: status('users', 'This table is full.'), row: [lobby(), h('a', { class: 'btn btn-primary grow', href: back }, 'Find another table')] });
@@ -766,6 +774,8 @@ export function mountTable(root, route) {
           refreshAccount();
         } catch (error) {
           if (error.code === 'seat_unavailable') chosenSeat = null;
+          // Seated at this game from another tab or device: the account update leads there.
+          if (error.code === 'already_seated') refreshAccount();
           throw error;
         }
       }),
@@ -1023,8 +1033,6 @@ export function mountTable(root, route) {
         hurry();
       }
     }
-    const next = stage.querySelector('.next-level');
-    if (next) next.textContent = nextLevelText(Number(next.dataset.at));
     rafId = requestAnimationFrame(tick);
   }
 
@@ -1138,7 +1146,8 @@ export function mountTable(root, route) {
     syncOthers();
   }
 
-  releases.push(account.changed.on(() => paintActions()));
+  // Balances and seats elsewhere decide the dock and whether empty seats can be taken.
+  releases.push(account.changed.on(() => (paintActions(), paintStage())));
   releases.push(roomChanged.on(() => paintBar()));
   releases.push(sessionChanged.on(() => paintActions(true)));
   // A note's colour shows on the seat at once.

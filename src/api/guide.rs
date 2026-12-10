@@ -24,7 +24,7 @@ use uuid::Uuid;
 use super::{discovery::markdown, error::ApiError, state::AppState};
 use crate::{
     config::{AssetKind, Config},
-    games::{GameError, ids},
+    games::GameError,
     poker::{
         RuleError,
         cash::CashConfig,
@@ -375,10 +375,7 @@ pub async fn table(State(state): State<AppState>, Path(id): Path<String>) -> Res
                 return Ok(None);
             };
             let config = d.table.config;
-            let game = match &d.lobby {
-                Some(preset) => ids::slug(preset),
-                None => ids::table_game_id(&d.asset, &config),
-            };
+            let game = d.game.clone();
             let game = CashGame {
                 id: d.id,
                 name: d.name,

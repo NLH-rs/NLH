@@ -221,6 +221,8 @@ impl TournamentEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PlayerTable {
     pub id: Uuid,
+    /// The cash game the table belongs to (see [`GameInfo::id`]): one seat per game.
+    pub game: String,
     pub name: String,
     pub asset: String,
     /// Seat index at the table.
@@ -392,6 +394,9 @@ pub struct TableDetail {
     pub owner: Option<Uuid>,
     /// Lobby preset that opened the table.
     pub lobby: Option<String>,
+    /// The cash game the table belongs to (see [`GameInfo::id`]); a player
+    /// sits at one table per game.
+    pub game: String,
     /// Revision to send with actions.
     pub revision: u64,
     /// When the current actor times out (Unix ms); `None` between hands.
