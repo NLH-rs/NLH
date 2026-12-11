@@ -35,6 +35,10 @@ pub enum Topic {
     TournamentTable(Uuid, u32),
     /// The balances, deposits and withdrawals of one account.
     Account(Uuid),
+    /// A new turn began for one player at any of their seats. Internal: used
+    /// by long polls (`GET /v1/me/turns`, MCP `wait_for_turn`), not
+    /// subscribable over the WebSocket API.
+    Turn(Uuid),
 }
 
 /// Why a topic string could not be parsed.
@@ -75,6 +79,7 @@ impl fmt::Display for Topic {
             Self::Tournament(id) => write!(f, "tournament:{id}"),
             Self::TournamentTable(id, n) => write!(f, "tournament:{id}:table:{n}"),
             Self::Account(_) => f.write_str("account"),
+            Self::Turn(_) => f.write_str("turn"),
         }
     }
 }
@@ -84,7 +89,15 @@ impl fmt::Display for Topic {
 #[derive(Debug, Default)]
 pub struct Subscriber {
     dirty: Mutex<BTreeSet<Topic>>,
+    /// Topics the hub delivers to this listener; kept by the hub so that a
+    /// closing connection leaves without a scan of every topic.
+    registered: Mutex<BTreeSet<Topic>>,
     wake: Notify,
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    // The sets hold plain data, so a poisoned lock is still consistent.
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Subscriber {
@@ -93,13 +106,8 @@ impl Subscriber {
         Arc::new(Self::default())
     }
 
-    fn dirty(&self) -> MutexGuard<'_, BTreeSet<Topic>> {
-        // The set holds plain data, so a poisoned lock is still consistent.
-        self.dirty.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     fn mark(&self, topic: &Topic) {
-        self.dirty().insert(topic.clone());
+        locked(&self.dirty).insert(topic.clone());
         // notify_one stores a permit, so a wake-up that arrives while the
         // owner is busy rendering is not lost.
         self.wake.notify_one();
@@ -112,7 +120,7 @@ impl Subscriber {
 
     /// Takes the dirty topics, leaving the set empty.
     pub fn take_dirty(&self) -> BTreeSet<Topic> {
-        std::mem::take(&mut *self.dirty())
+        std::mem::take(&mut *locked(&self.dirty))
     }
 
     /// Resolves when something may have become dirty.
@@ -121,57 +129,85 @@ impl Subscriber {
     }
 }
 
+/// The listeners of one topic.
+#[derive(Debug)]
+struct Listeners {
+    subscribers: Vec<Arc<Subscriber>>,
+    /// Changes whenever the topic is published and never repeats for a topic
+    /// that changed: it is the hub's change counter at the time (see
+    /// [`Hub::epoch`]).
+    epoch: u64,
+}
+
 /// Registry of listeners per topic. See the [module documentation](self).
 #[derive(Debug, Default)]
 pub struct Hub {
-    listeners: Mutex<BTreeMap<Topic, Vec<Arc<Subscriber>>>>,
+    listeners: Mutex<BTreeMap<Topic, Listeners>>,
     seq: AtomicU64,
 }
 
 impl Hub {
-    fn listeners(&self) -> MutexGuard<'_, BTreeMap<Topic, Vec<Arc<Subscriber>>>> {
-        self.listeners
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+    fn listeners(&self) -> MutexGuard<'_, BTreeMap<Topic, Listeners>> {
+        locked(&self.listeners)
     }
 
     /// Starts delivering `topic` changes to `subscriber` (idempotent).
     pub fn subscribe(&self, subscriber: &Arc<Subscriber>, topic: Topic) {
         let mut map = self.listeners();
-        let list = map.entry(topic).or_default();
-        if !list.iter().any(|s| Arc::ptr_eq(s, subscriber)) {
-            list.push(Arc::clone(subscriber));
+        let epoch = self.seq();
+        let entry = map.entry(topic.clone()).or_insert_with(|| Listeners {
+            subscribers: Vec::new(),
+            epoch,
+        });
+        if !entry.subscribers.iter().any(|s| Arc::ptr_eq(s, subscriber)) {
+            entry.subscribers.push(Arc::clone(subscriber));
+            locked(&subscriber.registered).insert(topic);
         }
     }
 
     /// Stops delivering `topic` to `subscriber`.
     pub fn unsubscribe(&self, subscriber: &Arc<Subscriber>, topic: &Topic) {
         let mut map = self.listeners();
-        if let Some(list) = map.get_mut(topic) {
-            list.retain(|s| !Arc::ptr_eq(s, subscriber));
-            if list.is_empty() {
+        Self::detach(&mut map, subscriber, topic);
+    }
+
+    fn detach(map: &mut BTreeMap<Topic, Listeners>, subscriber: &Arc<Subscriber>, topic: &Topic) {
+        locked(&subscriber.registered).remove(topic);
+        if let Some(entry) = map.get_mut(topic) {
+            entry.subscribers.retain(|s| !Arc::ptr_eq(s, subscriber));
+            if entry.subscribers.is_empty() {
                 map.remove(topic);
             }
         }
     }
 
-    /// Removes `subscriber` from every topic (connection closed).
+    /// Removes `subscriber` from every topic (connection closed); the work is
+    /// proportional to its own topics, not to all topics of the hub.
     pub fn remove(&self, subscriber: &Arc<Subscriber>) {
+        let topics = std::mem::take(&mut *locked(&subscriber.registered));
         let mut map = self.listeners();
-        map.retain(|_, list| {
-            list.retain(|s| !Arc::ptr_eq(s, subscriber));
-            !list.is_empty()
-        });
+        for topic in &topics {
+            Self::detach(&mut map, subscriber, topic);
+        }
     }
 
     /// Announces that `topic` changed. Never blocks beyond a short mutex.
     pub fn publish(&self, topic: &Topic) {
-        self.seq.fetch_add(1, Ordering::Relaxed);
-        if let Some(list) = self.listeners().get(topic) {
-            for subscriber in list {
+        let epoch = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Some(entry) = self.listeners().get_mut(topic) {
+            entry.epoch = epoch;
+            for subscriber in &entry.subscribers {
                 subscriber.mark(topic);
             }
         }
+    }
+
+    /// A value that differs between any two states of `topic` separated by a
+    /// [`Hub::publish`] of it, or `None` while nobody listens. Listeners that
+    /// share a rendering of the topic can keep it exactly as long as the epoch
+    /// they read *before* rendering is still current.
+    pub fn epoch(&self, topic: &Topic) -> Option<u64> {
+        self.listeners().get(topic).map(|entry| entry.epoch)
     }
 
     /// Monotonic change counter: the revision of topics that have no revision
@@ -234,5 +270,45 @@ mod tests {
         assert_eq!(hub.topics(), 0);
         hub.publish(&Topic::Lobby);
         assert!(a.take_dirty().is_empty());
+    }
+
+    #[test]
+    fn epochs_change_with_every_publish_and_never_repeat_across_lifetimes() {
+        let hub = Hub::default();
+        let a = Subscriber::new();
+        let topic = Topic::Table(Uuid::nil());
+        assert_eq!(hub.epoch(&topic), None, "nobody listens");
+        hub.subscribe(&a, topic.clone());
+        let first = hub.epoch(&topic).expect("listened to");
+        assert_eq!(hub.epoch(&topic), Some(first), "stable without a change");
+        hub.publish(&Topic::Lobby);
+        assert_eq!(hub.epoch(&topic), Some(first), "other topics do not matter");
+        hub.publish(&topic);
+        let second = hub.epoch(&topic).expect("listened to");
+        assert_ne!(second, first);
+
+        // A change while nobody listens is still told by the next epoch.
+        hub.remove(&a);
+        hub.publish(&topic);
+        hub.subscribe(&a, topic.clone());
+        assert_ne!(hub.epoch(&topic), Some(second));
+    }
+
+    #[test]
+    fn leaving_touches_only_the_topics_of_the_listener() {
+        let hub = Hub::default();
+        let (a, b) = (Subscriber::new(), Subscriber::new());
+        let table = Topic::Table(Uuid::from_u128(1));
+        hub.subscribe(&a, Topic::Lobby);
+        hub.subscribe(&a, table.clone());
+        hub.subscribe(&b, table.clone());
+        hub.remove(&a);
+        assert_eq!(hub.topics(), 1, "b still listens to the table");
+        hub.publish(&table);
+        assert!(a.take_dirty().is_empty());
+        assert_eq!(b.take_dirty(), BTreeSet::from([table.clone()]));
+        hub.unsubscribe(&b, &table);
+        hub.unsubscribe(&b, &table);
+        assert_eq!(hub.topics(), 0);
     }
 }

@@ -15,7 +15,8 @@ const KEY = 'nlh.room';
 export const DEFAULT_ROOM = Object.freeze({
   name: 'NLH',
   tagline: 'No-Limit Hold\'em',
-  description: 'No-Limit Hold\'em cash games and tournaments with play chips and crypto on many networks.',
+  // The room's own words. Empty until the host writes some: the client then uses its translated default (`meta.default`).
+  description: '',
   logo: null,
   website: null,
   links: [],
@@ -27,11 +28,11 @@ export const DEFAULT_ROOM = Object.freeze({
 
 /** Theme keys from the server mapped to the CSS custom properties they set. */
 const TOKENS = {
-  accent: ['--gold'],
-  accent_hi: ['--gold-hi'],
-  accent_lo: ['--gold-lo'],
-  accent_text: ['--gold-text'],
-  on_accent: ['--on-gold'],
+  accent: ['--accent-src'],
+  accent_hi: ['--accent-hi'],
+  accent_lo: ['--accent-lo'],
+  accent_text: ['--accent-text'],
+  on_accent: ['--on-accent'],
   bg: ['--bg'],
   floor: ['--floor-a'],
   floor_edge: ['--floor-b'],
@@ -83,16 +84,25 @@ function safeAsset(url, images) {
   return images && url.startsWith('data:image/') ? url : null;
 }
 
-/** Sets the colours and fonts for the chosen light or dark theme and felt. */
-export function applyRoomTheme(theme, felt) {
+/** The accent's keys: a visitor's own accent replaces all of them. */
+const ACCENT_KEYS = ['accent', 'accent_hi', 'accent_lo', 'accent_text', 'on_accent'];
+
+/**
+ * Sets the colours and fonts for the chosen light or dark theme and felt.
+ * `accent` is the visitor's own accent colour (or null): it takes the place of
+ * the room's accent, and every shade is derived from it (css/tokens.css).
+ */
+export function applyRoomTheme(theme, felt, accent = null) {
   const style = document.documentElement.style;
   const colors = room.theme[theme] ?? {};
   for (const [key, props] of Object.entries(TOKENS)) {
+    const own = accent && ACCENT_KEYS.includes(key);
     for (const prop of props) {
-      if (colors[key]) style.setProperty(prop, colors[key]);
+      if (colors[key] && !own) style.setProperty(prop, colors[key]);
       else style.removeProperty(prop);
     }
   }
+  if (accent) style.setProperty('--accent-src', accent);
   // A configured surface also tints the translucent panels built from it.
   if (colors.surface) {
     style.setProperty('--surface', `color-mix(in srgb, ${colors.surface} 86%, transparent)`);

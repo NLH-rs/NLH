@@ -176,8 +176,8 @@ pub struct CashView {
     /// When the previous hand ended (Unix ms).
     pub hand_ended_at: Option<u64>,
     /// The latest hand: live, or finished and still within its display window
-    /// (`hand_delay_ms` after it ended, or until the next deal if that comes
-    /// first). Seat numbers match `seats`; a viewer sees hole cards only if
+    /// (the pause after it ended, see [`TableTiming::pause_after`], or until
+    /// the next deal if that comes first). Seat numbers match `seats`; a viewer sees hole cards only if
     /// dealt into it.
     pub hand: Option<HandView>,
 }
@@ -199,7 +199,7 @@ pub struct CashTable {
     button: Option<usize>,
     last_big_blind: Option<Uuid>,
     /// Latest hand. It stays after it finishes so clients can see the result,
-    /// but only for `hand_delay_ms`: [`CashTable::tick`] drops it then if no
+    /// but only for the pause after it (`hand_delay_ms` or `showdown_delay_ms`): [`CashTable::tick`] drops it then if no
     /// next hand was dealt, so an idle table never shows an old board.
     hand: Option<Hand>,
     /// `hand` is in progress (its chips are not yet back in the seats).
@@ -301,6 +301,19 @@ impl CashTable {
         }
         let seat = self.hand.as_ref()?.actor()?;
         self.seats[seat].as_ref().map(|s| s.player)
+    }
+
+    /// The player to act with the mark of their turn, while a hand is live.
+    pub fn turn_mark(&self) -> Option<(Uuid, super::TurnMark)> {
+        let player = self.actor()?;
+        Some((
+            player,
+            super::TurnMark {
+                table: 0,
+                hand: self.hand_number,
+                since: self.turn_started_at,
+            },
+        ))
     }
 
     /// Total chips of `player` at the table, including chips in the live hand.
@@ -500,13 +513,22 @@ impl CashTable {
     }
 
     /// Whether a hand can and should be dealt at `now`: none in progress, two
-    /// funded players, and `hand_delay_ms` elapsed since the last hand ended.
-    pub fn ready_to_deal(&self, now: u64, hand_delay_ms: u64) -> bool {
-        !self.hand_live
-            && self.funded() >= 2
-            && self
-                .hand_ended_at
-                .is_none_or(|ended| now >= ended.saturating_add(hand_delay_ms))
+    /// funded players, and the pause after the last hand (see
+    /// [`TableTiming::pause_after`]) elapsed.
+    pub fn ready_to_deal(&self, now: u64, timing: &TableTiming) -> bool {
+        !self.hand_live && self.funded() >= 2 && self.pause_over(now, timing)
+    }
+
+    /// The pause after the latest hand is over (also when there is none).
+    fn pause_over(&self, now: u64, timing: &TableTiming) -> bool {
+        self.hand_ended_at
+            .is_none_or(|ended| now >= ended.saturating_add(self.pause(timing)))
+    }
+
+    /// How long the latest hand stays on show: by how it ended.
+    fn pause(&self, timing: &TableTiming) -> u64 {
+        let (showdown, pots) = self.hand.as_ref().map_or((false, 0), Hand::outcome);
+        timing.pause_after(showdown, pots)
     }
 
     /// Deals a hand immediately (the delay is the caller's concern, see
@@ -570,6 +592,33 @@ impl CashTable {
         Ok(outs)
     }
 
+    /// The earliest time at which [`CashTable::tick`] can change the table, or
+    /// `None` when only a player's action can (an empty table, or a table
+    /// waiting for a second funded player). A time that has passed means
+    /// "due now". The runtime ticks only tables that are due, so an idle
+    /// table costs one comparison per tick instead of a clone.
+    pub fn next_due(&self, timing: &TableTiming) -> Option<u64> {
+        if self.hand_live {
+            let hand = self.hand.as_ref()?;
+            let actor_leaves = hand.actor().is_some_and(|actor| {
+                self.seats[actor]
+                    .as_ref()
+                    .is_some_and(|seat| seat.leaving.is_some())
+            });
+            return Some(if hand.is_finished() || actor_leaves {
+                0
+            } else {
+                self.turn_started_at.saturating_add(timing.turn_timeout_ms)
+            });
+        }
+        // Either the next hand is dealt or the finished one stops being shown,
+        // both once the display window has passed.
+        (self.funded() >= 2 || self.hand.is_some()).then(|| {
+            self.hand_ended_at
+                .map_or(0, |ended| ended.saturating_add(self.pause(timing)))
+        })
+    }
+
     /// Advances time-driven state: folds leaving players, applies an expired
     /// turn (check if legal, else fold), and deals when due. Safe to call as
     /// often as desired; it does nothing when nothing is due.
@@ -582,7 +631,7 @@ impl CashTable {
             out.changed = true;
             self.advance(now, &mut out.cash_outs);
         }
-        if self.ready_to_deal(now, timing.hand_delay_ms) {
+        if self.ready_to_deal(now, timing) {
             match self.deal(now) {
                 Ok(outs) => {
                     out.dealt = true;
@@ -591,7 +640,7 @@ impl CashTable {
                 }
                 Err(err) => debug_assert!(false, "ready table failed to deal: {err}"),
             }
-        } else if self.result_expired(now, timing.hand_delay_ms) {
+        } else if self.result_expired(now, timing) {
             // Nobody to deal to: the result has been on show long enough.
             self.hand = None;
             out.changed = true;
@@ -632,14 +681,10 @@ impl CashTable {
         }
     }
 
-    /// A finished hand is still shown although its display window of
-    /// `hand_delay_ms` is over.
-    fn result_expired(&self, now: u64, hand_delay_ms: u64) -> bool {
-        !self.hand_live
-            && self.hand.is_some()
-            && self
-                .hand_ended_at
-                .is_none_or(|ended| now >= ended.saturating_add(hand_delay_ms))
+    /// A finished hand is still shown although its display window (the pause
+    /// after it) is over.
+    fn result_expired(&self, now: u64, timing: &TableTiming) -> bool {
+        !self.hand_live && self.hand.is_some() && self.pause_over(now, timing)
     }
 
     fn funded(&self) -> usize {
@@ -805,6 +850,8 @@ mod tests {
         TableTiming {
             turn_timeout_ms: 1_000,
             hand_delay_ms: 500,
+            showdown_delay_ms: 500,
+            showdown_pot_delay_ms: 0,
             max_missed_turns: 2,
         }
     }
@@ -1081,8 +1128,8 @@ mod tests {
         assert_eq!(missed(&view, actor), 1);
 
         // Not dealt again before the hand delay.
-        assert!(!table.ready_to_deal(1_499, 500));
-        assert!(table.ready_to_deal(1_500, 500));
+        assert!(!table.ready_to_deal(1_499, &timing));
+        assert!(table.ready_to_deal(1_500, &timing));
         assert!(!table.tick(1_499, &timing).dealt);
         assert!(table.tick(1_500, &timing).dealt);
 
@@ -1394,6 +1441,41 @@ mod tests {
     }
 
     #[test]
+    fn a_tick_before_next_due_changes_nothing() {
+        let t = timing();
+        let mut table = table_with(3, &[(1, 100), (2, 100)]);
+        assert_eq!(table.next_due(&t), Some(0), "two funded players: deal now");
+        // Time alone plays hands out: turns expire, hands end, leaving seats are
+        // released, and a lone player waits. At every step a tick that is not
+        // due must be a no-op, and a due one is allowed to act.
+        let mut ticks_that_acted = 0;
+        for step in 0..2_000u64 {
+            let now = step * 137;
+            // Players come back after timing out, and one leaves between hands.
+            if step % 100 == 0 {
+                for player in 1..=3 {
+                    let _ = table.join(id(player), 100, None);
+                }
+            }
+            if step % 300 == 250 {
+                let _ = table.leave(id(2), now);
+            }
+            let due = table.next_due(&t);
+            let out = table.tick(now, &t);
+            let acted = out.changed || !out.cash_outs.is_empty();
+            if due.is_none_or(|d| d > now) {
+                assert!(!acted, "step {step}: ticked at {now} before {due:?}");
+            }
+            ticks_that_acted += usize::from(acted);
+        }
+        assert!(
+            ticks_that_acted > 20,
+            "the scenario must exercise the table"
+        );
+        assert_eq!(CashTable::new(config(2)).unwrap().next_due(&t), None);
+    }
+
+    #[test]
     fn the_next_deal_replaces_the_result_before_it_expires() {
         let t = timing();
         let mut table = table_with(3, &[(1, 100), (2, 100)]);
@@ -1403,6 +1485,38 @@ mod tests {
         let out = table.tick(10 + t.hand_delay_ms, &t);
         assert!(out.dealt && table.hand_live());
         assert_eq!(table.view(None).hand_number, 2);
+    }
+
+    #[test]
+    fn a_showdown_stays_on_show_longer_than_a_hand_won_by_folding() {
+        let t = TableTiming {
+            showdown_delay_ms: 2_000,
+            ..timing()
+        };
+        // Folded: dealt again after `hand_delay_ms`.
+        let mut table = table_with(3, &[(1, 100), (2, 100)]);
+        table.tick(0, &t);
+        let actor = table.actor().expect("actor");
+        table.act(actor, Action::Fold, 10).unwrap();
+        assert!(!table.ready_to_deal(10 + t.hand_delay_ms - 1, &t));
+        assert!(table.ready_to_deal(10 + t.hand_delay_ms, &t));
+
+        // Shoved and called: the result stays for `showdown_delay_ms`.
+        // (A third player folds, so that two are still funded afterwards.)
+        let mut table = table_with(3, &[(1, 100), (2, 100), (3, 100)]);
+        table.tick(0, &t);
+        for action in [Action::AllIn, Action::Call, Action::Fold] {
+            if let Some(actor) = table.actor() {
+                table.act(actor, action, 10).unwrap();
+            }
+        }
+        let view = table.view(None).hand.expect("result");
+        assert!(view.finished && view.showdown);
+        assert_eq!(table.next_due(&t), Some(10 + 2_000));
+        assert!(!table.tick(10 + t.hand_delay_ms, &t).dealt);
+        assert!(table.view(None).hand.is_some(), "still on show");
+        assert!(!table.ready_to_deal(10 + 1_999, &t));
+        assert!(table.tick(10 + 2_000, &t).dealt);
     }
 
     #[test]

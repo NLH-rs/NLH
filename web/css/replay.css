@@ -3,7 +3,7 @@
 /* ----- shared bits ----------------------------------------------------------- */
 
 /* The seat plate is a button (tap a name to open the player). */
-button.seat-plate { text-align: left; cursor: pointer; font: inherit; color: #fff; transition: border-color .2s; }
+button.seat-plate { text-align: start; cursor: pointer; font: inherit; color: #fff; transition: border-color .2s; }
 button.seat-plate:hover { border-color: rgba(255, 255, 255, .4); }
 button.seat-plate:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .tag-sb, .tag-bb { color: var(--muted); }
@@ -39,55 +39,58 @@ button.seat-plate:focus-visible { outline: 2px solid var(--ring); outline-offset
 /* ----- the table's side pane -------------------------------------------------- */
 
 /* A pane over the felt: a sheet from the bottom on phones, a column on the right on wide screens. */
-.pane, .rside { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); background: var(--surface-solid); border: 1px solid var(--line-strong); box-shadow: var(--shadow-2); }
-.stage > .pane { position: absolute; z-index: 8; left: 4px; right: 4px; bottom: 4px; max-height: calc(100% - 60px); border-radius: var(--r-lg); overflow: hidden; animation: tray-up-pane .22s var(--ease); }
+/* A ring, not a border, frames panes: the frame adds nothing to their height, so a pane that fits never scrolls. */
+.pane, .rside { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); background: var(--surface-solid); box-shadow: 0 0 0 1px var(--line-strong), var(--shadow-2); }
+.stage > .pane { position: absolute; z-index: 8; inset-inline: 4px; bottom: 4px; max-height: calc(100% - 60px); border-radius: var(--r-lg); overflow: hidden; animation: tray-up-pane .22s var(--ease); }
 @keyframes tray-up-pane { from { opacity: 0; translate: 0 12px; } }
 .pane-bar { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-bottom: 1px solid var(--line-2); min-width: 0; }
 .pane-bar > strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 750 15px/1.2 var(--font-display); }
-.pane-bar .icon-btn { flex: none; width: var(--h-sm); height: var(--h-sm); }
+.pane-bar .btn-icon { flex: none; }
 /* As tall as its content up to the pane's limit; only then it scrolls, never sideways. */
-.pane-body { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scroll-padding-block: 12px; padding: 12px; display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 12px; min-height: 0; }
+.pane-body { overflow: hidden auto; overscroll-behavior: contain; scroll-padding-block: 12px; padding: 12px; display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 12px; min-height: 0; }
 .pane-body:focus-visible { outline-offset: -2px; }
 @media (min-width: 1000px) and (min-height: 640px), (orientation: landscape) and (min-width: 560px) and (max-height: 560px) {
   /* A column on the right, under the menu button. */
-  .stage > .pane { left: auto; top: 54px; width: min(360px, 65%); max-height: none; animation: none; }
+  .stage > .pane { inset-inline: auto 4px; top: 54px; width: min(360px, 65%); max-height: none; animation: none; }
 }
 
 /* ----- player panel and notes --------------------------------------------------- */
 
-.player-panel { display: grid; gap: var(--gap); min-width: 0; }
-.pp-head { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.pp-who { flex: 1; min-width: 0; display: grid; gap: 4px; }
-.pp-head h3 { margin: 0; font: 750 20px/1.2 var(--font-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-panel { display: grid; gap: 10px; min-width: 0; }
+.pp-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.pp-who { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.pp-head h3 { margin: 0; font: 750 18px/1.2 var(--font-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pp-tags { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .pp-tags:empty { display: none; }
 .pp-tags .seat-ai { margin: 0; }
-.pp-you { padding: 0 7px; border-radius: var(--r-pill); background: var(--sel-bg); color: var(--gold-text); font-weight: 700; font-size: 11px; line-height: 18px; text-transform: uppercase; letter-spacing: .04em; }
-.pp-open { flex: none; align-self: flex-start; width: var(--h-sm); height: var(--h-sm); }
-.pp-open svg { width: 16px; height: 16px; }
-.pp-stats { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.pp-stat { display: flex; flex-direction: column-reverse; gap: 2px; min-width: 0; padding: 10px 12px; border-radius: var(--r); background: var(--surface-2); border: 1px solid var(--line); }
-.pp-stat dt { color: var(--muted); font-size: 12px; }
-.pp-stat dd { margin: 0; font: 750 17px/1.25 var(--font-display); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pp-stat dd .sk { height: 18px; }
-.pp-note { padding-top: var(--gap); border-top: 1px solid var(--line-2); }
-.note { display: grid; gap: 10px; min-width: 0; }
-.note-form { display: grid; gap: 12px; }
-.note-title { display: grid; font-weight: 700; font-size: 14px; }
-.note-title small { color: var(--muted); font-weight: 500; font-size: 12px; }
-.note-text { min-height: 88px; padding: 10px 14px; resize: vertical; line-height: 1.4; font-family: inherit; }
-.note-labels { display: flex; flex-wrap: wrap; gap: 10px; }
-.note-swatch { width: 32px; height: 32px; border-radius: 50%; background: var(--dot); border: 2px solid transparent; box-shadow: 0 0 0 1px var(--line-strong); transition: transform .12s var(--ease), box-shadow .2s; }
-.note-swatch.none { background: var(--surface-2); position: relative; }
-.note-swatch.none::after { content: ""; position: absolute; left: 20%; right: 20%; top: 50%; border-top: 2px solid var(--muted); rotate: -45deg; }
-.note-swatch:hover { transform: scale(1.08); }
-.note-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--surface-solid), 0 0 0 4px var(--gold); }
-.note-actions { display: flex; gap: 8px; }
-.note-actions .btn { flex: 1 1 0; }
-.note-hint { display: flex; align-items: flex-start; gap: 10px; color: var(--text-2); font-size: 14px; }
-.note-hint svg { color: var(--gold); margin-top: 2px; }
-.note-hint a { color: var(--gold-text); text-decoration: underline; text-underline-offset: 3px; }
-.note-sk { height: 88px; }
+.pp-you { padding: 0 7px; border-radius: var(--r-pill); background: var(--sel-bg); color: var(--accent-text); font-weight: 700; font-size: 11px; line-height: 18px; text-transform: uppercase; letter-spacing: .04em; }
+.pp-open { flex: none; }
+.pp-stats { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--text-2); font-size: 13px; }
+.pp-fact { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-variant-numeric: tabular-nums; }
+.pp-fact svg.icon { width: 16px; height: 16px; color: var(--muted); }
+.pp-fact-value { min-width: 48px; }
+.pp-fact-value .sk { height: 12px; }
+.pp-note { padding-top: 10px; border-top: 1px solid var(--line-2); }
+/* The note: the text, then one row (colours at the start, delete and save at the end). */
+.note { display: grid; min-width: 0; }
+.note-form { display: grid; gap: 8px; }
+.note-box { position: relative; }
+.note-text { display: block; height: 64px; min-height: 0; padding: 9px 36px 9px 12px; resize: none; line-height: 1.4; font-family: inherit; font-size: 15px; }
+.note-info { position: absolute; top: 8px; inset-inline-end: 8px; }
+.note-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.note-labels { display: flex; gap: 6px; }
+.note-swatch { position: relative; width: 22px; height: 22px; flex: none; border-radius: 50%; background: var(--dot); border: 2px solid transparent; box-shadow: 0 0 0 1px var(--line-strong); transition: transform .12s var(--ease), box-shadow .2s; }
+.note-swatch::after { content: ""; position: absolute; inset: -6px; }
+.note-swatch.none { background: var(--surface-2); }
+.note-swatch.none::before { content: ""; position: absolute; inset-inline: 18%; top: 50%; border-top: 2px solid var(--muted); rotate: -45deg; }
+.note-swatch:hover { transform: scale(1.12); }
+.note-swatch:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.note-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--surface-solid), 0 0 0 4px var(--accent); }
+.note-actions { display: flex; gap: 6px; }
+/* While the notes load: the same two blocks, so nothing moves when they arrive. */
+.note-sk { display: grid; gap: 8px; }
+.note-sk-text { height: 64px; border-radius: var(--r-btn); }
+.note-sk-row { height: var(--h-sm); }
 .note-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .note-list a { display: flex; align-items: center; gap: 12px; min-height: var(--h); padding: 6px 4px; border-radius: var(--r-sm); }
 .note-list a:hover { background: var(--surface-2); }
@@ -150,10 +153,10 @@ a.hand-row:hover { border-color: var(--line-strong); background: var(--surface-3
 .rbtn:active, .rplay:active, .rspeed:active { transform: scale(.94); }
 .rbtn:focus-visible, .rplay:focus-visible, .rspeed:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .rbtn svg, .rplay svg { width: 22px; height: 22px; }
-.rplay { width: 56px; height: 56px; padding: 0; background: linear-gradient(180deg, var(--fill-hi), var(--fill) 60%, var(--fill-lo)); color: var(--on-gold); border-color: var(--fill-rim); box-shadow: 0 8px 20px -8px var(--fill-glow); margin: 0 4px; }
+.rplay { width: 56px; height: 56px; padding: 0; background: linear-gradient(180deg, var(--fill-hi), var(--fill) 60%, var(--fill-lo)); color: var(--on-accent); border-color: var(--fill-rim); box-shadow: 0 8px 20px -8px var(--fill-glow); margin: 0 4px; }
 .rplay svg { width: 26px; height: 26px; fill: currentColor; }
 .rspeed { border-color: var(--line); background: var(--surface-2); min-width: 52px; }
-.rlog-toggle.active { background: var(--sel-bg); color: var(--gold-text); }
+.rlog-toggle.active { background: var(--sel-bg); color: var(--accent-text); }
 @media (max-width: 379px) { .rfirst, .rlast { display: none; } }
 @media (min-width: 1000px) and (min-height: 560px) { .rlog-toggle, .log-close { display: none; } }
 
@@ -164,15 +167,15 @@ a.hand-row:hover { border-color: var(--line-strong); background: var(--surface-3
 .rmain > .rside { position: absolute; z-index: 8; left: 6px; right: 6px; bottom: 6px; max-height: 70%; border-radius: var(--r-lg); animation: tray-up-pane .22s var(--ease); }
 .rlog-box { overflow-y: auto; overscroll-behavior: contain; position: relative; min-height: 0; padding: 6px 8px 10px; }
 .rlog { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.rlog-street { padding: 12px 8px 4px; font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--gold-text); }
+.rlog-street { padding: 12px 8px 4px; font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--accent-text); }
 .rlog-item button { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px 10px; border-radius: var(--r-sm); text-align: left; font-size: 14px; line-height: 1.35; color: var(--text-2); transition: background .15s; }
 .rlog-item button:hover { background: var(--surface-2); }
 .rlog-n { flex: none; width: 22px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; padding-top: 2px; }
 .rlog-text { display: grid; gap: 2px; min-width: 0; }
 .rlog-item.done button { color: var(--text); }
-.rlog-item.current button { background: var(--sel-bg); color: var(--text); font-weight: 650; box-shadow: inset 3px 0 0 var(--gold); }
+.rlog-item.current button { background: var(--sel-bg); color: var(--text); font-weight: 650; box-shadow: inset 3px 0 0 var(--accent); }
 .rlog-win em { display: block; font-style: normal; color: var(--ok); font-size: 12px; font-weight: 650; }
-.kind-street .rlog-text { color: var(--gold-text); }
+.kind-street .rlog-text { color: var(--accent-text); }
 
 @media (min-width: 1000px) and (min-height: 560px) {
   .rmain { grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; padding: 0 14px 0 0; }

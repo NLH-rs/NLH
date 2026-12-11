@@ -120,15 +120,15 @@ curl -s $BASE/v1/assets
 curl -s $BASE/v1/room
 ```
 
-`/v1/assets` returns an array. On-chain assets show `decimals`, `unit` (a decimal string, base units per chip), `contract` (ERC-20), `chain_id`, `chain` (the chain's display name) and the withdrawal limits; play assets show `starting_balance`:
+`/v1/assets` returns an array. On-chain assets show `decimals`, `unit` (a decimal string, base units per chip), `contract` (ERC-20), `chain_id`, `chain` (the chain's display name), `explorer_url` (the chain's block explorer origin or `null`; link transactions as `<explorer_url>/tx/<hash>`) and the withdrawal limits; play assets show `starting_balance`:
 
 ```json
 [
   { "id": "play", "kind": "play", "symbol": "PLAY", "decimals": null, "unit": null,
-    "contract": null, "chain_id": null, "chain": null, "starting_balance": 10000,
+    "contract": null, "chain_id": null, "chain": null, "explorer_url": null, "starting_balance": 10000,
     "min_withdrawal": null, "max_withdrawal": null, "withdrawal_fee": null },
   { "id": "eth-base", "kind": "native", "symbol": "ETH", "decimals": 18, "unit": "1000000000000",
-    "contract": null, "chain_id": 8453, "chain": "Base",
+    "contract": null, "chain_id": 8453, "chain": "Base", "explorer_url": "https://basescan.org",
     "min_withdrawal": 1000, "max_withdrawal": 100000000, "withdrawal_fee": 10 }
 ]
 ```
@@ -402,9 +402,26 @@ curl -s -X POST $BASE/v1/tables/$T/leave -H "authorization: Bearer $TOKEN"
 * `agent` marks a seat whose latest accepted action was made with an [agent key](#agent-keys). It is in every view and push, for everyone, and clears when the account acts with its token or leaves. Seats of a tournament table (`{player, stack, in_hand, agent}`) carry it too.
 * `seats` has one entry per seat, `null` when empty; `you` is your seat index (or `null`); `stack` counts chips behind, including chips not yet in the live hand.
 * `last_hand` is the id of the latest finished hand of this table in the [hand history](#hand-history) (`null` before the first).
-* `hand` is the latest hand: live, or finished and on show for `games.hand_delay_ms` (until the next deal if that comes first). When no hand follows (a player left, nobody is funded) the server clears it to `null` with a new `revision`, so an idle table shows no board or winner; so does a table nobody has played at since a restart. The hand itself stays in the history. `actor` is the seat to act, `legal` describes what that seat may do; `min_raise_to`/`max_raise_to` bound a full raise as a total street wager and `all_in_to` also covers short calls and raises.
+* `hand` is the latest hand: live, or finished and on show for `games.hand_delay_ms` after a hand won without a showdown, or for `games.showdown_delay_ms` (plus `games.showdown_pot_delay_ms` for each pot beyond the first) after a showdown (until the next deal if that comes first). When no hand follows (a player left, nobody is funded) the server clears it to `null` with a new `revision`, so an idle table shows no board or winner; so does a table nobody has played at since a restart. The hand itself stays in the history. `actor` is the seat to act, `legal` describes what that seat may do; `min_raise_to`/`max_raise_to` bound a full raise as a total street wager and `all_in_to` also covers short calls and raises.
 * Cards are integers `0..51`: `card / 13` is the suit and `card % 13` the rank, `0` = deuce, `12` = ace. `hole_cards` is `null` for everyone but you, except at showdown where every live hand is revealed.
-* After the hand: `payouts` (winnings per seat, after the rake and excluding uncalled returns), `rake` (chips the house took from the hand), `pots` (`amount` awarded after the rake, `rake` taken from that pot, `eligible`, `winners`) and `returns` (`street`, `seat`, `amount`) describe the result. The rake is taken main pot first. `turn_started_at` is `null` between hands. The top-level `turn_deadline` (Unix ms) is when the actor times out (`turn_started_at + games.turn_timeout_secs`), also `null` between hands; browsers can read the `Date` response header cross-origin to correct their clock.
+* After the hand: `payouts` (winnings per seat, after the rake and excluding uncalled returns), `rake` (chips the house took from the hand), `pots` and `returns` (`street`, `seat`, `amount`) describe the result. The rake is taken main pot first. `pots` is empty until the hand is finished, then lists the awarded pots, **main pot first, then the side pots**: `amount` (awarded, after the rake), `rake` (taken from that pot), `eligible` (seats that could win it) and `winners`, in odd-chip order, each `{"seat", "amount", "hand", "best"}`: the chips that seat won from this pot, the category of its hand (`high_card`, `pair`, `two_pair`, `three_of_a_kind`, `straight`, `flush`, `full_house`, `four_of_a_kind`, `straight_flush`) and its five cards, most significant first (the cards of the made pattern, then the kickers; a straight from its high card down, the wheel ending in the ace; a flush from the highest card down). `hand` and `best` are `null` when the hand was won without a showdown.
+* At a **showdown** (`showdown: true`) every seat that was still in the hand shows: its `hole_cards` are visible to everybody (the usual rules for folded seats and for hands won because everybody else folded are unchanged, they stay hidden), and `players[]` also carries `hand` and `best` (same values as above, otherwise `null`). Example of a finished hand with a side pot (seat 0 is the short stack and wins the main pot; seat 2 beats seat 1 for the side pot; a seat that folded has `hand` and `best` `null` and its cards hidden):
+
+```json
+"hand": { "finished": true, "showdown": true, "board": [3, 17, 40, 8, 25],
+  "players": [
+    { "seat": 0, "hole_cards": [12, 25], "hand": "two_pair", "best": [12, 25, 3, 16, 40] },
+    { "seat": 1, "hole_cards": [0, 20], "hand": "high_card", "best": [40, 25, 20, 17, 8] },
+    { "seat": 2, "hole_cards": [51, 38], "hand": "pair", "best": [51, 38, 3, 40, 25] } ],
+  "payouts": [150, 0, 100], "rake": 0,
+  "pots": [
+    { "amount": 150, "rake": 0, "eligible": [0, 1, 2],
+      "winners": [ { "seat": 0, "amount": 150, "hand": "two_pair", "best": [12, 25, 3, 16, 40] } ] },
+    { "amount": 100, "rake": 0, "eligible": [1, 2],
+      "winners": [ { "seat": 2, "amount": 100, "hand": "pair", "best": [51, 38, 3, 40, 25] } ] } ] }
+```
+
+The same shape is in tournament table views (`GET /v1/tournaments/{id}/tables/{table}`) and in WebSocket pushes. `turn_started_at` is `null` between hands. The top-level `turn_deadline` (Unix ms) is when the actor times out (`turn_started_at + games.turn_timeout_secs`), also `null` between hands; browsers can read the `Date` response header cross-origin to correct their clock.
 
 `buy_in` is what the viewer may bring when joining: `{"min", "max"}`, the table's limits widened by the [anti-ratholing](../guide/games#fair-play) rule (after cashing out of this game within `fair_play.rathole_secs`, `min` is at least what you left with, and `max` is at least that too). It is `null` for anonymous viewers and for players seated at the table. In WebSocket `table:<id>` pushes it is rendered per viewer like the hole cards, and a cash-out pushes a new rendering to the tables of the same game.
 
@@ -587,11 +604,12 @@ The table and hand views above are complete and positional: the shape a web clie
 
 * Only **occupied seats** are listed; `size` is the number of seats. Static data (`name`, `asset`, `size`, `blinds`) is once per table; a tournament table has `tournament` and `table_no` instead of `table`, `name` and `asset`.
 * A field with its default (`false`, `0`, none) is **omitted**: `bet`, `folded`, `all_in`, `agent`, `leaving`, `waiting` (not dealt into the hand in progress), `won` (chips won from a finished hand), `cards`, `pot`, `board`, `legal`. `finished: true` marks a hand that is over. `cards` appear for your own seat and, at showdown, for the others.
+* A finished hand also has `pots` (main pot first, then side pots), each `{"amount", "winners": [{"seat", "amount", "hand", "best"}]}` with `hand` the category (`pair`, `flush`, ...) and `best` the five cards; the seats that showed at showdown carry `hand` and `best` as well, next to their `cards`.
 * Cards are two characters, rank (`23456789TJQKA`) then suit (`c d h s`): `As`, `Td`.
 * `legal` appears only on your turn: `actions` lists what you may send (`fold`, `check`, `call`, `raise`, `all_in`), `to_call` the price of a call, `raise_to` the `[min, max]` total street wager of a raise and `all_in_to` the wager of an all-in.
 * `buy_in` (`[min, max]`) appears when you are not seated at a cash table.
 * A **turn** in `/v1/me/turns` is just this table view: the table (or tournament and table number), `revision` and `turn_deadline` are in it.
-* A compact **hand** has `id`, `hand`, `table` or `tournament` and `table_no`, `asset`, `blinds`, `button`, `pot`, `board`, `seats` (`seat`, `player`, `name`, `stack`, `cards`, `shown`), `streets` (per betting round: `street`, `dealt`, the new board cards, and `actions`) and `winners` (`seat`, `name`, `amount`, `hand`). An action is the string `"<seat> <type> [<chips> [to <total>]]"`, for example `"2 raise 6 to 8"`; the seat leads because names may contain spaces. A listed hand (`GET /v1/hands?format=compact`) has `id`, `hand`, `table`, `asset`, `blinds`, `pot`, `board`, `players` and `winners` by name, and the same `next` cursor.
+* A compact **hand** has `id`, `hand`, `table` or `tournament` and `table_no`, `asset`, `blinds`, `button`, `pot`, `board`, `seats` (`seat`, `player`, `name`, `stack`, `cards`, `shown`, and `hand` and `best` for a seat that showed), `streets` (per betting round: `street`, `dealt`, the new board cards, and `actions`), `winners` (`seat`, `name`, `amount`, `hand`, `best`: what each player won over all pots) and `pots` (main pot first: `amount` and `winners` of `seat`, `amount`, `hand`, `best`). An action is the string `"<seat> <type> [<chips> [to <total>]]"`, for example `"2 raise 6 to 8"`; the seat leads because names may contain spaces. A listed hand (`GET /v1/hands?format=compact`) has `id`, `hand`, `table`, `asset`, `blinds`, `pot`, `board`, `players` and `winners` by name, and the same `next` cursor.
 
 ### Turns
 
@@ -669,20 +687,20 @@ curl -s "$BASE/v1/hands/$HAND" -H "authorization: Bearer $TOKEN"
 
 ```json
 { "id": "5b0d…", "table": "9d2e…", "…": "…summary fields…", "button": 2, "rake": 6,
-  "seats": [ { "seat": 0, "player": "6f1c…", "name": "alice", "stack": 790, "cards": [12, 25], "shown": false },
-             { "seat": 2, "player": "2a77…", "name": "bob", "stack": 2000, "cards": null, "shown": false } ],
+  "seats": [ { "seat": 0, "player": "6f1c…", "name": "alice", "stack": 790, "cards": [12, 25], "shown": true, "hand": "pair", "best": [12, 25, 40, 17, 8] },
+             { "seat": 2, "player": "2a77…", "name": "bob", "stack": 2000, "cards": [14, 27], "shown": true, "hand": "two_pair", "best": [14, 27, 3, 16, 40] } ],
   "actions": [ { "street": "preflop", "seat": 0, "player": "6f1c…", "type": "small_blind", "amount": 5, "to": 5, "pot": 5, "at": 1767225590000 },
                { "street": "preflop", "seat": 2, "player": "2a77…", "type": "big_blind", "amount": 10, "to": 10, "pot": 15, "at": 1767225590000 },
                { "street": "preflop", "seat": 0, "player": "6f1c…", "type": "raise", "amount": 25, "to": 30, "pot": 40, "at": 1767225596000 },
                { "street": "preflop", "seat": 2, "player": "2a77…", "type": "call", "amount": 20, "to": 30, "pot": 60, "at": 1767225601000 } ],
   "streets": { "flop": [3, 17, 40], "turn": [8], "river": [51] },
-  "pots": [ { "amount": 114, "winners": [ { "seat": 2, "player": "2a77…", "amount": 114, "hand": "pair" } ] } ],
+  "pots": [ { "amount": 114, "winners": [ { "seat": 2, "player": "2a77…", "amount": 114, "hand": "two_pair", "best": [14, 27, 3, 16, 40] } ] } ],
   "reveal": "partial", "reveal_at": 1767312012000 }
 ```
 
-* `seats` lists everyone dealt in; `stack` is the chips behind when the hand was dealt (before the blinds), and `shown` says the cards were tabled at showdown (a player who folded, or won because everyone else folded, did not show).
+* `seats` lists everyone dealt in; `stack` is the chips behind when the hand was dealt (before the blinds), and `shown` says the cards were tabled at showdown (a player who folded, or won because everyone else folded, did not show). A seat that showed also has `hand` (category) and `best` (its five cards); both are `null` otherwise.
 * `actions` are the blind posts and actions in order. `type` is `small_blind`, `big_blind`, `ante` (not used yet), `fold`, `check`, `call`, `bet` (the first wager of a street), `raise` or `all_in` (the action was "all in", whatever it amounted to). `amount` is the chips this action put in, `to` the seat's total wager on the street afterwards, `pot` the chips in the pot afterwards (uncalled bets are returned only when the street ends, so `pot` is the plain sum of what was put in). A timed-out player appears as a `check` or `fold`.
-* `streets` has the board cards by street, `null` for a street not reached. `pots` lists the pots, main pot first, each with its winners; `amount` is after the rake and `hand` names the winner's made hand (`high_card`, `pair`, `two_pair`, `three_of_a_kind`, `straight`, `flush`, `full_house`, `four_of_a_kind`, `straight_flush`) when it was shown, otherwise `null`. Uncalled bets go back to their owner and are in neither.
+* `streets` has the board cards by street, `null` for a street not reached. `pots` lists the pots, main pot first, each with its winners; `amount` is after the rake and `hand` names the winner's made hand (`high_card`, `pair`, `two_pair`, `three_of_a_kind`, `straight`, `flush`, `full_house`, `four_of_a_kind`, `straight_flush`) when it was shown, otherwise `null`; `best` is its five cards, most significant first (`null` likewise, and for hands stored before the field existed). Each entry of `seats` that showed also carries `hand` and `best`, so a replay can draw the showdown without evaluating anything. Uncalled bets go back to their owner and are in neither.
 * **Reveal.** `cards` is the viewer's own cards if they were dealt in, the cards of seats with `shown: true`, and for everybody once `reveal_at` has passed, `null` otherwise. `reveal` is `all` when every card is public and `partial` before. `reveal_at` is `ended_at + history.reveal_after_secs` for a cash hand and, for a tournament hand, the time the tournament finished plus that delay, or `null` while it is still running; it is also `null` for good with `history.reveal_hole_cards = false`. Undealt cards are never stored or returned. See [Hand history and replays](../guide/games#hand-history-and-replays) for the reasoning.
 
 ## Admin

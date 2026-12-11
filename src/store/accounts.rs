@@ -6,7 +6,7 @@ use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::{Result, StoreError, Tx, to_i64, to_u64};
+use super::{CachedSql, Result, StoreError, Tx, to_i64, to_u64};
 use crate::{
     chain::address::{normalize_address, to_lower_hex},
     config::{AccountsConfig, AssetConfig, AssetKind},
@@ -121,7 +121,7 @@ impl Tx<'_> {
         // The unique index on `name_key` decides, so racing sign-ups cannot
         // both take a name.
         self.conn()
-            .execute(
+            .execute_cached(
                 "INSERT INTO accounts (id, name, name_key, token_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![id, name, name_key(name), hash_token(&token).as_slice(), to_i64(now)?],
             )
@@ -156,14 +156,14 @@ impl Tx<'_> {
     pub fn account_count(&self) -> Result<u64> {
         let n: i64 = self
             .conn()
-            .query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))?;
+            .query_row_cached("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))?;
         to_u64(n)
     }
 
     /// Account by id.
     pub fn account(&self, id: &str) -> Result<Option<Account>> {
         self.conn()
-            .query_row(
+            .query_row_cached(
                 &format!("SELECT {COLS} FROM accounts WHERE id = ?1"),
                 [id],
                 read_account,
@@ -176,7 +176,7 @@ impl Tx<'_> {
     /// Account by display name, compared by [`name_key`].
     pub fn account_by_name(&self, name: &str) -> Result<Option<Account>> {
         self.conn()
-            .query_row(
+            .query_row_cached(
                 &format!("SELECT {COLS} FROM accounts WHERE name_key = ?1"),
                 [name_key(name)],
                 read_account,
@@ -192,7 +192,7 @@ impl Tx<'_> {
             return Ok(None);
         }
         self.conn()
-            .query_row(
+            .query_row_cached(
                 &format!("SELECT {COLS} FROM accounts WHERE token_hash = ?1"),
                 [hash_token(token).as_slice()],
                 read_account,
@@ -207,7 +207,7 @@ impl Tx<'_> {
     /// and changes too; other agent keys are unaffected.
     pub fn rotate_token(&self, id: &str) -> Result<String> {
         let token = generate_token()?;
-        let n = self.conn().execute(
+        let n = self.conn().execute_cached(
             "UPDATE accounts SET token_hash = ?1 WHERE id = ?2",
             params![hash_token(&token).as_slice(), id],
         )?;
@@ -238,7 +238,7 @@ impl Tx<'_> {
                 "address: the zero address is not allowed".into(),
             ));
         }
-        let n = self.conn().execute(
+        let n = self.conn().execute_cached(
             "UPDATE accounts SET payout_address = ?1, auto_withdraw = ?2 WHERE id = ?3",
             params![address, i64::from(auto_withdraw), id],
         )?;
@@ -259,7 +259,7 @@ impl Tx<'_> {
         reference: &str,
         now: u64,
     ) -> Result<()> {
-        self.conn().execute(
+        self.conn().execute_cached(
             "INSERT INTO journal (account, asset, kind, delta, ref, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![account, asset, kind, delta, reference, to_i64(now)?],
         )?;
@@ -301,7 +301,7 @@ mod tests {
             .with_read(|tx| {
                 Ok(tx
                     .conn()
-                    .query_row("SELECT token_hash FROM accounts", [], |r| r.get(0))?)
+                    .query_row_cached("SELECT token_hash FROM accounts", [], |r| r.get(0))?)
             })
             .expect("hash");
         assert_eq!(stored, hash_token(&new.token));
@@ -430,7 +430,7 @@ mod tests {
         // The index, not the application, is the source of truth.
         let direct = s.with_tx(|tx| {
             tx.conn()
-                .execute(
+                .execute_cached(
                     "INSERT INTO accounts (id, name, name_key, token_hash, created_at) VALUES ('x', 'ALICE', 'alice', zeroblob(32), 1)",
                     [],
                 )
@@ -440,7 +440,7 @@ mod tests {
         // A row without a key is refused outright.
         let keyless = s.with_tx(|tx| {
             tx.conn()
-                .execute(
+                .execute_cached(
                     "INSERT INTO accounts (id, name, token_hash, created_at) VALUES ('y', 'y', zeroblob(32), 1)",
                     [],
                 )

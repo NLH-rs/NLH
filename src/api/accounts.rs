@@ -2,17 +2,18 @@
 
 use std::collections::BTreeMap;
 
-use axum::{Json, extract::State, http::StatusCode};
+use axum::{Json, body::Bytes, extract::State, http::StatusCode, response::Response};
 use serde::{Deserialize, Serialize};
 
 use super::{
     altcha::Proof,
     auth::{Authed, OwnerAuthed},
+    documents::json,
     error::{ApiError, ApiJson},
     state::AppState,
 };
 use crate::{
-    config::{AssetConfig, ChainConfig, RoomConfig},
+    config::{AssetConfig, ChainConfig, Config, RoomConfig},
     games::PlayerGames,
     store::{Account, validate_name},
 };
@@ -36,6 +37,9 @@ pub struct AssetInfo {
     pub chain_id: Option<u64>,
     /// Chain display name (on-chain assets).
     pub chain: Option<String>,
+    /// Block explorer origin of the chain (on-chain assets; `null` when none
+    /// is configured), for links of the form `<explorer_url>/tx/<hash>`.
+    pub explorer_url: Option<String>,
     /// Chips granted at sign-up (play assets).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub starting_balance: Option<u64>,
@@ -58,6 +62,9 @@ fn asset_info(a: &AssetConfig, chain: Option<&ChainConfig>) -> AssetInfo {
         contract: a.contract.clone(),
         chain_id: chain.filter(|_| onchain).map(|c| c.id),
         chain: chain.filter(|_| onchain).map(ChainConfig::display_name),
+        explorer_url: chain
+            .filter(|_| onchain)
+            .and_then(|c| c.explorer_url.clone()),
         starting_balance: (!onchain).then_some(a.starting_balance),
         min_withdrawal: onchain.then_some(a.min_withdrawal),
         max_withdrawal: onchain.then_some(a.max_withdrawal),
@@ -65,15 +72,26 @@ fn asset_info(a: &AssetConfig, chain: Option<&ChainConfig>) -> AssetInfo {
     }
 }
 
-/// `GET /v1/assets`: the configured assets and their limits. Public.
-pub async fn assets(State(state): State<AppState>) -> Json<Vec<AssetInfo>> {
-    let cfg = state.config();
-    Json(
-        cfg.assets
-            .iter()
-            .map(|a| asset_info(a, cfg.asset_chain(a)))
-            .collect(),
-    )
+/// The body of `GET /v1/assets`.
+pub(super) fn assets_document(cfg: &Config) -> Bytes {
+    let assets: Vec<AssetInfo> = cfg
+        .assets
+        .iter()
+        .map(|a| asset_info(a, cfg.asset_chain(a)))
+        .collect();
+    serialize(&assets)
+}
+
+/// `GET /v1/assets`: the configured assets and their limits. Public. The
+/// configuration is fixed for the life of the process, so the body is built
+/// once ([`super::documents`]).
+pub async fn assets(State(state): State<AppState>) -> Response {
+    json(state.documents().assets.clone())
+}
+
+fn serialize<T: Serialize>(value: &T) -> Bytes {
+    // Plain data structures: serialization cannot fail.
+    serde_json::to_vec(value).unwrap_or_default().into()
 }
 
 /// Body of `GET /v1/room`: the `[room]` section plus what the room offers.
@@ -96,12 +114,16 @@ struct VoiceInfo {
 /// `GET /v1/room`: the room's name, logo and look for the web client (the
 /// `[room]` section as configured) and whether table voice chat is on
 /// (`voice`). Public.
-pub async fn room(State(state): State<AppState>) -> Json<RoomInfo> {
-    let cfg = state.config();
-    Json(RoomInfo {
+pub async fn room(State(state): State<AppState>) -> Response {
+    json(state.documents().room.clone())
+}
+
+/// The body of `GET /v1/room`; `voice` is whether voice chat runs.
+pub(super) fn room_document(cfg: &Config, voice: bool) -> Bytes {
+    serialize(&RoomInfo {
         room: cfg.room.clone(),
         voice: VoiceInfo {
-            enabled: state.voice().is_some(),
+            enabled: voice,
             real_money: cfg.voice.real_money,
         },
     })

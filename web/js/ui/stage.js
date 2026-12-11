@@ -8,9 +8,9 @@
 //   hero    the viewer sits in slot 0 (bigger box, cards above the plate)
 //   seat(k, spot)   the element of slot k, or null
 //   chips(k, spot)  elements in front of slot k (bets, the dealer button)
-//   board   five card elements (or slots), or null for no board
+//   board   five card elements (or slots), or null for no board. A card
+//           marked `is-win` or `is-dim` (the showdown) changes in place
 //   pot     the pot element, or null
-//   result  text under the board
 //   live    a hand is in progress (dims the brand)
 //   info    the table's own line under the brand (name, stakes, size), or
 //           null for the engine credit
@@ -21,6 +21,7 @@
 // under them, so they never cover a player.
 
 import { h, render, vars } from '../core/dom.js';
+import { t } from '../core/i18n.js';
 import { roomSite } from '../core/room.js';
 import { feltPath, layoutTable } from '../poker/geometry.js';
 import { brandMark, ENGINE_NAME, roomName, roomTagline } from './brand.js';
@@ -35,20 +36,72 @@ function svgNode(tag, attributes = {}) {
   return el;
 }
 
+/**
+ * The velvet's nap: a tiny tile of fine dark and light speckle (SVG turbulence,
+ * rasterised once by the browser and repeated), laid over the felt's colour at
+ * low opacity. Static, so it costs nothing while cards and chips move.
+ */
+const NAP_TILE = 96;
+const NAP = `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${NAP_TILE}" height="${NAP_TILE}">` +
+    [['0', 3, -1.15, 7], ['1', 3, -1.3, 23]]
+      .map(([tone, gain, bias, seed], i) => `<filter id="n${i}" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="${seed}" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 ${tone} 0 0 0 0 ${tone} 0 0 0 0 ${tone} ${gain} 0 0 0 ${bias}"/></filter><rect width="100%" height="100%" filter="url(#n${i})"/>`)
+      .join('') +
+    '</svg>',
+)}`;
+
+/** The rail's wood grain: thin streaks along the rail, as offsets (in rail widths) from the felt's edge. */
+const GRAIN = [
+  { at: -0.12, width: 0.9, dash: '70 22 14 40 120 18 26 64', tone: 'd' },
+  { at: 0.12, width: 1.1, dash: '150 30 40 16 90 52', tone: 'l' },
+  { at: 0.36, width: 0.8, dash: '46 12 190 26 24 70', tone: 'd' },
+  { at: 0.6, width: 1.2, dash: '110 40 20 90 60 24', tone: 'l' },
+  { at: 0.84, width: 0.9, dash: '34 16 130 20 80 46 18 60', tone: 'd' },
+  { at: 1.04, width: 0.7, dash: '200 34 60 22', tone: 'l' },
+];
+
+function gradient(tag, id, attributes, stops) {
+  const el = svgNode(tag, { id, ...attributes });
+  for (const [offset, cls, opacity] of stops) el.append(svgNode('stop', { offset, class: cls, ...(opacity === undefined ? {} : { 'stop-opacity': opacity }) }));
+  return el;
+}
+
+/**
+ * The felt: a wooden rail (lit from above: a body gradient, grain, a rim, a
+ * bevel highlight on its outer edge and a soft lip where it meets the cushion)
+ * around the felt with its velvet nap and an inner line. Drawn as vector
+ * shapes once per size; every colour comes from tokens (css/table.css).
+ */
 function svgFelt(w, hgt, felt, rail) {
-  const outer = feltPath(felt.cx, felt.cy, felt.a + rail * 0.55, felt.b + rail * 0.55, felt.n);
-  const inner = feltPath(felt.cx, felt.cy, felt.a - rail * 0.5, felt.b - rail * 0.5, felt.n);
-  const line = feltPath(felt.cx, felt.cy, (felt.a - rail * 0.5) * 0.8, (felt.b - rail * 0.5) * 0.74, felt.n);
+  const { cx, cy, a, b, n } = felt;
+  const outer = feltPath(cx, cy, a + rail * 0.55, b + rail * 0.55, n);
+  const inner = feltPath(cx, cy, a - rail * 0.5, b - rail * 0.5, n);
+  const line = feltPath(cx, cy, (a - rail * 0.5) * 0.8, (b - rail * 0.5) * 0.74, n);
+  const lip = feltPath(cx, cy, a - rail * 0.5 + 1.5, b - rail * 0.5 + 1.5, n);
+  const edge = feltPath(cx, cy, a + rail * 1.1 - 0.6, b + rail * 1.1 - 0.6, n);
   const svg = svgNode('svg', { viewBox: `0 0 ${w} ${hgt}`, class: 'felt-svg' });
-  const grad = svgNode('radialGradient', { id: 'felt-grad', cx: '50%', cy: '45%', r: '65%' });
-  for (const [offset, cls] of [['0%', 'felt-stop-hi'], ['70%', 'felt-stop-mid'], ['100%', 'felt-stop-lo']]) grad.append(svgNode('stop', { offset, class: cls }));
-  svg.append(svgNode('defs'));
-  svg.firstChild.append(grad);
+  const defs = svgNode('defs');
+  defs.append(
+    gradient('radialGradient', 'felt-grad', { cx: '50%', cy: '45%', r: '65%' }, [['0%', 'felt-stop-hi'], ['70%', 'felt-stop-mid'], ['100%', 'felt-stop-lo']]),
+    gradient('linearGradient', 'wood-grad', { x1: '0', y1: '0', x2: '0', y2: String(hgt), gradientUnits: 'userSpaceOnUse' }, [['0%', 'wood-stop-hi'], ['38%', 'wood-stop-mid'], ['100%', 'wood-stop-lo']]),
+    gradient('linearGradient', 'wood-shine', { x1: '0', y1: '0', x2: '0', y2: String(hgt), gradientUnits: 'userSpaceOnUse' }, [['0%', 'shine-stop', 0.9], ['42%', 'shine-stop', 0.12], ['100%', 'shine-stop', 0]]),
+    gradient('linearGradient', 'lip-grad', { x1: '0', y1: '0', x2: '0', y2: String(hgt), gradientUnits: 'userSpaceOnUse' }, [['0%', 'lip-stop-dark', 0.55], ['55%', 'lip-stop-dark', 0.15], ['100%', 'lip-stop-light', 0.5]]),
+  );
+  const nap = svgNode('pattern', { id: 'felt-nap', width: String(NAP_TILE), height: String(NAP_TILE), patternUnits: 'userSpaceOnUse' });
+  nap.append(svgNode('image', { href: NAP, width: String(NAP_TILE), height: String(NAP_TILE) }));
+  defs.append(nap);
   svg.append(
+    defs,
     svgNode('path', { d: outer, class: 'rail-shadow' }),
+    svgNode('path', { d: outer, class: 'rail-rim', 'stroke-width': String(rail * 1.1 + 2) }),
     svgNode('path', { d: outer, class: 'rail', 'stroke-width': String(rail * 1.1) }),
-    svgNode('path', { d: outer, class: 'rail-shine', 'stroke-width': String(Math.max(1, rail * 0.12)) }),
+    ...GRAIN.map(({ at, width, dash, tone }) =>
+      svgNode('path', { d: feltPath(cx, cy, a + at * rail, b + at * rail, n), class: `grain grain-${tone}`, 'stroke-width': String(width), 'stroke-dasharray': dash }),
+    ),
+    svgNode('path', { d: edge, class: 'rail-shine', 'stroke-width': String(Math.max(1, rail * 0.1)) }),
+    svgNode('path', { d: lip, class: 'rail-lip', 'stroke-width': '2.2' }),
     svgNode('path', { d: inner, class: 'felt' }),
+    svgNode('path', { d: inner, class: 'felt-nap' }),
     svgNode('path', { d: line, class: 'felt-line' }),
   );
   return svg;
@@ -61,7 +114,7 @@ function svgFelt(w, hgt, felt, rail) {
 function feltBrand(felt, info) {
   const name = roomName();
   const site = roomSite();
-  const credit = name.trim().toUpperCase() === ENGINE_NAME ? roomTagline() : `Powered by ${ENGINE_NAME}`;
+  const credit = name.trim().toUpperCase() === ENGINE_NAME ? roomTagline() : t('table.poweredBy', { name: ENGINE_NAME });
   const tag = info ?? credit;
   return h(
     'div',
@@ -122,14 +175,19 @@ export const betChips = (spot, text, amount, className = '') =>
   h('div', { class: `bet ${className}`.trim(), vars: { x: `${spot.bet.x}px`, y: `${spot.bet.y}px` } }, chipStack(amount), h('span', null, text));
 
 /** The dealer button at a seat's `button` anchor. */
-export const dealerButton = (spot) => h('div', { class: 'dealer', vars: { x: `${spot.button.x}px`, y: `${spot.button.y}px` }, title: 'Dealer' }, 'D');
+export const dealerButton = (spot) => h('div', { class: 'dealer', vars: { x: `${spot.button.x}px`, y: `${spot.button.y}px` }, title: t('table.dealer') }, t('table.dealerLetter'));
 
 /** Keeps what is already on the felt: the same card, chip or seat is never rebuilt. */
 const sigs = new WeakMap();
 const cardKey = (el) => el.dataset.card ?? (el.classList.contains('pcard-back') ? 'back' : 'slot');
 
+/** The showdown lights and dims cards in place: these classes never make a card a new one. */
+const MARKS = ['is-win', 'is-dim'];
+const plain = (el) => el.className.split(' ').filter((name) => !MARKS.includes(name)).join(' ');
+const copyMarks = (from, to) => MARKS.forEach((name) => to.classList.toggle(name, from.classList.contains(name)));
+
 /** The same card (or action tag) as before, so the old node can stay and keep its animation. */
-const sameNode = (a, b) => a.className === b.className && a.dataset.card === b.dataset.card && a.textContent === b.textContent;
+const sameNode = (a, b) => plain(a) === plain(b) && a.dataset.card === b.dataset.card && a.textContent === b.textContent;
 
 /**
  * Makes `layer` hold `items` ({ key, el }) with the fewest DOM changes. A node
@@ -168,6 +226,7 @@ function reconcile(layer, items, { settled, rounds }) {
             const theirs = old.querySelectorAll(selector);
             mine.forEach((node, i) => {
               if (!theirs[i] || !sameNode(node, theirs[i])) return;
+              copyMarks(node, theirs[i]);
               node.replaceWith(theirs[i]);
               result.adopted.add(theirs[i]);
             });
@@ -196,7 +255,7 @@ function reconcile(layer, items, { settled, rounds }) {
   return result;
 }
 
-export function createStage({ scene, label = 'Poker table', corners = 0 }) {
+export function createStage({ scene, label = t('table.label'), corners = 0 }) {
   const feltSvg = h('div', { class: 'felt-layer', 'aria-hidden': 'true' });
   const center = h('div', { class: 'felt-center' });
   const seatsLayer = h('div', { class: 'seats-layer' });
@@ -207,8 +266,7 @@ export function createStage({ scene, label = 'Poker table', corners = 0 }) {
   // the five board places and the result, each replaced only when it changes.
   let brandEl = null;
   const potLine = h('div', { class: 'pot-line' });
-  const boardEl = h('div', { class: 'board', role: 'group', 'aria-label': 'Board' });
-  const resultEl = h('p', { class: 'result', role: 'status' });
+  const boardEl = h('div', { class: 'board', role: 'group', 'aria-label': t('table.board') });
   const wrap = h('div', { class: 'board-wrap' }, potLine);
   let feltKey = '';
   let brandKey = '';
@@ -224,10 +282,18 @@ export function createStage({ scene, label = 'Poker table', corners = 0 }) {
       return had;
     }
     let changed = !boardEl.isConnected;
+    let marked = false;
     if (changed) potLine.after(boardEl);
     cards.forEach((next, i) => {
       const old = boardEl.children[i];
-      if (old && cardKey(old) === cardKey(next)) return;
+      if (old && cardKey(old) === cardKey(next)) {
+        // The same card, lit or dimmed by the showdown: its classes change, the node stays.
+        if (MARKS.some((name) => old.classList.contains(name) !== next.classList.contains(name))) {
+          copyMarks(next, old);
+          marked = true;
+        }
+        return;
+      }
       changed = true;
       if (old) old.replaceWith(next);
       else boardEl.append(next);
@@ -237,7 +303,8 @@ export function createStage({ scene, label = 'Poker table', corners = 0 }) {
     // Before the flop the places hold the board's room but stay unseen; once
     // cards are out, the dashed places say how many are still to come.
     boardEl.classList.toggle('is-pending', !cards.some((c) => c.dataset.card !== undefined));
-    return changed;
+    boardEl.classList.toggle('is-showdown', cards.some((c) => c.classList.contains('is-win') || c.classList.contains('is-dim')));
+    return changed || marked;
   }
 
   function paint() {
@@ -258,7 +325,8 @@ export function createStage({ scene, label = 'Poker table', corners = 0 }) {
     geoKey = nextGeoKey;
     round = s.round;
 
-    const rail = Math.max(10, Math.min(22, Math.min(w, hgt) * 0.035));
+    // The wooden rail, a little wider than the seats' rail line needs: 4.4% of the short side, 12 to 26 px.
+    const rail = Math.max(12, Math.min(26, Math.min(w, hgt) * 0.044));
     const nextFelt = `${w},${hgt},${felt.cx},${felt.cy},${felt.a},${felt.b},${felt.n},${rail}`;
     if (nextFelt !== feltKey) {
       feltKey = nextFelt;
@@ -289,16 +357,6 @@ export function createStage({ scene, label = 'Poker table', corners = 0 }) {
     }
     const hadPot = Boolean(potSig);
     potSig = nextPot;
-    if (s.result) {
-      if (resultEl.textContent !== s.result || !resultEl.isConnected) {
-        resultEl.textContent = s.result;
-        wrap.append(resultEl);
-        changed = true;
-      }
-    } else if (resultEl.isConnected) {
-      resultEl.remove();
-      changed = true;
-    }
     el.classList.toggle('hand-on', Boolean(s.live));
 
     const slots = geo.seats.slice(0, count);
@@ -311,7 +369,8 @@ export function createStage({ scene, label = 'Poker table', corners = 0 }) {
         if (!chip) continue;
         const dealer = chip.classList.contains('dealer');
         if (dealer) chip.dataset.slot = String(k);
-        const kind = dealer ? 'dealer' : `${k}:${chip.classList.contains('bet-won') ? 'won' : 'bet'}`;
+        // A payout is one chip per pot (`data-pay`), so the next pot's chips come out of the pot afresh.
+        const kind = dealer ? 'dealer' : `${k}:${chip.classList.contains('bet-won') ? `won${chip.dataset.pay ?? ''}` : 'bet'}`;
         chipItems.push({ key: kind, el: chip, k });
       }
     });
@@ -331,13 +390,20 @@ export function createStage({ scene, label = 'Poker table', corners = 0 }) {
   function play({ dealt, seatsDiff, chipsDiff, rounds, potChanged, count }) {
     const deals = [];
     const reveals = [];
+    let turned = 0;
     for (const { el: node, had = 0 } of [...seatsDiff.entered, ...seatsDiff.updated]) {
+      let turning = false;
       node.querySelectorAll('.seat-cards .pcard').forEach((card, i) => {
         // Cards that came over from the old seat are unchanged; the rest are new.
         if (seatsDiff.adopted.has(card)) return;
         if (rounds || !had) deals.push({ card, k: Number(node.dataset.key.match(/^s(\d+)/)[1]), i, hero: node.classList.contains('hero') });
-        else if (card.dataset.card !== undefined) reveals.push({ card, i });
+        else if (card.dataset.card !== undefined) {
+          // Showdown: each hand that was face down turns over where it lies, one seat after another.
+          reveals.push({ card, i, n: turned });
+          turning = true;
+        }
       });
+      if (turning) turned += 1;
     }
     const wrapRect = wrap.getBoundingClientRect();
     const boardMid = { x: wrapRect.left + wrapRect.width / 2, y: wrapRect.top + wrapRect.height / 2 };
@@ -357,7 +423,7 @@ export function createStage({ scene, label = 'Poker table', corners = 0 }) {
       });
     }
     // Showdown: a hand that was face down turns over where it lies.
-    reveals.forEach(({ card, i }) => flip(card, { delay: i * 120 }));
+    reveals.forEach(({ card, i, n }) => flip(card, { delay: n * 160 + i * 110 }));
     // The flop is three cards in a row; the turn and river are one.
     dealt.sort((a, b) => a.i - b.i).forEach(({ el: card }, n) => {
       fly(card, boardMid, { delay: n * 140, duration: 400, scale: 0.55 });

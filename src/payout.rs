@@ -15,6 +15,11 @@
 //!    database transaction BEFORE anything is broadcast; then it is broadcast
 //!    (`broadcast`).
 //!
+//! Success is judged only by the receipt's `status`: return data is never
+//! decoded, so ERC-20 contracts whose `transfer` returns nothing (USDT on
+//! Ethereum mainnet) are paid like any other. Fee cap and priority fee come
+//! from the chain's configuration (Polygon needs a tip of 25 to 30 gwei).
+//!
 //! The worker never fabricates a failure for infrastructure problems: RPC
 //! errors only delay work. A transaction whose nonce was consumed by someone
 //! else is logged loudly and left for an operator (no automatic refund, as the
@@ -559,7 +564,7 @@ mod tests {
     }
 
     fn config() -> Config {
-        let mut c = Config::from_toml_str(include_str!("../nlh.example.toml")).expect("example");
+        let mut c = Config::from_toml_str(include_str!("testdata/anvil.toml")).expect("example");
         c.chains[0].confirmations = 2;
         c.payout.max_pending = 16;
         c

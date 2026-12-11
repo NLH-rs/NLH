@@ -5,7 +5,10 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     net::IpAddr,
     ops::RangeInclusive,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use uuid::Uuid;
@@ -20,13 +23,14 @@ use super::{
         QuickSeat, TableDetail, TableInfo, TournamentDetail, TournamentDoc, TournamentDocRef,
         TournamentEntry, TournamentInfo, TournamentTableDetail, Turn, TurnKind, TurnView, Turns,
     },
+    seats::{Kind, SeatIndex},
 };
 use crate::{
     config::{AssetConfig, CashPreset, Config, MAX_ENTRANTS_LIMIT},
     history::StoredHand,
     notify::Topic,
     poker::{
-        RuleError, TableTiming,
+        RuleError, TableTiming, TurnMark,
         cash::{CashOut, CashTable},
         rng,
         tournament::{Payout, Phase, Tournament},
@@ -46,6 +50,9 @@ pub(super) struct Registry {
     pub tournaments: BTreeMap<Uuid, TournamentEntry>,
     /// Memory of the `[fair_play]` rules (not persisted).
     pub fair: FairState,
+    /// Which games each player sits in (see [`super::seats`]); written only
+    /// by [`Games::publish`] and the load.
+    pub seats: SeatIndex,
 }
 
 /// A ledger movement between a player's balance and a game's escrow.
@@ -124,6 +131,8 @@ pub struct Games {
     pub(super) cfg: Arc<Config>,
     pub(super) timing: TableTiming,
     pub(super) reg: Mutex<Registry>,
+    /// Calls of [`Games::turns`] so far (diagnostics and benchmarks).
+    turn_lookups: AtomicU64,
 }
 
 impl std::fmt::Debug for Games {
@@ -196,11 +205,13 @@ impl Games {
                 }
             }
         }
+        reg.seats = SeatIndex::build(reg.cash.values(), reg.tournaments.values());
         let games = Self {
             store,
             cfg,
             timing,
             reg: Mutex::new(reg),
+            turn_lookups: AtomicU64::new(0),
         };
         games.verify_loaded()?;
         Ok(games)
@@ -357,22 +368,36 @@ impl Games {
             match item {
                 Staged::Cash(e, moves) => {
                     hub.publish(&Topic::Table(e.id));
-                    let before = reg.cash.get(&e.id).map(CashEntry::members);
-                    publish_membership(hub, before.unwrap_or_default(), e.members());
+                    let old = reg.cash.get(&e.id);
+                    let before = old.map(CashEntry::members).unwrap_or_default();
+                    let after = e.members();
+                    publish_membership(hub, &before, &after);
+                    publish_turns(
+                        hub,
+                        old.and_then(|o| o.table.turn_mark()).as_slice(),
+                        e.table.turn_mark().as_slice(),
+                    );
+                    reg.seats.change(Kind::Cash, e.id, &before, &after);
                     let mut e = *e;
                     // The hands are in the history now.
                     e.pending_hands.clear();
-                    reg.cash.insert(e.id, e.clone());
+                    let id = e.id;
+                    reg.cash.insert(id, e);
                     let cash_outs = moves.iter().filter_map(|m| match *m {
                         Move::CashOut(player, chips) => Some((player, chips)),
                         _ => None,
                     });
-                    self.record_cash_outs(reg, &e, cash_outs, now);
+                    self.record_cash_outs(reg, id, cash_outs, now);
                 }
                 Staged::Tournament(e, _) => {
                     hub.publish(&Topic::Tournament(e.id));
-                    let before = reg.tournaments.get(&e.id).map(TournamentEntry::members);
-                    publish_membership(hub, before.unwrap_or_default(), e.members());
+                    let old = reg.tournaments.get(&e.id);
+                    let before = old.map(TournamentEntry::members).unwrap_or_default();
+                    let after = e.members();
+                    publish_membership(hub, &before, &after);
+                    let marks_before = old.map(|o| o.tournament.turn_marks()).unwrap_or_default();
+                    publish_turns(hub, &marks_before, &e.tournament.turn_marks());
+                    reg.seats.change(Kind::Tournament, e.id, &before, &after);
                     for table in e.tournament.tables() {
                         hub.publish(&Topic::TournamentTable(e.id, table.id));
                     }
@@ -385,17 +410,21 @@ impl Games {
                 }
                 Staged::CloseCash(id) => {
                     hub.publish(&Topic::Table(id));
-                    if let Some(e) = reg.cash.get(&id) {
-                        publish_membership(hub, e.members(), BTreeMap::new());
+                    if let Some(e) = reg.cash.remove(&id) {
+                        let before = e.members();
+                        publish_membership(hub, &before, &BTreeMap::new());
+                        reg.seats.change(Kind::Cash, id, &before, &BTreeMap::new());
                     }
-                    reg.cash.remove(&id);
                     reg.fair.drop_table(id);
                 }
                 Staged::CloseTournament(id) => {
                     hub.publish(&Topic::Tournament(id));
                     reg.fair.drop_tournament(id);
                     if let Some(e) = reg.tournaments.remove(&id) {
-                        publish_membership(hub, e.members(), BTreeMap::new());
+                        let before = e.members();
+                        publish_membership(hub, &before, &BTreeMap::new());
+                        reg.seats
+                            .change(Kind::Tournament, id, &before, &BTreeMap::new());
                         for table in e.tournament.tables() {
                             hub.publish(&Topic::TournamentTable(id, table.id));
                         }
@@ -636,18 +665,20 @@ impl Games {
 
     /// Every seat of `player`, cash tables and running tournament tables, that
     /// is to act right now, each with the view the table endpoints give that
-    /// player. One pass over the registry. [`Turns::topics`] lists what to
-    /// watch for the next change.
+    /// player. The work is proportional to the player's own seats (the seat
+    /// index), not to the number of games.
     pub fn turns(&self, player: Uuid, now: u64) -> Turns {
+        self.turn_lookups.fetch_add(1, Ordering::Relaxed);
         let reg = self.lock();
         let mut out = Turns {
             turns: Vec::new(),
             seats: 0,
-            topics: vec![Topic::Account(player)],
         };
-        for e in reg.cash.values().filter(|e| e.table.contains(player)) {
+        let Some(mine) = reg.seats.of(player) else {
+            return out;
+        };
+        for e in mine.cash.iter().filter_map(|id| reg.cash.get(id)) {
             out.seats += 1;
-            out.topics.push(Topic::Table(e.id));
             if e.table.actor() != Some(player) {
                 continue;
             }
@@ -664,16 +695,16 @@ impl Games {
                 });
             }
         }
-        for e in reg
+        for e in mine
             .tournaments
-            .values()
-            .filter(|e| e.tournament.phase() == Phase::Running && e.tournament.is_alive(player))
+            .iter()
+            .filter_map(|id| reg.tournaments.get(id))
+            .filter(|e| e.tournament.phase() == Phase::Running)
         {
             let Some(no) = e.tournament.table_of(player) else {
                 continue;
             };
             out.seats += 1;
-            out.topics.push(Topic::TournamentTable(e.id, no));
             let Ok(detail) = tournament_table_detail(e, no, Some(player), &self.timing) else {
                 continue;
             };
@@ -694,6 +725,19 @@ impl Games {
             }
         }
         out
+    }
+
+    /// How many times [`Games::turns`] has run (diagnostics and benchmarks).
+    pub fn turn_lookups(&self) -> u64 {
+        self.turn_lookups.load(Ordering::Relaxed)
+    }
+
+    /// Checks the seat index against the games (tests and diagnostics): `Ok`
+    /// when it equals what a scan of every game gives.
+    pub fn verify_seat_index(&self) -> Result<(), String> {
+        let reg = self.lock();
+        reg.seats
+            .verify(reg.cash.values(), reg.tournaments.values())
     }
 
     // ---- cash tables ------------------------------------------------------
@@ -1371,7 +1415,7 @@ fn set_tournament_inactivity_policy(
     timing: &TableTiming,
 ) {
     let next_turn_secs = timing
-        .hand_delay_ms
+        .longest_pause(crate::poker::MAX_SEATS)
         .saturating_add(timing.turn_timeout_ms)
         .div_ceil(1000);
     tournament.set_inactivity_policy(cfg.tournaments.inactivity_timeout_secs.max(next_turn_secs));
@@ -1381,16 +1425,29 @@ fn set_tournament_inactivity_policy(
 /// between `before` and `after` (joined, left, moved, flagged leaving...).
 fn publish_membership(
     hub: &crate::notify::Hub,
-    before: BTreeMap<Uuid, Membership>,
-    after: BTreeMap<Uuid, Membership>,
+    before: &BTreeMap<Uuid, Membership>,
+    after: &BTreeMap<Uuid, Membership>,
 ) {
-    for (player, m) in &after {
+    for (player, m) in after {
         if before.get(player) != Some(m) {
             hub.publish(&Topic::Account(*player));
         }
     }
     for player in before.keys().filter(|p| !after.contains_key(p)) {
         hub.publish(&Topic::Account(*player));
+    }
+}
+
+/// Publishes `Topic::Turn` for every player whose turn in `after` is new:
+/// not already in `before` with the same mark. A player who was to act before
+/// and still is, with the same clock, is not woken again.
+fn publish_turns(
+    hub: &crate::notify::Hub,
+    before: &[(Uuid, TurnMark)],
+    after: &[(Uuid, TurnMark)],
+) {
+    for turn in after.iter().filter(|t| !before.contains(t)) {
+        hub.publish(&Topic::Turn(turn.0));
     }
 }
 
@@ -1404,6 +1461,8 @@ pub(super) fn timing_of(cfg: &Config) -> Result<TableTiming, GameError> {
     let timing = TableTiming {
         turn_timeout_ms,
         hand_delay_ms: cfg.games.hand_delay_ms,
+        showdown_delay_ms: cfg.games.showdown_delay_ms,
+        showdown_pot_delay_ms: cfg.games.showdown_pot_delay_ms,
         max_missed_turns: cfg.games.max_missed_turns,
     };
     timing.validate()?;

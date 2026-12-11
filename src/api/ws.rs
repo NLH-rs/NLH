@@ -69,7 +69,10 @@
 
 use std::{
     collections::{BTreeMap, HashMap},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        Arc, Mutex, OnceLock, PoisonError,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
     time::Duration,
 };
 
@@ -77,7 +80,10 @@ use axum::{
     Json,
     extract::{
         State, WebSocketUpgrade,
-        ws::{CloseFrame, Message, WebSocket, close_code, rejection::WebSocketUpgradeRejection},
+        ws::{
+            CloseFrame, Message, Utf8Bytes, WebSocket, close_code,
+            rejection::WebSocketUpgradeRejection,
+        },
     },
     http::StatusCode,
     response::Response,
@@ -86,7 +92,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::{
-    sync::{OwnedSemaphorePermit, Semaphore, watch},
+    sync::{OnceCell, OwnedSemaphorePermit, Semaphore, watch},
     time::{Instant, MissedTickBehavior},
 };
 use uuid::Uuid;
@@ -109,6 +115,22 @@ const CLOSE_SLOW_CLIENT: u16 = 4001;
 /// Close code: the client stopped answering pings.
 const CLOSE_PING_TIMEOUT: u16 = 4000;
 
+/// Client frames are at most `websocket.max_message_bytes` (4 KiB by default),
+/// so a connection reads into a small buffer; tungstenite would eagerly
+/// allocate 128 KiB per connection.
+const READ_BUFFER_BYTES: usize = 4 * 1024;
+/// Frames are written to the socket one by one (each send flushes), so the
+/// write buffer only has to assemble a frame.
+const WRITE_BUFFER_BYTES: usize = 4 * 1024;
+/// Most data a connection may hold unwritten (a frame that the socket does
+/// not take). Far above any frame the server sends; a client that stalls is
+/// closed by the write timeout long before.
+const MAX_WRITE_BUFFER_BYTES: usize = 8 * 1024 * 1024;
+/// How long a rendering of a topic is shared. Epochs ([`crate::notify::Hub::epoch`])
+/// already invalidate it on every change; the bound covers the one input they
+/// cannot see, the clock (a blind level shown by a tournament).
+const SHARE_TTL: Duration = Duration::from_secs(1);
+
 /// A single-use ticket's server-side record.
 struct Ticket {
     account: Uuid,
@@ -123,6 +145,60 @@ pub(super) struct WsShared {
     shutdown: watch::Sender<bool>,
     /// SHA-256 of the ticket -> owner. Only hashes are kept.
     tickets: Mutex<HashMap<[u8; 32], Ticket>>,
+    /// Renderings shared by the connections that watch the same topic.
+    renders: Mutex<RenderCache>,
+    /// Renderings built (database and serialization work).
+    rendered: AtomicU64,
+    /// Renderings served from `renders` instead.
+    shared_hits: AtomicU64,
+}
+
+/// What the WebSocket layer has done so far (diagnostics and benchmarks).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WsStats {
+    /// Topic renderings built from the game and database state.
+    pub renders: u64,
+    /// Renderings that were shared instead of built again.
+    pub shared: u64,
+}
+
+/// A rendering being built or built, shared by whoever asks for it.
+type Slot = Arc<OnceCell<Arc<Rendered>>>;
+
+/// Renderings of topics that every viewer sees alike, keyed by topic. An
+/// entry is valid while its hub epoch is current and it is younger than
+/// [`SHARE_TTL`]. Connections woken by the same change find the same slot, and
+/// the first one builds the rendering while the others wait for it, so a burst
+/// of changes costs one rendering per topic instead of one per connection. A
+/// topic nobody watches any more disappears with the next sweep.
+#[derive(Default)]
+struct RenderCache {
+    entries: HashMap<Topic, (u64, Instant, Slot)>,
+    swept: Option<Instant>,
+}
+
+impl RenderCache {
+    /// The slot for `topic` at `epoch`: the live one, or a fresh one.
+    fn slot(&mut self, topic: &Topic, epoch: u64, now: Instant) -> Slot {
+        if let Some((cached_epoch, at, slot)) = self.entries.get(topic)
+            && *cached_epoch == epoch
+            && now.saturating_duration_since(*at) < SHARE_TTL
+        {
+            return Arc::clone(slot);
+        }
+        if self
+            .swept
+            .is_none_or(|at| now.saturating_duration_since(at) >= SHARE_TTL)
+        {
+            self.entries
+                .retain(|_, (_, at, _)| now.saturating_duration_since(*at) < SHARE_TTL);
+            self.swept = Some(now);
+        }
+        let slot = Slot::default();
+        self.entries
+            .insert(topic.clone(), (epoch, now, Arc::clone(&slot)));
+        slot
+    }
 }
 
 /// A connection slot; frees the slot when dropped.
@@ -138,6 +214,20 @@ impl WsShared {
             ticket_ttl_ms: cfg.ticket_ttl_secs.saturating_mul(1000),
             shutdown: watch::channel(false).0,
             tickets: Mutex::new(HashMap::new()),
+            renders: Mutex::new(RenderCache::default()),
+            rendered: AtomicU64::new(0),
+            shared_hits: AtomicU64::new(0),
+        }
+    }
+
+    fn renders(&self) -> std::sync::MutexGuard<'_, RenderCache> {
+        self.renders.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn stats(&self) -> WsStats {
+        WsStats {
+            renders: self.rendered.load(Ordering::Relaxed),
+            shared: self.shared_hits.load(Ordering::Relaxed),
         }
     }
 
@@ -285,6 +375,9 @@ pub async fn upgrade(
     Ok(upgrade
         .max_message_size(max)
         .max_frame_size(max)
+        .read_buffer_size(READ_BUFFER_BYTES)
+        .write_buffer_size(WRITE_BUFFER_BYTES)
+        .max_write_buffer_size(MAX_WRITE_BUFFER_BYTES)
         .on_upgrade(move |socket| async move {
             Connection::new(state, viewer).run(socket).await;
             drop(slot);
@@ -300,11 +393,51 @@ enum ClientOp {
     Ping,
 }
 
-/// The rendered state of one topic.
+/// The rendered state of one topic, shared by every connection it is sent to.
 struct Rendered {
+    /// The topic as named in update frames.
+    name: String,
     revision: u64,
     /// The JSON of the REST representation.
-    data: String,
+    data: Arc<str>,
+    /// The `update` frame, built when the first connection needs it and sent
+    /// by reference counting to the others.
+    update: OnceLock<Utf8Bytes>,
+}
+
+impl Rendered {
+    fn new(name: String, revision: u64, data: String) -> Self {
+        Self {
+            name,
+            revision,
+            data: data.into(),
+            update: OnceLock::new(),
+        }
+    }
+
+    /// The `update` frame of this rendering; cloning it copies nothing.
+    fn update_frame(&self) -> Utf8Bytes {
+        self.update
+            .get_or_init(|| data_frame("update", &self.name, self.revision, &self.data).into())
+            .clone()
+    }
+
+    /// Whether the client already has what `other` shows.
+    fn same_data(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.data, &other.data) || self.data == other.data
+    }
+}
+
+/// Whether every viewer sees the same rendering of `topic`, so connections can
+/// share it: the lobby always, other public topics for anonymous viewers (a
+/// seated player's view holds their cards, a signed-in spectator's view their
+/// buy-in range).
+fn shareable(topic: &Topic, viewer: Option<Uuid>) -> bool {
+    match topic {
+        Topic::Lobby => true,
+        Topic::Table(_) | Topic::Tournament(_) | Topic::TournamentTable(..) => viewer.is_none(),
+        Topic::Account(_) | Topic::Turn(_) => false,
+    }
 }
 
 #[derive(Serialize)]
@@ -325,8 +458,42 @@ fn to_json<T: Serialize>(value: &T) -> Result<String, ApiError> {
     serde_json::to_string(value).map_err(|e| ApiError::internal(format!("serialize: {e}")))
 }
 
-/// Renders `topic` for `viewer` with the same builders the REST endpoints use.
+/// Renders `topic` for `viewer`: shared with the other connections when every
+/// viewer sees the same (see [`shareable`]), otherwise built for this one.
 async fn render(
+    state: &AppState,
+    viewer: Option<Uuid>,
+    topic: &Topic,
+) -> Result<Arc<Rendered>, ApiError> {
+    let shared = state.ws();
+    // Read before rendering: a change that lands meanwhile makes the epoch
+    // stale, so a rendering of older state is never served as current.
+    let epoch = shareable(topic, viewer)
+        .then(|| state.store().hub().epoch(topic))
+        .flatten();
+    let build = || async {
+        shared.rendered.fetch_add(1, Ordering::Relaxed);
+        render_uncached(state, viewer, topic).await.map(Arc::new)
+    };
+    let Some(epoch) = epoch else {
+        return build().await;
+    };
+    let slot = shared.renders().slot(topic, epoch, Instant::now());
+    let built = AtomicBool::new(false);
+    let rendered = slot
+        .get_or_try_init(|| async {
+            built.store(true, Ordering::Relaxed);
+            build().await
+        })
+        .await?;
+    if !built.load(Ordering::Relaxed) {
+        shared.shared_hits.fetch_add(1, Ordering::Relaxed);
+    }
+    Ok(Arc::clone(rendered))
+}
+
+/// Renders `topic` for `viewer` with the same builders the REST endpoints use.
+async fn render_uncached(
     state: &AppState,
     viewer: Option<Uuid>,
     topic: &Topic,
@@ -334,6 +501,7 @@ async fn render(
     let topic = topic.clone();
     state
         .blocking(move |s| {
+            let name = topic.to_string();
             let games = s.games();
             let hub_seq = s.store().hub().seq();
             let limit = DEFAULT_LIST_LIMIT as usize;
@@ -363,6 +531,9 @@ async fn render(
                     let detail = games.tournament_table(id, table, viewer)?;
                     (detail.revision, to_json(&detail)?)
                 }
+                Topic::Turn(_) => {
+                    return Err(ApiError::internal("turn signals are not renderable"));
+                }
                 Topic::Account(id) => {
                     let account = id.to_string();
                     let (acct, balances, deposits, withdrawals) = s
@@ -389,7 +560,7 @@ async fn render(
                     )
                 }
             };
-            Ok(Rendered { revision, data })
+            Ok(Rendered::new(name, revision, data))
         })
         .await
 }
@@ -454,8 +625,9 @@ struct Connection {
     state: AppState,
     viewer: Option<Uuid>,
     subscriber: Arc<Subscriber>,
-    /// Subscribed topics with the data last sent (to skip identical updates).
-    topics: BTreeMap<Topic, Option<String>>,
+    /// Subscribed topics with the rendering last sent (to skip identical
+    /// updates); shared with the other connections, not copied.
+    topics: BTreeMap<Topic, Arc<Rendered>>,
     write_timeout: Duration,
     /// Client operations in the current one-minute window.
     ops: u32,
@@ -483,6 +655,7 @@ impl Connection {
     async fn run(mut self, mut socket: WebSocket) {
         let exit = self.serve(&mut socket).await;
         self.state.store().hub().remove(&self.subscriber);
+        self.topics.clear();
         if let Exit::Close(code, reason) = exit {
             let frame = CloseFrame {
                 code,
@@ -563,7 +736,7 @@ impl Connection {
         }
     }
 
-    async fn text(&self, socket: &mut WebSocket, frame: String) -> Result<(), Exit> {
+    async fn text(&self, socket: &mut WebSocket, frame: impl Into<Utf8Bytes>) -> Result<(), Exit> {
         self.send(socket, Message::Text(frame.into())).await
     }
 
@@ -604,7 +777,7 @@ impl Connection {
             }
         };
         match op {
-            ClientOp::Ping => self.text(socket, r#"{"type":"pong"}"#.to_owned()).await,
+            ClientOp::Ping => self.text(socket, r#"{"type":"pong"}"#).await,
             ClientOp::Subscribe { topic } => self.subscribe(socket, &topic).await,
             ClientOp::Unsubscribe { topic } => self.unsubscribe(socket, &topic).await,
         }
@@ -663,7 +836,7 @@ impl Connection {
             data_frame("snapshot", raw, rendered.revision, &rendered.data),
         )
         .await?;
-        self.topics.insert(topic, Some(rendered.data));
+        self.topics.insert(topic, rendered);
         Ok(())
     }
 
@@ -700,11 +873,11 @@ impl Connection {
             let name = topic.to_string();
             match render(&self.state, self.viewer, &topic).await {
                 Ok(rendered) => {
-                    if last.as_deref() == Some(rendered.data.as_str()) {
+                    if last.same_data(&rendered) {
                         continue;
                     }
-                    let frame = data_frame("update", &name, rendered.revision, &rendered.data);
-                    self.topics.insert(topic, Some(rendered.data));
+                    let frame = rendered.update_frame();
+                    self.topics.insert(topic, rendered);
                     self.text(socket, frame).await?;
                 }
                 Err(e) if e.status() == StatusCode::NOT_FOUND => {
@@ -791,6 +964,49 @@ mod tests {
             ws.try_connect().is_none(),
             "no new connections while shutting down"
         );
+    }
+
+    #[test]
+    fn renderings_are_shared_within_an_epoch_and_expire() {
+        let topic = Topic::Lobby;
+        let other = Topic::Table(Uuid::from_u128(1));
+        let mut cache = RenderCache::default();
+        let t0 = Instant::now();
+        let first = cache.slot(&topic, 7, t0);
+        assert!(
+            Arc::ptr_eq(&first, &cache.slot(&topic, 7, t0)),
+            "same epoch"
+        );
+        assert!(
+            !Arc::ptr_eq(&first, &cache.slot(&other, 7, t0)),
+            "other topic"
+        );
+        let next = cache.slot(&topic, 8, t0);
+        assert!(
+            !Arc::ptr_eq(&first, &next),
+            "a change starts a new rendering"
+        );
+        let later = t0 + SHARE_TTL;
+        assert!(
+            !Arc::ptr_eq(&next, &cache.slot(&topic, 8, later)),
+            "the clock bounds how long a rendering is shared"
+        );
+        // Entries of topics nobody asks for any more are swept.
+        let swept = later + SHARE_TTL;
+        cache.slot(&topic, 8, swept);
+        assert_eq!(cache.entries.len(), 1);
+    }
+
+    #[test]
+    fn only_what_every_viewer_sees_alike_is_shared() {
+        let who = Some(Uuid::from_u128(9));
+        let table = Topic::Table(Uuid::from_u128(1));
+        assert!(shareable(&Topic::Lobby, who) && shareable(&Topic::Lobby, None));
+        assert!(shareable(&table, None));
+        assert!(!shareable(&table, who), "hole cards and buy-in range");
+        assert!(!shareable(&Topic::Tournament(Uuid::nil()), who));
+        assert!(!shareable(&Topic::TournamentTable(Uuid::nil(), 1), who));
+        assert!(!shareable(&Topic::Account(Uuid::nil()), None));
     }
 
     #[test]

@@ -10,7 +10,7 @@
 
 use serde::Serialize;
 
-use super::{Result, StoreError, Tx, deposits::ser_u128, to_i64};
+use super::{CachedSql, Result, StoreError, Tx, deposits::ser_u128, to_i64};
 
 /// Why chips became house revenue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -87,7 +87,7 @@ impl Tx<'_> {
         if self.escrow(game)? < chips {
             return Err(StoreError::InsufficientEscrow);
         }
-        self.conn().execute(
+        self.conn().execute_cached(
             "INSERT INTO revenue (asset, kind, chips, ref, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
             rusqlite::params![asset, kind.as_str(), amount, game, to_i64(now)?],
         )?;
@@ -108,9 +108,9 @@ impl Tx<'_> {
             .filter(|id| asset.is_none_or(|a| a == **id))
             .map(|id| (*id).to_owned())
             .collect();
-        let mut st = self
-            .conn()
-            .prepare("SELECT DISTINCT asset FROM revenue WHERE (?1 IS NULL OR asset = ?1)")?;
+        let mut st = self.conn().prepare_cached(
+            "SELECT DISTINCT asset FROM revenue WHERE (?1 IS NULL OR asset = ?1)",
+        )?;
         for id in st.query_map([asset], |r| r.get::<_, String>(0))? {
             ids.insert(id?);
         }
@@ -249,7 +249,8 @@ mod tests {
         .expect("book");
         for sql in ["DELETE FROM revenue", "UPDATE revenue SET chips = 99"] {
             assert!(
-                s.with_tx(|tx| Ok(tx.conn().execute(sql, [])?)).is_err(),
+                s.with_tx(|tx| Ok(tx.conn().execute_cached(sql, [])?))
+                    .is_err(),
                 "{sql}"
             );
         }
@@ -294,7 +295,7 @@ mod tests {
         // Once per withdrawal: the unique index also guards the trigger.
         assert!(
             s.with_tx(|tx| {
-                Ok(tx.conn().execute(
+                Ok(tx.conn().execute_cached(
                     "INSERT INTO revenue (asset, kind, chips, ref, created_at)
                      VALUES ('eth', 'withdrawal_fee', 10, ?1, 5)",
                     [&w1.id],
@@ -312,7 +313,7 @@ mod tests {
         // A booking that bypasses the escrow trigger (a withdrawal fee with no
         // withdrawal) must be caught by the invariant.
         s.with_tx(|tx| {
-            Ok(tx.conn().execute(
+            Ok(tx.conn().execute_cached(
                 "INSERT INTO revenue (asset, kind, chips, ref, created_at)
                  VALUES ('eth', 'withdrawal_fee', 1, 'phantom', 1)",
                 [],

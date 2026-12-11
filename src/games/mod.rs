@@ -22,6 +22,7 @@
 //! # Modules
 //! * `model`: persisted documents and API view types.
 //! * `service`: the registry and every player-facing operation.
+//! * `seats`: the player -> games index behind `turns`.
 //! * `ids`: stable URL-safe ids of the cash games.
 //! * `fair_play`: in-memory state and rules of the `[fair_play]` measures.
 //! * `driver`: [`Games::tick`], lobby maintenance and the background loop.
@@ -30,6 +31,7 @@ mod driver;
 mod fair_play;
 pub mod ids;
 mod model;
+mod seats;
 mod service;
 mod voice;
 
@@ -140,7 +142,7 @@ mod tests {
 
     #[test]
     fn example_lobby_converts_to_valid_engine_configs() {
-        let cfg = Config::from_toml_str(include_str!("../../nlh.example.toml")).expect("example");
+        let cfg = Config::from_toml_str(include_str!("../testdata/anvil.toml")).expect("example");
         for preset in &cfg.lobby.cash {
             let c = cash_config(preset, &cfg.rake).expect("preset");
             assert_eq!(c.seats, usize::from(preset.seats));
@@ -156,7 +158,7 @@ mod tests {
 
     #[test]
     fn conversions_reject_what_the_engine_rejects() {
-        let cfg = Config::from_toml_str(include_str!("../../nlh.example.toml")).expect("example");
+        let cfg = Config::from_toml_str(include_str!("../testdata/anvil.toml")).expect("example");
         let mut preset = cfg.lobby.cash[0].clone();
         preset.big_blind = preset.small_blind;
         assert!(cash_config(&preset, &cfg.rake).is_err());

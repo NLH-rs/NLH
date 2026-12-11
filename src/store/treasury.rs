@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 
 use serde::Serialize;
 
-use super::{Result, StoreError, Tx, deposits::ser_u128, revenue::RevenueTotals};
+use super::{CachedSql, Result, StoreError, Tx, deposits::ser_u128, revenue::RevenueTotals};
 
 /// Accounting totals of one asset (chips, except `dust` and
 /// `rejected_base_units` in base units). All `u128` fields serialize as
@@ -103,7 +103,7 @@ impl Tx<'_> {
         ] {
             let mut st = self
                 .conn()
-                .prepare(&format!("SELECT DISTINCT asset FROM {table}"))?;
+                .prepare_cached(&format!("SELECT DISTINCT asset FROM {table}"))?;
             for a in st.query_map([], |r| r.get::<_, String>(0))? {
                 ids.insert(a?);
             }
@@ -146,16 +146,16 @@ impl Tx<'_> {
         let holds = self.sum_u128("chips", live, p)? + self.sum_u128("fee", live, p)?;
         let withdrawn = self.sum_u128("chips", done, p)?;
         let revenue = self.revenue_totals(asset, None)?;
-        let open: i64 = self
-            .conn()
-            .query_row(&format!("SELECT COUNT(*) {live}"), p, |r| r.get(0))?;
+        let open: i64 =
+            self.conn()
+                .query_row_cached(&format!("SELECT COUNT(*) {live}"), p, |r| r.get(0))?;
         let credited = self.sum_u128("delta", "FROM journal WHERE asset = ?1 AND delta > 0", p)?;
         let debited = self.sum_u128("-delta", "FROM journal WHERE asset = ?1 AND delta < 0", p)?;
 
         let mut dust = 0u128;
         let mut st = self
             .conn()
-            .prepare("SELECT dust FROM receipts WHERE asset = ?1 AND dust <> '0'")?;
+            .prepare_cached("SELECT dust FROM receipts WHERE asset = ?1 AND dust <> '0'")?;
         for d in st.query_map(p, |r| r.get::<_, String>(0))? {
             let d: u128 = d?
                 .parse()
@@ -165,9 +165,9 @@ impl Tx<'_> {
 
         let mut rejected_deposits = 0u64;
         let mut rejected_base_units = 0u128;
-        let mut st = self
-            .conn()
-            .prepare("SELECT amount FROM receipts WHERE asset = ?1 AND status = 'rejected'")?;
+        let mut st = self.conn().prepare_cached(
+            "SELECT amount FROM receipts WHERE asset = ?1 AND status = 'rejected'",
+        )?;
         for amount in st.query_map(p, |r| r.get::<_, String>(0))? {
             let amount: u128 = amount?
                 .parse()
@@ -297,7 +297,7 @@ mod tests {
         fund(&s, &a.id, "eth", 100, "t1");
         // Simulate corruption: inflate a balance behind the ledger's back.
         s.with_tx(|tx| {
-            tx.conn().execute(
+            tx.conn().execute_cached(
                 "UPDATE balances SET chips = chips + 1 WHERE asset = 'eth'",
                 [],
             )?;

@@ -18,6 +18,7 @@
 
 import * as api from '../core/api.js';
 import { Emitter } from '../core/emitter.js';
+import { t } from '../core/i18n.js';
 
 const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
 const VIDEO = { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15, max: 20 }, facingMode: 'user' };
@@ -28,17 +29,16 @@ const RETRIES = [1000, 3000, 8000];
 // A first connection that has no open data channel by then never got through
 // (the server gives up at 20 s as well). Chrome needs ~30 s to report a failed ICE.
 const CONNECT_TIMEOUT_MS = 15_000;
-const UNREACHABLE = "Can't reach the voice server from this network. A VPN or firewall may be blocking it. Voice chat is unavailable, but the game itself is not affected.";
 
 /** Whether this browser can take part (a secure context with WebRTC). */
 export const voiceSupported = () => window.isSecureContext && typeof RTCPeerConnection === 'function' && Boolean(navigator.mediaDevices?.getUserMedia);
 
-/** A readable message for a failed `getUserMedia`. */
+/** A readable message for a failed `getUserMedia`. `what` is 'microphone' or 'camera'. */
 function deviceError(error, what) {
-  if (error?.name === 'NotAllowedError' || error?.name === 'SecurityError') return `Access to the ${what} was blocked. Allow it in the browser's site settings.`;
-  if (error?.name === 'NotFoundError' || error?.name === 'OverconstrainedError') return `No ${what} was found.`;
-  if (error?.name === 'NotReadableError') return `The ${what} is in use by another app.`;
-  return `The ${what} could not be started.`;
+  if (error?.name === 'NotAllowedError' || error?.name === 'SecurityError') return t(`voice.${what}.blocked`);
+  if (error?.name === 'NotFoundError' || error?.name === 'OverconstrainedError') return t(`voice.${what}.missing`);
+  if (error?.name === 'NotReadableError') return t(`voice.${what}.busy`);
+  return t(`voice.${what}.failed`);
 }
 
 class Meter {
@@ -312,11 +312,11 @@ export class VoiceRoom {
     this.#wanted = false;
     this.#stopTrack('mic');
     this.#stopTrack('cam');
-    this.#set('failed', UNREACHABLE, true);
+    this.#set('failed', t('voice.unreachable'), true);
   }
 
   /** The connection dropped: retry a few times while the user still wants it. */
-  #lost(message = 'Voice chat disconnected.') {
+  #lost(message = t('voice.disconnected')) {
     this.#teardown();
     if (!this.#wanted || this.#attempt >= RETRIES.length) {
       this.#wanted = false;

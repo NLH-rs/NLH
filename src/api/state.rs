@@ -8,9 +8,10 @@ use std::{
 use alloy_primitives::Address;
 
 use super::{
+    documents::Documents,
     error::ApiError,
     oauth::{MetadataFetcher, Oauth},
-    ws::WsShared,
+    ws::{self, WsShared},
 };
 use crate::{
     altcha::Altcha,
@@ -62,6 +63,8 @@ struct Inner {
     voice: Option<Voice>,
     /// OAuth for MCP clients; `None` when `[oauth]` is off.
     oauth: Option<Oauth>,
+    /// Responses built from the configuration once.
+    documents: Documents,
     /// Slots for requests that wait for a turn (long polls and the MCP
     /// `wait_for_turn` tool); see [`super::turns`].
     turn_waiters: Arc<tokio::sync::Semaphore>,
@@ -132,6 +135,8 @@ impl AppState {
             .then(|| Altcha::new(&cfg.altcha, secrets.altcha_hmac_key.as_ref()))
             .transpose()
             .map_err(|e| StartupError::Secret(format!("altcha key: {e}")))?;
+        let voice = Voice::new(&cfg.voice);
+        let documents = Documents::build(&cfg, voice.is_some());
         Ok(Self(Arc::new(Inner {
             store,
             games,
@@ -144,13 +149,13 @@ impl AppState {
             allocations: Mutex::new(HashMap::new()),
             ws,
             altcha,
-            voice: Voice::new(&cfg.voice),
+            voice,
             oauth: Oauth::new(&cfg),
-            // Half of the admission slots at most, so waiting agents can never
-            // starve everyone else of `max_inflight`.
-            turn_waiters: Arc::new(tokio::sync::Semaphore::new(
-                (cfg.server.max_inflight / 2).max(1),
-            )),
+            documents,
+            // A separate budget: a waiter gives its admission slot back while
+            // it sleeps (see `guard::Admission`), so waiters can never starve
+            // other requests of `max_inflight`.
+            turn_waiters: Arc::new(tokio::sync::Semaphore::new(cfg.server.max_turn_waiters)),
             cfg,
         })))
     }
@@ -211,6 +216,10 @@ impl AppState {
         self.0.voice.as_ref()
     }
 
+    pub(super) fn documents(&self) -> &Documents {
+        &self.0.documents
+    }
+
     /// The OAuth service; `None` when `[oauth]` is off.
     pub(super) fn oauth(&self) -> Option<&Oauth> {
         self.0.oauth.as_ref()
@@ -243,6 +252,11 @@ impl AppState {
     /// upgrades are refused.
     pub fn close_websockets(&self) {
         self.0.ws.close_all();
+    }
+
+    /// How much rendering the WebSocket layer did and shared so far.
+    pub fn websocket_stats(&self) -> ws::WsStats {
+        self.0.ws.stats()
     }
 
     /// Waits until all WebSocket connections are gone, at most `grace`.

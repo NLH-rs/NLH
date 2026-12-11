@@ -2,7 +2,11 @@
 //! hands, expires turns, runs tournaments), maintains the lobby and closes
 //! finished tournaments; [`run_driver`] calls it every `games.tick_ms`.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use tokio::{sync::watch, time::MissedTickBehavior};
 
@@ -37,12 +41,12 @@ impl Games {
         let mut reg = self.lock();
         self.expire_cash_outs(&mut reg, now);
         let mut staged = Vec::new();
-        // Empty tables are skipped, unless one still shows a finished hand that
-        // is due to be cleared.
+        // Only games that are due are cloned and ticked; the rest cost one
+        // comparison (see `CashTable::next_due`).
         for e in reg
             .cash
             .values()
-            .filter(|e| !e.table.is_empty() || e.table.shows_hand())
+            .filter(|e| e.table.next_due(&self.timing).is_some_and(|due| due <= now))
         {
             let mut next = e.clone();
             let rake_before = next.table.rake_taken();
@@ -67,7 +71,11 @@ impl Games {
                 }
                 continue;
             }
-            if !e.active() {
+            if !e
+                .tournament
+                .next_due(&self.timing)
+                .is_some_and(|due| due <= now)
+            {
                 continue;
             }
             let mut next = e.clone();
@@ -101,13 +109,25 @@ impl Games {
                     .is_some_and(|t| now.saturating_sub(t) >= idle_ms)
         };
         let mut tables = reg.cash.len();
+        // One pass over the tables instead of one per preset.
+        #[derive(Default)]
+        struct Preset<'a> {
+            open: usize,
+            idle: Vec<&'a super::model::CashEntry>,
+        }
+        let mut presets: HashMap<&str, Preset> = HashMap::new();
+        for e in reg.cash.values() {
+            if let Some(name) = e.meta.lobby.as_deref() {
+                let preset = presets.entry(name).or_default();
+                preset.open += usize::from(e.table.free_seats() > 0);
+                if idle(e) {
+                    preset.idle.push(e);
+                }
+            }
+        }
         for preset in &self.cfg.lobby.cash {
-            let mine: Vec<_> = reg
-                .cash
-                .values()
-                .filter(|e| e.meta.lobby.as_deref() == Some(preset.name.as_str()))
-                .collect();
-            let open = mine.iter().filter(|e| e.table.free_seats() > 0).count();
+            let mine = presets.remove(preset.name.as_str()).unwrap_or_default();
+            let open = mine.open;
             let min_open = usize::try_from(preset.min_open).unwrap_or(usize::MAX);
             if open < min_open {
                 for _ in 0..min_open - open {
@@ -127,7 +147,7 @@ impl Games {
                 }
             } else if open > min_open {
                 let mut surplus = open - min_open;
-                let mut removable: Vec<_> = mine.iter().filter(|e| idle(e)).collect();
+                let mut removable = mine.idle;
                 removable.sort_by_key(|e| (e.empty_since, e.id));
                 for e in removable {
                     if surplus == 0 {
@@ -149,12 +169,15 @@ impl Games {
                 staged.push(Staged::CloseCash(e.id));
             }
         }
+        let registering: HashSet<&str> = reg
+            .tournaments
+            .values()
+            .filter(|e| e.tournament.phase() == Phase::Registering)
+            .filter_map(|e| e.meta.lobby.as_deref())
+            .collect();
+        let capacity = self.check_tournament_capacity(reg);
         for template in &self.cfg.lobby.tournaments {
-            let registering = reg.tournaments.values().any(|e| {
-                e.meta.lobby.as_deref() == Some(template.name.as_str())
-                    && e.tournament.phase() == Phase::Registering
-            });
-            if registering || self.check_tournament_capacity(reg).is_err() {
+            if registering.contains(template.name.as_str()) || capacity.is_err() {
                 continue;
             }
             let opened = super::tournament_config(template)

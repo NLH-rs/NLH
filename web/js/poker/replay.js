@@ -14,7 +14,7 @@ const STREETS = ['preflop', 'flop', 'turn', 'river'];
  *   pot       chips in the pot (the bets in front of seats included)
  *   seats     by seat index: { stack, bet, folded, allIn, last }
  *   actor     seat that just acted, or null
- *   result    (kind 'result') { payouts: {seat: chips}, returns: {seat: chips}, handNames: {seat: label}, showdown }
+ *   result    (kind 'result') { payouts: {seat: chips}, returns: {seat: chips}, showdown }
  */
 export function buildReplay(hand) {
   const dealt = [...hand.seats].sort((a, b) => a.seat - b.seat);
@@ -63,11 +63,9 @@ export function buildReplay(hand) {
 
   // The result: pots paid out, an uncalled bet back to its owner, bets swept in.
   const payouts = {};
-  const handNames = {};
   for (const p of hand.pots) {
     for (const w of p.winners) {
       payouts[w.seat] = (payouts[w.seat] ?? 0) + w.amount;
-      if (w.hand && !handNames[w.seat]) handNames[w.seat] = w.hand;
     }
   }
   const contested = hand.pots.reduce((sum, p) => sum + p.amount, 0) + (hand.rake ?? 0);
@@ -83,7 +81,7 @@ export function buildReplay(hand) {
   const showdown = hand.seats.some((s) => s.shown);
   if (showdown) street = 'showdown';
   pot = 0;
-  snapshot('result', { result: { payouts, returns, handNames, showdown } });
+  snapshot('result', { result: { payouts, returns, showdown } });
   return { seats: dealt, frames };
 }
 

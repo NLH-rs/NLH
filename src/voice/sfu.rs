@@ -6,6 +6,11 @@
 //! keyframe request, a roster change), and (3) applies the effects to the
 //! other peers of the room, which are polled in turn. Peers are never removed
 //! while polling; they are flagged and swept afterwards, so indices stay valid.
+//!
+//! The cost of a packet does not grow with the number of peers: the receiving
+//! peer is found by its source address and the effects touch only the members
+//! of one room (see [`Directory`]), and the next wake-up is read from ordered
+//! timers (see [`Timers`]) instead of asking every peer.
 
 use std::{
     net::SocketAddr,
@@ -30,9 +35,11 @@ use uuid::Uuid;
 
 use super::{
     Join, VoiceError,
+    directory::{Directory, Entry, Origin},
     proto::{Bye, ClientMsg, MAX_MESSAGE_BYTES, PeerView, ServerMsg, TrackView},
     subs::{Change, PeerId, Subs},
     tcp::{Conns, EVENT_QUEUE, TcpEvent},
+    timers::Timers,
 };
 use crate::{games::VoiceRoom, poker::MAX_SEATS};
 
@@ -99,13 +106,35 @@ enum Out {
         mid: Mid,
         kind: MediaKind,
     },
-    /// Media of `src`, to forward (boxed: a packet is far larger than the
-    /// other effects).
-    Media { src: usize, data: Box<MediaData> },
+    /// Media of `src`, to forward: slot `slot` of [`Effects::media`] (a packet
+    /// is far larger than the other effects).
+    Media { src: usize, slot: usize },
     /// A subscriber asks for a keyframe of `(src_id, mid)`.
     Keyframe { src_id: PeerId, mid: Mid },
     /// `src` changed its mic/cam state: the others' rosters change.
     RoomChanged { src: usize },
+}
+
+/// The effects of the polls since the last [`Sfu::apply`]. Both vectors keep
+/// their capacity between rounds, so forwarding a packet allocates nothing here.
+#[derive(Default)]
+struct Effects {
+    list: Vec<Out>,
+    media: Vec<MediaData>,
+}
+
+impl Effects {
+    fn push(&mut self, effect: Out) {
+        self.list.push(effect);
+    }
+
+    fn push_media(&mut self, src: usize, data: MediaData) {
+        self.media.push(data);
+        self.list.push(Out::Media {
+            src,
+            slot: self.media.len() - 1,
+        });
+    }
 }
 
 struct Peer {
@@ -126,6 +155,11 @@ struct Peer {
     queued: bool,
     dead: bool,
     closing: bool,
+    /// Source addresses that carried accepted packets, oldest first (see
+    /// [`Directory`]).
+    addrs: Vec<Origin>,
+    /// The entry of this peer in the SFU's [`Timers`].
+    timer: Option<Instant>,
 }
 
 impl Peer {
@@ -148,6 +182,8 @@ impl Peer {
             queued: false,
             dead: false,
             closing: false,
+            addrs: Vec::new(),
+            timer: None,
         }
     }
 
@@ -280,7 +316,7 @@ impl Peer {
         socket: &UdpSocket,
         conns: &mut Conns,
         idx: usize,
-        out: &mut Vec<Out>,
+        out: &mut Effects,
     ) {
         if self.rtc.handle_input(Input::Timeout(now)).is_err() {
             self.kill();
@@ -321,7 +357,7 @@ impl Peer {
         }
     }
 
-    fn on_event(&mut self, event: Event, now: Instant, idx: usize, out: &mut Vec<Out>) {
+    fn on_event(&mut self, event: Event, now: Instant, idx: usize, out: &mut Effects) {
         if self.closing {
             return;
         }
@@ -364,10 +400,7 @@ impl Peer {
                 if !data.contiguous && kind == MediaKind::Video {
                     self.request_keyframe(data.mid, now);
                 }
-                out.push(Out::Media {
-                    src: idx,
-                    data: Box::new(data),
-                });
+                out.push_media(idx, data);
             }
             Event::KeyframeRequest(req) => {
                 if let Some((src_id, mid)) = self.subs.source_of(req.mid) {
@@ -386,7 +419,7 @@ impl Peer {
         }
     }
 
-    fn on_channel_data(&mut self, data: ChannelData, idx: usize, out: &mut Vec<Out>) {
+    fn on_channel_data(&mut self, data: ChannelData, idx: usize, out: &mut Effects) {
         if Some(data.id) != self.chan || data.binary {
             return;
         }
@@ -407,7 +440,7 @@ impl Peer {
         }
     }
 
-    fn on_answer(&mut self, sdp: &str, out: &mut Vec<Out>) {
+    fn on_answer(&mut self, sdp: &str, out: &mut Effects) {
         // An answer nobody asked for is ignored.
         let Some((pending, _)) = self.pending.take() else {
             return;
@@ -462,10 +495,23 @@ pub(super) struct Sfu {
     rx: mpsc::Receiver<Join>,
     seated: Seated,
     peers: Vec<Peer>,
+    /// Lookups into `peers` by address, room and id; see [`Directory`].
+    dir: Directory,
+    timers: Timers,
     next_id: PeerId,
     queue: Vec<usize>,
-    out: Vec<Out>,
+    effects: Effects,
+    /// Scratch for the peers whose timer fired.
+    due: Vec<PeerId>,
     checking: bool,
+}
+
+/// Queues peer `i` for a poll (once).
+fn enqueue(peers: &mut [Peer], queue: &mut Vec<usize>, i: usize) {
+    if !peers[i].queued {
+        peers[i].queued = true;
+        queue.push(i);
+    }
 }
 
 impl Sfu {
@@ -488,9 +534,12 @@ impl Sfu {
             rx,
             seated,
             peers: Vec::new(),
+            dir: Directory::default(),
+            timers: Timers::default(),
             next_id: 1,
             queue: Vec::new(),
-            out: Vec::new(),
+            effects: Effects::default(),
+            due: Vec::new(),
             checking: false,
         }
     }
@@ -504,7 +553,7 @@ impl Sfu {
         let mut buf = vec![0u8; MAX_DATAGRAM];
         let mut frames = Vec::new();
         loop {
-            let wake = self.peers.iter().map(Peer::deadline).min();
+            let wake = self.timers.next();
             let sleeper = async {
                 match wake {
                     Some(t) => tokio::time::sleep_until(t.into()).await,
@@ -562,11 +611,13 @@ impl Sfu {
                 }
                 () = sleeper => {
                     let now = Instant::now();
-                    for i in 0..self.peers.len() {
-                        if self.peers[i].deadline() <= now {
+                    self.timers.take_due(now, &mut self.due);
+                    for k in 0..self.due.len() {
+                        if let Some(i) = self.dir.index_of(self.due[k]) {
                             self.mark(i);
                         }
                     }
+                    self.due.clear();
                     self.pump(now);
                 }
             }
@@ -580,10 +631,7 @@ impl Sfu {
     }
 
     fn mark(&mut self, i: usize) {
-        if !self.peers[i].queued {
-            self.peers[i].queued = true;
-            self.queue.push(i);
-        }
+        enqueue(&mut self.peers, &mut self.queue, i);
     }
 
     fn on_tcp(&mut self, event: TcpEvent, now: Instant) {
@@ -621,10 +669,17 @@ impl Sfu {
         // wildcard or NATed) local socket address.
         let receive = Receive::new(proto, source, self.public, data).ok()?;
         let input = Input::Receive(now, receive);
-        let i = self
-            .peers
-            .iter()
-            .position(|p| !p.dead && !p.closing && p.rtc.is_alive() && p.rtc.accepts(&input))?;
+        // The peer that took packets from this address takes the next ones;
+        // only an address nobody used yet asks every peer.
+        let source = Origin::new(proto, source);
+        let peers = &self.peers;
+        let (i, scanned) = self.dir.find(source, peers.len(), |i| {
+            let p = &peers[i];
+            !p.dead && !p.closing && p.rtc.is_alive() && p.rtc.accepts(&input)
+        })?;
+        if scanned {
+            self.dir.learn(i, source, &mut self.peers[i].addrs);
+        }
         if self.peers[i].rtc.handle_input(input).is_err() {
             self.peers[i].kill();
         }
@@ -655,22 +710,29 @@ impl Sfu {
             .to_json();
             self.peers[i].send_peers(&json);
         }
-        self.peers[i].poll(now, &self.socket, &mut self.conns, i, &mut self.out);
+        self.peers[i].poll(now, &self.socket, &mut self.conns, i, &mut self.effects);
         // Events of this poll (an answer, a state change) may have made the
         // roster stale again.
         if self.peers[i].wants_peers() {
             self.mark(i);
         }
+        // Everything that moves the deadline happens while polling.
+        let peer = &mut self.peers[i];
+        let at = peer.deadline();
+        self.timers.set(peer.id, peer.timer, at);
+        peer.timer = Some(at);
     }
 
     /// The other peers of `i`'s room with the tracks `i` receives from them.
     fn views_for(&self, i: usize) -> Vec<PeerView> {
         let me = &self.peers[i];
-        self.peers
+        self.dir
+            .members(me.room)
             .iter()
-            .enumerate()
-            .filter(|(j, p)| *j != i && p.room == me.room && !p.closing && !p.dead)
-            .map(|(_, p)| PeerView {
+            .filter(|&&j| j != i)
+            .map(|&j| &self.peers[j])
+            .filter(|p| !p.closing && !p.dead)
+            .map(|p| PeerView {
                 player: p.player,
                 mic: p.mic,
                 cam: p.cam,
@@ -692,65 +754,67 @@ impl Sfu {
 
     /// Applies the effects the last poll produced to the rest of the room.
     fn apply(&mut self, now: Instant) {
-        let mut out = std::mem::take(&mut self.out);
-        for effect in out.drain(..) {
+        let mut fx = std::mem::take(&mut self.effects);
+        let Self {
+            peers, queue, dir, ..
+        } = self;
+        for effect in fx.list.drain(..) {
             match effect {
                 Out::Added { src, mid, kind } => {
                     let (id, player, room) = {
-                        let p = &self.peers[src];
+                        let p = &peers[src];
                         (p.id, p.player, p.room)
                     };
-                    for j in 0..self.peers.len() {
-                        if j != src && self.peers[j].room == room && !self.peers[j].closing {
-                            self.peers[j].subs.add(id, player, mid, kind);
-                            self.mark(j);
+                    for &j in dir.members(room) {
+                        if j != src && !peers[j].closing {
+                            peers[j].subs.add(id, player, mid, kind);
+                            enqueue(peers, queue, j);
                         }
                     }
                 }
-                Out::Media { src, data } => {
-                    let (id, room) = (self.peers[src].id, self.peers[src].room);
-                    for j in 0..self.peers.len() {
-                        if j != src
-                            && self.peers[j].room == room
-                            && self.peers[j].forward(id, &data)
-                        {
-                            self.mark(j);
+                Out::Media { src, slot } => {
+                    let data = &fx.media[slot];
+                    let (id, room) = (peers[src].id, peers[src].room);
+                    for &j in dir.members(room) {
+                        if j != src && peers[j].forward(id, data) {
+                            enqueue(peers, queue, j);
                         }
                     }
                 }
                 Out::Keyframe { src_id, mid } => {
-                    if let Some(j) = self.peers.iter().position(|p| p.id == src_id) {
-                        self.peers[j].request_keyframe(mid, now);
-                        self.mark(j);
+                    if let Some(j) = dir.index_of(src_id) {
+                        peers[j].request_keyframe(mid, now);
+                        enqueue(peers, queue, j);
                     }
                 }
-                Out::RoomChanged { src } => self.room_changed(src),
+                Out::RoomChanged { src } => {
+                    for &j in dir.members(peers[src].room) {
+                        if j != src {
+                            peers[j].peers_dirty = true;
+                            enqueue(peers, queue, j);
+                        }
+                    }
+                }
             }
         }
-        self.out = out;
-    }
-
-    /// Marks every other peer of `src`'s room for a fresh roster.
-    fn room_changed(&mut self, src: usize) {
-        let room = self.peers[src].room;
-        for j in 0..self.peers.len() {
-            if j != src && self.peers[j].room == room {
-                self.peers[j].peers_dirty = true;
-                self.mark(j);
-            }
-        }
+        fx.media.clear();
+        self.effects = fx;
     }
 
     /// Removes dead and closed peers and tells their rooms. Returns whether
     /// any was removed.
     fn sweep(&mut self) -> bool {
         let mut gone = Vec::new();
-        let mut rooms = Vec::new();
+        let mut rooms: Vec<VoiceRoom> = Vec::new();
+        let timers = &mut self.timers;
         self.peers.retain(|p| {
             let leave = p.dead || p.closing;
             if leave {
                 gone.push(p.id);
-                rooms.push(p.room);
+                timers.clear(p.id, p.timer);
+                if !rooms.contains(&p.room) {
+                    rooms.push(p.room);
+                }
             }
             !leave
         });
@@ -758,13 +822,19 @@ impl Sfu {
             return false;
         }
         self.conns.release(&gone);
-        for j in 0..self.peers.len() {
-            for id in &gone {
-                self.peers[j].subs.remove_source(*id);
-            }
-            if rooms.contains(&self.peers[j].room) {
+        // Indices shifted.
+        self.dir.rebuild(self.peers.iter().map(|p| Entry {
+            id: p.id,
+            room: p.room,
+            sources: &p.addrs,
+        }));
+        for room in rooms {
+            for &j in self.dir.members(room) {
+                for id in &gone {
+                    self.peers[j].subs.remove_source(*id);
+                }
                 self.peers[j].peers_dirty = true;
-                self.mark(j);
+                enqueue(&mut self.peers, &mut self.queue, j);
             }
         }
         true
@@ -796,14 +866,16 @@ impl Sfu {
         sdp: &str,
         now: Instant,
     ) -> Result<String, VoiceError> {
-        let existing = self
-            .peers
+        let live = |p: &&Peer| !p.closing && !p.dead;
+        let members = self.dir.members(room);
+        let existing = members
             .iter()
-            .position(|p| p.room == room && p.player == player && !p.closing && !p.dead);
+            .copied()
+            .find(|&i| self.peers[i].player == player && live(&&self.peers[i]));
         let replaced = usize::from(existing.is_some());
-        let live = self.peers.iter().filter(|p| !p.closing && !p.dead);
-        if live.clone().count() - replaced >= self.max_peers
-            || live.filter(|p| p.room == room).count() - replaced >= MAX_ROOM
+        let in_room = members.iter().filter(|&&i| live(&&self.peers[i])).count();
+        if self.peers.iter().filter(live).count() - replaced >= self.max_peers
+            || in_room - replaced >= MAX_ROOM
         {
             return Err(VoiceError::Full);
         }
@@ -815,17 +887,23 @@ impl Sfu {
         let id = self.next_id;
         self.next_id += 1;
         let mut peer = Peer::new(id, player, room, rtc, now);
-        for other in self.peers.iter().filter(|p| p.room == room && !p.closing) {
+        for other in self
+            .dir
+            .members(room)
+            .iter()
+            .map(|&j| &self.peers[j])
+            .filter(|p| !p.closing)
+        {
             for s in &other.sources {
                 peer.subs.add(other.id, other.player, s.mid, s.kind);
             }
         }
+        self.dir.admit(self.peers.len(), id, room);
         self.peers.push(peer);
-        for j in 0..self.peers.len() {
-            if self.peers[j].room == room {
-                self.peers[j].peers_dirty = true;
-                self.mark(j);
-            }
+        for k in 0..self.dir.members(room).len() {
+            let j = self.dir.members(room)[k];
+            self.peers[j].peers_dirty = true;
+            self.mark(j);
         }
         self.pump(now);
         Ok(answer)
@@ -900,7 +978,7 @@ impl Sfu {
     /// Ends the sessions of peers that are no longer seated.
     fn evict(&mut self, gone: &[PeerId], now: Instant) {
         for id in gone {
-            if let Some(i) = self.peers.iter().position(|p| p.id == *id) {
+            if let Some(i) = self.dir.index_of(*id) {
                 self.retire(i, Bye::NotSeated);
             }
         }

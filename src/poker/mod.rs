@@ -36,5 +36,19 @@ pub use completed::CompletedHand;
 pub use error::RuleError;
 pub use timing::TableTiming;
 
+/// Identifies one turn at a table: who is to act is told by the caller; this
+/// says *which* of that player's turns it is. It differs between any two turns
+/// of the same player, so a change of mark means "a new turn began" (used to
+/// wake long polls, see `crate::notify::Topic::Turn`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TurnMark {
+    /// Tournament table number (0 at cash tables).
+    pub table: u32,
+    /// The hand being played.
+    pub hand: u64,
+    /// When the actor's clock started (Unix ms).
+    pub since: u64,
+}
+
 /// Most seats a table may have (a rule of the game, not a tunable).
 pub const MAX_SEATS: usize = 9;

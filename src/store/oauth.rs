@@ -22,7 +22,7 @@
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use rusqlite::{OptionalExtension, params};
 
-use super::{AgentLogin, Result, StoreError, Tx, accounts::hash_token, to_i64, to_u64};
+use super::{AgentLogin, CachedSql, Result, StoreError, Tx, accounts::hash_token, to_i64, to_u64};
 use crate::config::AccountsConfig;
 
 /// Prefix of every OAuth access token.
@@ -103,7 +103,7 @@ impl Tx<'_> {
     pub fn register_oauth_client(&self, client: &OauthClient, max: u64) -> Result<()> {
         let uris = serde_json::to_string(&client.redirect_uris)
             .map_err(|e| StoreError::Invalid(e.to_string()))?;
-        self.conn().execute(
+        self.conn().execute_cached(
             "INSERT INTO oauth_clients (id, name, redirect_uris, client_uri, logo_uri, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
@@ -118,12 +118,12 @@ impl Tx<'_> {
         let count = |tx: &Self| -> Result<u64> {
             to_u64(
                 tx.conn()
-                    .query_row("SELECT COUNT(*) FROM oauth_clients", [], |r| r.get(0))?,
+                    .query_row_cached("SELECT COUNT(*) FROM oauth_clients", [], |r| r.get(0))?,
             )
         };
         let excess = count(self)?.saturating_sub(max);
         if excess > 0 {
-            self.conn().execute(
+            self.conn().execute_cached(
                 "DELETE FROM oauth_clients WHERE id IN (
                      SELECT id FROM oauth_clients WHERE last_used_at IS NULL AND id <> ?1
                       ORDER BY created_at, id LIMIT ?2)",
@@ -140,7 +140,7 @@ impl Tx<'_> {
     pub fn oauth_client(&self, id: &str) -> Result<Option<OauthClient>> {
         let row = self
             .conn()
-            .query_row(
+            .query_row_cached(
                 "SELECT id, name, redirect_uris, client_uri, logo_uri, created_at
                    FROM oauth_clients WHERE id = ?1",
                 [id],
@@ -173,7 +173,7 @@ impl Tx<'_> {
     /// Records that an owner approved the client, which protects it from the
     /// eviction of never-used clients.
     pub fn touch_oauth_client(&self, id: &str, now: u64) -> Result<()> {
-        self.conn().execute(
+        self.conn().execute_cached(
             "UPDATE oauth_clients SET last_used_at = ?1 WHERE id = ?2",
             params![to_i64(now)?, id],
         )?;
@@ -192,11 +192,11 @@ impl Tx<'_> {
         limits: &AccountsConfig,
         now: u64,
     ) -> Result<String> {
-        self.conn().execute(
+        self.conn().execute_cached(
             "DELETE FROM agent_keys WHERE account = ?1 AND oauth_client = ?2",
             params![account, client_id],
         )?;
-        let count: i64 = self.conn().query_row(
+        let count: i64 = self.conn().query_row_cached(
             "SELECT COUNT(*) FROM agent_keys WHERE account = ?1 AND is_default = 0",
             [account],
             |r| r.get(0),
@@ -221,7 +221,7 @@ impl Tx<'_> {
                 label
             }
         };
-        self.conn().execute(
+        self.conn().execute_cached(
             "INSERT INTO agent_keys (id, account, name, token_hash, created_at, oauth_client, oauth_client_name)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
@@ -240,7 +240,7 @@ impl Tx<'_> {
     /// Revokes an OAuth grant (and with it every token). A no-op for an
     /// unknown id; never touches an ordinary key.
     pub fn delete_oauth_grant(&self, key_id: &str) -> Result<()> {
-        self.conn().execute(
+        self.conn().execute_cached(
             "DELETE FROM agent_keys WHERE id = ?1 AND oauth_client IS NOT NULL",
             [key_id],
         )?;
@@ -259,7 +259,7 @@ impl Tx<'_> {
     ) -> Result<IssuedTokens> {
         let exists = self
             .conn()
-            .query_row(
+            .query_row_cached(
                 "SELECT 1 FROM agent_keys WHERE id = ?1 AND oauth_client IS NOT NULL",
                 [key_id],
                 |_| Ok(()),
@@ -268,7 +268,7 @@ impl Tx<'_> {
         if exists.is_none() {
             return Err(StoreError::NotFound);
         }
-        self.conn().execute(
+        self.conn().execute_cached(
             "DELETE FROM oauth_tokens WHERE expires_at <= ?1",
             [to_i64(now)?],
         )?;
@@ -277,7 +277,7 @@ impl Tx<'_> {
             refresh: generate(REFRESH_TOKEN_PREFIX)?,
         };
         let insert = |token: &str, kind: &str, expires_at: u64| -> Result<()> {
-            self.conn().execute(
+            self.conn().execute_cached(
                 "INSERT INTO oauth_tokens (token_hash, kind, key_id, expires_at, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![
@@ -320,7 +320,7 @@ impl Tx<'_> {
         let hash = hash_token(token);
         let row = self
             .conn()
-            .query_row(
+            .query_row_cached(
                 "SELECT t.key_id, t.expires_at, t.used, k.oauth_client
                    FROM oauth_tokens t JOIN agent_keys k ON k.id = t.key_id
                   WHERE t.token_hash = ?1 AND t.kind = 'refresh'",
@@ -345,7 +345,7 @@ impl Tx<'_> {
             self.delete_oauth_grant(&key_id)?;
             return Ok(Refresh::Reuse);
         }
-        self.conn().execute(
+        self.conn().execute_cached(
             "UPDATE oauth_tokens SET used = 1 WHERE token_hash = ?1",
             [hash.as_slice()],
         )?;
@@ -361,7 +361,7 @@ impl Tx<'_> {
         }
         let row = self
             .conn()
-            .query_row(
+            .query_row_cached(
                 "SELECT k.id, k.last_used_at, k.account
                    FROM oauth_tokens t JOIN agent_keys k ON k.id = t.key_id
                   WHERE t.token_hash = ?1 AND t.kind = 'access' AND t.expires_at > ?2",
@@ -392,7 +392,7 @@ impl Tx<'_> {
         let hash = hash_token(token);
         let row = self
             .conn()
-            .query_row(
+            .query_row_cached(
                 "SELECT kind, key_id FROM oauth_tokens WHERE token_hash = ?1",
                 [hash.as_slice()],
                 |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
@@ -401,7 +401,7 @@ impl Tx<'_> {
         match row {
             Some((kind, key_id)) if kind == "refresh" => self.delete_oauth_grant(&key_id),
             Some(_) => {
-                self.conn().execute(
+                self.conn().execute_cached(
                     "DELETE FROM oauth_tokens WHERE token_hash = ?1",
                     [hash.as_slice()],
                 )?;

@@ -1,4 +1,4 @@
-// Applies the saved theme, deck and felt before the first paint (no flash).
+// Applies the saved theme, deck, felt, accent colour and language before the first paint (no flash).
 // Kept tiny and classic-script so it runs before the modules load. A visitor
 // who never chose gets the room's defaults from the cached `GET /v1/room`.
 (function () {
@@ -27,4 +27,24 @@
   root.dataset.theme = theme;
   root.dataset.deck = read('deck') === 'four' ? 'four' : 'two';
   root.dataset.felt = felts.indexOf(felt) >= 0 ? felt : 'emerald';
+  // The visitor's own accent colour, if they picked one (`--accent-src` is the
+  // one input every other accent shade derives from; see css/tokens.css).
+  var accent = read('accent');
+  if (accent && /^#[0-9a-f]{6}$/i.test(accent)) root.style.setProperty('--accent-src', accent);
+  // The saved language: <html lang dir> are right at once (no left-to-right flash in Persian
+  // or Urdu) and its messages start downloading while the app's modules load. js/core/i18n.js
+  // does the rest, and negotiates a language for a visitor who never chose one. The codes
+  // are those of LOCALES in i18n.js (1: written right to left); tools/i18n.mjs check compares.
+  var languages = { en: 0, vi: 0, 'pt-BR': 0, id: 0, 'zh-CN': 0, fa: 1, hi: 0, ur: 1, uk: 0, ru: 0, es: 0, tl: 0, bn: 0 };
+  var lang = read('lang');
+  if (lang && Object.prototype.hasOwnProperty.call(languages, lang)) {
+    root.lang = lang;
+    root.dir = languages[lang] ? 'rtl' : 'ltr';
+    if (lang !== 'en') {
+      var preload = document.createElement('link');
+      preload.rel = 'modulepreload';
+      preload.href = '/locales/' + lang + '.js';
+      document.head.appendChild(preload);
+    }
+  }
 })();

@@ -1,6 +1,6 @@
-// Display preferences, stored locally. theme-init.js applies theme, deck and
-// felt to <html> before the first paint. A visitor who never chose a theme or
-// felt gets the room's defaults (`[room.theme]`).
+// Display preferences, stored locally. theme-init.js applies theme, deck,
+// felt and accent to <html> before the first paint. A visitor who never chose
+// a theme, felt or accent gets the room's defaults (`[room.theme]`).
 
 import { Emitter } from './emitter.js';
 import { applyRoomTheme, hasRoomFelt, room, roomChanged } from './room.js';
@@ -11,7 +11,7 @@ const systemLight = window.matchMedia('(prefers-color-scheme: light)');
 export const prefsChanged = new Emitter();
 
 // `handHints`: name the player's own hand on the felt (off: players read their cards themselves).
-const DEFAULTS = { theme: 'system', deck: 'two', felt: 'emerald', amounts: 'chips', sound: true, haptics: true, handHints: false };
+const DEFAULTS = { theme: 'system', deck: 'two', felt: 'emerald', accent: null, amounts: 'chips', sound: true, haptics: true, handHints: false };
 const BASE_FELTS = ['emerald', 'sapphire', 'burgundy', 'graphite'];
 export const CHOICES = {
   theme: ['system', 'dark', 'light'],
@@ -19,6 +19,24 @@ export const CHOICES = {
   felt: BASE_FELTS,
   amounts: ['chips', 'coin', 'bb'],
 };
+
+/**
+ * Accent presets (their names are `accent.<key>` in the locale files): the first (null) is the room's own accent. A visitor may
+ * also pick any colour (`#rrggbb`). The values are sources: css/tokens.css
+ * derives every shade, and keeps each readable in the dark and light themes.
+ */
+export const ACCENTS = [
+  { key: 'room', value: null },
+  { key: 'azure', value: '#4f8cff' },
+  { key: 'violet', value: '#9b7bff' },
+  { key: 'rose', value: '#ec5f8c' },
+  { key: 'coral', value: '#f0814a' },
+  { key: 'emerald', value: '#35c487' },
+  { key: 'teal', value: '#2bb5c4' },
+  { key: 'slate', value: '#9aa7bd' },
+];
+const HEX = /^#[0-9a-f]{6}$/i;
+export const isAccent = (value) => typeof value === 'string' && HEX.test(value);
 
 /** Felt choices: the four built-in felts and, when the room defines one, its own. */
 export const felts = () => (hasRoomFelt() ? ['room', ...BASE_FELTS] : BASE_FELTS);
@@ -33,6 +51,7 @@ function read(key) {
   try {
     const raw = localStorage.getItem(`nlh.${key}`);
     if (raw === null) return fallback(key);
+    if (key === 'accent') return isAccent(raw) ? raw.toLowerCase() : null;
     if (typeof DEFAULTS[key] === 'boolean') return raw === 'true';
     const choices = key === 'felt' ? felts() : CHOICES[key];
     return choices.includes(raw) ? raw : fallback(key);
@@ -43,7 +62,9 @@ function read(key) {
 
 function write(key, value) {
   try {
-    localStorage.setItem(`nlh.${key}`, String(value));
+    // An unset choice (null) goes back to the room's default.
+    if (value === null) localStorage.removeItem(`nlh.${key}`);
+    else localStorage.setItem(`nlh.${key}`, String(value));
   } catch {
     // Storage unavailable: the choice lasts until reload.
   }
@@ -54,7 +75,7 @@ function apply() {
   root.dataset.theme = theme;
   root.dataset.deck = prefs.deck;
   root.dataset.felt = prefs.felt;
-  applyRoomTheme(theme, prefs.felt);
+  applyRoomTheme(theme, prefs.felt, prefs.accent);
   const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg || (theme === 'light' ? '#f1ebdf' : '#0a0e17'));
 }

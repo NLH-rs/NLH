@@ -163,6 +163,41 @@ pub(crate) fn to_u64(v: i64) -> Result<u64> {
     u64::try_from(v).map_err(|_| StoreError::Invariant(format!("negative value {v} in database")))
 }
 
+/// Statements that are prepared once per connection and reused.
+///
+/// Every statement of the store goes through rusqlite's prepared-statement
+/// cache (an LRU of [`STATEMENT_CACHE`] entries, keyed by the SQL text), so
+/// parsing and planning a query happens once, not on every call. The few
+/// statements assembled with `format!` have a bounded number of shapes.
+pub(crate) trait CachedSql {
+    /// [`Connection::execute`] through the statement cache.
+    fn execute_cached<P: rusqlite::Params>(&self, sql: &str, params: P) -> rusqlite::Result<usize>;
+
+    /// [`Connection::query_row`] through the statement cache.
+    fn query_row_cached<T, P, F>(&self, sql: &str, params: P, f: F) -> rusqlite::Result<T>
+    where
+        P: rusqlite::Params,
+        F: FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>;
+}
+
+impl CachedSql for Connection {
+    fn execute_cached<P: rusqlite::Params>(&self, sql: &str, params: P) -> rusqlite::Result<usize> {
+        self.prepare_cached(sql)?.execute(params)
+    }
+
+    fn query_row_cached<T, P, F>(&self, sql: &str, params: P, f: F) -> rusqlite::Result<T>
+    where
+        P: rusqlite::Params,
+        F: FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+    {
+        self.prepare_cached(sql)?.query_row(params, f)
+    }
+}
+
+/// Prepared statements kept per connection (the store has about 100 distinct
+/// statements; rusqlite's default of 16 would thrash).
+const STATEMENT_CACHE: usize = 128;
+
 /// Handle to the database; cheap to clone.
 #[derive(Clone)]
 pub struct Store {
@@ -192,6 +227,7 @@ impl Store {
         }
         conn.pragma_update(None, "synchronous", "FULL")?;
         conn.pragma_update(None, "foreign_keys", true)?;
+        conn.set_prepared_statement_cache_capacity(STATEMENT_CACHE);
         migrate(&mut conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
@@ -318,7 +354,7 @@ impl Tx<'_> {
         );
         let (hi, lo): (i64, i64) = self
             .conn()
-            .query_row(&sql, params, |r| Ok((r.get(0)?, r.get(1)?)))?;
+            .query_row_cached(&sql, params, |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok((u128::from(to_u64(hi)?) << 32) + u128::from(to_u64(lo)?))
     }
 }
@@ -337,7 +373,7 @@ pub(crate) mod fixtures {
     }
 
     pub fn cfg() -> Config {
-        Config::from_toml_str(include_str!("../../nlh.example.toml")).expect("example")
+        Config::from_toml_str(include_str!("../testdata/anvil.toml")).expect("example")
     }
 
     pub fn asset(id: &str) -> AssetConfig {
@@ -465,7 +501,7 @@ mod tests {
         // Two balances of i64::MAX each: the SQL SUM would overflow.
         s.with_tx(|tx| {
             for acct in [&a.id, &b.id] {
-                tx.conn().execute(
+                tx.conn().execute_cached(
                     "INSERT INTO balances (account, asset, chips) VALUES (?1, 'big', ?2)",
                     rusqlite::params![acct, i64::MAX],
                 )?;

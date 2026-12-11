@@ -8,7 +8,7 @@ nlh is a single static binary. With no configuration it runs with built-in defau
 ```sh [Docker]
 docker run -d --name nlh -p 8080:8080 \
   -v nlh-data:/data \
-  ghcr.io/nlh-rs/nlh:0.10.0
+  ghcr.io/nlh-rs/nlh:0.11.0
 ```
 ```sh [cargo install]
 cargo install nlh --locked     # Rust 1.95 or newer
@@ -87,7 +87,7 @@ Always send the `revision` from your latest view; a stale one returns `409 stale
 
 ## Next steps
 
-* Enable ETH and ERC-20 bankrolls: [Payments](./payments).
+* Enable native-coin and ERC-20 bankrolls: [Payments](./payments).
 * Understand table and tournament rules: [Games](./games).
 * Lobby presets, limits and timeouts: [Configuration](./configuration).
 * Run it for real: [Deployment](./deployment).

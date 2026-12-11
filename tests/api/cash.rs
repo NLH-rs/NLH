@@ -678,6 +678,32 @@ async fn an_idle_table_stops_showing_the_last_hand() {
         5,
         "an all-in runs out the board"
     );
+    // The finished hand carries, for everybody, what was shown and who won
+    // each pot with which hand.
+    assert_eq!(hand["showdown"], true);
+    for player in hand["players"]
+        .as_array()
+        .expect("players")
+        .iter()
+        .filter(|p| p["occupied"] == true)
+    {
+        assert!(player["hole_cards"].is_array(), "{player}");
+        assert!(player["hand"].is_string(), "{player}");
+        assert_eq!(player["best"].as_array().expect("best five").len(), 5);
+    }
+    let pots = hand["pots"].as_array().expect("pots");
+    assert!(!pots.is_empty());
+    for pot in pots {
+        let winners = pot["winners"].as_array().expect("winners");
+        assert!(!winners.is_empty());
+        let paid: u64 = winners.iter().map(|w| w["amount"].as_u64().unwrap()).sum();
+        assert_eq!(paid, pot["amount"].as_u64().unwrap());
+        for w in winners {
+            let seat = w["seat"].as_u64().unwrap() as usize;
+            assert_eq!(w["hand"], hand["players"][seat]["hand"]);
+            assert_eq!(w["best"], hand["players"][seat]["best"]);
+        }
+    }
     let last_hand = done["last_hand"].clone();
     assert!(
         last_hand.is_string(),

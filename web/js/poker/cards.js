@@ -2,10 +2,10 @@
 // diamonds, hearts, spades), rank = card % 13 (0 = deuce .. 12 = ace).
 
 import { h } from '../core/dom.js';
+import { t } from '../core/i18n.js';
 import { brandMark } from '../ui/brand.js';
 
 export const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
-const RANK_NAMES = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'jack', 'queen', 'king', 'ace'];
 const SUITS = [
   { symbol: '♣', name: 'clubs', key: 'c' },
   { symbol: '♦', name: 'diamonds', key: 'd' },
@@ -16,12 +16,13 @@ const SUITS = [
 /** Combines the rank and suit symbol for captions. */
 export const cardText = (card) => `${RANKS[card % 13]}${SUITS[Math.floor(card / 13)].symbol}`;
 
-export const cardName = (card) => `${RANK_NAMES[card % 13]} of ${SUITS[Math.floor(card / 13)].name}`;
+/** "king of spades", in the active language (for screen readers). */
+export const cardName = (card) => t('card.name', { rank: t(`card.rank.${card % 13}`), suit: t(`card.suit.${SUITS[Math.floor(card / 13)].name}`) });
 
 /** A face-up card, or a card back for null/undefined. */
 export function card(value, className = '') {
   if (value === null || value === undefined) {
-    return h('span', { class: `pcard pcard-back ${className}`, role: 'img', 'aria-label': 'Face-down card' }, brandMark({ className: 'pcard-back-mark' }));
+    return h('span', { class: `pcard pcard-back ${className}`, role: 'img', 'aria-label': t('card.back') }, brandMark({ className: 'pcard-back-mark' }));
   }
   const suit = SUITS[Math.floor(value / 13)];
   const rank = RANKS[value % 13];

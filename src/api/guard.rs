@@ -9,6 +9,10 @@
 //!   of `server.trusted_proxies`: then it is the right-most `X-Forwarded-For`
 //!   entry that is not a trusted proxy itself.
 //! * At most `server.max_inflight` requests are handled at once (503 beyond).
+//!   A request that only sleeps, a turn long poll, hands its slot back with
+//!   [`Admission::release`] and is counted against `server.max_turn_waiters`
+//!   instead, so any number of waiting agents leaves the slots to everyone
+//!   else.
 //! * Each request is cut off after `server.request_timeout_secs` (408); the
 //!   endpoints that may wait for a turn (`GET /v1/me/turns`, `POST /mcp`) get
 //!   the longest wait they allow on top (see [`super::turns`]).
@@ -34,7 +38,7 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::error::ApiError;
 use crate::config::{IpNet, ServerConfig};
@@ -64,9 +68,41 @@ impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
     }
 }
 
+/// The general admission slot of the current request, for handlers that go to
+/// sleep for long and must not hold it meanwhile (see
+/// [`super::turns`]). Clones share the one slot.
+#[derive(Clone, Debug, Default)]
+pub struct Admission(Arc<Mutex<Option<OwnedSemaphorePermit>>>);
+
+impl Admission {
+    fn holding(permit: OwnedSemaphorePermit) -> Self {
+        Self(Arc::new(Mutex::new(Some(permit))))
+    }
+
+    /// Hands the slot back to the pool (idempotent). The request keeps
+    /// running, but no longer counts against `server.max_inflight`.
+    pub fn release(&self) {
+        drop(self.0.lock().unwrap_or_else(PoisonError::into_inner).take());
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for Admission {
+    type Rejection = std::convert::Infallible;
+
+    /// Requests that did not pass the guard (a router used without it) hold no
+    /// slot, so releasing is a no-op.
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        Ok(parts
+            .extensions
+            .get::<Admission>()
+            .cloned()
+            .unwrap_or_default())
+    }
+}
+
 /// Shared admission state.
 pub struct Guard {
-    inflight: Semaphore,
+    inflight: Arc<Semaphore>,
     timeout: Duration,
     limits: Limits,
     proxies: Vec<IpNet>,
@@ -115,7 +151,7 @@ impl Guard {
     /// Builds the guard from `[server]`.
     pub fn new(cfg: &ServerConfig) -> Arc<Self> {
         Arc::new(Self {
-            inflight: Semaphore::new(cfg.max_inflight),
+            inflight: Arc::new(Semaphore::new(cfg.max_inflight)),
             timeout: Duration::from_secs(cfg.request_timeout_secs),
             limits: Limits {
                 requests: cfg.requests_per_minute,
@@ -178,15 +214,16 @@ impl Guard {
         if !trusted(peer) {
             return peer;
         }
-        let forwarded = headers
+        // Walk the chain from the right (nearest hop first), without collecting it.
+        let mut client = peer;
+        for entry in headers
             .get_all("x-forwarded-for")
             .iter()
+            .rev()
             .filter_map(|v| v.to_str().ok())
-            .flat_map(|v| v.split(','))
+            .flat_map(|v| v.rsplit(','))
             .map(str::trim)
-            .collect::<Vec<_>>();
-        let mut client = peer;
-        for entry in forwarded.into_iter().rev() {
+        {
             match entry.parse::<IpAddr>() {
                 Ok(ip) if trusted(ip) => client = ip,
                 Ok(ip) => return ip,
@@ -243,7 +280,7 @@ pub async fn admit(State(guard): State<Arc<Guard>>, mut request: Request, next: 
             .into_response();
         }
     }
-    let Ok(_permit) = guard.inflight.try_acquire() else {
+    let Ok(permit) = Arc::clone(&guard.inflight).try_acquire_owned() else {
         return ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "overloaded",
@@ -252,10 +289,12 @@ pub async fn admit(State(guard): State<Arc<Guard>>, mut request: Request, next: 
         .retry_after(1)
         .into_response();
     };
-    let method = request.method().clone();
-    let path = request.uri().path().to_owned();
+    let admission = Admission::holding(permit);
+    request.extensions_mut().insert(admission.clone());
+    // Kept for the log line: `Uri` is reference counted, so this does not copy.
+    let (method, uri) = (request.method().clone(), request.uri().clone());
     let started = Instant::now();
-    let budget = if may_wait(&path) {
+    let budget = if may_wait(uri.path()) {
         guard.timeout + Duration::from_secs(super::turns::MAX_WAIT_SECS)
     } else {
         guard.timeout
@@ -271,9 +310,9 @@ pub async fn admit(State(guard): State<Arc<Guard>>, mut request: Request, next: 
     };
     let status = response.status();
     if status.is_server_error() {
-        tracing::warn!(%method, %path, status = status.as_u16(), "request failed");
+        tracing::warn!(%method, path = uri.path(), status = status.as_u16(), "request failed");
     } else {
-        tracing::debug!(%method, %path, status = status.as_u16(), elapsed_ms = started.elapsed().as_millis() as u64, "request");
+        tracing::debug!(%method, path = uri.path(), status = status.as_u16(), elapsed_ms = started.elapsed().as_millis() as u64, "request");
     }
     response
 }
@@ -327,6 +366,48 @@ mod tests {
             .expect("response");
         assert_eq!(response.status(), StatusCode::REQUEST_TIMEOUT);
         assert_eq!(guard.inflight.available_permits(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_released_slot_is_free_while_the_request_keeps_running() {
+        let guard = Guard::new(&cfg(1, 5, 100, 100));
+        let parked = Arc::new(tokio::sync::Notify::new());
+        let (sleeping, wake) = (Arc::clone(&parked), Arc::clone(&parked));
+        let app = Router::new()
+            .route(
+                "/sleep",
+                get(move |admission: Admission| {
+                    let sleeping = Arc::clone(&sleeping);
+                    async move {
+                        admission.release();
+                        admission.release();
+                        sleeping.notified().await;
+                        StatusCode::OK
+                    }
+                }),
+            )
+            .route("/other", get(|| async { StatusCode::OK }))
+            .layer(middleware::from_fn_with_state(guard.clone(), admit));
+        let sleeper = tokio::spawn(
+            app.clone()
+                .oneshot(Request::get("/sleep").body(Body::empty()).expect("request")),
+        );
+        while guard.inflight.available_permits() == 0 {
+            tokio::task::yield_now().await;
+        }
+        let other = app
+            .oneshot(Request::get("/other").body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(other.status(), StatusCode::OK, "the only slot is free");
+        wake.notify_one();
+        let done = sleeper.await.expect("task").expect("response");
+        assert_eq!(done.status(), StatusCode::OK);
+        assert_eq!(
+            guard.inflight.available_permits(),
+            1,
+            "no slot is freed twice"
+        );
     }
 
     #[tokio::test]

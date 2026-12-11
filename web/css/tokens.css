@@ -2,9 +2,12 @@
 
 :root {
   /* System UI faces (SF Pro, Segoe UI, Roboto) have balanced ascent and
-     descent, so text sits in the optical middle of buttons and pills. */
-  --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-display: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+     descent, so text sits in the optical middle of buttons and pills. After
+     Arial come faces for the scripts of the supported languages (Arabic for
+     Persian and Urdu, Devanagari, Bengali, Chinese), for the systems whose own
+     fallback is weaker; the browser picks per glyph, so Latin text never uses them. */
+  --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", "Noto Sans Arabic", "Noto Sans Devanagari", "Noto Sans Bengali", "Nirmala UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
+  --font-display: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", "Noto Sans Arabic", "Noto Sans Devanagari", "Noto Sans Bengali", "Nirmala UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   --r-xs: 6px;
@@ -12,6 +15,10 @@
   --r: 16px;
   --r-lg: 22px;
   --r-pill: 999px;
+  /* Buttons and inputs share one radius per size (small, default, large). */
+  --r-btn-sm: 10px;
+  --r-btn: 12px;
+  --r-btn-lg: 14px;
 
   --sp-1: 4px;
   --sp-2: 8px;
@@ -30,16 +37,30 @@
   --h: 44px;
   --h-lg: 52px;
 
+  /* One line reserved under a field for its hint or problem (never grows). */
+  --msg-h: 20px;
+
   --dock-h: 64px;
   --rail-w: 88px;
   --tap: 44px;
 
+  /* 1, or -1 for right-to-left: multiplies a horizontal translation. */
+  --dir: 1;
+  /* Letter-spacing of small upper-case labels. Scripts that join or stack their letters
+     (Arabic, Devanagari, Bengali) must not be tracked out: see the :lang() rule below. */
+  --track: .08em;
   --ease: cubic-bezier(.2, .8, .2, 1);
+  /* Thin themed scrollbars, wherever a container does scroll. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
   --safe-t: env(safe-area-inset-top, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-l: env(safe-area-inset-left, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
 }
+
+[dir="rtl"] { --dir: -1; }
+:root:lang(fa), :root:lang(ur), :root:lang(hi), :root:lang(bn) { --track: 0em; }
 
 :root,
 [data-theme="dark"] {
@@ -48,38 +69,41 @@
   --bg-2: #101728;
   --floor-a: #0c1322;
   --floor-b: #070a12;
-  --deco: rgba(214, 178, 106, .075);
-  --deco-2: rgba(214, 178, 106, .035);
-  --glow: rgba(214, 178, 106, .12);
+  --deco: color-mix(in srgb, var(--accent) 7.5%, transparent);
+  --deco-2: color-mix(in srgb, var(--accent) 3.5%, transparent);
+  --glow: color-mix(in srgb, var(--accent) 12%, transparent);
 
   --surface: rgba(17, 24, 39, .82);
   --surface-solid: #121b2d;
   --surface-2: rgba(32, 43, 66, .74);
   --surface-3: rgba(48, 61, 90, .66);
-  --line: rgba(214, 178, 106, .16);
+  --line: color-mix(in srgb, var(--accent) 16%, transparent);
   --line-2: rgba(255, 255, 255, .07);
-  --line-strong: rgba(214, 178, 106, .42);
+  --line-strong: color-mix(in srgb, var(--accent) 42%, transparent);
 
   --text: #f4eee1;
   --text-2: #c9c2b2;
   --muted: #979284;
 
-  --gold: #d6b26a;
-  --gold-hi: #f3d999;
-  --gold-lo: #94702f;
-  --gold-text: #e9c983;
-  --on-gold: #1c1408;
-  /* What a gold surface (main button, selected tab) is filled with, and the
-     text on it. Derived from the accent, so a room's own accent follows. */
-  --fill-hi: var(--gold-hi);
-  --fill: var(--gold);
-  --fill-lo: color-mix(in srgb, var(--gold) 78%, var(--gold-lo));
-  --fill-rim: color-mix(in srgb, var(--gold-hi) 55%, transparent);
-  --fill-glow: color-mix(in srgb, var(--gold) 40%, transparent);
+  /* The accent. --accent-src is the one input (the room's colour or the
+     visitor's pick); everything else is derived from it, so one change
+     recolours the whole UI. Lightness is kept in a band that reads on this
+     theme, the text on a filled surface is picked for contrast. */
+  --accent-src: #d6b26a;
+  --accent: oklch(from var(--accent-src) clamp(.68, l, .9) c h);
+  --accent-hi: oklch(from var(--accent) calc(l + .1) c h);
+  --accent-lo: oklch(from var(--accent) calc(l - .22) c h);
+  --accent-text: oklch(from var(--accent) clamp(.78, calc(l + .05), .93) c h);
+  /* What an accent surface (primary button, selected tab) is filled with. */
+  --fill-hi: var(--accent-hi);
+  --fill: var(--accent);
+  --fill-lo: color-mix(in srgb, var(--accent) 78%, var(--accent-lo));
+  --fill-rim: color-mix(in srgb, var(--accent-hi) 55%, transparent);
+  --fill-glow: color-mix(in srgb, var(--accent) 40%, transparent);
   --fill-hover: 1.07;
   --fill-press: .94;
-  --ring: var(--gold-hi);
-  --sel-bg: color-mix(in srgb, var(--gold) 16%, var(--surface-solid));
+  --ring: var(--accent-hi);
+  --sel-bg: color-mix(in srgb, var(--accent) 16%, var(--surface-solid));
   /* Glass: empty states and hints see the floor through them. */
   --glass: color-mix(in srgb, var(--surface-solid) 38%, transparent);
   --glass-hi: rgba(255, 255, 255, .07);
@@ -106,37 +130,38 @@
   --bg-2: #e7dfcf;
   --floor-a: #f4efe5;
   --floor-b: #e3d9c6;
-  --deco: rgba(140, 100, 40, .09);
-  --deco-2: rgba(140, 100, 40, .045);
+  --deco: color-mix(in srgb, var(--accent-lo) 9%, transparent);
+  --deco-2: color-mix(in srgb, var(--accent-lo) 4.5%, transparent);
   --glow: rgba(255, 255, 255, .7);
 
   --surface: rgba(255, 253, 248, .9);
   --surface-solid: #fffcf6;
   --surface-2: rgba(244, 237, 224, .95);
   --surface-3: rgba(228, 217, 196, .9);
-  --line: rgba(120, 88, 36, .18);
+  --line: color-mix(in srgb, var(--accent-lo) 18%, transparent);
   --line-2: rgba(60, 40, 10, .08);
-  --line-strong: rgba(150, 108, 40, .45);
+  --line-strong: color-mix(in srgb, var(--accent-lo) 45%, transparent);
 
   --text: #1d180f;
   --text-2: #463e30;
   --muted: #6f6656;
 
-  --gold: #b8893a;
-  --gold-hi: #dcb565;
-  --gold-lo: #8a6420;
-  --gold-text: #7d5a1c;
-  /* Brass dark enough for light text: every stop keeps 4.5:1 (WCAG AA). */
-  --on-gold: #fffaf0;
-  --fill-hi: color-mix(in srgb, var(--gold) 72%, #000);
-  --fill: color-mix(in srgb, var(--gold) 62%, #000);
-  --fill-lo: color-mix(in srgb, var(--gold) 52%, #000);
-  --fill-rim: color-mix(in srgb, var(--gold) 45%, #000);
-  --fill-glow: color-mix(in srgb, var(--gold) 45%, transparent);
+  /* Light theme: the accent band is darker, and a filled surface is dark
+     enough for light text (4.5:1) whatever the picked colour is. */
+  --accent-src: #b8893a;
+  --accent: oklch(from var(--accent-src) clamp(.5, l, .7) c h);
+  --accent-hi: oklch(from var(--accent) calc(l + .1) c h);
+  --accent-lo: oklch(from var(--accent) calc(l - .14) c h);
+  --accent-text: oklch(from var(--accent) clamp(.34, calc(l - .2), .46) c h);
+  --fill: oklch(from var(--accent) clamp(.36, calc(l - .1), .5) c h);
+  --fill-hi: oklch(from var(--fill) calc(l + .06) c h);
+  --fill-lo: oklch(from var(--fill) calc(l - .06) c h);
+  --fill-rim: oklch(from var(--fill) calc(l - .04) c h);
+  --fill-glow: color-mix(in srgb, var(--accent) 45%, transparent);
   --fill-hover: .92;
   --fill-press: .86;
-  --ring: var(--gold-lo);
-  --sel-bg: color-mix(in srgb, var(--gold) 14%, var(--surface-solid));
+  --ring: var(--accent-lo);
+  --sel-bg: color-mix(in srgb, var(--accent) 14%, var(--surface-solid));
   --glass: color-mix(in srgb, var(--surface-solid) 46%, transparent);
   --glass-hi: rgba(255, 255, 255, .7);
 
@@ -164,3 +189,38 @@
 /* Suit colours. Four-colour deck: clubs green, diamonds blue. */
 :root { --suit-s: #15151a; --suit-h: #c8212f; --suit-c: #15151a; --suit-d: #c8212f; }
 [data-deck="four"] { --suit-c: #1d7a3a; --suit-d: #1f5fc4; }
+
+/* Text and icons on an accent surface: near-black or near-white (tinted with
+   the accent's hue), whichever has more contrast with --fill. */
+:root {
+  --on-accent: oklch(from var(--fill) clamp(.2, calc((.58 - l) * 1000), .98) calc(c * .15) h);
+  --tip-bg: color-mix(in srgb, var(--text) 92%, var(--bg));
+  --tip-fg: var(--bg);
+  --scroll-thumb: color-mix(in srgb, var(--text) 28%, transparent);
+  /* The table's wooden rail, lit from above: light, body and shadow tones
+     derived from the rail colours (a room may set those). */
+  --wood-hi: color-mix(in srgb, var(--rail-a) 58%, #f0c890);
+  --wood-mid: var(--rail-a);
+  --wood-lo: var(--rail-b);
+  --wood-grain: color-mix(in srgb, var(--rail-b) 70%, #000);
+  --wood-light-grain: color-mix(in srgb, var(--rail-a) 50%, #f0c890);
+}
+
+/* Browsers without relative colours keep the source colour as it is. */
+@supports not (color: oklch(from red l c h)) {
+  :root, [data-theme="dark"], [data-theme="light"] {
+    --accent: var(--accent-src);
+    --accent-hi: color-mix(in srgb, var(--accent) 70%, #fff);
+    --accent-lo: color-mix(in srgb, var(--accent) 65%, #000);
+    --accent-text: var(--accent-hi);
+    --on-accent: #1c1408;
+  }
+  [data-theme="light"] {
+    --accent-text: var(--accent-lo);
+    --fill: color-mix(in srgb, var(--accent) 62%, #000);
+    --fill-hi: color-mix(in srgb, var(--accent) 72%, #000);
+    --fill-lo: color-mix(in srgb, var(--accent) 52%, #000);
+    --fill-rim: var(--fill-lo);
+    --on-accent: #fffaf0;
+  }
+}

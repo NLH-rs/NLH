@@ -2,7 +2,7 @@
 
 nlh reads one TOML file. Every key has a default, unknown keys are rejected (also inside `[[assets]]` and `[[lobby.*]]`), and validation reports **every** problem together with the offending key, for example `assets[1].unit: must be a positive integer`.
 
-The repository ships [`nlh.example.toml`](https://github.com/NLH-rs/NLH/blob/main/nlh.example.toml), a complete file with every key at its default (the `eth`, `usdt` and lobby entries are examples). With no file at all, nlh runs with built-in defaults: one `play` asset, no chain, no lobby.
+The repository ships [`nlh.example.toml`](https://github.com/NLH-rs/NLH/blob/main/nlh.example.toml), a complete file with every key at its default, plus a realistic multi-chain setup you can trim: Ethereum, Base, Polygon, Arbitrum One and BNB Smart Chain with their native coins (ETH, POL, BNB), USDC and USDT, and a lobby of cash games and tournaments on every network (the `[[chains]]`, `[[assets]]` and lobby entries are examples to adapt; the tests parse and validate the file). With no file at all, nlh runs with built-in defaults: one `play` asset, no chain, no lobby.
 
 ## Command line
 
@@ -60,6 +60,7 @@ docker run … -e NLH_PAYROOF_TOKEN_FILE=/run/secrets/payroof_token …
 | `request_timeout_secs` | `15` | Per-request timeout (`408 timeout`); also the grace period for draining requests on shutdown. Must be greater than 0. |
 | `max_body_bytes` | `65536` | Maximum request body (`413 payload_too_large`). Must be greater than 0. |
 | `max_inflight` | `512` | Maximum concurrently handled requests; beyond it `503 overloaded`. Must be greater than 0. |
+| `max_turn_waiters` | `2048` | Maximum clients waiting for a turn at once (`GET /v1/me/turns?wait=` and the MCP tool `wait_for_turn`); beyond it `503 capacity` with `retry-after: 1`. A waiter gives its `max_inflight` slot back while it sleeps, so waiters never crowd out other requests; each costs roughly 10 to 20 KB (connection buffers and a task), so the default fits a 128 MB container. Every waiter is also an open socket: raise the process's file-descriptor limit (`ulimit -n`) above this number plus `max_inflight`. Must be greater than 0. |
 | `requests_per_minute` | `6000` | Request budget per peer IP per minute (`429 rate_limited`). Must be greater than 0. |
 | `signups_per_minute` | `60` | Account creation budget per peer IP per minute. Must be greater than 0. |
 | `log_format` | `"text"` | `"text"` or `"json"`. |
@@ -94,7 +95,9 @@ The limits are per client address (IPv6 per /64): the TCP peer, or, for requests
 | `max_tables` | `1000` | User-created plus lobby cash tables. |
 | `max_tournaments` | `200` | Tournaments that are registering or running. |
 | `turn_timeout_secs` | `30` | Time to act before the server checks (if legal) or folds. |
-| `hand_delay_ms` | `1500` | Pause between hands at cash tables and at each tournament table. |
+| `hand_delay_ms` | `1500` | Pause between hands at cash tables and at each tournament table when the finished hand had no showdown (everybody else folded). The finished hand stays visible for this long. |
+| `showdown_delay_ms` | `5000` | The same pause after a hand that went to a showdown, long enough to read who won with which hand and to see the opponents' cards. Must not be less than `hand_delay_ms`. |
+| `showdown_pot_delay_ms` | `1000` | Added to `showdown_delay_ms` for every awarded pot beyond the first (side pots take longer to read). `0` disables it. |
 | `max_missed_turns` | `2` | Consecutive timeouts before a cash seat is removed after the hand. Tournaments never remove players. |
 | `tick_ms` | `250` | Background driver period. |
 | `idle_table_secs` | `600` | Empty user-created tables, and surplus empty lobby tables, are removed after this long. |
@@ -210,7 +213,8 @@ One entry per EVM chain; at least one is required (with `[payroof]`) when any `n
 | `confirmations` | `2` | Blocks, counting the one that contains the transaction, before a payout is final. Must be greater than 0. |
 | `rpc_timeout_secs` | `10` | Timeout of RPC calls. Must be greater than 0. |
 | `max_fee_per_gas_gwei` | `[payout]`'s | Payout fee cap on this chain. Gwei with up to 9 decimals (`0.5`, `"0.001"`). Must be greater than 0. |
-| `priority_fee_gwei` | `[payout]`'s | Payout priority fee on this chain; must not exceed the chain's fee cap. L2s such as Base or Arbitrum need only a fraction of a gwei. |
+| `priority_fee_gwei` | `[payout]`'s | Payout priority fee on this chain; must not exceed the chain's fee cap. L2s such as Base or Arbitrum need only a fraction of a gwei; Polygon needs at least about 25 to 30 gwei, BNB Smart Chain about 0.05. |
+| `explorer_url` | none | Optional block explorer origin, `https://` with no path or trailing slash (`https://etherscan.io`). `GET /v1/assets` returns it on every on-chain asset of the chain as `explorer_url` so clients can link `<explorer_url>/tx/<hash>`. |
 
 ```toml
 [[chains]]
@@ -228,7 +232,27 @@ rpc_url = "https://arb1.arbitrum.io/rpc"
 confirmations = 10
 max_fee_per_gas_gwei = 0.5
 priority_fee_gwei = 0
+
+[[chains]]
+id = 137
+name = "Polygon"
+rpc_url = "https://polygon-bor-rpc.publicnode.com"
+explorer_url = "https://polygonscan.com"
+confirmations = 64
+max_fee_per_gas_gwei = 500
+priority_fee_gwei = 30       # Polygon does not mine lower tips
+
+[[chains]]
+id = 56
+name = "BNB Smart Chain"
+rpc_url = "https://bsc-rpc.publicnode.com"
+explorer_url = "https://bscscan.com"
+confirmations = 15
+max_fee_per_gas_gwei = 3
+priority_fee_gwei = 0.05
 ```
+
+`nlh.example.toml` in the repository is a complete example with five chains, native coins, USDC and USDT, and a lobby of cash games and tournaments on every network.
 
 ## `[payroof]`
 
@@ -262,12 +286,13 @@ Zero entries mean one built-in asset, `{ id = "play", kind = "play", symbol = "P
 | Key | Applies to | Default | Description |
 |---|---|---|---|
 | `id` | all | required | `[a-z0-9-]{1,16}`, unique. Used in every API path and body. |
-| `kind` | all | required | `"play"` (virtual chips), `"native"` (the chain coin, Payroof `eip155:<chain>/slip44:60`; at most one per chain) or `"erc20"`. |
+| `kind` | all | required | `"play"` (virtual chips), `"native"` (the chain coin, Payroof `eip155:<chain>/slip44:<slip44>`; at most one per chain) or `"erc20"`. |
 | `chain` | `native`, `erc20` | required | The `[[chains]]` id the asset lives on. Balances are per asset, so the same token on two chains is two assets (`usdc-base`, `usdc-arb`). Rejected for `play`. |
 | `symbol` | all | required | Display symbol, 1 to 12 printable characters. |
 | `starting_balance` | `play` | `0` | Chips credited once at account creation; at most `i64::MAX`. Rejected for on-chain kinds. |
 | `decimals` | `native`, `erc20` | required | Token decimals, at most 36. Informational for clients. Rejected for `play`. |
 | `unit` | `native`, `erc20` | required | Base units per chip, a positive integer (TOML integer or decimal string, up to 128 bits). `max_withdrawal * unit` must fit in 128 bits. Rejected for `play`. |
+| `slip44` | `native` | `60` | SLIP-44 coin type of the coin, the last part of its Payroof asset id: `60` for ETH (also on Base and Arbitrum), `966` for POL on Polygon (`eip155:137/slip44:966`), `714` for BNB on BNB Smart Chain (`eip155:56/slip44:714`). Rejected for `erc20` and `play`. |
 | `contract` | `erc20` | required | Token address, lowercase or valid EIP-55; stored lowercase; unique among the assets of a chain. Rejected for `native` and `play`. |
 | `min_withdrawal` | `native`, `erc20` | `1` | Smallest withdrawal in chips; at least 1 and at most `max_withdrawal`. |
 | `max_withdrawal` | `native`, `erc20` | `i64::MAX / 4` | Largest withdrawal in chips. |

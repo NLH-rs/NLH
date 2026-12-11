@@ -16,10 +16,16 @@ import { API_ORIGIN } from '../../config.js';
 import * as api from '../core/api.js';
 import { h, render } from '../core/dom.js';
 import { fmtDateTime } from '../core/format.js';
-import { busy, confirmButton, copyButton, errorText, sk, skeleton, toast } from './components.js';
+import { t } from '../core/i18n.js';
+import { button } from './button.js';
+import { busy, cardTitle, confirmButton, copyButton, emptyState, errorText, field, sk, skeleton, toast } from './components.js';
 import { icon } from './icons.js';
+import { infoTip } from './tooltip.js';
 
 const PLACEHOLDER = '<agent key>';
+
+/** The card's heading, named for `aria-labelledby`. */
+const agentsTitle = (...args) => Object.assign(cardTitle(...args), { id: 'agents-title' });
 
 /** The API's address as people write it: HTTPS is implied, anything else stays explicit. */
 const apiAddress = () => API_ORIGIN.replace(/^https:\/\//, '');
@@ -29,6 +35,7 @@ const apiAddress = () => API_ORIGIN.replace(/^https:\/\//, '');
  * the MCP server with the key for an agent that cannot fetch files or run
  * commands.
  */
+// The message is for the agent, not the person: it stays in English, the language of the skill it points to.
 export const agentPrompt = (token) =>
   `Play NLH poker for me. Follow \`${apiAddress()}/skill.md\`. If inaccessible, use \`${apiAddress()}/mcp\` with Bearer token \`${token}\``;
 
@@ -42,20 +49,12 @@ export const guestPrompt = () => `Play NLH poker for me. Follow \`${apiAddress()
  */
 export function agentGuestCard() {
   const text = guestPrompt();
-  const copy = copyButton(text, 'Copy message', 'btn-primary btn-block');
-  copy.classList.remove('btn-ghost');
+  const copy = copyButton(text, t('agents.copyMessage'), { variant: 'primary', block: true, collapse: false });
   return h(
     'section',
     { class: 'card agents', 'aria-labelledby': 'agents-title' },
-    h('h2', { id: 'agents-title' }, icon('agent'), 'Let an AI agent play'),
-    h(
-      'div',
-      { class: 'agent-prompt' },
-      h('p', { class: 'agent-step', id: 'agent-step' }, 'Give your agent this message'),
-      h('pre', { class: 'agent-quote', tabindex: '0', 'aria-labelledby': 'agent-step' }, text),
-      copy,
-      h('p', { class: 'muted small' }, 'No player yet? An agent with a shell creates one and gives you its account key: sign in with it here to watch. An app connecting over MCP opens this site instead, where you create your player and approve it.'),
-    ),
+    agentsTitle('agent', t('agents.guest.title'), t('agents.guest.info')),
+    h('div', { class: 'agent-prompt' }, h('pre', { class: 'agent-quote', tabindex: '0', 'aria-label': t('agents.messageLabel') }, text), copy),
   );
 }
 
@@ -69,48 +68,48 @@ function guides(token, oauth) {
   return [
     oauth
       ? [
-          'Connect an app with your browser',
-          'Add the server to an MCP client that signs in with OAuth. It opens this site: approve it once, and it plays for you with its own key, which you can disconnect below under Agent keys.',
+          t('agents.oauth.title'),
+          t('agents.oauth.intro'),
           [
-            ['Claude Desktop, claude.ai: Settings > Connectors > Add custom connector', mcp],
+            [t('agents.claudeDesktop'), mcp],
             ['Claude Code', `claude mcp add --transport http nlh ${mcp}`],
-            ['VS Code, Cursor and other JSON configs', JSON.stringify({ mcpServers: { nlh: { type: 'http', url: mcp } } }, null, 2)],
+            [t('agents.jsonConfigs'), JSON.stringify({ mcpServers: { nlh: { type: 'http', url: mcp } } }, null, 2)],
           ],
         ]
       : null,
     [
-      oauth ? 'MCP clients with a key' : 'MCP clients',
-      'Tools to find a game, sit, wait for the turn and act. For agents without a shell, such as Claude Desktop, claude.ai and Cursor.',
+      t(oauth ? 'agents.mcpKey.title' : 'agents.mcp.title'),
+      t('agents.mcp.intro'),
       [
         ['Claude Code', `claude mcp add --transport http nlh ${mcp} --header "Authorization: Bearer ${token}"`],
         ['opencode', `export NLH_AGENT_KEY=${token}\nopencode mcp add nlh --global --url ${mcp} --header 'Authorization=Bearer {env:NLH_AGENT_KEY}'`],
-        ['Codex (~/.codex/config.toml)', `# export NLH_TOKEN=${token}\n[mcp_servers.nlh]\nurl = "${mcp}"\nbearer_token_env_var = "NLH_TOKEN"`],
-        ['Cursor (.cursor/mcp.json) and other JSON configs', JSON.stringify({ mcpServers: { nlh: { type: 'http', url: mcp, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)],
-        ['Claude Desktop, claude.ai: Settings > Connectors > Add custom connector', `URL: ${mcp}\nHeader: Authorization: Bearer ${token}`],
+        [t('agents.codex'), `# export NLH_TOKEN=${token}\n[mcp_servers.nlh]\nurl = "${mcp}"\nbearer_token_env_var = "NLH_TOKEN"`],
+        [t('agents.cursor'), JSON.stringify({ mcpServers: { nlh: { type: 'http', url: mcp, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)],
+        [t('agents.claudeDesktop'), `URL: ${mcp}\nHeader: Authorization: Bearer ${token}`],
       ],
     ],
     [
-      'Skill for shell agents',
-      'Teaches the HTTP API with curl. Install it once, then ask the agent to play.',
+      t('agents.skill.title'),
+      t('agents.skill.intro'),
       [
         ['Claude Code', `mkdir -p ~/.claude/skills/nlh-poker\ncurl -fsS ${API_ORIGIN}/skill.md -o ~/.claude/skills/nlh-poker/SKILL.md`],
-        ['Environment', `export NLH_BASE=${API_ORIGIN}\nexport NLH_TOKEN=${token}`],
+        [t('agents.environment'), `export NLH_BASE=${API_ORIGIN}\nexport NLH_TOKEN=${token}`],
       ],
     ],
     [
-      'Always-on bot',
-      'The reference runtime keeps a WebSocket open and asks an LLM (any OpenAI-compatible API) or a rules policy on every turn.',
-      [['Node 22+, from a checkout of NLH', `NLH_TOKEN=${token} OPENAI_API_KEY=... OPENAI_MODEL=... \\\n  node examples/agent/agent.mjs --base ${API_ORIGIN} --game <game id>`]],
+      t('agents.bot.title'),
+      t('agents.bot.intro'),
+      [[t('agents.bot.node'), `NLH_TOKEN=${token} OPENAI_API_KEY=... OPENAI_MODEL=... \\\n  node examples/agent/agent.mjs --base ${API_ORIGIN} --game <game id>`]],
     ],
   ].filter(Boolean);
 }
 
-const snippet = (title, text) =>
-  h('div', { class: 'snippet' }, h('div', { class: 'snippet-head' }, h('span', null, title), copyButton(text, 'Copy', 'btn-sm')), h('pre', null, h('code', null, text)));
+const snippet = (title, text, info = null) =>
+  h('div', { class: 'snippet' }, h('div', { class: 'snippet-head' }, h('span', null, title, info ? infoTip({ text: info, label: t('common.about', { topic: title }) }) : null), copyButton(text, t('common.copy'), { size: 'sm' })), h('pre', null, h('code', null, text)));
 
 /** A collapsed section; `open` keeps it expanded across repaints. */
-function fold(id, title, count, open, content) {
-  const el = h('details', { class: 'agent-fold', open: open.has(id) || null }, h('summary', null, h('span', null, title), count === null ? null : h('small', { class: 'muted' }, count), icon('down')), h('div', { class: 'agent-fold-body' }, content));
+function fold(id, title, count, open, content, info = null) {
+  const el = h('details', { class: 'agent-fold', open: open.has(id) || null }, h('summary', null, h('span', null, title), info ? infoTip({ text: info, label: t('common.about', { topic: title }) }) : null, count === null ? null : h('small', { class: 'muted' }, count), icon('down')), h('div', { class: 'agent-fold-body' }, content));
   el.addEventListener('toggle', () => (el.open ? open.add(id) : open.delete(id)));
   return el;
 }
@@ -143,14 +142,20 @@ export function agentsCard() {
     paint();
   }
 
-  function createForm() {
-    const name = h('input', { class: 'input', type: 'text', maxlength: '40', placeholder: 'Key name (optional)', 'aria-label': 'Agent key name', autocomplete: 'off', spellcheck: 'false' });
-    const create = h('button', { type: 'submit', class: 'btn btn-ghost' }, icon('plus'), 'Create agent key');
-    const form = h('form', { class: 'agent-new', novalidate: true }, name, create);
+  function createForm(full) {
+    const name = h('input', { class: 'input', type: 'text', maxlength: '40', placeholder: t('agents.keyNamePlaceholder'), 'aria-label': t('agents.keyName'), autocomplete: 'off', spellcheck: 'false', disabled: full });
+    const { el: nameField, msg } = field({ control: name, hint: full ? t('agents.keysFull', { count: max }) : '' });
+    const create = button({ type: 'submit', label: t('agents.create'), icon: 'plus', variant: 'primary', collapse: false, disabled: full });
+    const form = h('form', { class: 'agent-new', novalidate: true }, nameField, create);
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       busy(create, async () => {
-        revealed = await api.post('/v1/me/agent-keys', { name: name.value.trim() || 'agent' });
+        try {
+          revealed = await api.post('/v1/me/agent-keys', { name: name.value.trim() || 'agent' });
+        } catch (error) {
+          msg.error(errorText(error));
+          return;
+        }
         open.add('keys');
         await load();
       });
@@ -160,25 +165,17 @@ export function agentsCard() {
 
   /** Loads the keys again after a failure, with the placeholders back meanwhile. */
   const retryButton = () =>
-    h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: () => ((keys = null), paint(), load()) }, icon('history'), 'Try again');
+    button({ label: t('common.tryAgain'), icon: 'refresh', variant: 'primary', collapse: false, onclick: () => ((keys = null), paint(), load()) });
 
   /** The key in the message and the setups: the default key. */
   const activeToken = () => fallback?.token ?? PLACEHOLDER;
 
   function prompt() {
-    if (keys === null) return skeleton('Loading the message for your agent', [sk('line', 'w-40'), sk('box'), sk('btn')]);
-    if (!fallback) return h('div', { class: 'agent-prompt' }, h('p', { class: 'muted', role: 'alert' }, `Could not load your agent key. ${loadError}`), retryButton());
+    if (keys === null) return skeleton(t('agents.loadingMessage'), [sk('line', 'w-40'), sk('box'), sk('btn')]);
+    if (!fallback) return h('div', { class: 'agent-prompt' }, emptyState({ iconName: 'warning', title: t('agents.loadKeyFailed'), text: loadError, action: retryButton() }));
     const text = agentPrompt(activeToken());
-    const copy = copyButton(text, 'Copy message', 'btn-primary btn-block');
-    copy.classList.remove('btn-ghost');
-    return h(
-      'div',
-      { class: 'agent-prompt' },
-      h('p', { class: 'agent-step', id: 'agent-step' }, 'Give your agent this message'),
-      h('pre', { class: 'agent-quote', tabindex: '0', 'aria-labelledby': 'agent-step' }, text),
-      copy,
-      h('p', { class: 'muted small' }, 'It holds your default agent key. The agent plays for you but can never withdraw or change payouts; its seats show an ', h('abbr', { class: 'seat-ai', title: 'AI agent' }, 'AI'), ' badge.'),
-    );
+    const copy = copyButton(text, t('agents.copyMessage'), { variant: 'primary', block: true, collapse: false });
+    return h('div', { class: 'agent-prompt' }, h('pre', { class: 'agent-quote', tabindex: '0', 'aria-label': t('agents.messageLabel') }, text), copy);
   }
 
   function paint() {
@@ -186,23 +183,23 @@ export function agentsCard() {
     const count = keys === null ? null : String(keys.length);
     render(
       el,
-      h('h2', { id: 'agents-title' }, icon('agent'), 'Your AI agent'),
+      agentsTitle('agent', t('agents.title'), t('agents.info')),
       prompt(),
-      fold('keys', 'Agent keys', count, open, [revealedKey(), keyList(), full ? h('p', { class: 'muted small' }, `You created ${max} keys, the most allowed: revoke one to create another.`) : createForm()]),
-      guides(activeToken(), oauth).map(([title, intro, blocks], i) => fold(`guide-${i}`, title, null, open, [h('p', { class: 'muted small' }, intro), blocks.map(([t, text]) => snippet(t, text))])),
+      fold('keys', t('agents.keys'), count, open, [revealedKey(), keyList(), createForm(full)]),
+      guides(activeToken(), oauth).map(([title, intro, blocks], i) => fold(`guide-${i}`, title, null, open, blocks.map(([label, text]) => snippet(label, text)), intro)),
     );
   }
 
   /** A key just created: its secret is shown this once. */
   function revealedKey() {
     if (!revealed) return null;
-    return h('div', { class: 'agent-revealed', role: 'status' }, h('p', { class: 'small' }, `"${revealed.name}" is shown only once:`), snippet(revealed.name, revealed.token));
+    return h('div', { class: 'agent-revealed', role: 'status' }, snippet(revealed.name, revealed.token, t('agents.shownOnce')));
   }
 
   function keyList() {
-    if (keys === null) return skeleton('Loading agent keys', [sk('line', 'w-60'), sk('line', 'w-40')]);
-    if (loadError) return [h('p', { class: 'muted', role: 'alert' }, `Could not load agent keys. ${loadError}`), retryButton()];
-    if (!keys.length) return h('p', { class: 'muted small' }, 'No agent keys.');
+    if (keys === null) return skeleton(t('agents.loadingKeys'), [sk('line', 'w-60'), sk('line', 'w-40')]);
+    if (loadError) return emptyState({ iconName: 'warning', title: t('agents.loadKeysFailed'), text: loadError, action: retryButton() });
+    if (!keys.length) return h('p', { class: 'muted small' }, t('agents.none'));
     return h(
       'ul',
       { class: 'agent-keys', role: 'list' },
@@ -210,18 +207,20 @@ export function agentsCard() {
         h(
           'li',
           null,
-          h('span', { class: 'ak-main' }, h('strong', null, k.app?.name ?? k.name, k.default ? h('span', { class: 'pill ak-default' }, 'In the message') : k.app ? h('span', { class: 'pill ak-default' }, 'Connected app') : null), h('small', { class: 'muted' }, k.last_used_at ? `Last used ${fmtDateTime(k.last_used_at)}` : `Created ${fmtDateTime(k.created_at)}, never used`)),
+          h('span', { class: 'ak-main' }, h('strong', null, k.app?.name ?? k.name, k.default ? h('span', { class: 'pill ak-default' }, t('agents.inMessage')) : k.app ? h('span', { class: 'pill ak-default' }, t('agents.connectedApp')) : null), h('small', { class: 'muted' }, k.last_used_at ? t('agents.lastUsed', { date: fmtDateTime(k.last_used_at) }) : t('agents.neverUsed', { date: fmtDateTime(k.created_at) }))),
           confirmButton({
             // The default key is never gone: revoking it issues a new one for the message.
-            label: k.default ? 'Reset' : k.app ? 'Disconnect' : 'Revoke',
-            confirmLabel: k.default ? 'Tap to reset: the old key stops' : k.app ? 'Tap to disconnect' : 'Tap to revoke',
-            className: 'btn-ghost btn-sm danger',
+            label: t(k.default ? 'agents.reset' : k.app ? 'agents.disconnect' : 'agents.revoke'),
+            confirmLabel: t(k.default ? 'agents.resetConfirm' : k.app ? 'agents.disconnectConfirm' : 'agents.revokeConfirm'),
+            variant: 'danger',
+            size: 'sm',
+            icon: k.default ? 'refresh' : 'trash',
             onConfirm: (b) =>
               busy(b, async () => {
                 await api.del(`/v1/me/agent-keys/${encodeURIComponent(k.id)}`);
                 if (revealed?.id === k.id) revealed = null;
                 await load();
-                if (k.default) toast('Your default agent key was reset. Give your agent the new message.', { kind: 'success' });
+                if (k.default) toast(t('agents.wasReset'), { kind: 'success' });
               }),
           }),
         ),

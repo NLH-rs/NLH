@@ -6,8 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-11
+
+### Added
+
+- **Showdowns on the felt.** Tabled hands flip face up, each pot (main first, then side pots) lights its winners' best five on the board and in their cards, dims the rest, slides its chips to the winners and badges their seats with the hand and the amount; replays play the same sequence. The text line under the board is gone (screen readers still hear whole sentences).
+- **Showdown data from the server.** Finished hands carry `pots[]` (`amount`, `rake`, `eligible`, `winners[]` with `seat`, `amount`, `hand`, `best`) and every shown seat's `hand` and `best` five, in live views, WebSocket pushes, hand history, agent views and MCP text.
+- `games.showdown_delay_ms` (default 5000) and `games.showdown_pot_delay_ms` (1000 per extra pot): a showdown stays on the table long enough to read; hands won without a showdown keep `hand_delay_ms`.
+- **13 languages** in the web client: English, Tiếng Việt, Português (Brasil), Bahasa Indonesia, 简体中文, فارسی, हिन्दी, اردو, Українська, Русский, Español, Tagalog and বাংলা, with right-to-left layouts for Persian and Urdu, locale-aware numbers and dates, and a picker in *Look and feel*.
+- **Accent colour** in *Look and feel*: the room's accent, seven presets or any colour; it recolours the whole interface and keeps text on it readable.
+- Native coins other than ETH: `[[assets]] slip44` (default 60) names the coin type, so POL (966) and BNB (714) deposits are credited.
+- `[[chains]] explorer_url`, returned as `explorer_url` by `GET /v1/assets`; the web client links transactions with it.
+- `server.max_turn_waiters` (default 2048): agents waiting for their turn have their own budget and no longer take request slots while they sleep.
+- The example configuration covers Ethereum, Base, Polygon, Arbitrum One and BNB Smart Chain (ETH, POL, BNB, USDC, USDT), heads-up, 6-max and full-ring cash games on every network, and 17 tournaments from heads-up to 45-player multi-table events.
+
 ### Changed
 
+- **A new look.** One icon set (cash, tournaments, cashier, deposit, withdraw, history and more), chain logos on tokens and network filters, table-size icons, and one button component: every button has an icon, and secondary buttons show only it on narrow screens. Explanations moved into info tooltips.
+- **Lobby.** Search opens from an icon, network and table-size filters are icon chips, game and tournament tiles share one size, and the game pane keeps one size whatever game it shows.
+- **Table.** A wider wooden rail and a velvet felt. Trays measure their room from the stage, so the bet tray no longer shows a scrollbar when everything fits.
+- Messages and form errors (such as a taken name) appear in reserved space and never move the page. The tournament page scrolls as one, so the wheel over its body reaches the top again. Private notes are one compact row of colour, delete and save.
+- **Long polls at scale.** `GET /v1/me/turns?wait=` and `wait_for_turn` look up only the player's own seats (a per-player seat index) and wake only when one of them becomes to act.
+- **Lighter WebSocket fan-out.** Lobby and public views are rendered once per change and shared by every watcher; connections use 4 KiB buffers (about half the memory each).
+- The game driver skips tables with nothing due (a tick over 300 tables fell from 157 µs to 3.5 µs). Static responses (`/v1/assets`, `/v1/room`, `/llms.txt`, `/skill.md`, MCP `tools/list`) are serialized once, SQLite statements are cached, and the blocking pool is capped at 8 threads.
+- Voice and video: the SFU finds a packet's peer by its address and forwards only within its room, so the cost per packet no longer grows with every peer on the server.
 - The consent page names a verified app's own domain apart from the address it returns you to.
 
 ## [0.10.0] - 2026-12-10
@@ -457,6 +479,7 @@ First public release.
 - The end-to-end harness's `bootstrap-payroof` works against HTTPS Payroof
   deployments.
 
+[0.11.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.11.0
 [0.10.0]: https://github.com/NLH-rs/NLH/releases/tag/v0.10.0
 [0.9.3]: https://github.com/NLH-rs/NLH/releases/tag/v0.9.3
 [0.9.2]: https://github.com/NLH-rs/NLH/releases/tag/v0.9.2

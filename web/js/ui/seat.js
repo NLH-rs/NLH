@@ -10,6 +10,7 @@
 // its text from the characters it must show (`--vc`, `--uc`).
 
 import { h, vars } from '../core/dom.js';
+import { t } from '../core/i18n.js';
 import { noteOf } from '../core/players.js';
 import { card } from '../poker/cards.js';
 import { placeHandLabel } from '../poker/geometry.js';
@@ -26,32 +27,52 @@ import { noteDot, seatNote } from './notes.js';
  * `agent`: an AI agent acts for the player.
  * `stackTitle`: the exact amount, shown as a tooltip on the stack (the compact text may round).
  * `onVideo`: tapping the camera tile (e.g. to show it large).
+ * `result`: what the showdown says about the seat, drawn over its plate's text
+ *   (never beside it, so the seat keeps its size): null, or
+ *   { kind: 'now' | 'won' | 'shown', hand, short, amount }. A winner ('now' or
+ *   'won') shows the hand's name (or `hand` = "Winner" without a showdown) and
+ *   the chips won; a seat that only showed gets the hand's name, muted, over its name.
+ * `marks`: per hole card, 'win' (in the best five: lifted and ringed), 'dim' or ''.
+ * `tag`: what the seat just did or is, as a kind (`fold`, `allin`, `nexthand`...; the text is `table.tag.<kind>`).
+ * `winner`: true (won a pot) or 'now' (wins the pot on show).
  */
-export function playerSeat({ spot, id, name, stack, label, hero = false, acting = false, folded = false, winner = false, sittingOut = false, showdown = false, cards = null, tag = null, handLabel = '', timer = null, onOpen = null, video = null, voice = null, speaking = false, agent = false, stackTitle = null, onVideo = null }) {
-  const classes = ['seat', hero && 'hero', acting && 'acting', folded && 'folded', winner && 'winner', sittingOut && 'sitting-out', showdown && 'showdown', video && 'has-video', speaking && 'speaking', voice && 'voiced'].filter(Boolean).join(' ');
+export function playerSeat({ spot, id, name, stack, label, hero = false, acting = false, folded = false, winner = false, result = null, marks = [], sittingOut = false, showdown = false, cards = null, tag = null, handLabel = '', timer = null, onOpen = null, video = null, voice = null, speaking = false, agent = false, stackTitle = null, onVideo = null }) {
+  const classes = ['seat', hero && 'hero', acting && 'acting', folded && 'folded', winner && 'winner', winner === 'now' && 'winner-now', result && `has-result result-${result.kind}`, sittingOut && 'sitting-out', showdown && 'showdown', video && 'has-video', speaking && 'speaking', voice && 'voiced'].filter(Boolean).join(' ');
   const note = noteOf(id);
   const plate = h(
     'button',
-    { type: 'button', class: 'seat-plate', 'aria-label': `${name}: show player`, onclick: onOpen },
+    { type: 'button', class: 'seat-plate', 'aria-label': t('table.seat.open', { name }), onclick: onOpen },
     h('span', { class: 'seat-avatar' }, hero && video ? h('span', { class: 'seat-cam' }, video) : avatar(name, id)),
     h(
       'span',
       { class: 'seat-info' },
-      h('span', { class: 'seat-name' }, noteDot(note, true), agent ? h('abbr', { class: 'seat-ai', title: 'An AI agent plays this seat' }, 'AI') : null, name),
+      h('span', { class: 'seat-name' }, noteDot(note, true), agent ? h('abbr', { class: 'seat-ai', title: t('table.seat.agent') }, t('table.seat.aiBadge')) : null, name),
       stackText(stack, stackTitle),
+      result ? resultBadge(result) : null,
     ),
-    voice ? h('span', { class: `seat-voice is-${voice}`, title: voice === 'mic' ? 'Microphone on' : 'Microphone off' }, icon(voice === 'mic' ? 'mic' : 'mic_off')) : null,
+    voice ? h('span', { class: `seat-voice is-${voice}`, title: voice === 'mic' ? t('table.seat.micOn') : t('table.seat.micOff') }, icon(voice === 'mic' ? 'mic' : 'mic_off')) : null,
     timer,
   );
   return h(
     'div',
     { class: classes, vars: { x: `${spot.x}px`, y: `${spot.y}px`, w: `${spot.w}px`, h: `${spot.h}px` }, role: 'group', 'aria-label': label, dataset: { player: id } },
-    video && !hero ? h('button', { type: 'button', class: 'seat-video', 'aria-label': `Show ${name}'s camera large`, onclick: onVideo }, video) : null,
-    cards ? h('div', { class: `seat-cards${hero ? ' hero-cards' : ''}` }, cards.map((c) => card(c, 'hole'))) : null,
+    video && !hero ? h('button', { type: 'button', class: 'seat-video', 'aria-label': t('table.seat.cameraLarge', { name }), onclick: onVideo }, video) : null,
+    cards ? h('div', { class: `seat-cards${hero ? ' hero-cards' : ''}` }, cards.map((c, i) => card(c, `hole${marks[i] ? ` is-${marks[i]}` : ''}`))) : null,
     plate,
-    tag ? h('span', { class: `seat-tag tag-${tag.toLowerCase().replace(/[^a-z]/g, '')}` }, tag) : null,
+    tag ? h('span', { class: `seat-tag tag-${tag}` }, t(`table.tag.${tag}`)) : null,
     handLabel ? h('span', { class: 'seat-hand' }, handLabel) : null,
     note ? seatNote(plate, note) : null,
+  );
+}
+
+// The showdown's word over the plate's text: the hand's name (a short form on
+// the narrowest seats) and, for a winner, the chips won, sized like the stack.
+function resultBadge({ kind, hand, short, amount }) {
+  return h(
+    'span',
+    { class: `seat-result is-${kind}`, 'aria-hidden': 'true' },
+    h('span', { class: 'rs-hand' }, h('span', { class: 'rs-full' }, hand), short && short !== hand ? h('span', { class: 'rs-short' }, short) : null),
+    amount ? h('span', { class: 'rs-amount', vars: { vc: amount.length, uc: 0 } }, amount) : null,
   );
 }
 
@@ -103,7 +124,7 @@ export function fitSeatHands(stage, seats, chips, center) {
     ...Array.from(chips.children).filter((el) => !el.dataset.ghost).map(pillBounds),
     ...Array.from(seats.querySelectorAll('.seat-plate, .seat-cards .pcard, .seat-empty'), (el) => el.getBoundingClientRect()),
     ...Array.from(seats.querySelectorAll('.seat-tag'), pillBounds),
-    ...Array.from(center.querySelectorAll('.board, .pot-line:not(:empty), .result'), pillBounds),
+    ...Array.from(center.querySelectorAll('.board, .pot-line:not(:empty)'), pillBounds),
   ];
   function fit(items) {
     const sizes = items.map((el) => ({ el, rect: el.getBoundingClientRect(), seat: el.parentElement.getBoundingClientRect() }));

@@ -1,0 +1,268 @@
+# nlh.toml -- every key with its default (unless noted). Unknown keys are rejected.
+#
+# Secrets are NEVER read from this file. Provide them via environment variables
+# or, for Docker secrets, via NAME_FILE pointing to a file (set one, not both):
+#   NLH_ADMIN_TOKEN             optional; enables /v1/admin/*
+#   NLH_PAYROOF_TOKEN           Payroof API bearer token (needed with on-chain assets)
+#   NLH_PAYROOF_WEBHOOK_SECRET  "whsec_" + base64url of 32 bytes (needed with on-chain assets)
+#   NLH_PAYOUT_PRIVATE_KEY      hot wallet key, 0x + 64 hex (without it payouts are disabled)
+#   NLH_ALTCHA_HMAC_KEY         optional, at least 32 bytes; signs the proof-of-work challenges of [altcha].
+#                               Without it every process uses a random key of its own: set it when several
+#                               instances serve one site (a challenge must verify on any of them) and to keep
+#                               challenges valid across a restart
+# Other environment: NLH_CONFIG (config path), NLH_BIND (overrides server.bind) and
+# RUST_LOG (log filter, default "info").
+
+[server]
+bind = "127.0.0.1:8080"        # listen address
+request_timeout_secs = 15      # per-request timeout
+max_body_bytes = 65536         # maximum request body
+max_inflight = 512             # maximum concurrently handled requests
+max_turn_waiters = 2048        # clients waiting for a turn (long polls); not counted in max_inflight while they sleep
+requests_per_minute = 6000     # per peer IP
+signups_per_minute = 60        # per peer IP
+log_format = "text"            # "text" | "json"
+cors_origins = []              # browser origins allowed cross-origin, e.g. ["https://play.example.com"]; ["*"] = any
+# public_url = "https://api.example.com"  # where clients reach this server (origin, no path); GET /llms.txt and /skill.md link to it; unset = relative links
+# web_url = "https://play.example.com"    # origin of the web client; hosts the OAuth consent page (needed for [oauth])
+trusted_proxies = []           # reverse proxies (IPs or CIDRs) whose X-Forwarded-For names the client for rate limits
+
+[database]
+path = "nlh.sqlite"           # SQLite file; WAL, synchronous=FULL, foreign_keys=ON
+busy_timeout_ms = 5000
+
+[accounts]
+max_accounts = 100000
+max_name_bytes = 32            # 1..=256; names are unique case-insensitively (409 name_taken)
+max_notes = 5000               # private player notes (PUT /v1/me/notes/{player}) one account may keep
+max_note_bytes = 2000          # longest note, 1..=65536
+max_agent_keys = 5             # agent keys (POST /v1/me/agent-keys: scoped credentials for AI agents) one account may hold
+
+[games]
+max_tables = 1000              # user-created + lobby cash tables
+max_tournaments = 200
+turn_timeout_secs = 30
+hand_delay_ms = 1500           # pause between hands at cash tables / MTT tables when nobody showed down
+showdown_delay_ms = 5000       # the pause after a showdown, so players can read the result (not below hand_delay_ms)
+showdown_pot_delay_ms = 1000   # added to the showdown pause for each pot beyond the first
+max_missed_turns = 2           # consecutive timeouts before a cash seat is removed after the hand
+tick_ms = 250                  # background driver period
+idle_table_secs = 600          # empty user-created / surplus lobby tables are removed after this long
+finished_retention_secs = 3600 # finished or cancelled tournaments stay visible this long, then are closed
+max_games_per_account = 5      # tables + active tournaments one account may own at a time
+
+# Fair play. All measures are enforced by the server; see the "Fair play" section of the
+# games guide.
+[fair_play]
+max_cash_tables = 4            # cash tables one account may be seated at at once (>= 1); a leaving seat counts until removed
+rathole_secs = 3600            # after cashing out of a game, rejoining it within this time needs at least the chips you left with; 0 disables; forgotten on restart
+one_address_per_table = false  # refuse two accounts from one client IP at a cash table or tournament; off by default because NAT/CGNAT/VPNs share addresses
+
+# House revenue from cash games. The rake is floor(pot * bps / 10000), limited to
+# cap_big_blinds big blinds (0 = no cap), and is taken from the pots at settlement,
+# starting with the main pot, so winners receive pot - rake. Tournaments take no rake.
+# User-created tables (POST /v1/tables) always use these values; lobby presets may
+# override bps and the cap with rake_bps / rake_cap_big_blinds.
+[rake]
+bps = 500                      # 500 = 5%; 0 disables the rake; at most 10000
+cap_big_blinds = 3             # most chips taken per hand, in big blinds; 0 = no cap
+no_flop_no_drop = true         # hands that end before the flop are not raked
+
+# House fee of tournaments created through the API. It is charged on top of the entry
+# fee ("100+10"), refunded on unregister/cancel and becomes house revenue when the
+# tournament starts. Lobby templates set their own `fee`.
+[tournaments]
+fee_bps = 1000                 # fee = floor(entry_fee * fee_bps / 10000); 1000 = 10%; at most 10000
+inactivity_timeout_secs = 900  # no accepted player action: stop dealing, finish live hands and split remaining prizes
+
+# Push updates over WebSocket: GET /v1/ws (Authorization header or ?ticket= from
+# POST /v1/ws/ticket). Commands (join, act, ...) stay on HTTP.
+[websocket]
+enabled = true                 # false removes /v1/ws and /v1/ws/ticket
+max_connections = 1000         # further upgrades get 503; also caps unredeemed tickets
+max_subscriptions = 32         # topics per connection
+ping_interval_secs = 20        # server pings; any client frame counts as a sign of life
+max_missed_pongs = 2           # pings that may go unanswered; the next silent interval closes the connection (4000)
+ticket_ttl_secs = 30           # a ticket is single-use and valid this long
+max_message_bytes = 4096       # largest client frame; bigger ones close with 1009
+
+# Table voice and video chat through a built-in WebRTC SFU (see docs/guide/voice.md). Only
+# players seated at a table (or alive in a tournament table) may join its room. On as soon as
+# public_addr (or env NLH_VOICE_PUBLIC_ADDR) is set; off without it.
+# Needs one UDP port reachable from the players' browsers, plus the same TCP port for the fallback
+# (Docker: -p 3478:3478/udp -p 3478:3478) and HTTPS for the web client (browsers only allow the microphone on secure origins).
+[voice]
+# enabled = false              # unset: on when public_addr is set; false: always off; true: public_addr required
+udp_bind = "0.0.0.0:3478"      # local UDP socket for all media (one port for every peer)
+tcp = true                     # also accept ICE-TCP on the same address and port (TCP 3478), for networks that block UDP
+# public_addr = "203.0.113.7:3478"  # turns voice on: the address browsers send media to, your
+#                                   # server's public IP and the published UDP port, not a Docker-internal one
+real_money = false             # allow voice at tables whose asset is not play chips (enables collusion; leave off)
+max_peers = 200                # simultaneous connections across all rooms; more get 503 voice_full
+
+# OAuth 2.1 for MCP clients (Claude, Claude Code, VS Code, Cursor...): they connect with just the URL
+# https://<public_url>/mcp and the owner approves in the browser, on the web client's page
+# <web_url>/authorize. The server is its own authorization server (issuer = public_url).
+# Unset `enabled` means on as soon as server.public_url and server.web_url are both set.
+# When off, POST /mcp keeps accepting agent keys and account tokens only (discovery stays open).
+[oauth]
+# enabled = false              # unset: on when public_url and web_url are set; false: always off; true: both required
+access_token_secs = 3600       # access token lifetime (1..=86400)
+refresh_token_days = 90        # refresh token lifetime, renewed on every use (1..=3650)
+request_secs = 600             # a pending authorization request and an authorization code stay valid this long (1..=86400)
+max_clients = 10000            # dynamically registered clients kept; the oldest never-approved ones go first
+registration = true            # offer POST /register (dynamic client registration; Cursor needs it)
+
+# Proof of work (Altcha v1, https://altcha.org) in front of the endpoints that create load:
+# POST /v1/accounts, POST /v1/tables and POST /v1/tournaments need an `Altcha` header holding a
+# solved challenge from GET /v1/altcha. The per-IP signups_per_minute limit still applies.
+[altcha]
+enabled = true                 # false removes GET /v1/altcha and the requirement
+max_number = 100000            # the secret number is uniform in 0..=max_number (1000..=10000000); ~half that many hashes to solve
+expires_secs = 300             # a challenge is valid this long (10..=86400) and works once
+max_pending = 100000           # solved challenges remembered against replay (1..=1000000); when full, 503 busy
+
+# Hand history (GET /v1/hands). Hole cards of finished hands are shown to their owner, when tabled
+# at showdown, and to everybody once the hand is old enough.
+[history]
+reveal_after_secs = 86400      # at least 60; a tournament's hands count from the end of the tournament
+reveal_hole_cards = true       # false: folded and mucked cards stay private for good (own and tabled cards are always shown)
+
+# At least one [[chains]] entry and [payroof] are REQUIRED when any native/erc20
+# asset is configured. Every chain is an EVM network; one Payroof deposit address
+# per account receives on all of them, and the hot wallet pays out on each with
+# its own nonce sequence.
+[[chains]]
+id = 31337                     # EIP-155 chain id, unique
+name = "Anvil"                 # display name (default "eip155:<id>"), 1..=32 characters
+rpc_url = "http://127.0.0.1:8545"
+confirmations = 2              # blocks (including the one with the tx) before a payout is final
+rpc_timeout_secs = 10
+# max_fee_per_gas_gwei = 500   # optional: this chain's payout fee cap instead of [payout]'s
+# priority_fee_gwei = 1        # optional: this chain's priority fee instead of [payout]'s
+
+# A second chain, e.g. an L2 with sub-gwei fees:
+# [[chains]]
+# id = 8453
+# name = "Base"
+# rpc_url = "https://mainnet.base.org"
+# confirmations = 10
+# max_fee_per_gas_gwei = 0.5   # gwei amounts accept up to 9 decimals: 0.001 = 1,000,000 wei
+# priority_fee_gwei = 0.001
+
+[payroof]
+origin = "https://api.payroof.top"   # no trailing slash
+project = "my-poker"
+timeout_secs = 10
+webhook_tolerance_secs = 300   # allowed |now - payroof-timestamp|
+
+[payout]                       # hot wallet worker; needs NLH_PAYOUT_PRIVATE_KEY
+enabled = true
+poll_interval_ms = 2000
+max_fee_per_gas_gwei = 500     # cap per chain (decimals allowed); withdrawals wait if the network is pricier
+priority_fee_gwei = 1          # tip, decimals allowed (e.g. 0.001); a chain may override both
+native_gas_limit = 21000       # smallest gas limit; a higher eth_estimateGas (+25%) wins, as on Arbitrum
+erc20_gas_limit = 100000
+max_pending = 16               # broadcast-but-unconfirmed txs at once
+
+# Assets. When no [[assets]] is given, a single "play" asset is used.
+[[assets]]
+id = "play"                    # [a-z0-9-]{1,16}, unique
+kind = "play"                  # "play" (virtual chips) | "native" | "erc20"
+symbol = "PLAY"                # 1..=12 characters
+starting_balance = 10000       # chips credited once at account creation (play only)
+
+[[assets]]
+id = "eth"
+kind = "native"                # Payroof asset eip155:<chain>/slip44:60; at most one per chain
+chain = 31337                  # required for native/erc20: the [[chains]] id the asset lives on
+symbol = "ETH"
+decimals = 18                  # required for native/erc20
+unit = "1000000000000"         # base units per chip (string or integer): 1e12 wei = 0.000001 ETH
+min_withdrawal = 1000          # chips (default 1)
+max_withdrawal = 100000000     # chips (default i64::MAX / 4)
+withdrawal_fee = 10            # chips kept by the house to cover gas (default 0)
+
+[[assets]]
+id = "usdt"
+kind = "erc20"
+chain = 31337
+symbol = "USDT"
+contract = "0xdAC17F958D2ee523a2206206994597C13D831ec7"  # stored lowercase; required for erc20
+decimals = 6
+unit = "10000"                 # 1 chip = 0.01 USDT
+min_withdrawal = 100
+max_withdrawal = 10000000
+withdrawal_fee = 0
+
+# Cash tables the server keeps open; quick-seat targets.
+[[lobby.cash]]
+name = "ETH 1/2"               # unique
+asset = "eth"                  # must exist in [[assets]]
+seats = 6                      # 2..=9
+small_blind = 1
+big_blind = 2                  # > small_blind
+min_buy_in = 40                # >= big_blind, <= max_buy_in
+max_buy_in = 200
+min_open = 1                   # always keep >= this many tables with a free seat (default 1)
+rake_bps = 300                 # optional: this preset's rake instead of [rake].bps
+rake_cap_big_blinds = 2        # optional: this preset's cap instead of [rake].cap_big_blinds (0 = no cap)
+
+[[lobby.cash]]
+name = "PLAY 5/10"
+asset = "play"
+seats = 9
+small_blind = 5
+big_blind = 10
+min_buy_in = 400
+max_buy_in = 2000
+
+# Recurring sit&go / MTT templates; a new one opens whenever none is registering.
+# Lobby tournaments have no owner, so they start only when full (start = "full").
+[[lobby.tournaments]]
+name = "PLAY Turbo 18"         # unique
+asset = "play"
+entry_fee = 100                # chips; all of it goes to the prize pool
+fee = 10                       # chips charged on top ("100+10"); house revenue once the tournament starts (default 0)
+min_entrants = 2               # >= 2 and <= max_entrants. Lobby tournaments start only when full, so this does not
+                               # change when they start; only owner-created tournaments (API) can start earlier
+max_entrants = 18              # > 9 => multi-table
+starting_stack = 1500
+level_secs = 120
+blinds = [[10,20],[15,30],[25,50],[50,100],[75,150],[100,200]]  # [small, big]; big strictly increasing; last level repeats
+payouts_bps = [5000, 3000, 2000]   # basis points, first place first, sum 10000, places <= max_entrants
+start = "full"                 # "full" (the only rule): start when max_entrants are registered
+
+# How the web client presents the room: name, logo, links and look. All
+# optional; served by GET /v1/room. Images and stylesheets must be paths on the
+# web client's own origin or data:image/ URIs, so the site's CSP still holds.
+[room]
+name = "NLH"                   # 1..=24 characters: titles, lobby, the centre of the felt
+tagline = "No-Limit Hold’em"   # up to 48 characters
+description = "No-Limit Hold’em cash games and tournaments with play chips and crypto on many networks."
+# logo = "/logo.svg"           # or "data:image/svg+xml;base64,..." (at most 64 KiB); also the favicon and card backs
+# website = "poker.example.com"  # printed on the felt; default: the host serving the web client
+# stylesheet = "/room.css"     # extra CSS on the web client's origin, loaded after the built-in styles
+
+# [[room.links]]               # up to 6, shown on the profile page
+# label = "House rules"
+# url = "https://poker.example.com/rules"   # https:// URL or a /path
+
+[room.theme]
+# default = "dark"             # theme for visitors who never chose: system | dark | light
+# felt = "room"                # felt for visitors who never chose: emerald | sapphire | burgundy | graphite | room
+# font = "\"Inter\", system-ui, sans-serif"   # body font stack (the font must be available or served by your stylesheet)
+# font_display = "Georgia, serif"            # headings and numbers
+
+# Colours per theme. Keys: accent, accent_hi, accent_lo, accent_text, on_accent,
+# bg, floor, floor_edge, surface, text, text_2, muted, line, ok, warn, danger,
+# info, rail, rail_edge, and felt_hi, felt_mid, felt_lo (the "room" felt).
+# Values: #rgb, #rrggbb, #rrggbbaa, rgb(), hsl(), oklch() or oklab().
+[room.theme.dark]
+# accent = "#d6b26a"
+# felt_hi = "#23935f"
+# felt_mid = "#146b44"
+# felt_lo = "#0a4129"
+
+[room.theme.light]
+# accent = "#b8893a"

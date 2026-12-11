@@ -5,11 +5,13 @@
 
 import * as api from '../core/api.js';
 import { h, render } from '../core/dom.js';
-import { fmtCompact, fmtWhen } from '../core/format.js';
+import { fmtCompact, fmtList, fmtWhen } from '../core/format.js';
+import { t } from '../core/i18n.js';
 import { href } from '../core/router.js';
 import { assetById } from '../core/store.js';
 import { card } from '../poker/cards.js';
-import { errorText, sk } from './components.js';
+import { button } from './button.js';
+import { emptyState, errorText, sk } from './components.js';
 import { icon } from './icons.js';
 
 const PAGE = 20;
@@ -19,15 +21,15 @@ export function handRow(hand, focus, role) {
   const winners = hand.winners ?? [];
   const mine = focus ? winners.find((w) => w.player === focus) : null;
   const played = focus ? hand.players.some((p) => p.player === focus) : false;
-  const place = hand.tournament ? `Table ${hand.table_number + 1} | ` : '';
+  const blinds = `${fmtCompact(hand.small_blind)}/${fmtCompact(hand.big_blind)}${asset ? ` ${asset.symbol}` : ''}`;
   const result = focus
     ? mine
       ? h('span', { class: 'hr-result won' }, `+${fmtCompact(mine.amount)}`)
       : played
-        ? h('span', { class: 'hr-result' }, 'Lost or folded')
+        ? h('span', { class: 'hr-result' }, t('hands.noWin'))
         : null
     : winners.length
-      ? h('span', { class: 'hr-result won' }, winners.map((w) => `${w.name} +${fmtCompact(w.amount)}`).join(', '))
+      ? h('span', { class: 'hr-result won' }, fmtList(winners.map((w) => `${w.name} +${fmtCompact(w.amount)}`)))
       : null;
   return h(
     'a',
@@ -35,10 +37,10 @@ export function handRow(hand, focus, role) {
     h(
       'span',
       { class: 'hr-main' },
-      h('strong', null, `${place}Hand #${hand.hand_number}`),
-      h('small', null, `${fmtWhen(hand.ended_at)} | ${fmtCompact(hand.small_blind)}/${fmtCompact(hand.big_blind)}${asset ? ` ${asset.symbol}` : ''} | Pot ${fmtCompact(hand.pot)}`),
+      h('strong', null, hand.tournament ? t('hands.numberAtTable', { table: hand.table_number + 1, number: String(hand.hand_number) }) : t('hands.number', { number: String(hand.hand_number) })),
+      h('small', null, t('hands.detail', { when: fmtWhen(hand.ended_at), blinds, pot: fmtCompact(hand.pot) })),
     ),
-    hand.board?.length ? h('span', { class: 'hr-board', 'aria-label': 'Board' }, hand.board.map((c) => card(c))) : h('span', { class: 'hr-board muted small' }, 'No board'),
+    h('span', { class: 'hr-board', 'aria-label': t('hands.board') }, hand.board?.length ? hand.board.map((c) => card(c)) : null),
     result,
     icon('chevron'),
   );
@@ -48,7 +50,7 @@ export function handRow(hand, focus, role) {
  * `{ table | tournament | player, focus?, empty? }` -> `{ el, reload, destroy }`.
  * `focus` is a player id whose result each row shows instead of the winners.
  */
-export function handList({ table, tournament, player, focus = player, empty = 'No hands yet.' }) {
+export function handList({ table, tournament, player, focus = player, empty = t('hands.empty') }) {
   const list = h('div', { class: 'hand-list', role: 'list', 'aria-live': 'polite' });
   const more = h('div', { class: 'hand-more' });
   const el = h('div', { class: 'hands' }, list, more);
@@ -68,20 +70,20 @@ export function handList({ table, tournament, player, focus = player, empty = 'N
       render(list, skeleton());
       render(more);
     } else {
-      render(more, h('button', { type: 'button', class: 'btn btn-ghost btn-block is-busy', disabled: true }, 'Show more'));
+      render(more, button({ label: t('hands.showMore'), icon: 'down', variant: 'secondary', block: true, class: 'is-busy', disabled: true }));
     }
     try {
       const page = await api.fetchHands({ table, tournament, player, before: cursor, limit: PAGE });
       if (destroyed || mine !== generation) return;
       cursor = page.next;
       const rows = page.hands.map((x) => handRow(x, focus, 'listitem'));
-      if (first) render(list, rows.length ? rows : h('p', { class: 'hand-empty' }, empty));
+      if (first) render(list, rows.length ? rows : emptyState({ iconName: 'history', title: empty }));
       else list.append(...rows);
-      render(more, cursor ? h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: () => load(false) }, 'Show more') : null);
+      render(more, cursor ? button({ label: t('hands.showMore'), icon: 'down', variant: 'secondary', block: true, onclick: () => load(false) }) : null);
     } catch (error) {
       if (destroyed || mine !== generation) return;
-      const retry = h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: () => load(first) }, 'Try again');
-      if (first) render(list, h('p', { class: 'hand-empty' }, errorText(error)));
+      const retry = button({ label: t('common.tryAgain'), icon: 'refresh', variant: 'primary', block: true, onclick: () => load(first) });
+      if (first) render(list, emptyState({ iconName: 'warning', title: t('hands.loadFailed'), text: errorText(error) }));
       render(more, retry);
     }
   }

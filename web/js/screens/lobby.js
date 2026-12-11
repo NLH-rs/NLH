@@ -1,123 +1,134 @@
 // The lobby: cash games and tournaments. It lists *games* (tables grouped by
 // asset, stakes and size, from GET /v1/games), never thousands of tables:
 // a player picks a game and is seated at a random table with a free seat.
-// Filters are chips and a search box. A game opens in place (a side pane on
-// wide screens, the whole panel on phones), never in a modal.
+// One toolbar: a search that is a button until it is wanted, the table-size
+// (or tournament status) filter as icons, a sort, and the network strip. A
+// game opens in place (a side pane on wide screens, the whole panel on
+// phones), never in a modal, and the pane has the same size for every game.
 
 import * as api from '../core/api.js';
-import { h, keyed, render, s } from '../core/dom.js';
-import { assetLabel, fmtCompact, fmtInt, isOnchain, money, networkOf, PLAY_NETWORK, plural, tokenAmount } from '../core/format.js';
+import { h, keyed, ltr, render } from '../core/dom.js';
+import { assetLabel, compareText, fmtCompact, fmtInt, isOnchain, money, networkLabel, networkName, networkOf, PLAY_NETWORK, tokenAmount } from '../core/format.js';
+import { t } from '../core/i18n.js';
 import { setMeta } from '../core/meta.js';
 import { go, href } from '../core/router.js';
 import { session, sessionChanged } from '../core/session.js';
 import { account, allAssets, assetById, lobbyFeed, refreshAccount, tableFeed } from '../core/store.js';
-import { brandMark, roomName } from '../ui/brand.js';
-import { amountControl, avatar, busy, chips, emptyState, fail, searchField, segmented, sk, skeleton, skRow, tokenMark } from '../ui/components.js';
-import { icon } from '../ui/icons.js';
+import { button, iconButton } from '../ui/button.js';
+import { amountControl, busy, chips, emptyState, expandableSearch, fail, phasePill, sk, skeleton, tokenMark } from '../ui/components.js';
+import { chainOfNetwork } from '../ui/chains.js';
+import { icon, tableIcon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
+import { infoTip, tip } from '../ui/tooltip.js';
 
 // Filters survive navigation within the session.
 const filters = { network: 'all', format: 'any', query: '', sort: 'stakes', status: 'open' };
-// On short screens the secondary filters sit behind a toggle (see lobby.css).
-let filtersOpen = false;
 
+// Filter and sort options. `label` is a message key: it is translated where it is drawn, so a language switch reaches it.
 const FORMATS = [
-  { key: 'any', label: 'Any size' },
-  { key: 'hu', label: 'Heads-up', test: (n) => n === 2 },
-  { key: 'short', label: '3-6 max', test: (n) => n >= 3 && n <= 6 },
-  { key: 'full', label: 'Full ring', test: (n) => n >= 7 },
+  { key: 'any', label: 'lobby.format.any', icon: 'size_any' },
+  { key: 'hu', label: 'lobby.format.hu', icon: 'size_hu', test: (n) => n === 2 },
+  { key: 'short', label: 'lobby.format.short', icon: 'size_36', test: (n) => n >= 3 && n <= 6 },
+  { key: 'full', label: 'lobby.format.full', icon: 'size_full', test: (n) => n >= 7 },
 ];
 
 const STATUSES = [
-  { key: 'open', label: 'Registering', test: (t) => t.phase === 'registering' },
-  { key: 'running', label: 'Running', test: (t) => t.phase === 'running' },
-  { key: 'done', label: 'Finished', test: (t) => t.phase === 'finished' || t.phase === 'cancelled' },
-  { key: 'all', label: 'All', test: () => true },
+  { key: 'open', label: 'phase.registering', icon: 'user_plus', test: (tn) => tn.phase === 'registering' },
+  { key: 'running', label: 'phase.running', icon: 'play', test: (tn) => tn.phase === 'running' },
+  { key: 'done', label: 'phase.finished', icon: 'trophy', test: (tn) => tn.phase === 'finished' || tn.phase === 'cancelled' },
+  { key: 'all', label: 'tournament.all', icon: 'layers', test: () => true },
 ];
 
+const SORTS = [
+  { key: 'stakes', label: 'lobby.sort.stakes' },
+  { key: 'players', label: 'lobby.sort.players' },
+];
+
+/** An option list with its labels translated. */
+const labelled = (options) => options.map((option) => ({ ...option, label: t(option.label) }));
+
 const gameTitle = (g) => g.preset ?? `${assetById(g.asset)?.symbol ?? g.asset} ${fmtCompact(g.small_blind)}/${fmtCompact(g.big_blind)}`;
-const formatLabel = (seats) => (seats === 2 ? 'Heads-up' : `${seats}-max`);
+const formatLabel = (seats) => (seats === 2 ? t('lobby.headsUp') : t('lobby.seatsMax', { seats }));
 
 function networks() {
-  const seen = new Map();
-  for (const a of allAssets()) {
-    const n = networkOf(a);
-    if (!seen.has(n)) seen.set(n, a.chain_id ?? -1);
-  }
-  return [...seen.keys()].sort((x, y) => (x === PLAY_NETWORK) - (y === PLAY_NETWORK) || x.localeCompare(y));
+  const seen = new Set();
+  for (const a of allAssets()) seen.add(networkOf(a));
+  return [...seen].sort((x, y) => (x === PLAY_NETWORK) - (y === PLAY_NETWORK) || compareText(x, y));
 }
 
 function matchesQuery(asset, text) {
   if (!filters.query) return true;
-  return `${text} ${asset?.symbol ?? ''} ${networkOf(asset)}`.toLowerCase().includes(filters.query);
+  return `${text} ${asset?.symbol ?? ''} ${networkOf(asset)} ${networkLabel(asset)}`.toLowerCase().includes(filters.query);
 }
+
+/** A small stat with an icon and a tooltip naming it: players, tables, seats. */
+const figure = (iconName, value, tipText, className = '') => tip(h('span', { class: `tf ${className}`.trim(), tabindex: '0' }, icon(iconName), h('b', null, value)), tipText);
 
 // ----- tiles ---------------------------------------------------------------------
-
-/** A small felt with one dot per seat; `filled` dots are taken. */
-function miniTable(seats, filled) {
-  const dots = [];
-  for (let i = 0; i < seats; i += 1) {
-    const t = Math.PI / 2 + (i / seats) * Math.PI * 2;
-    dots.push(s('circle', { class: i < filled ? 'mt-dot taken' : 'mt-dot', cx: (50 + Math.cos(t) * 42).toFixed(1), cy: (30 + Math.sin(t) * 24).toFixed(1), r: '4.2' }));
-  }
-  return s('svg', { class: 'mini-table', viewBox: '0 0 100 60', 'aria-hidden': 'true' }, s('ellipse', { class: 'mt-felt', cx: '50', cy: '30', rx: '40', ry: '22' }), dots);
-}
+// Every tile, cash or tournament, is the same box: a header, one figure line
+// and one foot line, so a grid of them is even whatever it holds.
 
 function gameTile(g, selected) {
   const asset = assetById(g.asset);
-  const perTable = g.tables ? Math.round(g.players / g.tables) : 0;
   return h(
     'a',
     { class: `tile game-tile${selected ? ' selected' : ''}`, href: href('cash', g.id), role: 'listitem', 'aria-current': selected ? 'true' : null },
-    h('div', { class: 'tile-top' }, tokenMark(asset), h('span', { class: 'tile-asset' }, h('strong', null, asset?.symbol ?? g.asset), h('small', null, networkOf(asset))), h('span', { class: 'pill' }, formatLabel(g.seats))),
     h(
       'div',
-      { class: 'tile-mid' },
-      h('div', { class: 'stakes' }, h('span', { class: 'stakes-blinds' }, `${fmtCompact(g.small_blind)}/${fmtCompact(g.big_blind)}`), h('span', { class: 'stakes-label' }, g.preset ?? 'Private game')),
-      miniTable(g.seats, perTable),
+      { class: 'tile-top' },
+      tokenMark(asset),
+      h('span', { class: 'tile-asset' }, h('strong', null, asset?.symbol ?? g.asset), h('small', null, networkLabel(asset))),
+      tip(h('span', { class: 'tile-format' }, tableIcon(g.seats, 'soft'), h('b', null, formatLabel(g.seats))), t('lobby.seatsAt', { seats: g.seats })),
+    ),
+    h('div', { class: 'tile-mid' }, h('span', { class: 'stakes-blinds' }, `${fmtCompact(g.small_blind)}/${fmtCompact(g.big_blind)}`)),
+    h(
+      'div',
+      { class: 'tile-foot' },
+      figure('users', fmtInt(g.players), t('lobby.playersNow')),
+      figure('layers', fmtInt(g.tables), t('lobby.tablesLabel')),
+      figure('seat', g.free_seats ? fmtInt(g.free_seats) : '0', t(g.free_seats ? 'lobby.openSeats' : 'lobby.noOpenSeat'), g.free_seats ? 'ok' : 'muted'),
+    ),
+  );
+}
+
+function tournamentTile(tn) {
+  const asset = assetById(tn.asset);
+  const fill = tn.max_entrants ? tn.entrants / tn.max_entrants : 0;
+  const running = tn.phase === 'running';
+  return h(
+    'a',
+    { class: `tile tourney-tile phase-${tn.phase}`, href: href('tournament', tn.id), role: 'listitem' },
+    h('div', { class: 'tile-top' }, tokenMark(asset), h('span', { class: 'tile-asset' }, h('strong', null, tn.name), h('small', null, assetLabel(asset))), phasePill(tn.phase)),
+    h(
+      'div',
+      { class: 'tile-mid tourney-mid' },
+      tip(h('div', { class: 'tt-figure' }, h('small', null, t('tournament.prizePool')), h('strong', null, money(tn.prize_pool || tn.entry_fee * tn.max_entrants, asset, { compact: true }))), t(tn.prize_pool ? 'lobby.poolSoFar' : 'lobby.poolWhenFull')),
+      tip(h('div', { class: 'tt-figure' }, h('small', null, t('tournament.buyIn')), h('strong', null, tn.fee ? `${fmtCompact(tn.entry_fee)}+${fmtCompact(tn.fee)}` : fmtCompact(tn.entry_fee))), t('lobby.startingStack', { count: tn.starting_stack, amount: fmtCompact(tn.starting_stack) })),
     ),
     h(
       'div',
       { class: 'tile-foot' },
-      h('span', null, icon('users'), fmtInt(g.players)),
-      h('span', null, icon('layers'), fmtInt(g.tables)),
-      h('span', { class: g.free_seats ? 'ok' : 'muted' }, icon('seat'), g.free_seats ? `${fmtInt(g.free_seats)} open` : 'New table on join'),
+      h('div', { class: 'bar', role: 'progressbar', 'aria-label': t('tournament.registeredBar'), 'aria-valuemin': '0', 'aria-valuemax': String(tn.max_entrants), 'aria-valuenow': String(tn.entrants), vars: { fill: `${Math.round(fill * 100)}%` } }),
+      running
+        ? figure('users', `${fmtInt(tn.alive)}/${fmtInt(tn.entrants)}`, t('lobby.playersLeft', { alive: fmtInt(tn.alive), entrants: fmtInt(tn.entrants), count: tn.tables }))
+        : figure('users', `${fmtInt(tn.entrants)}/${fmtInt(tn.max_entrants)}`, t('lobby.playersRegistered', { registered: fmtInt(tn.entrants), max: fmtInt(tn.max_entrants) })),
     ),
   );
 }
 
-function tournamentTile(t) {
-  const asset = assetById(t.asset);
-  const fill = t.max_entrants ? t.entrants / t.max_entrants : 0;
-  const phase = { registering: 'Registering', running: 'Running', finished: 'Finished', cancelled: 'Cancelled' }[t.phase];
-  return h(
-    'a',
-    { class: `tile tourney-tile phase-${t.phase}`, href: href('tournament', t.id), role: 'listitem' },
-    h('div', { class: 'tile-top' }, tokenMark(asset), h('span', { class: 'tile-asset' }, h('strong', null, t.name), h('small', null, assetLabel(asset))), h('span', { class: `pill pill-${t.phase}` }, phase)),
-    h(
-      'div',
-      { class: 'tile-mid tourney-mid' },
-      h('div', { class: 'tt-figure' }, h('small', null, 'Prize pool'), h('strong', null, money(t.prize_pool || t.entry_fee * t.max_entrants, asset, { compact: true })), h('small', null, t.prize_pool ? 'now' : 'when full')),
-      h('div', { class: 'tt-figure' }, h('small', null, 'Buy-in'), h('strong', null, t.fee ? `${fmtCompact(t.entry_fee)}+${fmtCompact(t.fee)}` : fmtCompact(t.entry_fee)), h('small', null, `${fmtCompact(t.starting_stack)} stack`)),
-    ),
-    h(
-      'div',
-      { class: 'tt-progress' },
-      h('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(t.max_entrants), 'aria-valuenow': String(t.entrants), vars: { fill: `${Math.round(fill * 100)}%` } }),
-      h('span', null, t.phase === 'running' ? `${fmtInt(t.alive)} of ${fmtInt(t.entrants)} left | ${plural(t.tables, 'table')}` : `${fmtInt(t.entrants)} / ${fmtInt(t.max_entrants)} players`),
-    ),
-  );
-}
-
-/** A placeholder shaped like a cash or tournament tile. */
+/** A placeholder with the tile's exact boxes. */
 export function tileSkeleton(section) {
   const mid =
     section === 'cash'
-      ? h('div', { class: 'tile-mid' }, h('div', { class: 'sk-stack' }, sk('line', 'xl w-50'), sk('line', 'w-40')), sk('circle', 'sk-mini'))
+      ? h('div', { class: 'tile-mid' }, sk('line', 'xl w-40'))
       : h('div', { class: 'tile-mid tourney-mid' }, h('div', { class: 'sk-stack' }, sk('line', 'w-60'), sk('line', 'lg w-80')), h('div', { class: 'sk-stack' }, sk('line', 'w-60'), sk('line', 'lg w-80')));
-  const foot = section === 'cash' ? h('div', { class: 'sk-row' }, sk('line', 'w-20'), sk('line', 'w-20'), sk('line', 'w-30')) : h('div', { class: 'sk-stack' }, sk('line'), sk('line', 'w-40'));
-  return h('div', { class: 'tile tile-skeleton', role: 'listitem', 'aria-hidden': 'true' }, h('div', { class: 'tile-top' }, skRow('circle', ['w-40', 'w-60']), sk('pill')), mid, foot);
+  return h(
+    'div',
+    { class: 'tile tile-skeleton', role: 'listitem', 'aria-hidden': 'true' },
+    h('div', { class: 'tile-top' }, sk('circle'), h('div', { class: 'sk-stack' }, sk('line', 'w-50'), sk('line', 'w-30')), sk('pill')),
+    mid,
+    h('div', { class: 'tile-foot' }, sk('line', 'w-20'), sk('line', 'w-20'), sk('line', 'w-20')),
+  );
 }
 
 // ----- my games strip ------------------------------------------------------------------
@@ -129,20 +140,20 @@ function mineStrip() {
   if (!tables.length && !tourneys.length) return null;
   return h(
     'nav',
-    { class: 'mine', 'aria-label': 'Your games' },
-    h('span', { class: 'mine-label' }, 'Playing now'),
+    { class: 'mine', 'aria-label': t('lobby.playingNow') },
+    tip(h('span', { class: 'mine-label', tabindex: '0', role: 'img', 'aria-label': t('lobby.playingNow') }, icon('bolt')), t('lobby.playingNow')),
     h(
       'div',
       { class: 'mine-row' },
-      tables.map((t) =>
-        h('a', { class: 'mine-chip', href: href('table', t.id) }, tokenMark(assetById(t.asset)), h('span', null, h('strong', null, t.name), h('small', null, t.leaving ? 'Leaving after this hand' : `Seat ${t.seat + 1}`)), icon('chevron')),
+      tables.map((tn) =>
+        h('a', { class: 'mine-chip', href: href('table', tn.id) }, tokenMark(assetById(tn.asset)), h('span', null, h('strong', null, tn.name), h('small', null, t(tn.leaving ? 'lobby.leaving' : 'lobby.seat', { seat: tn.seat + 1 }))), icon('chevron')),
       ),
-      tourneys.map((t) =>
+      tourneys.map((tn) =>
         h(
           'a',
-          { class: 'mine-chip', href: t.table === null || t.table === undefined ? href('tournament', t.id) : href('tournament', t.id, 'table', t.table) },
+          { class: 'mine-chip', href: tn.table === null || tn.table === undefined ? href('tournament', tn.id) : href('tournament', tn.id, 'table', tn.table) },
           icon('trophy'),
-          h('span', null, h('strong', null, t.name), h('small', null, t.phase === 'running' ? `Table ${t.table + 1}` : 'Registered')),
+          h('span', null, h('strong', null, tn.name), h('small', null, tn.phase === 'running' ? t('tournament.tableNumber', { table: tn.table + 1 }) : t('tournament.registered'))),
           icon('chevron'),
         ),
       ),
@@ -151,6 +162,9 @@ function mineStrip() {
 }
 
 // ----- game detail ------------------------------------------------------------------------
+// One box of one size for every game: a head, four facts, a body that holds
+// the buy-in (or the sign-up, or a notice) and a row of actions. Only the
+// body ever scrolls, and only when it holds more than its room.
 
 function gameDetail(g, { onClose }) {
   const asset = assetById(g.asset);
@@ -161,13 +175,16 @@ function gameDetail(g, { onClose }) {
 
   const factsEl = h('dl', { class: 'facts' });
   function paintFacts() {
+    const onchain = isOnchain(asset);
+    const bb = (chips) => Math.round(chips / g.big_blind);
+    const tables = t('lobby.tablesCount', { count: g.tables });
     const facts = [
-      ['Blinds', `${fmtInt(g.small_blind)} / ${fmtInt(g.big_blind)}`, isOnchain(asset) ? `${tokenAmount(g.small_blind, asset)} / ${tokenAmount(g.big_blind, asset)} ${asset.symbol}` : 'chips'],
-      ['Buy-in', `${fmtInt(g.min_buy_in)} to ${fmtInt(g.max_buy_in)}`, `${Math.round(g.min_buy_in / g.big_blind)}-${Math.round(g.max_buy_in / g.big_blind)} big blinds`],
-      ['Table', formatLabel(g.seats), `${plural(g.tables, 'table')} running`],
-      ['Players', fmtInt(g.players), g.free_seats ? `${plural(g.free_seats, 'seat')} open` : 'A new table opens for you'],
+      [t('tournament.blinds'), ltr(`${fmtCompact(g.small_blind)} / ${fmtCompact(g.big_blind)}`), onchain ? `${tokenAmount(g.small_blind, asset)} / ${tokenAmount(g.big_blind, asset)} ${asset.symbol}` : t('lobby.fact.blindsChips', { small: fmtInt(g.small_blind), big: fmtInt(g.big_blind) })],
+      [t('tournament.buyIn'), ltr(`${fmtCompact(g.min_buy_in)} - ${fmtCompact(g.max_buy_in)}`), t('lobby.fact.buyInWhy', { min: fmtInt(g.min_buy_in), max: fmtInt(g.max_buy_in), minBb: fmtInt(bb(g.min_buy_in)), maxBb: fmtInt(bb(g.max_buy_in)) })],
+      [t('tournament.players'), fmtInt(g.players), g.free_seats ? t('lobby.fact.openSeatsAt', { count: g.free_seats, tables }) : t('lobby.fact.allFull', { tables })],
+      [t('lobby.fact.table'), formatLabel(g.seats), t('lobby.fact.seatsAtTable', { count: g.seats })],
     ];
-    render(factsEl, facts.map(([k, v, sub]) => h('div', { class: 'fact' }, h('dt', null, k), h('dd', null, v, h('small', null, sub)))));
+    render(factsEl, facts.map(([k, v, why]) => h('div', { class: 'fact' }, h('dt', null, k, infoTip({ text: why, label: t('common.about', { topic: k }) })), h('dd', null, v))));
   }
   paintFacts();
 
@@ -176,9 +193,9 @@ function gameDetail(g, { onClose }) {
     h(
       'header',
       { class: 'detail-head' },
-      h('button', { type: 'button', class: 'icon-btn detail-close', 'aria-label': 'Back to games', onclick: onClose }, icon('back')),
+      iconButton({ icon: 'back', label: t('lobby.backToGames'), variant: 'ghost', class: 'detail-close', onclick: onClose }),
       tokenMark(asset, 'lg'),
-      h('div', { class: 'detail-title' }, h('h2', null, gameTitle(g)), h('p', null, `${assetLabel(asset)} | No-Limit Hold'em | ${formatLabel(g.seats)}`)),
+      h('div', { class: 'detail-title' }, h('h2', null, gameTitle(g)), h('p', null, tableIcon(g.seats, 'soft'), h('span', null, `${assetLabel(asset)}, ${formatLabel(g.seats)}`))),
     ),
     factsEl,
     body,
@@ -186,63 +203,60 @@ function gameDetail(g, { onClose }) {
   );
 
   // Anyone may watch, signed in or not.
-  function watchButton() {
-    const watch = h('button', { type: 'button', class: 'btn btn-ghost btn-block' }, icon('eye'), 'Watch a table');
+  function watchButton({ block = false } = {}) {
+    // Beside a main action it is just its icon (the pane is narrow); alone it has its words.
+    const watch = button({ label: t('lobby.watch'), icon: 'eye', size: 'lg', block, iconOnly: !block, class: 'detail-watch' });
     watch.addEventListener('click', () => busy(watch, () => watchGame(g)));
     return watch;
   }
 
+  const noticeBlock = (iconName, title, info) => h('div', { class: 'detail-notice' }, icon(iconName), h('strong', null, title), infoTip({ text: info, label: title }));
+
   function paintAction() {
     if (!session.signedIn) {
       control = null;
-      keyed(body, 'join', () => joinPanel({ title: 'Join the room to play', intro: 'Pick a table name to take a seat. No e-mail, no password: your device keeps a private key.', onReady: () => paintAction() }));
-      render(action, watchButton());
+      keyed(body, 'join', () => joinPanel({ title: t('lobby.joinTitle'), intro: t('lobby.joinInfo'), onReady: () => paintAction() }));
+      render(action, watchButton({ block: true }));
       return;
     }
     if (!account.value) {
-      keyed(body, 'loading', () => skeleton('Loading your balance', [h('div', { class: 'section-row' }, sk('line', 'lg w-30'), sk('line', 'w-40')), h('div', { class: 'sk-row' }, sk('btn', 'w-30'), sk('btn', 'w-30'), sk('btn', 'w-30')), sk('line'), sk('btn', 'lg')]));
+      control = null;
+      keyed(body, 'loading', () => skeleton(t('lobby.loadingBalance'), [h('div', { class: 'section-row' }, sk('line', 'lg w-30'), sk('line', 'w-40')), h('div', { class: 'sk-row' }, sk('btn', 'w-30'), sk('btn', 'w-30'), sk('btn', 'w-30')), sk('line'), sk('btn')]));
+      render(action, sk('btn', 'lg detail-sk-main'), sk('btn', 'lg detail-sk-side'));
       return;
     }
     // One seat per game: a player already at one of its tables is sent there.
-    const mine = account.value.me.games?.tables?.find((t) => t.game === g.id);
+    const mine = account.value.me.games?.tables?.find((tn) => tn.game === g.id);
     if (mine) {
       control = null;
-      keyed(body, `seated:${mine.id}`, () =>
-        h(
-          'div',
-          { class: 'detail-section notice' },
-          icon('seat'),
-          h('div', null, h('strong', null, `You play this game at ${mine.name}`), h('p', null, mine.leaving ? 'You leave that table when its hand ends; then you can sit here again.' : 'One seat per game: go back to your table, or leave it to sit at another.')),
-        ),
-      );
-      render(action, h('a', { class: 'btn btn-primary btn-block btn-lg', href: href('table', mine.id) }, icon('seat'), 'Go to your table'), watchButton());
+      keyed(body, `seated:${mine.id}`, () => noticeBlock('seat', t('lobby.playing', { table: mine.name }), t(mine.leaving ? 'lobby.playingLeaving' : 'lobby.playingInfo')));
+      render(action, button({ label: t('lobby.goTable'), icon: 'seat', variant: 'primary', size: 'lg', href: href('table', mine.id), class: 'detail-main' }), watchButton());
       return;
     }
     const balance = account.balance(g.asset);
     const max = Math.min(g.max_buy_in, balance);
     if (max < g.min_buy_in) {
       control = null;
-      keyed(body, `short:${balance}`, () =>
-        h(
-          'div',
-          { class: 'detail-section notice' },
-          icon('info'),
-          h('div', null, h('strong', null, 'Not enough balance'), h('p', null, `The minimum buy-in is ${money(g.min_buy_in, asset, { mode: 'coin' })}. You have ${money(balance, asset, { mode: 'coin' })}.`)),
-        ),
+      keyed(body, `short:${balance}`, () => noticeBlock('info', t('lobby.short'), t('lobby.shortInfo', { min: money(g.min_buy_in, asset, { mode: 'coin' }), balance: money(balance, asset, { mode: 'coin' }) })));
+      render(
+        action,
+        isOnchain(asset)
+          ? button({ label: t('lobby.deposit', { symbol: asset.symbol }), icon: 'deposit', variant: 'primary', size: 'lg', collapse: false, href: `${href('cashier', 'deposit')}?asset=${encodeURIComponent(g.asset)}`, class: 'detail-main' })
+          : button({ label: t('lobby.takeSeat'), icon: 'seat', variant: 'primary', size: 'lg', disabled: true, class: 'detail-main' }),
+        watchButton(),
       );
-      render(action, isOnchain(asset) ? h('a', { class: 'btn btn-primary btn-block', href: `${href('cashier', 'deposit')}?asset=${encodeURIComponent(g.asset)}` }, icon('down_arrow'), `Deposit ${asset.symbol}`) : null, watchButton());
       return;
     }
     const presets = [
-      { label: 'Min', value: g.min_buy_in },
+      { label: t('lobby.presetMin'), value: g.min_buy_in },
       { label: '100 BB', value: Math.min(max, Math.max(g.min_buy_in, g.big_blind * 100)) },
-      { label: 'Max', value: max },
+      { label: t('lobby.presetMax'), value: max },
     ];
     if (keyed(body, `buy:${max}`, () => {
-      control = amountControl({ min: g.min_buy_in, max, value: Math.min(max, Math.max(g.min_buy_in, g.big_blind * 100)), asset, presets, label: 'Buy-in' });
-      return h('div', { class: 'detail-section' }, h('div', { class: 'section-row' }, h('h3', null, 'Buy-in'), h('span', { class: 'muted' }, `Balance ${money(balance, asset, { mode: 'coin' })}`)), control.el);
+      control = amountControl({ min: g.min_buy_in, max, value: Math.min(max, Math.max(g.min_buy_in, g.big_blind * 100)), asset, presets, label: t('tournament.buyIn') });
+      return h('div', { class: 'detail-section' }, h('div', { class: 'section-row' }, h('h3', null, t('tournament.buyIn')), h('span', { class: 'muted' }, t('tournament.balance', { amount: money(balance, asset, { mode: 'coin' }) }))), control.el);
     })) {
-      const sit = h('button', { type: 'button', class: 'btn btn-primary btn-block btn-lg' }, icon('seat'), 'Take a seat');
+      const sit = button({ label: t('lobby.takeSeat'), icon: 'seat', variant: 'primary', size: 'lg', class: 'detail-main' });
       sit.addEventListener('click', () =>
         busy(sit, async () => {
           try {
@@ -276,10 +290,10 @@ function gameDetail(g, { onClose }) {
 
 async function watchGame(g) {
   const tables = await api.get(`/v1/tables?asset=${encodeURIComponent(g.asset)}&limit=200`);
-  const same = tables.filter((t) => (g.preset ? t.lobby === g.preset : t.lobby === null && t.big_blind === g.big_blind && t.seats === g.seats));
+  const same = tables.filter((tn) => (g.preset ? tn.lobby === g.preset : tn.lobby === null && tn.big_blind === g.big_blind && tn.seats === g.seats));
   same.sort((a, b) => b.occupied - a.occupied);
   if (!same.length) {
-    fail({ message: 'No table of this game is open right now.' });
+    fail({ message: t('lobby.noTable') });
     return;
   }
   go(href('table', same[0].id));
@@ -293,114 +307,82 @@ export function mountLobby(root, route) {
   let detail = null;
   let data = null;
 
-  const head = h('header', { class: 'lobby-head' });
+  const title = h('h1', { class: 'sr-only' });
   const mine = h('div', { class: 'mine-slot' });
   const tools = h('div', { class: 'lobby-tools' });
   const grid = h('div', { class: 'lobby-grid', role: 'list', 'aria-live': 'polite' });
-  const pane = h('aside', { class: 'lobby-pane', 'aria-label': 'Game details' });
-  const list = h('div', { class: 'lobby-list' }, grid);
-  const layout = h('div', { class: 'lobby' }, head, mine, tools, h('div', { class: 'lobby-main' }, list, pane));
+  const pane = h('aside', { class: 'lobby-pane', 'aria-label': t('lobby.details') });
+  const list = h('div', { class: 'lobby-list' }, mine, grid);
+  const layout = h('div', { class: 'lobby' }, title, tools, h('div', { class: 'lobby-main' }, list, pane));
   render(root, layout);
 
-  function paintHead() {
-    render(
-      head,
-      h('a', { class: 'lobby-brand', href: '/', 'aria-label': `${roomName()} lobby` }, brandMark(), h('span', null, roomName())),
-      segmented({
-        label: 'Game type',
-        className: 'lobby-switch',
-        value: section,
-        items: [
-          { key: 'cash', label: 'Cash games', icon: 'cash' },
-          { key: 'tournaments', label: 'Tournaments', icon: 'trophy' },
-        ],
-        onChange: (key) => go(key === 'cash' ? '/' : '/tournaments'),
-      }),
-      session.signedIn
-        ? h('a', { class: 'me-capsule lobby-profile', href: '/profile', 'aria-label': 'Your profile' }, avatar(session.name, session.id), h('span', null, session.name))
-        : h('a', { class: 'btn btn-primary btn-sm lobby-profile', href: '/profile' }, 'Join'),
-    );
+  // The search keeps its element (and focus) while the chips around it repaint.
+  let search = null;
+  const parts = { nets: null, seg: null, sort: null };
+  function swap(name, next) {
+    if (parts[name]) parts[name].replaceWith(next);
+    parts[name] = next;
+    return next;
   }
 
   function paintTools() {
     const nets = networks();
     const source = section === 'cash' ? data?.games ?? [] : data?.tournaments ?? [];
     const count = (n) => source.filter((x) => networkOf(assetById(x.asset)) === n).length;
-    const narrowed = (filters.network !== 'all') + (section === 'cash' ? filters.format !== 'any' : filters.status !== 'all');
-    const toggleFilters = h(
-      'button',
-      {
-        type: 'button',
-        class: 'btn btn-ghost btn-sm tools-toggle',
-        'aria-expanded': String(filtersOpen),
-        'aria-controls': 'lobby-filters',
-        onclick: () => {
-          filtersOpen = !filtersOpen;
-          paintTools();
-        },
+    const refresh = () => (paintTools(), paintGrid());
+    const fresh = !search;
+    search ??= expandableSearch({
+      placeholder: t(section === 'cash' ? 'lobby.searchCash' : 'lobby.searchTourneys'),
+      label: t('common.search'),
+      value: filters.query,
+      onInput: (q) => {
+        filters.query = q;
+        paintGrid();
       },
-      icon('filter'),
-      'Filters',
-      narrowed ? h('span', { class: 'chip-count' }, String(narrowed)) : null,
+    });
+    const sort = SORTS.find((x) => x.key === filters.sort);
+    const sortHadFocus = document.activeElement === parts.sort;
+    swap(
+      'nets',
+      chips({
+        label: t('common.network'),
+        className: 'tools-nets chips-compact',
+        value: filters.network,
+        items: [{ key: 'all', label: t('network.all'), chain: 'all', count: source.length }, ...nets.map((n) => ({ key: n, label: networkName(n), chain: chainOfNetwork(allAssets(), n), count: count(n) }))],
+        onChange: (key) => {
+          filters.network = key;
+          refresh();
+        },
+      }),
     );
-    tools.classList.toggle('open', filtersOpen);
-    render(
-      tools,
-      h(
-        'div',
-        { class: 'tools-bar' },
-        searchField({
-          placeholder: section === 'cash' ? 'Search token, network or stakes' : 'Search tournaments',
-          value: filters.query,
-          onInput: (q) => {
-            filters.query = q;
-            paintGrid();
-          },
-        }),
-        toggleFilters,
-      ),
-      h(
-        'div',
-        { class: 'tools-more', id: 'lobby-filters' },
-        chips({
-          label: 'Network',
-          value: filters.network,
-          items: [{ key: 'all', label: 'All networks', count: source.length }, ...nets.map((n) => ({ key: n, label: n, count: count(n) }))],
-          onChange: (key) => {
-            filters.network = key;
-            paintTools();
-            paintGrid();
-          },
-        }),
-        section === 'cash'
-          ? chips({
-              label: 'Table size',
-              className: 'chips-seg',
-              value: filters.format,
-              items: FORMATS,
-              onChange: (key) => {
-                filters.format = key;
-                paintTools();
-                paintGrid();
-              },
-            })
-          : chips({
-              label: 'Status',
-              className: 'chips-seg',
-              value: filters.status,
-              items: STATUSES,
-              onChange: (key) => {
-                filters.status = key;
-                paintTools();
-                paintGrid();
-              },
-            }),
-      ),
+    swap(
+      'seg',
+      section === 'cash'
+        ? chips({ label: t('lobby.tableSize'), className: 'tools-seg chips-seg chips-icons', value: filters.format, items: labelled(FORMATS), onChange: (key) => ((filters.format = key), refresh()) })
+        : chips({ label: t('lobby.status'), className: 'tools-seg chips-seg chips-icons', value: filters.status, items: labelled(STATUSES), onChange: (key) => ((filters.status = key), refresh()) }),
     );
+    swap(
+      'sort',
+      iconButton({
+        icon: 'sort',
+        label: t(sort.label),
+        variant: 'secondary',
+        class: 'tools-sort',
+        onclick: () => {
+          filters.sort = SORTS[(SORTS.indexOf(sort) + 1) % SORTS.length].key;
+          paintTools();
+          paintGrid();
+        },
+      }),
+    );
+    if (fresh) render(tools, search.el, parts.nets, parts.seg, parts.sort);
+    if (sortHadFocus) parts.sort.focus({ preventScroll: true });
   }
 
   function visibleGames() {
     const format = FORMATS.find((f) => f.key === filters.format);
+    const order = (x) => allAssets().findIndex((a) => a.id === x.asset);
+    const affordable = (x) => (account.balance(x.asset) >= x.min_buy_in ? 0 : 1);
     return (data?.games ?? [])
       .filter((g) => {
         const asset = assetById(g.asset);
@@ -410,41 +392,41 @@ export function mountLobby(root, route) {
           matchesQuery(asset, `${g.preset ?? ''} ${g.small_blind}/${g.big_blind}`)
         );
       })
-      .sort((a, b) => {
-        const mine = (x) => (account.balance(x.asset) >= x.min_buy_in ? 0 : 1);
-        return mine(a) - mine(b) || b.players - a.players || a.big_blind - b.big_blind;
-      });
+      .sort((a, b) =>
+        filters.sort === 'players'
+          ? affordable(a) - affordable(b) || b.players - a.players || a.big_blind - b.big_blind
+          : affordable(a) - affordable(b) || order(a) - order(b) || a.big_blind - b.big_blind || a.seats - b.seats,
+      );
   }
 
   function visibleTournaments() {
     const status = STATUSES.find((x) => x.key === filters.status);
-    return (data?.tournaments ?? []).filter((t) => {
-      const asset = assetById(t.asset);
-      return (filters.network === 'all' || networkOf(asset) === filters.network) && status.test(t) && matchesQuery(asset, t.name);
-    });
+    return (data?.tournaments ?? [])
+      .filter((tn) => {
+        const asset = assetById(tn.asset);
+        return (filters.network === 'all' || networkOf(asset) === filters.network) && status.test(tn) && matchesQuery(asset, tn.name);
+      })
+      .sort((a, b) => (filters.sort === 'players' ? b.entrants - a.entrants : a.entry_fee - b.entry_fee || b.entrants - a.entrants));
   }
 
   /** Resets the section filters when none of the results match. */
   function clearFilters() {
     const narrowed = filters.network !== 'all' || filters.query || (section === 'cash' ? filters.format !== 'any' : filters.status !== 'all');
     if (!narrowed) return null;
-    return h(
-      'button',
-      {
-        type: 'button',
-        class: 'btn btn-ghost',
-        onclick: () => {
-          filters.network = 'all';
-          filters.query = '';
-          if (section === 'cash') filters.format = 'any';
-          else filters.status = 'all';
-          paintTools();
-          paintGrid();
-        },
+    return button({
+      label: t('lobby.clearFilters'),
+      icon: 'close',
+      variant: 'secondary',
+      collapse: false,
+      onclick: () => {
+        filters.network = 'all';
+        filters.query = '';
+        if (section === 'cash') filters.format = 'any';
+        else filters.status = 'all';
+        paintTools();
+        paintGrid();
       },
-      icon('close'),
-      'Clear filters',
-    );
+    });
   }
 
   function paintGrid() {
@@ -454,20 +436,10 @@ export function mountLobby(root, route) {
     }
     if (section === 'cash') {
       const games = visibleGames();
-      render(
-        grid,
-        games.length
-          ? games.map((g) => gameTile(g, g.id === selected))
-          : emptyState({ iconName: 'cash', title: 'No games match', text: 'Try another network, size or search.', action: clearFilters() }),
-      );
+      render(grid, games.length ? games.map((g) => gameTile(g, g.id === selected)) : emptyState({ iconName: 'cash', title: t('lobby.noGames'), action: clearFilters() }));
     } else {
       const ts = visibleTournaments();
-      render(
-        grid,
-        ts.length
-          ? ts.map(tournamentTile)
-          : emptyState({ iconName: 'trophy', title: 'No tournaments here', text: 'Lobby tournaments reopen as soon as one starts. Try another filter.', action: clearFilters() }),
-      );
+      render(grid, ts.length ? ts.map(tournamentTile) : emptyState({ iconName: 'trophy', title: t('lobby.noTourneys'), action: clearFilters() }));
     }
   }
 
@@ -500,6 +472,20 @@ export function mountLobby(root, route) {
     return lookup.id === selected ? lookup.game : null;
   }
 
+  /** The pane when no game is open: a hint, or why the game in the link is not there. */
+  function paneHint() {
+    if (section !== 'cash') return null;
+    const missing = data && selected && lookup.missing;
+    const failed = data && selected && lookup.failed;
+    return h(
+      'div',
+      { class: 'pane-hint' },
+      icon(failed ? 'warning' : missing ? 'close' : 'cash'),
+      h('p', null, t(missing ? 'lobby.gameGone' : failed ? 'lobby.gameFailed' : 'lobby.pick')),
+      failed ? button({ label: t('common.tryAgain'), icon: 'refresh', variant: 'primary', collapse: false, onclick: () => lookUp(selected, true) }) : null,
+    );
+  }
+
   function paintDetail() {
     const game = currentGame();
     layout.classList.toggle('has-detail', Boolean(game));
@@ -512,17 +498,21 @@ export function mountLobby(root, route) {
       detail?.destroy();
       detail = gameDetail(game, { onClose: () => go('/') });
       render(pane, detail.el);
-      setMeta({ title: gameTitle(game), description: `${gameTitle(game)}: ${formatLabel(game.seats)} No-Limit Hold'em, blinds ${fmtInt(game.small_blind)}/${fmtInt(game.big_blind)}. ${fmtInt(game.players)} playing now.`, path: `/cash/${encodeURIComponent(game.id)}` });
+      setMeta({ title: gameTitle(game), description: t('lobby.description', { game: gameTitle(game), format: formatLabel(game.seats), small: fmtInt(game.small_blind), big: fmtInt(game.big_blind), count: game.players }), path: `/cash/${encodeURIComponent(game.id)}` });
     } else {
       pane.dataset.key = '';
       detail?.destroy();
       detail = null;
-      render(pane, section === 'cash' ? h('div', { class: 'pane-hint' }, brandMark(), h('p', null, data && selected && lookup.missing ? 'This game is not running any more.' : data && selected && lookup.failed ? 'Could not load this game.' : 'Choose a game to see its stakes and take a seat.'), data && selected && lookup.failed ? h('button', { type: 'button', class: 'btn btn-primary', onclick: () => lookUp(selected, true) }, 'Try again') : null) : null);
+      render(pane, paneHint());
     }
   }
 
   function paintMine() {
     keyed(mine, JSON.stringify(account.value?.me?.games ?? null), () => mineStrip());
+  }
+
+  function paintTitle() {
+    title.textContent = t(section === 'cash' ? 'title.cashGames' : 'title.tournaments');
   }
 
   const offFeed = lobbyFeed().use((value) => {
@@ -536,9 +526,8 @@ export function mountLobby(root, route) {
     paintMine();
     if (data) paintGrid();
   });
-  const offSession = sessionChanged.on(paintHead);
 
-  paintHead();
+  paintTitle();
   paintMine();
   paintTools();
   paintGrid();
@@ -553,7 +542,9 @@ export function mountLobby(root, route) {
       selected = next.game ?? null;
       layout.dataset.section = section;
       if (sectionChanged) {
-        paintHead();
+        paintTitle();
+        search = null;
+        parts.nets = parts.seg = parts.sort = null;
         paintTools();
       }
       paintGrid();
@@ -563,7 +554,6 @@ export function mountLobby(root, route) {
     destroy() {
       offFeed();
       offAccount();
-      offSession();
       detail?.destroy();
     },
   };

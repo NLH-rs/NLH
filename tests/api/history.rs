@@ -149,6 +149,21 @@ async fn a_finished_hand_is_recorded_with_its_whole_betting() {
     for winner in pots.iter().flat_map(|p| p["winners"].as_array().unwrap()) {
         let name = winner["hand"].as_str().expect("a shown hand is named");
         assert!(categories.contains(&name), "{name}");
+        assert_eq!(winner["best"].as_array().expect("best five").len(), 5);
+    }
+    // Both seats showed: each names its hand and the five cards that make it,
+    // taken from its hole cards and the board.
+    for seat in seats {
+        assert!(categories.contains(&seat["hand"].as_str().expect("shown hand")));
+        let pool: Vec<&Value> = seat["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(hand["board"].as_array().unwrap())
+            .collect();
+        let best = seat["best"].as_array().expect("best five");
+        assert_eq!(best.len(), 5);
+        assert!(best.iter().all(|c| pool.contains(&c)), "{seat}");
     }
     let summary_winners: u64 = hand["winners"]
         .as_array()
@@ -166,6 +181,26 @@ async fn a_finished_hand_is_recorded_with_its_whole_betting() {
         "tabled cards are not the same as a public hand"
     );
     assert_eq!(hand["reveal_at"], START + 2_500 + DAY_MS);
+
+    // The compact form for agents names the shown hands and the pots too.
+    let (s, compact) = app
+        .get(&format!("/v1/hands/{id}?format=compact"), None)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{compact}");
+    for seat in compact["seats"].as_array().unwrap() {
+        assert!(seat["hand"].is_string(), "{seat}");
+        assert_eq!(seat["best"].as_array().expect("best five").len(), 5);
+        assert!(seat["best"][0].as_str().unwrap().len() == 2);
+    }
+    let pots = compact["pots"].as_array().expect("pots");
+    assert_eq!(pots.len(), hand["pots"].as_array().unwrap().len());
+    assert_eq!(pots[0]["amount"], hand["pots"][0]["amount"]);
+    let first = &pots[0]["winners"][0];
+    assert!(
+        first["hand"].is_string() && first["best"].is_array(),
+        "{first}"
+    );
+    assert!(compact["winners"][0]["best"].is_array());
     app.assert_books();
 }
 

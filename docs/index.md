@@ -4,7 +4,7 @@ title: NLH
 hero:
   name: NLH
   text: Crypto [N]o-[L]imit [H]old'em, in one binary
-  tagline: Cash tables and multi-table tournaments, ETH and ERC-20 bankrolls through Payroof, hot-wallet payouts. Rust, SQLite, a tiny Docker image.
+  tagline: Cash tables and multi-table tournaments, native-coin (ETH, POL, BNB) and ERC-20 bankrolls on many EVM chains through Payroof, hot-wallet payouts. Rust, SQLite, a tiny Docker image.
   actions:
     - theme: brand
       text: Get started
@@ -21,7 +21,7 @@ features:
     details: Pure hand logic with explicit time, a single OS-entropy RNG and no unsafe code.
   - icon: "\U0001FA99"
     title: Crypto bankrolls
-    details: Native ETH and ERC-20 top-ups to watch-only deposit addresses, credited in chips on confirmed webhooks.
+    details: Native-coin (ETH, POL, BNB) and ERC-20 top-ups to watch-only deposit addresses, credited in chips on confirmed webhooks.
   - icon: "\U0001F0CF"
     title: Cash and MTT
     details: Auto-dealt cash tables with random quick-seat, plus multi-table tournaments with balancing.

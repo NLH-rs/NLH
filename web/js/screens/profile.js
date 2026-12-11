@@ -5,6 +5,7 @@ import { API_ORIGIN } from '../../config.js';
 import * as api from '../core/api.js';
 import { h, render } from '../core/dom.js';
 import { fmtDateTime } from '../core/format.js';
+import { t } from '../core/i18n.js';
 import { felts, prefs, prefsChanged, setPref } from '../core/prefs.js';
 import { allNotes, notesChanged } from '../core/players.js';
 import { href } from '../core/router.js';
@@ -13,19 +14,24 @@ import { session, sessionChanged } from '../core/session.js';
 import { account, refreshAccount } from '../core/store.js';
 import { card } from '../poker/cards.js';
 import { brandMark, roomName } from '../ui/brand.js';
-import { avatar, busy, confirmButton, copyButton, emptyState, errorText, notify, segmented, sk, skeleton, skRow, toggle } from '../ui/components.js';
+import { accentPicker } from '../ui/accent.js';
+import { button } from '../ui/button.js';
+import { avatar, busy, cardTitle, confirmButton, copyButton, emptyState, errorText, field, notify, segmented, sk, skeleton, toggle } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
+import { languagePicker } from '../ui/language.js';
+import { infoTip } from '../ui/tooltip.js';
 import { joinPanel } from '../ui/join.js';
 import { handRow } from '../ui/hands.js';
 import { agentGuestCard, agentsCard } from '../ui/agents.js';
 
+/** The room's fair-play rules: an icon and the key of the rule (`fair.<rule>.title` and `.text`). */
 const FAIR_PLAY = [
-  ['shield', 'One seat per player', 'An account sits at a table once, and plays a limited number of tables at a time.'],
-  ['spark', 'Random seating', 'Quick seat picks a random table and seat, so friends cannot arrange to sit together.'],
-  ['cards', 'Secure shuffle', 'The room uses the operating system\'s cryptographic random generator to shuffle each deck. Other players cannot see your hole cards during play.'],
-  ['topup', 'No ratholing', 'Leave a game with a big stack and come back within the hour: you bring at least what you left with.'],
-  ['clock', 'Shot clock', 'Every decision has a timer. Players who keep timing out are removed from the table.'],
-  ['users', 'Network checks', 'The room can keep accounts from the same connection apart at the same table and tournament.'],
+  ['shield', 'seat'],
+  ['spark', 'random'],
+  ['cards', 'shuffle'],
+  ['topup', 'rathole'],
+  ['clock', 'clock'],
+  ['users', 'network'],
 ];
 
 export function mountProfile(root) {
@@ -42,7 +48,7 @@ export function mountProfile(root) {
       handsButton = null;
       render(
         page,
-        h('section', { class: 'welcome' }, brandMark(), h('h1', null, `Welcome to ${roomName()}`), room.description ? h('p', null, room.description) : null, joinPanel({ onReady: paint })),
+        h('section', { class: 'welcome' }, brandMark(), h('h1', null, t('profile.welcome', { room: roomName() })), h('p', null, room.description || t('meta.default')), joinPanel({ onReady: paint })),
         agentGuestCard(),
         preferences(),
         fairPlay(),
@@ -52,14 +58,15 @@ export function mountProfile(root) {
     }
     const me = account.value?.me;
     const restoreHandsFocus = handsButton && document.activeElement === handsButton;
-    handsButton = h('button', { type: 'button', class: 'btn profile-hands-open', 'aria-haspopup': 'dialog', onclick: openHands }, icon('history'), 'My hands', icon('chevron'));
+    handsButton = button({ label: t('profile.hands'), icon: 'history', class: 'profile-hands-open', collapse: false, 'aria-haspopup': 'dialog', onclick: openHands });
+    handsButton.append(icon('chevron'));
     agents ??= agentsCard();
     render(page, identity(me), handsButton, notesCard(), keyCard(), agents, me ? payoutCard(me) : payoutSkeleton(), preferences(), fairPlay(), about());
     if (restoreHandsFocus) handsButton.focus({ preventScroll: true });
   }
 
   function payoutSkeleton() {
-    return h('section', { class: 'card' }, h('h2', null, icon('up_arrow'), 'Payouts'), skeleton('Loading payout settings', [sk('line', 'w-30'), sk('btn'), skRow('pill', ['w-60', 'w-80']), sk('btn', 'lg')]));
+    return h('section', { class: 'card' }, cardTitle('withdraw', t('profile.payout.title')), skeleton(t('profile.payout.loading'), [sk('btn'), h('div', { class: 'msg-sk' }), sk('btn'), sk('btn', 'lg')]));
   }
 
   function identity(me) {
@@ -67,7 +74,7 @@ export function mountProfile(root) {
       'section',
       { class: 'card identity' },
       avatar(session.name, session.id, 'xl'),
-      h('div', null, h('h1', null, session.name), me ? h('p', { class: 'muted' }, `Playing since ${fmtDateTime(me.created_at)}`) : sk('line', 'w-60'), h('code', { class: 'muted small' }, session.id)),
+      h('div', null, h('h1', null, session.name), me ? h('p', { class: 'muted' }, t('profile.since', { date: fmtDateTime(me.created_at) })) : sk('line', 'w-60'), h('code', { class: 'muted small' }, session.id)),
     );
   }
 
@@ -83,13 +90,13 @@ export function mountProfile(root) {
   function openHands() {
     if (handsDialog || !session.signedIn) return;
     const player = session.id;
-    const status = h('p', { class: 'profile-hands-status muted', role: 'status' });
+    const status = h('p', { class: 'sr-only', role: 'status' });
     const content = h('div');
-    const results = h('div', { class: 'profile-hands-results', tabindex: '-1', role: 'region', 'aria-label': 'Hand history results' }, status, content);
+    const results = h('div', { class: 'profile-hands-results', tabindex: '-1', role: 'region', 'aria-label': t('profile.handsResults') }, status, content);
     const cursors = [null];
-    const newest = h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => load(null, 1) }, 'Newest');
-    const newer = h('button', { type: 'button', class: 'btn btn-ghost', disabled: true }, 'Newer');
-    const older = h('button', { type: 'button', class: 'btn btn-ghost', disabled: true }, 'Older');
+    const newest = button({ label: t('hands.newest'), icon: 'first', variant: 'ghost', onclick: () => load(null, 1) });
+    const newer = button({ label: t('hands.newer'), icon: 'arrow_left', variant: 'ghost', disabled: true });
+    const older = button({ label: t('hands.older'), icon: 'arrow_right', variant: 'ghost', disabled: true });
     const footer = h('footer', null, newest, newer, older);
     const dialog = h(
       'dialog',
@@ -102,8 +109,8 @@ export function mountProfile(root) {
         },
       },
       h('header', null,
-        h('h2', { id: 'profile-hands-title' }, 'My hands'),
-        h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close My hands', autofocus: true, onclick: () => closeHands() }, icon('close')),
+        h('h2', { id: 'profile-hands-title' }, t('profile.hands')),
+        button({ label: t('profile.handsClose'), icon: 'close', iconOnly: true, variant: 'ghost', autofocus: true, onclick: () => closeHands() }),
       ),
       results,
       footer,
@@ -121,23 +128,22 @@ export function mountProfile(root) {
       newest.disabled = newer.disabled = older.disabled = true;
       newer.onclick = null;
       older.onclick = null;
-      status.textContent = 'Loading hands...';
+      status.textContent = t('hands.loading');
       render(content, h('div', { class: 'hand-list', 'aria-hidden': 'true' }, Array.from({ length: 3 }, () =>
         h('div', { class: 'hand-row sk-hand' }, h('span', { class: 'hr-main' }, sk('line', 'w-50'), sk('line', 'w-70')), sk('box')),
       )));
       try {
         const { hands, next } = await api.fetchHands({ player, before });
         if (handsDialog !== opened) return;
-        status.classList.toggle('sr-only', !hands.length);
         // Paging means nothing until there is a page to leave.
         footer.hidden = number === 1 && !hands.length;
         if (hands.length) {
           render(content, h('ul', { class: 'hand-list', role: 'list' }, hands.map((hand) => h('li', null, handRow(hand, player)))));
-          status.textContent = `Page ${number}. ${hands.length} ${hands.length === 1 ? 'hand' : 'hands'}.`;
+          status.textContent = t('hands.page', { page: number, count: hands.length });
         } else {
           // The placeholder goes in every outcome: an empty page says so in its place.
-          status.textContent = before ? 'No older hands.' : 'You have not played any hands yet.';
-          render(content, emptyState({ iconName: 'history', title: before ? 'No older hands' : 'No hands yet', text: before ? 'That was the first hand you played.' : 'Every hand you play shows up here, with its replay.' }));
+          status.textContent = t(before ? 'hands.noOlder' : 'hands.none');
+          render(content, emptyState({ iconName: 'history', title: t(before ? 'hands.noOlderTitle' : 'hands.noneTitle') }));
         }
         if (next) {
           older.onclick = () => load(next, number + 1);
@@ -145,8 +151,8 @@ export function mountProfile(root) {
         }
       } catch (error) {
         if (handsDialog !== opened) return;
-        status.textContent = `Could not load hands. ${errorText(error)}`;
-        render(content, h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => load(before, number) }, 'Try again'));
+        status.textContent = t('hands.loadFailedStatus', { error: errorText(error) });
+        render(content, emptyState({ iconName: 'warning', title: t('hands.loadFailed'), text: errorText(error), action: button({ label: t('common.tryAgain'), icon: 'refresh', variant: 'primary', collapse: false, onclick: () => load(before, number) }) }));
       }
       newest.disabled = newer.disabled = number === 1;
       if (number > 1) newer.onclick = () => load(cursors[number - 2], number - 1);
@@ -159,7 +165,7 @@ export function mountProfile(root) {
     return h(
       'section',
       { class: 'card' },
-      h('h2', null, icon('info'), 'Player notes'),
+      cardTitle('note', t('profile.notes')),
       h(
         'ul',
         { class: 'note-list' },
@@ -172,10 +178,10 @@ export function mountProfile(root) {
 
   function keyCard() {
     const rotate = confirmButton({
-      label: 'Issue a new key',
-      confirmLabel: 'Tap again to replace',
-      iconName: 'key',
-      className: 'btn-ghost',
+      label: t('profile.key.new'),
+      confirmLabel: t('profile.key.newConfirm'),
+      icon: 'refresh',
+      variant: 'secondary',
       onConfirm: (b) =>
         busy(b, async () => {
           const { token } = await api.post('/v1/me/token');
@@ -184,28 +190,27 @@ export function mountProfile(root) {
           paint();
         }),
     });
-    const signOut = confirmButton({ label: 'Sign out', confirmLabel: 'Tap again: you need your key to come back', iconName: 'logout', className: 'btn-ghost btn-block danger', onConfirm: () => session.signOut() });
+    const signOut = confirmButton({ label: t('profile.key.signOut'), confirmLabel: t('profile.key.signOutConfirm'), icon: 'logout', variant: 'danger', onConfirm: () => session.signOut() });
     return h(
       'section',
       { class: 'card' },
-      h('h2', null, icon('key'), 'Account key'),
-      h('p', null, 'Your key is your login on any device. Keep it private. If someone else may have it, issue a new key to disable the old one immediately.'),
-      revealed ? h('div', { class: 'key-reveal compact' }, h('code', { class: 'key-value' }, revealed), copyButton(revealed, 'Copy new key', 'btn-block')) : null,
-      h('div', { class: 'row-actions' }, copyButton(() => session.token, 'Copy my key'), rotate),
-      signOut,
+      cardTitle('key', t('profile.key.title'), t('profile.key.info')),
+      revealed ? h('div', { class: 'key-reveal compact' }, h('code', { class: 'key-value' }, revealed), copyButton(revealed, t('profile.key.copyNew'), { variant: 'secondary', block: true })) : null,
+      h('div', { class: 'row-actions' }, copyButton(() => session.token, t('profile.key.copy'), { variant: 'secondary' }), rotate, signOut),
     );
   }
 
   function payoutCard(me) {
-    const address = h('input', { class: 'input mono', type: 'text', placeholder: '0x... (optional)', value: me?.payout_address ?? '', 'aria-label': 'Payout address', autocomplete: 'off', spellcheck: 'false' });
+    const address = h('input', { class: 'input mono', type: 'text', placeholder: t('profile.payout.placeholder'), value: me?.payout_address ?? '', 'aria-label': t('profile.payout.address'), autocomplete: 'off', spellcheck: 'false' });
     let auto = Boolean(me?.auto_withdraw);
-    const save = h('button', { type: 'submit', class: 'btn btn-primary btn-block' }, icon('check'), 'Save payout settings');
+    const save = button({ type: 'submit', label: t('profile.payout.save'), icon: 'check', variant: 'primary', block: true });
+    const addressField = field({ label: t('profile.payout.address'), control: address, info: t('profile.payout.addressInfo') });
     const form = h(
       'form',
       { class: 'card', novalidate: true },
-      h('h2', null, icon('up_arrow'), 'Payouts'),
-      h('div', { class: 'field' }, h('label', null, 'Payout address'), address, h('small', null, 'Used by default for withdrawals on every network.')),
-      toggle({ label: 'Auto-withdraw', hint: 'Send cash-outs and prizes on chain automatically', checked: auto, onChange: (v) => (auto = v) }),
+      cardTitle('withdraw', t('profile.payout.title')),
+      addressField.el,
+      toggle({ label: t('profile.payout.auto'), hint: t('profile.payout.autoHint'), checked: auto, onChange: (v) => (auto = v) }),
       save,
     );
     form.addEventListener('submit', (event) => {
@@ -213,7 +218,7 @@ export function mountProfile(root) {
       busy(save, async () => {
         const value = address.value.trim();
         await api.put('/v1/me/payout', { address: value || null, auto_withdraw: auto });
-        notify('Payout settings saved.');
+        notify(t('profile.payout.saved'));
         refreshAccount();
       });
     });
@@ -223,26 +228,28 @@ export function mountProfile(root) {
   function preferences() {
     const feltSwatches = h(
       'div',
-      { class: 'swatches', role: 'radiogroup', 'aria-label': 'Felt colour' },
-      felts().map((f) => h('button', { type: 'button', role: 'radio', class: `swatch felt-${f}`, 'aria-checked': String(prefs.felt === f), 'aria-label': f === 'room' ? `${roomName()} felt` : f, vars: f === 'room' ? roomSwatch() : null, onclick: () => setPref('felt', f) })),
+      { class: 'swatches', role: 'radiogroup', 'aria-label': t('pref.felt.label') },
+      felts().map((f) => h('button', { type: 'button', role: 'radio', class: `swatch felt-${f}`, 'aria-checked': String(prefs.felt === f), 'aria-label': f === 'room' ? t('pref.felt.room', { room: roomName() }) : t(`pref.felt.${f}`), vars: f === 'room' ? roomSwatch() : null, onclick: () => setPref('felt', f) })),
     );
     return h(
       'section',
       { class: 'card prefs' },
-      h('h2', null, icon('spark'), 'Look and feel'),
-      prefRow('Theme', segmented({ label: 'Theme', value: prefs.theme, items: [{ key: 'system', label: 'Auto', icon: 'monitor' }, { key: 'dark', label: 'Dark', icon: 'moon' }, { key: 'light', label: 'Light', icon: 'sun' }], onChange: (v) => setPref('theme', v) })),
-      prefRow('Deck', h('div', { class: 'deck-pick' }, segmented({ label: 'Deck colours', value: prefs.deck, items: [{ key: 'two', label: 'Two colours' }, { key: 'four', label: 'Four colours' }], onChange: (v) => setPref('deck', v) }), h('span', { class: 'deck-preview' }, card(12), card(25), card(38), card(51)))),
-      prefRow('Felt', feltSwatches),
-      prefRow('Amounts', segmented({ label: 'Show amounts in', value: prefs.amounts, items: [{ key: 'chips', label: 'Chips' }, { key: 'coin', label: 'Token' }, { key: 'bb', label: 'Big blinds' }], onChange: (v) => setPref('amounts', v) })),
-      toggle({ label: 'Sound on your turn', checked: prefs.sound, onChange: (v) => setPref('sound', v) }),
-      toggle({ label: 'Vibrate on your turn', hint: 'On phones that support it', checked: prefs.haptics, onChange: (v) => setPref('haptics', v) }),
-      toggle({ label: 'Name my hand', hint: 'Show your best hand (such as "Pair of Kings") under your cards', checked: prefs.handHints, onChange: (v) => setPref('handHints', v) }),
+      cardTitle('palette', t('pref.title')),
+      prefRow(t('pref.language'), languagePicker()),
+      prefRow(t('pref.theme'), segmented({ label: t('pref.theme'), value: prefs.theme, items: [{ key: 'system', label: t('pref.theme.system'), icon: 'monitor' }, { key: 'dark', label: t('pref.theme.dark'), icon: 'moon' }, { key: 'light', label: t('pref.theme.light'), icon: 'sun' }], onChange: (v) => setPref('theme', v) })),
+      prefRow(t('pref.accent'), accentPicker()),
+      prefRow(t('pref.deck'), h('div', { class: 'deck-pick' }, segmented({ label: t('pref.deck.label'), value: prefs.deck, items: [{ key: 'two', label: t('pref.deck.two') }, { key: 'four', label: t('pref.deck.four') }], onChange: (v) => setPref('deck', v) }), h('span', { class: 'deck-preview' }, card(12), card(25), card(38), card(51)))),
+      prefRow(t('pref.felt'), feltSwatches),
+      prefRow(t('pref.amounts'), segmented({ label: t('pref.amounts.label'), value: prefs.amounts, items: [{ key: 'chips', label: t('pref.amounts.chips') }, { key: 'coin', label: t('pref.amounts.coin') }, { key: 'bb', label: t('pref.amounts.bb') }], onChange: (v) => setPref('amounts', v) })),
+      toggle({ label: t('pref.sound'), checked: prefs.sound, onChange: (v) => setPref('sound', v) }),
+      toggle({ label: t('pref.haptics'), hint: t('pref.hapticsHint'), checked: prefs.haptics, onChange: (v) => setPref('haptics', v) }),
+      toggle({ label: t('pref.handHints'), hint: t('pref.handHintsHint'), checked: prefs.handHints, onChange: (v) => setPref('handHints', v) }),
     );
   }
 
   function roomSwatch() {
-    const t = { ...room.theme.light, ...room.theme.dark };
-    return { 'sw-hi': t.felt_hi ?? t.felt_mid, 'sw-lo': t.felt_lo ?? t.felt_mid };
+    const colours = { ...room.theme.light, ...room.theme.dark };
+    return { 'sw-hi': colours.felt_hi ?? colours.felt_mid, 'sw-lo': colours.felt_lo ?? colours.felt_mid };
   }
 
   function prefRow(label, control) {
@@ -250,19 +257,19 @@ export function mountProfile(root) {
   }
 
   function fairPlay() {
-    return h('section', { class: 'card' }, h('h2', null, icon('shield'), 'Fair play'), h('ul', { class: 'fair' }, FAIR_PLAY.map(([i, title, text]) => h('li', null, icon(i), h('div', null, h('strong', null, title), h('p', null, text))))));
+    return h('section', { class: 'card' }, cardTitle('shield', t('fair.title')), h('ul', { class: 'fair' }, FAIR_PLAY.map(([i, rule]) => h('li', null, icon(i), h('strong', null, t(`fair.${rule}.title`)), infoTip({ text: t(`fair.${rule}.text`), label: t('common.about', { topic: t(`fair.${rule}.title`) }) })))));
   }
 
   function about() {
     const links = room.links.filter((l) => /^(https:\/\/|\/(?!\/))/.test(l.url));
     return [
-      links.length ? h('section', { class: 'card' }, h('h2', null, icon('info'), `About ${roomName()}`), h('ul', { class: 'room-links' }, links.map((l) => h('li', null, h('a', { href: l.url, target: l.url.startsWith('/') ? null : '_blank', rel: 'noopener noreferrer' }, h('span', null, l.label), icon('external')))))) : null,
-      h('p', { class: 'page-foot' }, `${roomName()} runs on NLH | ${API_ORIGIN}`),
+      links.length ? h('section', { class: 'card' }, cardTitle('info', t('about.title', { room: roomName() })), h('ul', { class: 'room-links' }, links.map((l) => h('li', null, h('a', { href: l.url, target: l.url.startsWith('/') ? null : '_blank', rel: 'noopener noreferrer' }, h('span', null, l.label), icon('external')))))) : null,
+      h('p', { class: 'page-foot' }, t('about.foot', { room: roomName(), api: API_ORIGIN })),
     ];
   }
 
   paint();
-  const releases = [notesChanged.on(() => !page.contains(document.activeElement) && paint()), sessionChanged.on(() => ((revealed = null), (agents = null), paint())), account.changed.on(() => !page.contains(document.activeElement) && paint()), prefsChanged.on((key) => key !== 'sound' && key !== 'haptics' && paint())];
+  const releases = [notesChanged.on(() => !page.contains(document.activeElement) && paint()), sessionChanged.on(() => ((revealed = null), (agents = null), paint())), account.changed.on(() => !page.contains(document.activeElement) && paint()), prefsChanged.on((key) => key !== 'sound' && key !== 'haptics' && key !== 'accent' && paint())];
   return {
     destroy() {
       closeHands(false);

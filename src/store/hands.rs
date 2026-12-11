@@ -3,7 +3,7 @@
 
 use rusqlite::{OptionalExtension, params, types::Value};
 
-use super::{Result, Tx, to_i64, to_u64};
+use super::{CachedSql, Result, Tx, to_i64, to_u64};
 
 /// A finished hand ready to store. `detail` is the JSON of
 /// `history::StoredHand`; the other fields are what queries filter and order
@@ -48,7 +48,7 @@ pub enum HandFilter {
 impl Tx<'_> {
     /// Stores a finished hand and its player index rows.
     pub fn insert_hand(&self, hand: &HandRow) -> Result<()> {
-        self.conn().execute(
+        self.conn().execute_cached(
             "INSERT INTO hands
                  (id, game, tournament, table_number, hand_number, asset, started_at, ended_at, detail)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -65,7 +65,7 @@ impl Tx<'_> {
             ],
         )?;
         for player in &hand.players {
-            self.conn().execute(
+            self.conn().execute_cached(
                 "INSERT OR IGNORE INTO hand_players (hand, player, ended_at) VALUES (?1, ?2, ?3)",
                 params![hand.id, player, to_i64(hand.ended_at)?],
             )?;
@@ -77,7 +77,7 @@ impl Tx<'_> {
     pub fn hand(&self, id: &str) -> Result<Option<String>> {
         Ok(self
             .conn()
-            .query_row("SELECT detail FROM hands WHERE id = ?1", [id], |r| r.get(0))
+            .query_row_cached("SELECT detail FROM hands WHERE id = ?1", [id], |r| r.get(0))
             .optional()?)
     }
 
@@ -139,14 +139,14 @@ impl Tx<'_> {
             "SELECT h.detail FROM {from} {wher} ORDER BY {order} LIMIT ?{}",
             args.len()
         );
-        let mut stmt = self.conn().prepare(&sql)?;
+        let mut stmt = self.conn().prepare_cached(&sql)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(args), |r| r.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Hands `account` was dealt into since the history began.
     pub fn hands_played(&self, account: &str) -> Result<u64> {
-        let n: i64 = self.conn().query_row(
+        let n: i64 = self.conn().query_row_cached(
             "SELECT COUNT(*) FROM hand_players WHERE player = ?1",
             [account],
             |r| r.get(0),
@@ -157,7 +157,7 @@ impl Tx<'_> {
     /// Records when a tournament finished (once; later calls keep the first
     /// time).
     pub fn mark_tournament_finished(&self, tournament: &str, finished_at: u64) -> Result<()> {
-        self.conn().execute(
+        self.conn().execute_cached(
             "INSERT OR IGNORE INTO tournament_results (tournament, finished_at) VALUES (?1, ?2)",
             params![tournament, to_i64(finished_at)?],
         )?;
@@ -167,7 +167,7 @@ impl Tx<'_> {
     /// When a tournament finished, if it did.
     pub fn tournament_finished_at(&self, tournament: &str) -> Result<Option<u64>> {
         self.conn()
-            .query_row(
+            .query_row_cached(
                 "SELECT finished_at FROM tournament_results WHERE tournament = ?1",
                 [tournament],
                 |r| r.get::<_, i64>(0),

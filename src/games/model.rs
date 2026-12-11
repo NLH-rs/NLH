@@ -523,9 +523,6 @@ pub struct Turns {
     pub turns: Vec<Turn>,
     /// Seats the account holds: cash seats and running tournament tables.
     pub seats: usize,
-    /// What to watch to learn of the next change (not serialized).
-    #[serde(skip)]
-    pub topics: Vec<crate::notify::Topic>,
 }
 
 /// Body of `POST /v1/tables`.

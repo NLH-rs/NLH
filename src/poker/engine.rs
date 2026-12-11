@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     error::RuleError,
-    evaluator::{category, rank},
+    evaluator::{best_five, category, rank},
     rng,
 };
 
@@ -178,7 +178,9 @@ pub struct HandView {
     pub showdown: bool,
     /// Seat-indexed winnings, excluding uncalled returns.
     pub payouts: Vec<u64>,
-    pub pots: Vec<PotAward>,
+    /// The awarded pots, main pot first, with who won what and with which
+    /// hand (see [`PotResult`]). Empty until the hand is finished.
+    pub pots: Vec<PotResult>,
     pub returns: Vec<UncalledReturn>,
     /// Chips the house took from this hand at settlement (zero until then).
     pub rake: u64,
@@ -200,6 +202,20 @@ pub struct PlayerView {
     pub committed: u64,
     /// Present only for the viewer's own seat, or at showdown for live hands.
     pub hole_cards: Option<[u8; 2]>,
+    /// The category of this seat's best hand; present exactly for the seats
+    /// that showed at showdown (those whose `hole_cards` everyone sees).
+    pub hand: Option<HandCategory>,
+    /// The five cards of that hand (see [`MadeHand`]); present with `hand`.
+    pub best: Option<[u8; 5]>,
+}
+
+/// The best hand a seat made out of its hole cards and the board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct MadeHand {
+    /// What kind of hand it is.
+    pub category: HandCategory,
+    /// Its five cards, most significant first (see the evaluator).
+    pub best: [u8; 5],
 }
 
 /// What the acting seat may do right now.
@@ -227,6 +243,19 @@ pub struct PotAward {
     pub eligible: Vec<usize>,
     /// Winners in odd-chip priority order, starting left of the button.
     pub winners: Vec<usize>,
+}
+
+/// One awarded pot as everybody sees it once the hand is over.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct PotResult {
+    /// Chips awarded to the winners, after the rake.
+    pub amount: u64,
+    /// Rake taken out of this pot before it was awarded.
+    pub rake: u64,
+    /// Seats that could win it.
+    pub eligible: Vec<usize>,
+    /// Winners in odd-chip priority order, starting left of the button.
+    pub winners: Vec<PotWinner>,
 }
 
 /// Part of a wager nobody matched, handed back to its owner.
@@ -296,17 +325,24 @@ pub struct RecordedSeat {
     /// The cards were tabled at showdown. Everybody still live at a showdown
     /// shows; players who folded, or won because everybody else folded, did not.
     pub shown: bool,
+    /// The seat's best hand; only for a seat that showed.
+    #[serde(default)]
+    pub made: Option<MadeHand>,
 }
 
-/// One winner of a [`RecordedPot`].
+/// One winner of a pot.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-pub struct RecordedWinner {
+pub struct PotWinner {
     /// Winning seat.
     pub seat: usize,
     /// Chips won from this pot.
     pub amount: u64,
     /// Category of the winning hand; only for a hand that was shown.
     pub hand: Option<HandCategory>,
+    /// The five cards of the winning hand; only for a hand that was shown.
+    /// Hands stored before this field existed have none.
+    #[serde(default)]
+    pub best: Option<[u8; 5]>,
 }
 
 /// One awarded pot of a finished hand.
@@ -315,7 +351,7 @@ pub struct RecordedPot {
     /// Chips awarded, after the rake.
     pub amount: u64,
     /// The winners, in odd-chip order.
-    pub winners: Vec<RecordedWinner>,
+    pub winners: Vec<PotWinner>,
 }
 
 /// Everything worth keeping of a finished hand: what the hand history stores.
@@ -417,6 +453,10 @@ pub struct Hand {
     initial: Vec<u64>,
     #[serde(default)]
     log: Vec<LoggedAction>,
+    // The best hand of every seat that showed down, by seat; empty until the
+    // hand is settled at a showdown (and in hands saved before it existed).
+    #[serde(default)]
+    made: Vec<Option<MadeHand>>,
 }
 
 impl std::fmt::Debug for Hand {
@@ -556,6 +596,7 @@ impl Hand {
             rake: 0,
             initial: stacks.to_vec(),
             log: Vec::new(),
+            made: Vec::new(),
         };
         // The deal starts left of the button (the big blind heads-up).
         let count = occupied.len();
@@ -677,13 +718,6 @@ impl Hand {
             return None;
         }
         let shown = |seat: usize| self.showdown && self.players[seat].live();
-        let category_of = |seat: usize| {
-            let [a, b] = self.players[seat].hole?;
-            let board: [u8; 5] = self.board.as_slice().try_into().ok()?;
-            Some(category(rank([
-                a, b, board[0], board[1], board[2], board[3], board[4],
-            ])))
-        };
         Some(HandRecord {
             button: self.button,
             small_blind: self.small_blind,
@@ -699,6 +733,7 @@ impl Hand {
                         stack: self.initial[seat],
                         cards: player.hole?,
                         shown: shown(seat),
+                        made: self.made_by(seat),
                     })
                 })
                 .collect(),
@@ -713,11 +748,7 @@ impl Hand {
                         .winners
                         .iter()
                         .enumerate()
-                        .map(|(i, &seat)| RecordedWinner {
-                            seat,
-                            amount: share(pot.amount, pot.winners.len(), i),
-                            hand: shown(seat).then(|| category_of(seat)).flatten(),
-                        })
+                        .map(|(i, &seat)| self.winner(pot, i, seat))
                         .collect(),
                 })
                 .collect(),
@@ -725,6 +756,12 @@ impl Hand {
             rake: self.rake,
             showdown: self.showdown,
         })
+    }
+
+    /// How the hand ended, for pacing: `(went to a showdown, pots awarded)`.
+    /// `(false, 0)` while it is live.
+    pub fn outcome(&self) -> (bool, usize) {
+        (self.showdown, self.pots.len())
     }
 
     /// Whether all pots have been awarded.
@@ -822,6 +859,8 @@ impl Hand {
                     } else {
                         None
                     },
+                    hand: self.made_by(seat).map(|m| m.category),
+                    best: self.made_by(seat).map(|m| m.best),
                 })
                 .collect(),
             pot: self.pot(),
@@ -830,9 +869,39 @@ impl Hand {
             finished: self.finished,
             showdown: self.showdown,
             payouts: self.payouts.clone(),
-            pots: self.pots.clone(),
+            pots: self
+                .pots
+                .iter()
+                .map(|pot| PotResult {
+                    amount: pot.amount,
+                    rake: pot.rake,
+                    eligible: pot.eligible.clone(),
+                    winners: pot
+                        .winners
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &seat)| self.winner(pot, i, seat))
+                        .collect(),
+                })
+                .collect(),
             returns: self.returns.clone(),
             rake: self.rake,
+        }
+    }
+
+    /// The best hand of `seat`, if it showed at the showdown.
+    fn made_by(&self, seat: usize) -> Option<MadeHand> {
+        self.made.get(seat).copied().flatten()
+    }
+
+    /// Winner number `index` of `pot`, `seat`, with what it won and showed.
+    fn winner(&self, pot: &PotAward, index: usize, seat: usize) -> PotWinner {
+        let made = self.made_by(seat);
+        PotWinner {
+            seat,
+            amount: share(pot.amount, pot.winners.len(), index),
+            hand: made.map(|m| m.category),
+            best: made.map(|m| m.best),
         }
     }
 
@@ -980,10 +1049,11 @@ impl Hand {
 
     fn settle(&mut self, showdown: bool) {
         let mut ranks = vec![None; self.players.len()];
+        self.made = vec![None; self.players.len()];
         for (seat, player) in self.players.iter().enumerate().filter(|(_, p)| p.live()) {
             ranks[seat] = Some(if showdown {
                 let [a, b] = player.hole.expect("live player has a hand");
-                rank([
+                let cards = [
                     a,
                     b,
                     self.board[0],
@@ -991,7 +1061,13 @@ impl Hand {
                     self.board[2],
                     self.board[3],
                     self.board[4],
-                ])
+                ];
+                let score = rank(cards);
+                self.made[seat] = Some(MadeHand {
+                    category: category(score),
+                    best: best_five(cards),
+                });
+                score
             } else {
                 0
             });
@@ -1362,12 +1438,58 @@ mod tests {
         let view = h.view(None);
         assert!(view.finished && view.showdown);
         assert_eq!(view.pots.len(), 2);
-        assert_eq!(view.pots[1].winners, [2, 1]);
+        assert_eq!(winner_seats(&view.pots[1]), [2, 1]);
         assert_eq!(view.payouts, [200, 76, 77, 0]);
         assert_eq!(h.stacks(), [200, 175, 176, 99]);
         assert!(view.players[..3].iter().all(|p| p.hole_cards.is_some()));
         assert_eq!(view.players[3].hole_cards, None);
         assert!(h.view(Some(3)).players[3].hole_cards.is_some());
+
+        // Every seat that showed carries its category and its five cards, which
+        // are cards of its hole and the board; the folded seat carries none.
+        for seat in 0..3 {
+            let player = &view.players[seat];
+            let (made, best) = (player.hand.expect("shown"), player.best.expect("shown"));
+            let [a, b] = player.hole_cards.expect("tabled");
+            let pool: Vec<u8> = [a, b].into_iter().chain(view.board.clone()).collect();
+            assert!(best.iter().all(|c| pool.contains(c)), "seat {seat}");
+            assert_eq!(
+                h.made_by(seat).map(|m| (m.category, m.best)),
+                Some((made, best))
+            );
+        }
+        assert_eq!((view.players[3].hand, view.players[3].best), (None, None));
+        // Winners name what they won with, and the pots add up to the payouts.
+        for pot in &view.pots {
+            assert_eq!(
+                pot.winners.iter().map(|w| w.amount).sum::<u64>(),
+                pot.amount
+            );
+            for w in &pot.winners {
+                let player = &view.players[w.seat];
+                assert_eq!((w.hand, w.best), (player.hand, player.best));
+            }
+        }
+    }
+
+    #[test]
+    fn a_hand_won_without_showdown_shows_no_hands() {
+        let mut h = hand(&[100, 100, 100], 0);
+        play(&mut h, &[(0, Action::Fold), (1, Action::Fold)]);
+        let view = h.view(None);
+        assert!(view.finished && !view.showdown);
+        assert!(
+            view.players
+                .iter()
+                .all(|p| p.hand.is_none() && p.best.is_none())
+        );
+        assert!(
+            view.pots
+                .iter()
+                .flat_map(|p| &p.winners)
+                .all(|w| w.hand.is_none() && w.best.is_none())
+        );
+        assert_eq!(h.outcome(), (false, view.pots.len()));
     }
 
     #[test]
@@ -1456,6 +1578,10 @@ mod tests {
         }
     }
 
+    fn winner_seats(pot: &PotResult) -> Vec<usize> {
+        pot.winners.iter().map(|w| w.seat).collect()
+    }
+
     fn assert_settlement(view: &HandView, context: &str) {
         // Count each chip depth independently, including dead money, then
         // combine depths whose contenders are identical.
@@ -1490,7 +1616,8 @@ mod tests {
             assert_eq!(pot.amount, amount, "{context}");
             assert_eq!(pot.eligible, contenders, "{context}");
             assert!(!pot.winners.is_empty(), "{context}");
-            let mut winners = pot.winners.iter();
+            let seats_won = winner_seats(pot);
+            let mut winners = seats_won.iter();
             let mut next = winners.next();
             for seat in &contenders {
                 if next == Some(seat) {
@@ -1501,9 +1628,14 @@ mod tests {
                 next.is_none(),
                 "winners not in eligible-seat order: {context}"
             );
-            for (i, &seat) in pot.winners.iter().enumerate() {
-                payouts[seat] += amount / pot.winners.len() as u64
-                    + u64::from((i as u64) < amount % pot.winners.len() as u64);
+            for (i, winner) in pot.winners.iter().enumerate() {
+                assert_eq!(
+                    winner.amount,
+                    amount / pot.winners.len() as u64
+                        + u64::from((i as u64) < amount % pot.winners.len() as u64),
+                    "{context}"
+                );
+                payouts[winner.seat] += winner.amount;
             }
         }
         assert_eq!(view.payouts, payouts, "{context}");
@@ -1704,7 +1836,7 @@ mod tests {
         // winner left of the button (seat 1; the button is seat 0).
         let view = tie(rake(500, 0, true));
         assert_eq!((view.rake, view.pots[0].amount), (1, 19));
-        assert_eq!(view.pots[0].winners, [1, 0]);
+        assert_eq!(winner_seats(&view.pots[0]), [1, 0]);
         assert_eq!(view.payouts, [9, 10]);
     }
 
@@ -1852,10 +1984,11 @@ mod tests {
             record.pots,
             [RecordedPot {
                 amount: 20,
-                winners: vec![RecordedWinner {
+                winners: vec![PotWinner {
                     seat: 1,
                     amount: 20,
-                    hand: None
+                    hand: None,
+                    best: None,
                 }]
             }]
         );

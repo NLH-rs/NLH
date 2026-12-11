@@ -15,7 +15,9 @@
 //! * [`start`](Tournament::start) shuffles the entrants onto
 //!   `ceil(n / 9)` balanced tables with random seats and a random button each.
 //! * Tables are **not** synchronized: each deals its next hand
-//!   [`hand_delay_ms`](TableTiming::hand_delay_ms) after its previous one ended,
+//!   [`TableTiming::pause_after`] its previous one ended
+//!   ([`hand_delay_ms`](TableTiming::hand_delay_ms), or the longer
+//!   [`showdown_delay_ms`](TableTiming::showdown_delay_ms) after a showdown),
 //!   using the blind level for the current time (`elapsed / level_secs`, the last
 //!   level repeats). Drive everything with [`tick`](Tournament::tick).
 //! * Turn timeouts check when legal, otherwise fold. Individual inactivity
@@ -259,10 +261,16 @@ impl Table {
         self.seats.iter().position(|&seat| seat == Some(entrant))
     }
 
-    fn ready(&self, now: u64, hand_delay_ms: u64) -> bool {
+    /// How long the latest hand stays on show before the next deal.
+    fn pause(&self, timing: &TableTiming) -> u64 {
+        let (showdown, pots) = self.hand.as_ref().map_or((false, 0), Hand::outcome);
+        timing.pause_after(showdown, pots)
+    }
+
+    fn ready(&self, now: u64, timing: &TableTiming) -> bool {
         !self.hand_live
             && self.count() >= 2
-            && now >= self.hand_ended_at.saturating_add(hand_delay_ms)
+            && now >= self.hand_ended_at.saturating_add(self.pause(timing))
     }
 
     /// Button for the next hand: the random initial one for the first hand,
@@ -735,6 +743,31 @@ impl Tournament {
         })
     }
 
+    /// The earliest time at which [`Tournament::tick`] can change the
+    /// tournament (a turn expires, a hand is due, the inactivity limit is
+    /// reached), or `None` when it is not running. A time that has passed
+    /// means "due now". Every other change goes through an action or a tick,
+    /// both of which settle and rebalance, so ticking before this time is a
+    /// no-op and the runtime skips it.
+    pub fn next_due(&self, timing: &TableTiming) -> Option<u64> {
+        if self.phase != Phase::Running {
+            return None;
+        }
+        self.tables
+            .iter()
+            .filter_map(|t| {
+                if t.hand_live {
+                    Some(t.turn_started_at.saturating_add(timing.turn_timeout_ms))
+                } else if t.count() >= 2 {
+                    Some(t.hand_ended_at.saturating_add(t.pause(timing)))
+                } else {
+                    None
+                }
+            })
+            .chain(self.inactivity_deadline())
+            .min()
+    }
+
     /// Advances time: expires turns, deals due hands, rebalances, finishes.
     /// Does nothing unless the tournament is running.
     pub fn tick(&mut self, now: u64, timing: &TableTiming) -> TournamentUpdate {
@@ -767,7 +800,7 @@ impl Tournament {
                 }
             } else {
                 for ti in 0..self.tables.len() {
-                    if self.tables[ti].ready(now, timing.hand_delay_ms) {
+                    if self.tables[ti].ready(now, timing) {
                         update.changed |= self.deal_table(ti, now);
                     }
                 }
@@ -803,6 +836,27 @@ impl Tournament {
             .iter()
             .find(|t| t.seat_of(entrant).is_some())
             .map(|t| t.id)
+    }
+
+    /// The player to act at every table with a live hand, with the mark of
+    /// their turn.
+    pub fn turn_marks(&self) -> Vec<(Uuid, super::TurnMark)> {
+        self.tables
+            .iter()
+            .filter(|t| t.hand_live)
+            .filter_map(|t| {
+                let seat = t.hand.as_ref()?.actor()?;
+                let entrant = (*t.seats.get(seat)?)?;
+                Some((
+                    self.entrants[entrant].player,
+                    super::TurnMark {
+                        table: t.id,
+                        hand: t.hand_number,
+                        since: t.turn_started_at,
+                    },
+                ))
+            })
+            .collect()
     }
 
     /// Overview of every table.
@@ -1187,6 +1241,8 @@ mod tests {
         TableTiming {
             turn_timeout_ms: 30_000,
             hand_delay_ms: 1_500,
+            showdown_delay_ms: 1_500,
+            showdown_pot_delay_ms: 0,
             max_missed_turns: 2,
         }
     }
@@ -1616,6 +1672,33 @@ mod tests {
         assert_eq!(t.chips_in_escrow(), 0);
         assert_eq!(t.fees_collected(), 60);
         assert_eq!(t.tick(deadline + 1, &timing), TournamentUpdate::default());
+    }
+
+    #[test]
+    fn a_tick_before_next_due_changes_nothing() {
+        let timing = timing();
+        let mut t = running(config(), 12);
+        assert_eq!(Tournament::new(config()).unwrap().next_due(&timing), None);
+        let mut acted = 0;
+        for step in 0..4_000u64 {
+            let now = step * 1_100;
+            let due = t.next_due(&timing);
+            let update = t.tick(now, &timing);
+            if due.is_none_or(|d| d > now) {
+                assert_eq!(
+                    update,
+                    TournamentUpdate::default(),
+                    "step {step}: ticked at {now} before {due:?}"
+                );
+            }
+            acted += usize::from(update.changed);
+        }
+        assert!(acted > 20, "the scenario must exercise the tournament");
+        assert_eq!(
+            t.next_due(&timing),
+            None,
+            "a finished tournament is never due"
+        );
     }
 
     #[test]

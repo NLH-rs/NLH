@@ -86,7 +86,7 @@ The table and tournament-table views carry `last_hand`, the id of the latest fin
 
 ### Coalescing
 
-The server keeps one "dirty" mark per topic and connection. When a connection gets to it, it renders the **current** state and sends it as one `update`. A slow client therefore skips intermediate states instead of queueing them, and can never block the game driver or other clients. An update identical to the last one sent is not sent at all. Consequences:
+The server keeps one "dirty" mark per topic and connection. When a connection gets to it, it renders the **current** state and sends it as one `update`. A slow client therefore skips intermediate states instead of queueing them, and can never block the game driver or other clients. An update identical to the last one sent is not sent at all. What every viewer sees alike (the lobby, and the public topics for anonymous connections) is rendered and serialized once per change and the same bytes are sent to all watchers, so a thousand spectators of a table cost about one rendering per change; a seated player's view (hole cards) and an account's view are rendered per connection. Per-connection memory is small: no queue (the dirty mark is the whole backlog), a 4 KiB read buffer and a 4 KiB write buffer. Consequences:
 
 * Do not expect one frame per event; expect the latest state. Every update is complete, so you never need to apply a sequence.
 * Use `revision` from the latest frame when acting. A `409 stale_revision` simply means a newer update is on its way (or already arrived).

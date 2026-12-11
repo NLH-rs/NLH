@@ -62,6 +62,7 @@ mod agents;
 mod altcha;
 mod auth;
 mod discovery;
+mod documents;
 mod error;
 mod guard;
 mod guide;

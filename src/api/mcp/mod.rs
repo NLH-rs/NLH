@@ -44,6 +44,8 @@
 mod text;
 mod tools;
 
+use std::sync::OnceLock;
+
 use axum::{
     body::Bytes,
     extract::{State, rejection::BytesRejection},
@@ -55,7 +57,7 @@ use serde_json::{Value, json};
 use super::{
     auth::{Authed, authenticate, authenticate_mcp, bearer},
     error::ApiError,
-    guard::ClientIp,
+    guard::{Admission, ClientIp},
     state::AppState,
 };
 use crate::config::Config;
@@ -120,6 +122,19 @@ fn rpc_result(id: &Value, result: Value) -> Response {
         StatusCode::OK,
         &json!({"jsonrpc": "2.0", "id": id, "result": result}),
     )
+}
+
+/// Like [`rpc_result`] around a result that is already serialized.
+fn rpc_result_json(id: &Value, result: &str) -> Response {
+    (
+        StatusCode::OK,
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        )],
+        format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{result}}}"#),
+    )
+        .into_response()
 }
 
 fn rpc_error(status: StatusCode, id: &Value, code: i64, message: &str) -> Response {
@@ -196,6 +211,7 @@ async fn credential(state: &AppState, headers: &HeaderMap) -> Result<Option<Auth
 pub async fn post(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
+    admission: Admission,
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
@@ -286,8 +302,11 @@ pub async fn post(
         "initialize" if era == Era::Session => rpc_result(id, initialize(&state, &params)),
         "server/discover" => rpc_result(id, discover(&state)),
         "ping" => rpc_result(id, complete(era, json!({}))),
-        "tools/list" => rpc_result(id, cacheable(era, tools::definitions())),
-        "tools/call" => tools_call(&state, ip, &headers, authed, id, params, era).await,
+        "tools/list" => rpc_result_json(id, tool_list(era)),
+        "tools/call" => {
+            let peer = Peer { ip, admission };
+            tools_call(&state, &peer, &headers, authed, id, params, era).await
+        }
         _ => rpc_error(
             // The stateless revision answers an unknown method with 404.
             if era == Era::Stateless {
@@ -403,6 +422,19 @@ fn cacheable(era: Era, result: Value) -> Value {
     result
 }
 
+/// The `tools/list` result of `era`, serialized once: the list never changes
+/// while the server runs.
+fn tool_list(era: Era) -> &'static str {
+    static LISTS: OnceLock<[String; 2]> = OnceLock::new();
+    let lists = LISTS.get_or_init(|| {
+        [Era::Stateless, Era::Session].map(|era| cacheable(era, tools::definitions()).to_string())
+    });
+    match era {
+        Era::Stateless => &lists[0],
+        Era::Session => &lists[1],
+    }
+}
+
 /// The `server/discover` result (2026-07-28; also answered for older clients).
 fn discover(state: &AppState) -> Value {
     json!({
@@ -456,9 +488,15 @@ fn auth_failure(id: &Value, e: &ApiError) -> Response {
     response
 }
 
+/// Who is calling: the client address and the admission slot of the request.
+struct Peer {
+    ip: Option<std::net::IpAddr>,
+    admission: Admission,
+}
+
 async fn tools_call(
     state: &AppState,
-    ip: Option<std::net::IpAddr>,
+    peer: &Peer,
     headers: &HeaderMap,
     authed: Option<Authed>,
     id: &Value,
@@ -489,7 +527,8 @@ async fn tools_call(
     let caller = tools::Caller {
         state,
         auth: &auth,
-        ip,
+        ip: peer.ip,
+        admission: &peer.admission,
     };
     match tools::call(&caller, name, arguments).await {
         None => rpc_error(

@@ -18,6 +18,8 @@ max_tables = 1000
 max_tournaments = 200
 turn_timeout_secs = 6        # short so that "connection drops" resolve quickly
 hand_delay_ms = 300
+showdown_delay_ms = 300
+showdown_pot_delay_ms = 0
 max_missed_turns = 2
 tick_ms = 100
 

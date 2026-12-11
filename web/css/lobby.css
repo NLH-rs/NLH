@@ -1,171 +1,189 @@
-/* Lobby: head, filters, the game grid and the detail pane. */
+/* Lobby: the toolbar, the grid of tiles and the game pane.
+   The screen is one panel. Its toolbar stays put and the list is the only
+   thing that scrolls (and only when it holds more than fits). Every tile is
+   one size; the pane is one size for every game. */
 
 .lobby {
   height: 100%; min-height: 0;
-  /* A column, not rows by number: a hidden block (the filters while a game is
+  /* A column, not rows by number: a hidden block (the toolbar while a game is
      open) must not move the list into a row that is not the tall one. */
   display: flex; flex-direction: column;
-  gap: 12px;
-  padding: calc(12px + var(--safe-t)) calc(12px + var(--safe-r)) 0 calc(12px + var(--safe-l));
+  gap: 10px;
+  padding: calc(10px + var(--safe-t)) calc(12px + var(--safe-r)) 0 calc(12px + var(--safe-l));
   max-width: 1400px; margin: 0 auto;
 }
-.lobby-head { display: flex; align-items: center; gap: 10px; flex: none; }
-.lobby-brand { display: inline-flex; align-items: center; gap: 8px; font: 800 20px/1 var(--font-display); letter-spacing: .08em; color: var(--gold-hi); }
-[data-theme="light"] .lobby-brand { color: var(--gold-lo); }
-.lobby-brand .brand-mark { width: 34px; height: 34px; }
-.lobby-brand span { display: none; }
-.lobby-switch { flex: 1; justify-content: center; margin: 0 auto; max-width: 340px; min-width: 0; }
-.lobby-switch [role="tab"] { flex: 1; justify-content: center; }
-.me-capsule { display: inline-flex; align-items: center; gap: 8px; padding: 3px 12px 3px 3px; border-radius: var(--r-pill); background: var(--surface); border: 1px solid var(--line); font-weight: 650; font-size: 13px; max-width: 160px; }
-.me-capsule span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: none; }
-.me-capsule .avatar { width: 32px; height: 32px; font-size: 11px; }
-.mine-slot { flex: none; }
+.mine-slot { flex: none; margin-bottom: 10px; }
 .mine-slot:empty { display: none; }
-/* Filters: the search box and (on short screens) the toggle share a row. The
-   network chips and the size or status track follow. */
-.lobby-tools { display: grid; gap: 8px; flex: none; }
-.tools-bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.tools-bar > .search { flex: 1; min-width: 0; }
-.tools-bar .search-input { min-height: var(--h-sm); font-size: 16px; }
-.tools-bar .search > svg { width: 18px; height: 18px; }
-.tools-toggle { display: none; flex: none; }
-.tools-toggle[aria-expanded="true"] { border-color: var(--gold); color: var(--gold-text); background: var(--sel-bg); }
-.tools-more { display: grid; gap: 8px; min-width: 0; }
-.tools-more > .chips { min-width: 0; }
+
+/* Toolbar. Phones: search, table size (or status) and sort on the first line,
+   the network strip on the second. From 700 px (or sideways on a phone) it is
+   one line. An open search takes the first line and hides what shares it. */
+.lobby-tools {
+  display: grid; flex: none; align-items: center; gap: 8px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "search seg sort" "nets nets nets";
+}
+.lobby-tools > .xsearch { grid-area: search; }
+.lobby-tools > .tools-seg { grid-area: seg; justify-self: center; }
+.lobby-tools > .tools-sort { grid-area: sort; }
+.lobby-tools > .tools-nets { grid-area: nets; min-width: 0; }
+.lobby-tools .xsearch.is-open { width: 100%; grid-column: 1 / -1; }
+.lobby-tools:has(.xsearch.is-open) > :is(.tools-seg, .tools-sort) { display: none; }
+.lobby-tools .search-input { min-height: var(--h); }
+.lobby-tools .chips { padding-block: 2px; }
+
+@media (min-width: 700px), (max-height: 500px) and (min-width: 480px) {
+  .lobby-tools { grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "search nets seg sort"; }
+  .lobby-tools .xsearch.is-open { width: min(280px, 36vw); grid-column: auto; }
+  .lobby-tools:has(.xsearch.is-open) > :is(.tools-seg, .tools-sort) { display: flex; }
+  .lobby-tools > .tools-seg { justify-self: end; }
+}
+
 .lobby-main { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); position: relative; }
-.lobby-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 2px calc(18px + var(--dock-space)); display: flex; flex-direction: column; }
+.lobby-list { min-height: 0; overflow-y: auto; padding: 2px 2px calc(14px + var(--dock-space)); display: flex; flex-direction: column; }
 .lobby-list, .lobby-pane { scroll-padding-block-end: calc(8px + var(--dock-space)); }
-/* Every tile in the grid has the height of the tallest one. */
-.lobby-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); grid-auto-rows: 1fr; gap: 12px; flex: none; }
+.lobby-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); grid-auto-rows: var(--tile-h); gap: 10px; flex: none; }
 /* Nothing to list: the message fills the panel and sits in its middle. */
-.lobby-grid:has(> .empty) { flex: 1 0 auto; grid-auto-rows: auto; min-height: 260px; }
+.lobby-grid:has(> .empty) { flex: 1 0 auto; grid-auto-rows: auto; min-height: 220px; }
 .lobby-grid > .empty { height: 100%; }
+
+/* The game pane: over the list on narrow screens, beside it on wide ones. */
 .lobby-pane { display: none; }
-.lobby.has-detail .lobby-pane { display: block; position: absolute; inset: 0; z-index: 5; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(20px + var(--dock-space)); animation: slide-in .28s var(--ease); }
-.lobby.has-detail .lobby-list { visibility: hidden; }
-@keyframes slide-in { from { opacity: 0; translate: 24px 0; } }
+.lobby.has-detail .lobby-pane { display: block; position: absolute; inset: 0; z-index: 5; padding-bottom: calc(8px + var(--dock-space)); animation: slide-in .24s var(--ease); }
+.lobby.has-detail .lobby-list { visibility: hidden; overflow: hidden; }
+@keyframes slide-in { from { opacity: 0; translate: calc(24px * var(--dir)) 0; } }
 
 /* My games */
-.mine { display: grid; gap: 6px; }
-.mine-label { font-size: 11px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; color: var(--gold-text); }
-.mine-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
-.mine-chip { display: inline-flex; align-items: center; gap: 10px; padding: 6px 10px 6px 6px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--gold) 12%, var(--surface)); border: 1px solid var(--line-strong); white-space: nowrap; }
-.mine-chip > span { display: grid; line-height: 1.15; font-size: 13px; }
+.mine { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mine-label { display: inline-grid; place-items: center; width: var(--h-sm); height: var(--h-sm); flex: none; border-radius: 50%; background: var(--sel-bg); color: var(--accent-text); }
+.mine-row { display: flex; flex: 1; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.mine-chip { display: inline-flex; align-items: center; gap: 8px; height: var(--h-sm); padding-block: 0; padding-inline: 3px 8px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); border: 1px solid var(--line-strong); white-space: nowrap; }
+.mine-chip > span { display: flex; align-items: baseline; gap: 6px; font-size: 13px; }
 .mine-chip small { color: var(--muted); font-size: 11px; }
-.mine-chip > svg:first-child { color: var(--gold); margin-left: 6px; }
+.mine-chip > svg:first-child { color: var(--accent); margin-inline: 6px 0; }
+.mine-chip > svg:last-child { width: 16px; height: 16px; color: var(--muted); }
 .mine-chip .token-mark { width: 28px; height: 28px; font-size: 8px; }
 
-/* Tiles */
+/* Tiles: one box, whatever it holds. Header (token, name, a badge), one
+   figure line, one foot line. */
+.lobby { --tile-h: 132px; }
 .tile {
-  position: relative; display: grid; grid-template-rows: auto 1fr auto; align-content: stretch; gap: 12px; padding: var(--pad);
+  position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 6px; padding: 12px 14px;
   border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line);
-  box-shadow: var(--shadow-1); min-height: 172px; min-width: 0;
+  box-shadow: var(--shadow-1); min-width: 0; height: var(--tile-h);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   transition: transform .18s var(--ease), border-color .2s, box-shadow .2s;
-  overflow: hidden;
+  overflow: hidden; container-type: inline-size;
 }
-.tile::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(135deg, color-mix(in srgb, var(--gold) 9%, transparent), transparent 45%); pointer-events: none; }
-.tile:hover { transform: translateY(-2px); border-color: var(--line-strong); box-shadow: var(--shadow-2); }
-.tile.selected { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold), var(--shadow-2); }
-.tile-top { display: flex; align-items: center; gap: 10px; }
+.tile::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 9%, transparent), transparent 45%); pointer-events: none; }
+@media (hover: hover) { .tile:hover { transform: translateY(-2px); border-color: var(--line-strong); box-shadow: var(--shadow-2); } }
+.tile.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--shadow-2); }
+.tile-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .tile-asset { display: grid; flex: 1; min-width: 0; line-height: 1.2; }
 .tile-asset strong, .tile-asset small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile-asset small { color: var(--muted); font-size: 12px; }
-.tile-mid { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
-.stakes { display: grid; }
-.stakes-blinds { font: 800 30px/1 var(--font-display); letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
-.stakes { min-width: 0; }
-.stakes-label { color: var(--muted); font-size: 12px; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mini-table { width: 96px; height: 58px; flex: none; }
-.mt-felt { fill: var(--felt-mid); stroke: var(--rail-a); stroke-width: 4; }
-.mt-dot { fill: var(--surface-3); stroke: var(--surface-solid); stroke-width: 1.5; }
-.mt-dot.taken { fill: var(--gold); }
+.tile-format { display: inline-flex; flex: none; align-items: center; gap: 6px; color: var(--text-2); font-size: 11px; font-weight: 700; letter-spacing: .02em; }
+.tile-format svg.table-icon { width: 28px; }
+.tile-mid { display: flex; align-items: center; gap: 24px; min-width: 0; }
+.stakes-blinds { font: 800 30px/1 var(--font-display); letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile-foot { display: flex; align-items: center; gap: 14px; min-height: 20px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.tile-foot span { display: inline-flex; align-items: center; gap: 5px; }
-.tile-foot svg { width: 15px; height: 15px; color: var(--muted); }
-.tile-foot .ok { color: var(--ok); margin-left: auto; }
-.tile-foot .ok svg { color: var(--ok); }
-.tile-foot .muted { margin-left: auto; }
-.tourney-mid { justify-content: flex-start; gap: 28px; }
-.tt-figure { display: grid; line-height: 1.15; }
-.tt-figure small { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
-.tt-figure { min-width: 0; }
-.tt-figure strong { font: 800 22px/1.15 var(--font-display); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tt-progress { display: grid; gap: 6px; align-self: end; font-size: 12px; color: var(--text-2); }
-/* Placeholder tile while the lobby loads. */
+.tf { display: inline-flex; align-items: center; gap: 5px; }
+.tf > svg { width: 15px; height: 15px; color: var(--muted); }
+.tf.ok, .tf.ok > svg { color: var(--ok); }
+.tf:last-child { margin-inline-start: auto; }
+.tourney-mid { gap: 20px; }
+.tt-figure { display: grid; min-width: 0; line-height: 1.15; }
+.tt-figure small { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: var(--track); }
+.tt-figure strong { font: 800 20px/1.2 var(--font-display); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tourney-tile .tile-foot { gap: 10px; }
+.tourney-tile .tile-foot .bar { flex: 1; min-width: 0; }
+.tourney-tile .tile-foot .tf:last-child { margin-inline-start: 0; }
+.tile-top > .pill { flex: none; }
+/* A narrow tile keeps the status icon and gives the room to the name. */
+@container (max-width: 289px) {
+  .tile-top > .pill > .pill-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .tile-top > .pill > svg.icon { margin-inline-end: 0; }
+}
+/* Placeholder tile while the lobby loads: the same boxes. */
 .tile-skeleton { pointer-events: none; }
-.tile-skeleton:hover { transform: none; border-color: var(--line); box-shadow: var(--shadow-1); }
-.tile-skeleton .sk-mini { width: 96px; height: 58px; border-radius: 50%; }
+.tile-skeleton .tile-foot { gap: 10px; }
+.tile-skeleton .tile-foot > .sk { flex: none; height: 12px; }
 
-/* Detail pane */
-.detail { display: grid; gap: var(--gap); padding: var(--pad); border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-2); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
-.detail-head { display: flex; align-items: center; gap: 12px; }
-.detail-title { min-width: 0; }
-.detail-title h2 { font-size: 22px; }
-.detail-title p { color: var(--muted); font-size: 13px; }
-.facts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 0; }
-.fact { padding: 10px 12px; border-radius: var(--r); background: var(--surface-2); border: 1px solid var(--line-2); }
-.fact dt { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
-.fact dd { margin: 2px 0 0; font: 750 18px/1.2 var(--font-display); display: grid; font-variant-numeric: tabular-nums; }
-.fact dd small { font: 500 12px var(--font); color: var(--text-2); }
+/* Detail pane: one box of one size for every game. The body is the only
+   part that gives way (and scrolls) when a phone is too short for it. */
+.detail {
+  height: 100%; min-height: 0; display: grid; gap: 10px; padding: var(--pad);
+  grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "head" "facts" "body" "action";
+  border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-2);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+}
+.detail-head { grid-area: head; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.detail-title { min-width: 0; display: grid; gap: 2px; }
+.detail-title h2 { font-size: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detail-title p { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; min-width: 0; }
+.detail-title p span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detail-title svg.table-icon { width: 24px; }
+.facts { grid-area: facts; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 48px; gap: 8px; margin: 0; }
+.fact { display: grid; align-content: center; padding: 0 12px; border-radius: var(--r); background: var(--surface-2); border: 1px solid var(--line-2); min-width: 0; }
+.fact dt { display: flex; align-items: center; gap: 2px; height: 18px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: var(--track); }
+.fact dt .info-tip { width: 20px; height: 20px; margin-inline-start: auto; margin-block: -2px; }
+.fact dd { margin: 0; font: 750 17px/1.2 var(--font-display); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detail-body { grid-area: body; min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 10px; }
+.detail-body > * { min-width: 0; }
 .detail-section { display: grid; gap: 10px; }
-.detail-section.notice { display: flex; }
+.detail-body .join-card { padding: 0; border: 0; background: none; box-shadow: none; }
 .section-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 13px; }
 .section-row h3 { font-size: 15px; }
-.detail-action { display: grid; gap: 10px; }
-.detail-action:not(:empty) { margin-top: var(--sp-1); }
-.pane-hint { height: 100%; display: grid; place-content: center; justify-items: center; gap: 14px; color: var(--text-2); text-align: center; padding: 30px; }
-.pane-hint p { max-width: 28ch; }
-.pane-hint .brand-mark { width: 84px; height: 84px; opacity: .55; }
+.detail-notice { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: var(--r); background: color-mix(in srgb, var(--info) 10%, transparent); border: 1px solid color-mix(in srgb, var(--info) 24%, transparent); }
+.detail-notice > svg:first-child { color: var(--info); }
+.detail-notice > strong { flex: 1; min-width: 0; font-size: 14px; }
+.detail-action { grid-area: action; display: flex; gap: 10px; }
+.detail-action > .btn { --btn-px: 14px; }
+.detail-action > .detail-main, .detail-action > .detail-sk-main { flex: 1; min-width: 0; }
+.detail-action > .detail-watch:only-child { flex: 1; }
+.detail-sk-side { width: var(--h-lg); flex: none; }
+.pane-hint { height: 100%; display: grid; place-content: center; justify-items: center; gap: 10px; color: var(--muted); text-align: center; padding: 24px; }
+.pane-hint > svg { width: 36px; height: 36px; opacity: .6; }
+.pane-hint p { max-width: 28ch; font-size: 14px; }
 
 @media (min-width: 560px) {
-  .lobby-brand span, .me-capsule span:last-child { display: inline; }
-  .lobby { padding-left: calc(18px + var(--safe-l)); padding-right: calc(18px + var(--safe-r)); }
+  .lobby { padding-inline: calc(18px + var(--safe-l)) calc(18px + var(--safe-r)); }
+}
+
+/* Phones held sideways: head and facts on the left, body and actions on the right. */
+@media (min-width: 480px) and (max-height: 500px) and (width < 900px) {
+  .detail { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "head body" "facts body" ". action"; column-gap: 16px; }
+  .facts { grid-auto-rows: 44px; }
+  .detail-head .token-mark { width: 36px; height: 36px; font-size: 10px; }
+  .detail-head .tm-chain { width: 16px; height: 16px; }
+  .detail-title h2 { font-size: 18px; }
 }
 
 @media (min-width: 900px) {
-  .lobby { padding: calc(20px + var(--safe-t)) calc(20px + var(--safe-r)) 0 12px; }
-  .lobby-list { padding-bottom: calc(24px + var(--dock-space)); }
-  /* One row: search, networks, then the size or status track. */
-  .lobby-tools { grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); align-items: center; gap: 12px; }
-  .tools-more { grid-auto-flow: column; grid-auto-columns: auto; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 12px; }
-  .tools-more > .chips-seg { justify-self: end; }
+  .lobby { padding: calc(16px + var(--safe-t)) calc(20px + var(--safe-r)) 0 12px; }
+  .lobby-list { padding-bottom: calc(20px + var(--dock-space)); }
+}
+
+/* The pane covers the list: the toolbar and my games give way to it. */
+@media (width < 900px), (max-height: 320px) {
+  .lobby.has-detail .lobby-tools { display: none; }
 }
 
 @media (min-width: 900px) and (height > 320px) {
-  .lobby[data-section="cash"] .lobby-main { grid-template-columns: minmax(0, 1fr) minmax(320px, 380px); gap: 16px; }
-  .lobby[data-section="cash"] .lobby-pane { display: block; position: static; overflow-y: auto; padding: 2px 2px calc(24px + var(--dock-space)); animation: none; }
-  .lobby.has-detail .lobby-list { visibility: visible; }
+  .lobby[data-section="cash"] .lobby-main { grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; }
+  .lobby[data-section="cash"] .lobby-pane { display: block; position: static; align-self: start; height: min(100%, 600px); padding: 0; animation: none; }
+  .lobby.has-detail .lobby-list { visibility: visible; overflow-y: auto; }
   .detail-close { display: none; }
 }
 
-@media (width < 900px), (max-height: 320px) {
-  .lobby.has-detail .lobby-tools, .lobby.has-detail .mine-slot { display: none; }
-}
-
-@media (width < 900px) {
-  /* The dock holds Profile (or Join) on phones: no second copy up here. */
-  .lobby-head > .lobby-profile { display: none; }
-}
-
-/* On short screens the secondary filters open on demand beside search. */
-@media (max-height: 700px) and (width < 900px), (max-height: 320px) {
-  .lobby { gap: 8px; padding-top: calc(8px + var(--safe-t)); }
-  .tools-toggle { display: inline-flex; }
-  .lobby-tools:not(.open) > .tools-more { display: none; }
-  .lobby-head .lobby-brand .brand-mark { width: 30px; height: 30px; }
-  .lobby-switch [role="tab"] { min-height: 32px; }
-}
-
-/* On the shortest screens, let the filters and tiles scroll together. */
-@media (max-height: 500px) and (width < 900px), (max-height: 320px) {
-  .lobby:not(.has-detail) { overflow-y: auto; overscroll-behavior: contain; scroll-padding-block-end: calc(8px + var(--dock-space)); }
-  .lobby:not(.has-detail) .lobby-main { flex: 1 0 auto; grid-template-rows: auto; }
-  .lobby:not(.has-detail) .lobby-list { overflow: visible; }
-  .lobby.has-detail { overflow: clip; }
-}
-
 @media (max-width: 360px) {
-  .lobby-switch [role="tab"] { padding-inline: 8px; }
+  .lobby { --tile-h: 128px; }
 }
-.tile-top > .sk-row { flex: 1; }
+
+/* The first paint's toolbar: the same slots. */
+.tools-sk-search { grid-area: search; width: var(--h); border-radius: var(--r-btn); }
+.tools-sk-seg { grid-area: seg; width: 150px; justify-self: center; }
+.tools-sk-sort { grid-area: sort; width: var(--h); border-radius: var(--r-btn); }
+.tools-sk-nets { grid-area: nets; }
+@media (min-width: 700px), (max-height: 500px) and (min-width: 480px) { .tools-sk-seg { justify-self: end; } }

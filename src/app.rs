@@ -5,8 +5,11 @@
 //! A single-threaded tokio runtime. The server is I/O bound and SQLite is the
 //! serialization point anyway (one writer, `synchronous=FULL`), so extra
 //! worker threads would only add memory and context switches. All blocking
-//! work (database, game mutations) runs on tokio's blocking pool, whose size
-//! is capped by `server.max_inflight`, so the event loop is never stalled.
+//! work (database, game mutations) runs on tokio's blocking pool, so the event
+//! loop is never stalled. Every such task ends up waiting for the one SQLite
+//! connection or the game registry lock, so the pool is kept small
+//! ([`BLOCKING_THREADS`]): more threads would only hold stacks (memory in a
+//! small container) while queueing on the same locks.
 //!
 //! # Shutdown
 //! On SIGTERM or SIGINT the listener stops accepting, in-flight requests are
@@ -18,6 +21,7 @@
 
 use std::{future::Future, net::SocketAddr, sync::Arc, time::Duration};
 
+use axum::serve::ListenerExt as _;
 use tokio::{net::TcpListener, sync::watch};
 
 use crate::{
@@ -87,11 +91,15 @@ pub async fn shutdown_signal() {
     }
 }
 
+/// Threads of the blocking pool: enough to overlap a database commit with
+/// reads of the games, few enough to stay cheap on one core.
+const BLOCKING_THREADS: usize = 8;
+
 /// Builds the runtime described in the module docs and runs the server.
 pub fn run(cfg: Config, secrets: Secrets) -> Result<(), AppError> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
-        .max_blocking_threads(cfg.server.max_inflight.saturating_add(4))
+        .max_blocking_threads(BLOCKING_THREADS)
         .build()?;
     runtime.block_on(async { serve(cfg, secrets, shutdown_signal()).await })
 }
@@ -185,6 +193,13 @@ pub async fn serve_on(
         version = env!("CARGO_PKG_VERSION"),
         "nlh listening"
     );
+    // Small frames (WebSocket pushes, JSON replies) go out at once instead of
+    // waiting for Nagle's algorithm to meet a delayed ACK.
+    let listener = listener.tap_io(|tcp| {
+        if let Err(e) = tcp.set_nodelay(true) {
+            tracing::debug!(error = %e, "cannot set TCP_NODELAY");
+        }
+    });
     let mut server = tokio::spawn(std::future::IntoFuture::into_future(
         axum::serve(
             listener,

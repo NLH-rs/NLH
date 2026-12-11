@@ -2,14 +2,15 @@
 // note and the player's recent hands.
 
 import { h, render } from '../core/dom.js';
-import { fmtDateTime, fmtInt, plural } from '../core/format.js';
+import { fmtDateTime } from '../core/format.js';
+import { t } from '../core/i18n.js';
 import { setMeta } from '../core/meta.js';
 import { loadPlayer } from '../core/players.js';
 import { href } from '../core/router.js';
 import { session } from '../core/session.js';
-import { avatar, emptyState, errorText, sk, skeleton } from '../ui/components.js';
+import { button } from '../ui/button.js';
+import { avatar, cardTitle, emptyState, errorText, sk, skeleton } from '../ui/components.js';
 import { handList } from '../ui/hands.js';
-import { icon } from '../ui/icons.js';
 import { noteEditor } from '../ui/notes.js';
 
 export function mountPlayer(root, route) {
@@ -23,8 +24,7 @@ export function mountPlayer(root, route) {
   const open = () => {
     render(
       page,
-      h('a', { class: 'btn btn-ghost btn-sm page-back', href: '/' }, icon('back'), 'Lobby'),
-      skeleton('Loading the player', [h('section', { class: 'card identity' }, sk('circle', 'lg'), h('div', { class: 'sk-stack' }, sk('line', 'xl w-50'), sk('line', 'w-60'))), h('section', { class: 'card' }, sk('line', 'w-30'), sk('box'), sk('btn'))]),
+      skeleton(t('player.page.loading'), [h('section', { class: 'card identity' }, sk('circle', 'xl'), h('div', { class: 'sk-stack' }, sk('line', 'xl w-50'), sk('line', 'w-60'))), h('section', { class: 'card' }, sk('line', 'lg w-30'), sk('box'), sk('btn'))]),
     );
 
     loadPlayer(route.id).then(
@@ -32,26 +32,26 @@ export function mountPlayer(root, route) {
         if (!alive) return;
         const own = player.id === session.id;
         note = own ? null : noteEditor({ player: player.id, name: player.name });
-        list = handList({ player: player.id, empty: `${player.name} has not played a hand yet.` });
+        list = handList({ player: player.id, empty: t('player.page.empty', { name: player.name }) });
         render(
           page,
-          h('a', { class: 'btn btn-ghost btn-sm page-back', href: '/' }, icon('back'), 'Lobby'),
           h(
             'section',
             { class: 'card identity' },
             avatar(player.name, player.id, 'xl'),
-            h('div', null, h('h1', null, player.name), h('p', { class: 'muted' }, `Member since ${fmtDateTime(player.created_at)}`), h('p', { class: 'muted' }, `${plural(player.hands_played, 'hand')} played`)),
+            h('div', null, h('h1', null, player.name), h('p', { class: 'muted' }, t('player.page.memberSince', { date: fmtDateTime(player.created_at) })), h('p', { class: 'muted' }, t('player.page.handsPlayed', { count: player.hands_played }))),
+            own ? button({ label: t('player.page.openProfile'), icon: 'profile', variant: 'secondary', href: href('profile'), class: 'identity-action' }) : null,
           ),
-          note ? h('section', { class: 'card' }, h('h2', null, icon('info'), 'Your note'), note.el) : own ? h('p', { class: 'note-hint' }, icon('info'), h('span', null, 'This is you. ', h('a', { href: href('profile') }, 'Open your profile'))) : null,
-          h('section', { class: 'card' }, h('h2', null, icon('history'), 'Recent hands'), list.el),
+          note ? h('section', { class: 'card' }, cardTitle('note', t('player.page.noteTitle'), t('player.page.noteInfo')), note.el) : null,
+          h('section', { class: 'card' }, cardTitle('history', t('player.page.recent')), list.el),
         );
-        setMeta({ title: player.name, description: `${player.name} on NLH: member since ${fmtDateTime(player.created_at)}, ${fmtInt(player.hands_played)} hands played.`, path: route.canonical });
+        setMeta({ title: player.name, description: t('player.page.description', { name: player.name, date: fmtDateTime(player.created_at), count: player.hands_played }), path: route.canonical });
       },
       (error) => {
         if (!alive) return;
         const missing = error.status === 404;
-        render(page, emptyState({ iconName: 'profile', title: missing ? 'Player not found' : 'Could not open this player', text: missing ? 'No player has this name or id.' : errorText(error), action: missing ? h('a', { class: 'btn btn-primary', href: '/' }, 'Back to the lobby') : h('button', { type: 'button', class: 'btn btn-primary', onclick: open }, 'Try again') }));
-        if (missing) setMeta({ title: 'Player not found', noindex: true });
+        render(page, emptyState({ iconName: 'profile', title: t(missing ? 'player.page.notFound' : 'player.page.failed'), text: missing ? null : errorText(error), action: missing ? button({ label: t('common.backToLobby'), icon: 'cash', variant: 'primary', collapse: false, href: '/' }) : button({ label: t('common.tryAgain'), icon: 'refresh', variant: 'primary', collapse: false, onclick: open }) }));
+        if (missing) setMeta({ title: t('player.page.notFound'), noindex: true });
       },
     );
   };

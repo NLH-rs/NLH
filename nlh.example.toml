@@ -18,6 +18,7 @@ bind = "127.0.0.1:8080"        # listen address
 request_timeout_secs = 15      # per-request timeout
 max_body_bytes = 65536         # maximum request body
 max_inflight = 512             # maximum concurrently handled requests
+max_turn_waiters = 2048        # clients waiting for a turn (long polls); not counted in max_inflight while they sleep
 requests_per_minute = 6000     # per peer IP
 signups_per_minute = 60        # per peer IP
 log_format = "text"            # "text" | "json"
@@ -41,7 +42,9 @@ max_agent_keys = 5             # agent keys (POST /v1/me/agent-keys: scoped cred
 max_tables = 1000              # user-created + lobby cash tables
 max_tournaments = 200
 turn_timeout_secs = 30
-hand_delay_ms = 1500           # pause between hands at cash tables / MTT tables
+hand_delay_ms = 1500           # pause between hands at cash tables / MTT tables when nobody showed down
+showdown_delay_ms = 5000       # the pause after a showdown, so players can read the result (not below hand_delay_ms)
+showdown_pot_delay_ms = 1000   # added to the showdown pause for each pot beyond the first
 max_missed_turns = 2           # consecutive timeouts before a cash seat is removed after the hand
 tick_ms = 250                  # background driver period
 idle_table_secs = 600          # empty user-created / surplus lobby tables are removed after this long
@@ -128,24 +131,58 @@ reveal_hole_cards = true       # false: folded and mucked cards stay private for
 # At least one [[chains]] entry and [payroof] are REQUIRED when any native/erc20
 # asset is configured. Every chain is an EVM network; one Payroof deposit address
 # per account receives on all of them, and the hot wallet pays out on each with
-# its own nonce sequence.
-[[chains]]
-id = 31337                     # EIP-155 chain id, unique
-name = "Anvil"                 # display name (default "eip155:<id>"), 1..=32 characters
-rpc_url = "http://127.0.0.1:8545"
-confirmations = 2              # blocks (including the one with the tx) before a payout is final
-rpc_timeout_secs = 10
-# max_fee_per_gas_gwei = 500   # optional: this chain's payout fee cap instead of [payout]'s
-# priority_fee_gwei = 1        # optional: this chain's priority fee instead of [payout]'s
+# its own nonce sequence. Fee settings are per chain because the networks differ by
+# orders of magnitude: a payout waits while base fee + priority fee exceeds
+# max_fee_per_gas_gwei, and pays at most min(2 * base fee + priority fee, max_fee_per_gas_gwei).
+# The RPC URLs are public endpoints for trying things out; use your own provider in production.
+# explorer_url (optional): https origin without trailing slash; GET /v1/assets hands it to
+# clients, which link transactions as <explorer_url>/tx/<hash>.
 
-# A second chain, e.g. an L2 with sub-gwei fees:
-# [[chains]]
-# id = 8453
-# name = "Base"
-# rpc_url = "https://mainnet.base.org"
-# confirmations = 10
-# max_fee_per_gas_gwei = 0.5   # gwei amounts accept up to 9 decimals: 0.001 = 1,000,000 wei
-# priority_fee_gwei = 0.001
+[[chains]]
+id = 1                         # EIP-155 chain id, unique
+name = "Ethereum"              # display name (default "eip155:<id>"), 1..=32 characters
+rpc_url = "https://ethereum-rpc.publicnode.com"
+explorer_url = "https://etherscan.io"
+confirmations = 12             # blocks (including the one with the tx) before a payout is final (~2.5 min)
+rpc_timeout_secs = 10
+max_fee_per_gas_gwei = 60      # optional: this chain's payout fee cap instead of [payout]'s; payouts wait above it
+priority_fee_gwei = 1          # optional: this chain's priority fee instead of [payout]'s
+
+[[chains]]
+id = 8453
+name = "Base"                  # an L2: fees are fractions of a gwei
+rpc_url = "https://base-rpc.publicnode.com"
+explorer_url = "https://basescan.org"
+confirmations = 10
+max_fee_per_gas_gwei = 0.5     # gwei amounts accept up to 9 decimals: 0.001 = 1,000,000 wei
+priority_fee_gwei = 0.001
+
+[[chains]]
+id = 137
+name = "Polygon"
+rpc_url = "https://polygon-bor-rpc.publicnode.com"
+explorer_url = "https://polygonscan.com"
+confirmations = 64             # ~2 s blocks and occasional deep reorgs
+max_fee_per_gas_gwei = 500     # Polygon's validators require a priority fee of at least ~25-30 gwei,
+priority_fee_gwei = 30         # lower tips are not mined; the base fee is usually close to it as well
+
+[[chains]]
+id = 42161
+name = "Arbitrum One"
+rpc_url = "https://arbitrum-one-rpc.publicnode.com"
+explorer_url = "https://arbiscan.io"
+confirmations = 20             # ~0.25 s blocks
+max_fee_per_gas_gwei = 1       # a transfer costs more than 21000 gas here; payout.native_gas_limit is a floor
+priority_fee_gwei = 0          # and eth_estimateGas (+25%) wins when higher; Arbitrum has no priority fee market
+
+[[chains]]
+id = 56
+name = "BNB Smart Chain"
+rpc_url = "https://bsc-rpc.publicnode.com"
+explorer_url = "https://bscscan.com"
+confirmations = 15             # ~0.45 s blocks, fast finality
+max_fee_per_gas_gwei = 3       # gas is cheap: the minimum gas price is 0.05 gwei
+priority_fee_gwei = 0.05
 
 [payroof]
 origin = "https://api.payroof.top"   # no trailing slash
@@ -156,13 +193,19 @@ webhook_tolerance_secs = 300   # allowed |now - payroof-timestamp|
 [payout]                       # hot wallet worker; needs NLH_PAYOUT_PRIVATE_KEY
 enabled = true
 poll_interval_ms = 2000
-max_fee_per_gas_gwei = 500     # cap per chain (decimals allowed); withdrawals wait if the network is pricier
-priority_fee_gwei = 1          # tip, decimals allowed (e.g. 0.001); a chain may override both
+max_fee_per_gas_gwei = 500     # default cap per chain (decimals allowed); a chain may override it
+priority_fee_gwei = 1          # default tip, decimals allowed (e.g. 0.001); a chain may override it
 native_gas_limit = 21000       # smallest gas limit; a higher eth_estimateGas (+25%) wins, as on Arbitrum
-erc20_gas_limit = 100000
+erc20_gas_limit = 100000       # a token transfer needs 45000-65000 gas (USDT on Ethereum ~63000)
 max_pending = 16               # broadcast-but-unconfirmed txs at once
+                               # A payout counts as successful when its receipt has status 1; return data is
+                               # never decoded, so tokens whose transfer returns nothing (USDT on Ethereum) work.
 
 # Assets. When no [[assets]] is given, a single "play" asset is used.
+# A chip is the smallest bet unit; `unit` base units make one chip, so it fixes what a chip is worth.
+# Dollar values in the comments assume ETH $3000, POL $0.20, BNB $700 and are only a guide.
+# min_withdrawal / withdrawal_fee follow each chain's real gas cost: a transfer on Ethereum costs
+# $0.50-3, on the L2s, Polygon and BNB Smart Chain a cent or less. The fee, kept by the house, covers it.
 [[assets]]
 id = "play"                    # [a-z0-9-]{1,16}, unique
 kind = "play"                  # "play" (virtual chips) | "native" | "erc20"
@@ -171,64 +214,579 @@ starting_balance = 10000       # chips credited once at account creation (play o
 
 [[assets]]
 id = "eth"
-kind = "native"                # Payroof asset eip155:<chain>/slip44:60; at most one per chain
-chain = 31337                  # required for native/erc20: the [[chains]] id the asset lives on
+kind = "native"                # the chain coin; Payroof asset eip155:<chain>/slip44:<slip44>; at most one per chain
+chain = 1                      # required for native/erc20: the [[chains]] id the asset lives on
 symbol = "ETH"
 decimals = 18                  # required for native/erc20
-unit = "1000000000000"         # base units per chip (string or integer): 1e12 wei = 0.000001 ETH
-min_withdrawal = 1000          # chips (default 1)
-max_withdrawal = 100000000     # chips (default i64::MAX / 4)
-withdrawal_fee = 10            # chips kept by the house to cover gas (default 0)
+unit = "10000000000000"        # base units per chip (string or integer): 1e13 wei = 0.00001 ETH = $0.03
+min_withdrawal = 1000          # chips (default 1): 0.01 ETH = $30
+max_withdrawal = 1000000       # chips (default i64::MAX / 4): 10 ETH
+withdrawal_fee = 50            # chips kept by the house to cover gas (default 0): 0.0005 ETH = $1.50
+
+[[assets]]
+id = "eth-base"
+kind = "native"
+chain = 8453
+symbol = "ETH"
+decimals = 18
+unit = "1000000000000"         # 1e12 wei = 0.000001 ETH = $0.003
+min_withdrawal = 500           # 0.0005 ETH = $1.50
+max_withdrawal = 10000000      # 10 ETH
+withdrawal_fee = 20            # 0.00002 ETH = $0.06
+
+[[assets]]
+id = "eth-arb"
+kind = "native"
+chain = 42161
+symbol = "ETH"
+decimals = 18
+unit = "1000000000000"         # $0.003
+min_withdrawal = 500
+max_withdrawal = 10000000
+withdrawal_fee = 20
+
+[[assets]]
+id = "pol"
+kind = "native"
+chain = 137
+slip44 = 966                   # SLIP-44 coin type of the native coin (default 60 = ETH); POL is 966
+symbol = "POL"
+decimals = 18
+unit = "10000000000000000"     # 1e16 wei = 0.01 POL = $0.002
+min_withdrawal = 1000          # 10 POL = $2
+max_withdrawal = 100000000     # 1,000,000 POL
+withdrawal_fee = 10            # 0.1 POL; a transfer burns ~0.002 POL even at 30 gwei
+
+[[assets]]
+id = "bnb"
+kind = "native"
+chain = 56
+slip44 = 714                   # BNB
+symbol = "BNB"
+decimals = 18
+unit = "10000000000000"        # 1e13 wei = 0.00001 BNB = $0.007
+min_withdrawal = 300           # 0.003 BNB = $2
+max_withdrawal = 10000000      # 100 BNB
+withdrawal_fee = 10            # 0.0001 BNB = $0.07
+
+[[assets]]
+id = "usdc"
+kind = "erc20"
+chain = 1
+symbol = "USDC"
+contract = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"  # stored lowercase; required for erc20
+decimals = 6
+unit = "10000"                 # 1 chip = 0.01 USDC
+min_withdrawal = 2000          # $20
+max_withdrawal = 1000000       # $10,000
+withdrawal_fee = 150           # $1.50: a token transfer costs ~65000 gas
+
+[[assets]]
+id = "usdc-base"
+kind = "erc20"
+chain = 8453
+symbol = "USDC"
+contract = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+decimals = 6
+unit = "10000"
+min_withdrawal = 200           # $2
+max_withdrawal = 1000000
+withdrawal_fee = 10            # $0.10
+
+[[assets]]
+id = "usdc-arb"
+kind = "erc20"
+chain = 42161
+symbol = "USDC"
+contract = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+decimals = 6
+unit = "10000"
+min_withdrawal = 200
+max_withdrawal = 1000000
+withdrawal_fee = 10
+
+[[assets]]
+id = "usdc-pol"
+kind = "erc20"
+chain = 137
+symbol = "USDC"
+contract = "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"  # native USDC on Polygon (not the bridged USDC.e)
+decimals = 6
+unit = "10000"
+min_withdrawal = 200
+max_withdrawal = 1000000
+withdrawal_fee = 10
 
 [[assets]]
 id = "usdt"
 kind = "erc20"
-chain = 31337
+chain = 1
 symbol = "USDT"
-contract = "0xdAC17F958D2ee523a2206206994597C13D831ec7"  # stored lowercase; required for erc20
+contract = "0xdAC17F958D2ee523a2206206994597C13D831ec7"  # its transfer returns no value; payouts judge the receipt
 decimals = 6
 unit = "10000"                 # 1 chip = 0.01 USDT
-min_withdrawal = 100
-max_withdrawal = 10000000
-withdrawal_fee = 0
+min_withdrawal = 2000
+max_withdrawal = 1000000
+withdrawal_fee = 150
 
-# Cash tables the server keeps open; quick-seat targets.
+
+# ---------------------------------------------------------------------------------------------
+# Cash tables the server keeps open; quick-seat targets. Stakes are in chips of the asset, so
+# "1/2" is 1 and 2 chips (see the asset comments for what a chip is worth). Every preset opens a
+# new table when none has a free seat (min_open). Every table size on every network:
+# Heads-up (2 seats), 6-max and Full ring (9 seats). The name is unique and becomes the game id.
+# Optional per preset: rake_bps / rake_cap_big_blinds override [rake]; heads-up pots are
+# small, so the examples rake them less.
+# ---------------------------------------------------------------------------------------------
+
+# Play money
+# Fields: seats 2..=9, small_blind < big_blind, min_buy_in >= big_blind, min_buy_in <= max_buy_in.
+# rake_bps = 0 turns the rake off for this preset (play chips have no value to the house).
 [[lobby.cash]]
-name = "ETH 1/2"               # unique
-asset = "eth"                  # must exist in [[assets]]
-seats = 6                      # 2..=9
-small_blind = 1
-big_blind = 2                  # > small_blind
-min_buy_in = 40                # >= big_blind, <= max_buy_in
-max_buy_in = 200
-min_open = 1                   # always keep >= this many tables with a free seat (default 1)
-rake_bps = 300                 # optional: this preset's rake instead of [rake].bps
-rake_cap_big_blinds = 2        # optional: this preset's cap instead of [rake].cap_big_blinds (0 = no cap)
+name = "Play Heads-up 5/10"
+asset = "play"
+seats = 2
+small_blind = 5
+big_blind = 10
+min_buy_in = 200
+max_buy_in = 1000
+rake_bps = 0
+rake_cap_big_blinds = 0
+
+# min_open = 2 keeps two tables with a free seat for quick seating
+[[lobby.cash]]
+name = "Play 6-max 10/20"
+asset = "play"
+seats = 6
+small_blind = 10
+big_blind = 20
+min_buy_in = 800
+max_buy_in = 4000
+min_open = 2
 
 [[lobby.cash]]
-name = "PLAY 5/10"
+name = "Play Full ring 25/50"
 asset = "play"
 seats = 9
+small_blind = 25
+big_blind = 50
+min_buy_in = 2000
+max_buy_in = 10000
+
+# Ethereum
+# $0.25/$0.50
+[[lobby.cash]]
+name = "Ethereum USDC Heads-up 25/50"
+asset = "usdc"
+seats = 2
+small_blind = 25
+big_blind = 50
+min_buy_in = 1000
+max_buy_in = 5000
+rake_bps = 300
+rake_cap_big_blinds = 2
+
+# $0.30/$0.60
+[[lobby.cash]]
+name = "Ethereum ETH 6-max 10/20"
+asset = "eth"
+seats = 6
+small_blind = 10
+big_blind = 20
+min_buy_in = 800
+max_buy_in = 4000
+
+# $1/$2
+[[lobby.cash]]
+name = "Ethereum USDT Full ring 100/200"
+asset = "usdt"
+seats = 9
+small_blind = 100
+big_blind = 200
+min_buy_in = 8000
+max_buy_in = 40000
+
+# Base
+# $0.75/$1.50
+[[lobby.cash]]
+name = "Base ETH Heads-up 250/500"
+asset = "eth-base"
+seats = 2
+small_blind = 250
+big_blind = 500
+min_buy_in = 10000
+max_buy_in = 50000
+rake_bps = 300
+rake_cap_big_blinds = 2
+
+# $0.05/$0.10, micro stakes
+[[lobby.cash]]
+name = "Base USDC 6-max 5/10"
+asset = "usdc-base"
+seats = 6
 small_blind = 5
 big_blind = 10
 min_buy_in = 400
 max_buy_in = 2000
 
-# Recurring sit&go / MTT templates; a new one opens whenever none is registering.
-# Lobby tournaments have no owner, so they start only when full (start = "full").
+# $0.30/$0.60
+[[lobby.cash]]
+name = "Base ETH Full ring 100/200"
+asset = "eth-base"
+seats = 9
+small_blind = 100
+big_blind = 200
+min_buy_in = 8000
+max_buy_in = 40000
+
+# Polygon
+# $0.20/$0.40
+[[lobby.cash]]
+name = "Polygon POL Heads-up 100/200"
+asset = "pol"
+seats = 2
+small_blind = 100
+big_blind = 200
+min_buy_in = 4000
+max_buy_in = 20000
+rake_bps = 300
+rake_cap_big_blinds = 2
+
+# $0.25/$0.50
+[[lobby.cash]]
+name = "Polygon USDC 6-max 25/50"
+asset = "usdc-pol"
+seats = 6
+small_blind = 25
+big_blind = 50
+min_buy_in = 2000
+max_buy_in = 10000
+
+# $1/$2
+[[lobby.cash]]
+name = "Polygon POL Full ring 500/1000"
+asset = "pol"
+seats = 9
+small_blind = 500
+big_blind = 1000
+min_buy_in = 40000
+max_buy_in = 200000
+
+# Arbitrum One
+# $0.50/$1
+[[lobby.cash]]
+name = "Arbitrum USDC Heads-up 50/100"
+asset = "usdc-arb"
+seats = 2
+small_blind = 50
+big_blind = 100
+min_buy_in = 2000
+max_buy_in = 10000
+rake_bps = 300
+rake_cap_big_blinds = 2
+
+# $1.50/$3, mid stakes
+[[lobby.cash]]
+name = "Arbitrum ETH 6-max 500/1000"
+asset = "eth-arb"
+seats = 6
+small_blind = 500
+big_blind = 1000
+min_buy_in = 40000
+max_buy_in = 200000
+
+# $0.10/$0.20
+[[lobby.cash]]
+name = "Arbitrum USDC Full ring 10/20"
+asset = "usdc-arb"
+seats = 9
+small_blind = 10
+big_blind = 20
+min_buy_in = 800
+max_buy_in = 4000
+
+# BNB Smart Chain
+# $0.35/$0.70
+[[lobby.cash]]
+name = "BNB Chain BNB Heads-up 50/100"
+asset = "bnb"
+seats = 2
+small_blind = 50
+big_blind = 100
+min_buy_in = 2000
+max_buy_in = 10000
+rake_bps = 300
+rake_cap_big_blinds = 2
+
+# $0.70/$1.40
+[[lobby.cash]]
+name = "BNB Chain BNB 6-max 100/200"
+asset = "bnb"
+seats = 6
+small_blind = 100
+big_blind = 200
+min_buy_in = 8000
+max_buy_in = 40000
+
+# $0.18/$0.35, micro stakes
+[[lobby.cash]]
+name = "BNB Chain BNB Full ring 25/50"
+asset = "bnb"
+seats = 9
+small_blind = 25
+big_blind = 50
+min_buy_in = 2000
+max_buy_in = 10000
+
+# ---------------------------------------------------------------------------------------------
+# Recurring sit&go / MTT templates; a new one opens whenever none is registering. Lobby
+# tournaments have no owner, so they start only when full (start = "full"). Fields:
+#   entry_fee      chips, all of it goes to the prize pool
+#   fee            chips charged on top ("100+10"); house revenue once the tournament starts (default 0)
+#   min_entrants   >= 2 and <= max_entrants. Lobby tournaments start only when full, so this does not
+#                  change when they start; only owner-created tournaments (API) can start earlier
+#   max_entrants   > 9 => multi-table
+#   starting_stack, level_secs, blinds ([small, big] per level, big strictly increasing, the last
+#   level repeats), payouts_bps (basis points, first place first, sum 10000, places <= max_entrants)
+# Speeds: turbo = 3 minute levels and a 50-75 big blind stack, regular = 6-10 minute levels and a
+# deeper stack.
+# ---------------------------------------------------------------------------------------------
+
+# Play money
+# Heads-up, winner takes all; hyper-turbo
 [[lobby.tournaments]]
-name = "PLAY Turbo 18"         # unique
+name = "Play Heads-up Hyper"
 asset = "play"
-entry_fee = 100                # chips; all of it goes to the prize pool
-fee = 10                       # chips charged on top ("100+10"); house revenue once the tournament starts (default 0)
-min_entrants = 2               # >= 2 and <= max_entrants. Lobby tournaments start only when full, so this does not
-                               # change when they start; only owner-created tournaments (API) can start earlier
-max_entrants = 18              # > 9 => multi-table
+entry_fee = 100
+min_entrants = 2
+max_entrants = 2
+starting_stack = 1000
+level_secs = 90
+blinds = [[20,40],[30,60],[50,100],[100,200],[200,400],[400,800]]
+payouts_bps = [10000]
+start = "full"
+
+[[lobby.tournaments]]
+name = "Play Sit&Go 6-max Turbo"
+asset = "play"
+entry_fee = 100
+fee = 10
+min_entrants = 2
+max_entrants = 6
+starting_stack = 1500
+level_secs = 180
+blinds = [[10,20],[15,30],[25,50],[50,100],[75,150],[100,200],[150,300],[200,400],[300,600],[400,800]]
+payouts_bps = [6500, 3500]
+start = "full"
+
+# One full table, three places
+[[lobby.tournaments]]
+name = "Play Single Table 9-max"
+asset = "play"
+entry_fee = 200
+fee = 20
+min_entrants = 2
+max_entrants = 9
+starting_stack = 3000
+level_secs = 360
+blinds = [[10,20],[20,40],[30,60],[50,100],[75,150],[100,200],[150,300],[200,400],[300,600],[500,1000],[750,1500]]
+payouts_bps = [5000, 3000, 2000]
+start = "full"
+
+# Two tables, five places
+[[lobby.tournaments]]
+name = "Play Turbo 18"
+asset = "play"
+entry_fee = 100
+fee = 10
+min_entrants = 2
+max_entrants = 18
+starting_stack = 1500
+level_secs = 180
+blinds = [[10,20],[15,30],[25,50],[50,100],[75,150],[100,200],[150,300],[200,400],[300,600],[400,800]]
+payouts_bps = [4000, 2500, 1500, 1000, 1000]
+start = "full"
+
+# Three tables
+[[lobby.tournaments]]
+name = "Play Regular 27"
+asset = "play"
+entry_fee = 250
+fee = 25
+min_entrants = 2
+max_entrants = 27
+starting_stack = 3000
+level_secs = 420
+blinds = [[10,20],[20,40],[30,60],[50,100],[75,150],[100,200],[150,300],[200,400],[300,600],[500,1000],[750,1500]]
+payouts_bps = [3500, 2200, 1500, 1100, 800, 600, 300]
+start = "full"
+
+# Five tables, deep stacks and long levels
+[[lobby.tournaments]]
+name = "Play Deep Stack 45"
+asset = "play"
+entry_fee = 500
+fee = 50
+min_entrants = 2
+max_entrants = 45
+starting_stack = 5000
+level_secs = 600
+blinds = [[25,50],[50,100],[75,150],[100,200],[150,300],[200,400],[300,600],[400,800],[600,1200],[800,1600],[1000,2000],[1500,3000]]
+payouts_bps = [3000, 2000, 1400, 1000, 800, 600, 450, 350, 250, 150]
+start = "full"
+
+# Real money
+# $10+$1
+[[lobby.tournaments]]
+name = "Ethereum USDC Heads-up"
+asset = "usdc"
+entry_fee = 1000
+fee = 100
+min_entrants = 2
+max_entrants = 2
 starting_stack = 1500
 level_secs = 120
-blinds = [[10,20],[15,30],[25,50],[50,100],[75,150],[100,200]]  # [small, big]; big strictly increasing; last level repeats
-payouts_bps = [5000, 3000, 2000]   # basis points, first place first, sum 10000, places <= max_entrants
-start = "full"                 # "full" (the only rule): start when max_entrants are registered
+blinds = [[20,40],[30,60],[50,100],[100,200],[200,400],[400,800]]
+payouts_bps = [10000]
+start = "full"
+
+# $25+$2.50
+[[lobby.tournaments]]
+name = "Ethereum USDT 9-max Regular"
+asset = "usdt"
+entry_fee = 2500
+fee = 250
+min_entrants = 2
+max_entrants = 9
+starting_stack = 3000
+level_secs = 480
+blinds = [[10,20],[20,40],[30,60],[50,100],[75,150],[100,200],[150,300],[200,400],[300,600],[500,1000],[750,1500]]
+payouts_bps = [5000, 3000, 2000]
+start = "full"
+
+# $20+$2, five tables
+[[lobby.tournaments]]
+name = "Ethereum USDC Turbo 45"
+asset = "usdc"
+entry_fee = 2000
+fee = 200
+min_entrants = 2
+max_entrants = 45
+starting_stack = 1500
+level_secs = 180
+blinds = [[10,20],[15,30],[25,50],[50,100],[75,150],[100,200],[150,300],[200,400],[300,600],[400,800]]
+payouts_bps = [3000, 2000, 1400, 1000, 800, 600, 450, 350, 250, 150]
+start = "full"
+
+# 0.005 ETH + 5%
+[[lobby.tournaments]]
+name = "Base ETH Sit&Go 6-max"
+asset = "eth-base"
+entry_fee = 5000
+fee = 250
+min_entrants = 2
+max_entrants = 6
+starting_stack = 1500
+level_secs = 240
+blinds = [[10,20],[15,30],[25,50],[50,100],[75,150],[100,200],[150,300],[200,400],[300,600],[400,800]]
+payouts_bps = [6500, 3500]
+start = "full"
+
+# $5+$0.50
+[[lobby.tournaments]]
+name = "Base USDC Regular 18"
+asset = "usdc-base"
+entry_fee = 500
+fee = 50
+min_entrants = 2
+max_entrants = 18
+starting_stack = 3000
+level_secs = 420
+blinds = [[10,20],[20,40],[30,60],[50,100],[75,150],[100,200],[150,300],[200,400],[300,600],[500,1000],[750,1500]]
+payouts_bps = [4000, 2500, 1500, 1000, 1000]
+start = "full"
+
+# 25 POL + 10%
+[[lobby.tournaments]]
+name = "Polygon POL Turbo 27"
+asset = "pol"
+entry_fee = 2500
+fee = 250
+min_entrants = 2
+max_entrants = 27
+starting_stack = 1500
+level_secs = 180
+blinds = [[10,20],[15,30],[25,50],[50,100],[75,150],[100,200],[150,300],[200,400],[300,600],[400,800]]
+payouts_bps = [3500, 2200, 1500, 1100, 800, 600, 300]
+start = "full"
+
+[[lobby.tournaments]]
+name = "Polygon USDC 9-max Turbo"
+asset = "usdc-pol"
+entry_fee = 300
+fee = 30
+min_entrants = 2
+max_entrants = 9
+starting_stack = 1500
+level_secs = 180
+blinds = [[10,20],[15,30],[25,50],[50,100],[75,150],[100,200],[150,300],[200,400],[300,600],[400,800]]
+payouts_bps = [5000, 3000, 2000]
+start = "full"
+
+# $10+$1
+[[lobby.tournaments]]
+name = "Arbitrum USDC Deep Stack 27"
+asset = "usdc-arb"
+entry_fee = 1000
+fee = 100
+min_entrants = 2
+max_entrants = 27
+starting_stack = 5000
+level_secs = 600
+blinds = [[25,50],[50,100],[75,150],[100,200],[150,300],[200,400],[300,600],[400,800],[600,1200],[800,1600],[1000,2000],[1500,3000]]
+payouts_bps = [3500, 2200, 1500, 1100, 800, 600, 300]
+start = "full"
+
+# 0.01 ETH + 5%
+[[lobby.tournaments]]
+name = "Arbitrum ETH Heads-up"
+asset = "eth-arb"
+entry_fee = 10000
+fee = 500
+min_entrants = 2
+max_entrants = 2
+starting_stack = 1500
+level_secs = 120
+blinds = [[20,40],[30,60],[50,100],[100,200],[200,400],[400,800]]
+payouts_bps = [10000]
+start = "full"
+
+# 0.01 BNB + 10%
+[[lobby.tournaments]]
+name = "BNB Chain BNB Turbo 18"
+asset = "bnb"
+entry_fee = 1000
+fee = 100
+min_entrants = 2
+max_entrants = 18
+starting_stack = 1500
+level_secs = 180
+blinds = [[10,20],[15,30],[25,50],[50,100],[75,150],[100,200],[150,300],[200,400],[300,600],[400,800]]
+payouts_bps = [4000, 2500, 1500, 1000, 1000]
+start = "full"
+
+[[lobby.tournaments]]
+name = "BNB Chain BNB Sit&Go 6-max"
+asset = "bnb"
+entry_fee = 500
+fee = 50
+min_entrants = 2
+max_entrants = 6
+starting_stack = 1500
+level_secs = 240
+blinds = [[10,20],[15,30],[25,50],[50,100],[75,150],[100,200],[150,300],[200,400],[300,600],[400,800]]
+payouts_bps = [6500, 3500]
+start = "full"
 
 # How the web client presents the room: name, logo, links and look. All
 # optional; served by GET /v1/room. Images and stylesheets must be paths on the

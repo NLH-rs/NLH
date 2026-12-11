@@ -3,6 +3,7 @@
 
 import { API_ORIGIN } from '../../config.js';
 import { Emitter } from './emitter.js';
+import { t } from './i18n.js';
 
 export class ApiError extends Error {
   constructor(status, code, message) {
@@ -41,7 +42,7 @@ async function request(method, path, { body, auth = true, bearer, headers: extra
       cache: 'no-store',
     });
   } catch {
-    throw new ApiError(0, 'network', 'The poker room cannot be reached. Check your connection.');
+    throw new ApiError(0, 'network', t('error.network'));
   }
   const date = Date.parse(response.headers.get('date') ?? '');
   // The header has one-second resolution: assume the middle of that second.
@@ -55,7 +56,7 @@ async function request(method, path, { body, auth = true, bearer, headers: extra
   }
   if (!response.ok) {
     if (response.status === 401 && credential && bearer === undefined) unauthorized.emit();
-    throw new ApiError(response.status, payload?.error ?? 'error', payload?.message ?? `Request failed (${response.status}).`);
+    throw new ApiError(response.status, payload?.error ?? 'error', payload?.message ?? t('error.request', { status: response.status }));
   }
   return payload;
 }

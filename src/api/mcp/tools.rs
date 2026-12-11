@@ -19,6 +19,7 @@ use crate::{
         agent_view::{self, AgentTable, AgentTurns},
         auth::Authed,
         error::ApiError,
+        guard::Admission,
         hands::{parse_cursor, recent_details},
         players::{list_notes, store_note},
         state::AppState,
@@ -242,6 +243,8 @@ pub struct Caller<'a> {
     pub auth: &'a Authed,
     /// The client address, for the fair-play rules.
     pub ip: Option<IpAddr>,
+    /// The request's admission slot, handed back while a tool waits.
+    pub admission: &'a Admission,
 }
 
 /// Runs the tool `name`. `None` means there is no such tool.
@@ -407,7 +410,7 @@ async fn get_table(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError
 async fn wait_for_turn(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError> {
     let args: WaitArgs = parse(arguments)?;
     let wait = wait_from(args.timeout_secs.unwrap_or(DEFAULT_WAIT_SECS))?;
-    let turns = AgentTurns::of(&wait_for_turns(c.state, c.auth.id, wait).await?);
+    let turns = AgentTurns::of(&wait_for_turns(c.state, c.admission, c.auth.id, wait).await?);
     outcome(text::turns(&turns, c.state.clock().now()), &turns)
 }
 

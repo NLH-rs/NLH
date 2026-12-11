@@ -102,6 +102,74 @@ pub(super) fn rank(cards: [u8; 7]) -> u32 {
     top::<5>(all)
 }
 
+/// The five cards that make up the best hand of seven, most significant
+/// first: the cards of the made pattern (quads, trips, pairs, in rank order)
+/// and then the kickers; for straights and straight flushes from the high card
+/// down (the ace plays low in the wheel, so it comes last); for a flush from
+/// the highest card down.
+///
+/// Of equal cards the lowest suit is taken; they make the same hand.
+pub(super) fn best_five(cards: [u8; 7]) -> [u8; 5] {
+    let score = rank(cards);
+    let kind = score >> CATEGORY_SHIFT;
+    // The tiebreak nibbles, most significant first.
+    let tie = |i: u32| ((score >> (16 - 4 * i)) & 15) as u8;
+    let flush_suit = (0..4u8).find(|&suit| cards.iter().filter(|&&c| c / 13 == suit).count() >= 5);
+    let mut sorted = cards;
+    sorted.sort_unstable();
+    let mut chosen = [0u8; 5];
+    let mut len = 0;
+    // Takes `count` unused cards of `rank` (of `suit` if given).
+    let mut take = |rank: u8, count: usize, suit: Option<u8>| {
+        let wanted = sorted
+            .iter()
+            .filter(|&&card| card % 13 == rank && suit.is_none_or(|s| card / 13 == s))
+            .take(count);
+        for &card in wanted {
+            chosen[len] = card;
+            len += 1;
+        }
+    };
+    // Ranks of a straight with the given high card, highest first.
+    let run = |high: u8| -> [u8; 5] {
+        if high == 3 {
+            [3, 2, 1, 0, 12]
+        } else {
+            [high, high - 1, high - 2, high - 3, high - 4]
+        }
+    };
+    match kind {
+        8 => run(tie(0)).iter().for_each(|&r| take(r, 1, flush_suit)),
+        7 => {
+            take(tie(0), 4, None);
+            take(tie(1), 1, None);
+        }
+        6 => {
+            take(tie(0), 3, None);
+            take(tie(1), 2, None);
+        }
+        5 => (0..5).for_each(|i| take(tie(i), 1, flush_suit)),
+        4 => run(tie(0)).iter().for_each(|&r| take(r, 1, None)),
+        3 => {
+            take(tie(0), 3, None);
+            take(tie(1), 1, None);
+            take(tie(2), 1, None);
+        }
+        2 => {
+            take(tie(0), 2, None);
+            take(tie(1), 2, None);
+            take(tie(2), 1, None);
+        }
+        1 => {
+            take(tie(0), 2, None);
+            (1..4).for_each(|i| take(tie(i), 1, None));
+        }
+        _ => (0..5).for_each(|i| take(tie(i), 1, None)),
+    }
+    debug_assert_eq!(len, 5, "a best hand has five cards");
+    chosen
+}
+
 #[inline]
 fn straight_high(mask: u16) -> Option<u32> {
     // A bit survives at the low end of each run of five consecutive ranks.
@@ -135,7 +203,7 @@ fn top<const N: usize>(mut mask: u16) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::rank;
+    use super::{best_five, rank};
 
     fn hand(text: &str) -> [u8; 7] {
         let mut cards = [0; 7];
@@ -276,6 +344,62 @@ mod tests {
             assert_eq!(unpack(actual), oracle_seven(cards), "{cards:?}");
             cards.reverse();
             assert_eq!(rank(cards), actual, "{cards:?}");
+
+            let best = best_five(cards);
+            assert_eq!(oracle_five(best), oracle_seven(cards), "{cards:?}");
+            assert!(best.iter().all(|c| cards.contains(c)), "{cards:?} {best:?}");
+            let mut distinct = best;
+            distinct.sort_unstable();
+            assert!(distinct.windows(2).all(|w| w[0] != w[1]), "{best:?}");
         }
+    }
+
+    #[test]
+    fn the_best_five_are_listed_in_the_order_of_the_hand() {
+        let names = |text: &str| -> Vec<String> {
+            best_five(hand(text))
+                .iter()
+                .map(|&c| {
+                    format!(
+                        "{}{}",
+                        "23456789TJQKA".as_bytes()[(c % 13) as usize] as char,
+                        "cdhs".as_bytes()[(c / 13) as usize] as char
+                    )
+                })
+                .collect()
+        };
+        // Kickers after the pattern, pairs high to low, kicker from the third pair.
+        assert_eq!(
+            names("Ac Ad Ks Kh Qc Qd 2h"),
+            ["Ac", "Ad", "Kh", "Ks", "Qc"]
+        );
+        assert_eq!(
+            names("2c 5c 7c 9c Jc Kc Ac"),
+            ["Ac", "Kc", "Jc", "9c", "7c"]
+        );
+        assert_eq!(
+            names("Ac 2d 3h 4s 5c 9d Td"),
+            ["5c", "4s", "3h", "2d", "Ac"]
+        );
+        assert_eq!(
+            names("Ac 2c 3c 4c 5c 6d 7h"),
+            ["5c", "4c", "3c", "2c", "Ac"]
+        );
+        assert_eq!(
+            names("7c 8c 9c Tc Jc Qc Kc"),
+            ["Kc", "Qc", "Jc", "Tc", "9c"]
+        );
+        assert_eq!(
+            names("Kc Kd Kh Ac Ad Qc Qd"),
+            ["Kc", "Kd", "Kh", "Ac", "Ad"]
+        );
+        assert_eq!(
+            names("2c 2d 2h 2s Ac Kd Qc"),
+            ["2c", "2d", "2h", "2s", "Ac"]
+        );
+        assert_eq!(
+            names("Ac Kd Jh 9s 7c 4h 2d"),
+            ["Ac", "Kd", "Jh", "9s", "7c"]
+        );
     }
 }

@@ -8,6 +8,7 @@
 
 import * as api from './api.js';
 import { Emitter } from './emitter.js';
+import { t } from './i18n.js';
 
 const WORKER_URL = new URL('../workers/altcha.js', import.meta.url);
 /** A proof this close to its expiry is not worth sending. */
@@ -20,7 +21,7 @@ function solve(challenge) {
     try {
       worker = new Worker(WORKER_URL, { type: 'module' });
     } catch {
-      reject(new api.ApiError(0, 'altcha_failed', 'This browser could not verify you are human.'));
+      reject(new api.ApiError(0, 'altcha_unsupported', t('error.altcha_unsupported')));
       return;
     }
     const done = (settle, value) => {
@@ -29,13 +30,13 @@ function solve(challenge) {
     };
     worker.addEventListener('message', ({ data }) => {
       if (typeof data.number !== 'number') {
-        done(reject, new api.ApiError(0, 'altcha_failed', 'Could not verify you are human. Try again.'));
+        done(reject, new api.ApiError(0, 'altcha_failed', t('error.altcha_failed')));
         return;
       }
       const { algorithm, challenge: digest, salt, signature } = challenge;
       done(resolve, btoa(JSON.stringify({ algorithm, challenge: digest, number: data.number, salt, signature })));
     });
-    worker.addEventListener('error', () => done(reject, new api.ApiError(0, 'altcha_failed', 'This browser could not verify you are human.')));
+    worker.addEventListener('error', () => done(reject, new api.ApiError(0, 'altcha_unsupported', t('error.altcha_unsupported'))));
     worker.postMessage({ challenge: challenge.challenge, salt: challenge.salt, maxnumber: challenge.maxnumber });
   });
 }

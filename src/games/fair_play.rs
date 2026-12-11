@@ -268,16 +268,19 @@ impl Games {
         }
     }
 
-    /// Records what a committed change cashed out of `e` (anti-ratholing) and
-    /// refreshes the table's seat addresses. Called by `publish` after `e`
-    /// entered the registry, so that viewers rendered afterwards see it.
+    /// Records what a committed change cashed out of cash table `table`
+    /// (anti-ratholing) and refreshes its seat addresses. Called by `publish`
+    /// after the table entered the registry, so that viewers rendered afterwards see it.
     pub(super) fn record_cash_outs(
         &self,
         reg: &mut Registry,
-        e: &CashEntry,
+        table: Uuid,
         cash_outs: impl Iterator<Item = (Uuid, u64)>,
         now: u64,
     ) {
+        let Some(e) = reg.cash.get(&table) else {
+            return;
+        };
         reg.fair.sync_seats(e);
         if self.rathole_window_ms() == 0 {
             return;

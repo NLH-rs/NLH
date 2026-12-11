@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use rusqlite::{OptionalExtension, params};
 
-use super::{Result, StoreError, Tx, Withdrawal, to_i64, to_u64};
+use super::{CachedSql, Result, StoreError, Tx, Withdrawal, to_i64, to_u64};
 use crate::config::{AssetConfig, MAX_CHIPS};
 
 /// A persisted game document.
@@ -27,7 +27,7 @@ impl Tx<'_> {
     pub fn balance(&self, account: &str, asset: &str) -> Result<u64> {
         let v: Option<i64> = self
             .conn()
-            .query_row(
+            .query_row_cached(
                 "SELECT chips FROM balances WHERE account = ?1 AND asset = ?2",
                 [account, asset],
                 |r| r.get(0),
@@ -38,7 +38,7 @@ impl Tx<'_> {
 
     /// All non-zero balances of an account, by asset id.
     pub fn balances(&self, account: &str) -> Result<BTreeMap<String, u64>> {
-        let mut st = self.conn().prepare(
+        let mut st = self.conn().prepare_cached(
             "SELECT asset, chips FROM balances WHERE account = ?1 AND chips > 0 ORDER BY asset",
         )?;
         let rows = st.query_map([account], |r| {
@@ -121,7 +121,7 @@ impl Tx<'_> {
     fn check_escrow_asset(&self, game: &str, asset: &str) -> Result<()> {
         let existing: Option<String> = self
             .conn()
-            .query_row("SELECT asset FROM escrow WHERE game = ?1", [game], |r| {
+            .query_row_cached("SELECT asset FROM escrow WHERE game = ?1", [game], |r| {
                 r.get(0)
             })
             .optional()?;
@@ -137,7 +137,7 @@ impl Tx<'_> {
     pub fn escrow(&self, game: &str) -> Result<u64> {
         let v: Option<i64> = self
             .conn()
-            .query_row("SELECT chips FROM escrow WHERE game = ?1", [game], |r| {
+            .query_row_cached("SELECT chips FROM escrow WHERE game = ?1", [game], |r| {
                 r.get(0)
             })
             .optional()?;
@@ -169,7 +169,7 @@ impl Tx<'_> {
         let rev = to_i64(revision)?;
         let old: Option<i64> = self
             .conn()
-            .query_row(
+            .query_row_cached(
                 "SELECT revision FROM game_snapshots WHERE id = ?1",
                 [id],
                 |r| r.get(0),
@@ -180,7 +180,7 @@ impl Tx<'_> {
                 "snapshot {id}: revision would decrease"
             )));
         }
-        self.conn().execute(
+        self.conn().execute_cached(
             "INSERT INTO game_snapshots (id, kind, json, revision, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, json = excluded.json,
                  revision = excluded.revision, updated_at = excluded.updated_at",
@@ -191,7 +191,7 @@ impl Tx<'_> {
 
     /// Loads snapshots (optionally of one kind), ordered by id, for startup recovery.
     pub fn load_snapshots(&self, kind: Option<&str>) -> Result<Vec<Snapshot>> {
-        let mut st = self.conn().prepare(
+        let mut st = self.conn().prepare_cached(
             "SELECT id, kind, json, revision, updated_at FROM game_snapshots
              WHERE (?1 IS NULL OR kind = ?1) ORDER BY id",
         )?;
@@ -228,9 +228,9 @@ impl Tx<'_> {
             )));
         }
         self.conn()
-            .execute("DELETE FROM escrow WHERE game = ?1", [game])?;
+            .execute_cached("DELETE FROM escrow WHERE game = ?1", [game])?;
         self.conn()
-            .execute("DELETE FROM game_snapshots WHERE id = ?1", [game])?;
+            .execute_cached("DELETE FROM game_snapshots WHERE id = ?1", [game])?;
         Ok(())
     }
 }
@@ -356,7 +356,7 @@ mod tests {
             "DELETE FROM journal",
             "UPDATE balances SET chips = chips + 1000000 WHERE 0", // allowed no-op sanity
         ] {
-            let r = s.with_tx(|tx| Ok(tx.conn().execute(sql, [])?));
+            let r = s.with_tx(|tx| Ok(tx.conn().execute_cached(sql, [])?));
             if sql.starts_with("UPDATE balances") {
                 assert!(r.is_ok());
             } else {
@@ -368,9 +368,9 @@ mod tests {
             .with_read(|tx| {
                 Ok((
                     tx.conn()
-                        .query_row("SELECT chips FROM balances", [], |r| r.get(0))?,
+                        .query_row_cached("SELECT chips FROM balances", [], |r| r.get(0))?,
                     tx.conn()
-                        .query_row("SELECT SUM(delta) FROM journal", [], |r| r.get(0))?,
+                        .query_row_cached("SELECT SUM(delta) FROM journal", [], |r| r.get(0))?,
                 ))
             })
             .expect("sums");

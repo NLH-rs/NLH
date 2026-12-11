@@ -15,13 +15,16 @@ import { h, render, vars } from '../core/dom.js';
 import { fmtInt, money } from '../core/format.js';
 import { felts, prefs, prefsChanged, setPref } from '../core/prefs.js';
 import { go, href } from '../core/router.js';
+import { hasMessage, listFormat, t } from '../core/i18n.js';
 import { setMeta } from '../core/meta.js';
 import { notesChanged } from '../core/players.js';
 import { session, sessionChanged } from '../core/session.js';
 import { account, assetById, refreshAccount, tableFeed, tournamentFeed, tournamentTableFeed } from '../core/store.js';
 import { card, cardSlot } from '../poker/cards.js';
-import { bestHand, describe, handLabel } from '../poker/handrank.js';
+import { handLabel } from '../poker/handrank.js';
+import { boardMark, buildResult, describePhase, handFull, holeMark, lastPhase, plateResult, runSequence, schedule, stateAt } from '../poker/showdown.js';
 import { roomName } from '../ui/brand.js';
+import { button, iconButton, setButton } from '../ui/button.js';
 import { amountControl, busy, confirmButton, emptyState, fail, sk, toast } from '../ui/components.js';
 import { hurry, yourTurn } from '../ui/feedback.js';
 import { icon } from '../ui/icons.js';
@@ -36,31 +39,50 @@ import { betChips, chipStack, createStage, dealerButton } from '../ui/stage.js';
 
 // ----- model ---------------------------------------------------------------------------
 
+/**
+ * The finished hand as the showdown shows it, from the server's `pots`
+ * (and, for a table that predates them, from `payouts`). Null while it is live.
+ */
+function resultOf(hand) {
+  if (!hand?.finished) return null;
+  const shown = new Map();
+  hand.players.forEach((p, seat) => {
+    if (p?.hand) shown.set(seat, { hand: p.hand, best: p.best ?? null });
+  });
+  let pots = hand.pots ?? [];
+  if (!pots.some((pot) => pot.winners?.length)) {
+    const winners = hand.payouts.map((amount, seat) => ({ seat, amount })).filter((w) => w.amount > 0);
+    pots = winners.length ? [{ amount: winners.reduce((sum, w) => sum + w.amount, 0), winners }] : [];
+  }
+  return buildResult({ showdown: hand.showdown && shown.size > 0, shown, pots });
+}
+
 /** One shape for cash and tournament table views. */
 function normalize(kind, view, tournament) {
-  const t = view.table;
-  const hand = t.hand ?? null;
+  const tbl = view.table;
+  const hand = tbl.hand ?? null;
   const config =
     kind === 'cash'
-      ? t.config
-      : { small_blind: hand?.small_blind ?? tournament?.tournament?.blind_level?.small_blind ?? 0, big_blind: hand?.big_blind ?? tournament?.tournament?.blind_level?.big_blind ?? 0, seats: t.seats.length };
+      ? tbl.config
+      : { small_blind: hand?.small_blind ?? tournament?.tournament?.blind_level?.small_blind ?? 0, big_blind: hand?.big_blind ?? tournament?.tournament?.blind_level?.big_blind ?? 0, seats: tbl.seats.length };
   return {
     kind,
     id: view.id,
-    name: kind === 'cash' ? view.name : `${tournament?.name ?? 'Tournament'} | Table ${t.id + 1}`,
+    name: kind === 'cash' ? view.name : t('table.tournamentTable', { name: tournament?.name ?? t('table.tournament'), number: tbl.id + 1 }),
     asset: assetById(kind === 'cash' ? view.asset : tournament?.asset),
     revision: view.revision,
     lastHand: view.last_hand ?? null,
     deadline: view.turn_deadline ?? null,
     names: view.names ?? {},
-    seats: t.seats,
-    you: t.you ?? null,
-    button: t.button ?? hand?.button ?? null,
+    seats: tbl.seats,
+    you: tbl.you ?? null,
+    button: tbl.button ?? hand?.button ?? null,
     hand,
-    handLive: Boolean(t.hand_live),
-    handNumber: t.hand_number ?? 0,
-    turnStartedAt: t.turn_started_at ?? null,
-    handEndedAt: t.hand_ended_at ?? null,
+    result: resultOf(hand),
+    handLive: Boolean(tbl.hand_live),
+    handNumber: tbl.hand_number ?? 0,
+    turnStartedAt: tbl.turn_started_at ?? null,
+    handEndedAt: tbl.hand_ended_at ?? null,
     config,
     buyIn: kind === 'cash' ? view.buy_in ?? null : null,
     game: kind === 'cash' ? view.game : null,
@@ -83,9 +105,31 @@ const voiceAllowed = (m) => voiceOffered(m) && m.you !== null;
 const playerOf = (m, seat) => m.hand?.players?.[seat] ?? null;
 const myTurn = (m) => m.you !== null && m.hand && !m.hand.finished && m.hand.actor === m.you;
 const nameOf = (m, seat) => {
-  const s = m.seats[seat];
-  return s ? m.names[s.player] ?? 'Player' : '';
+  const s = occupant(m, seat);
+  return s ? m.names[s.player] ?? s.name ?? t('common.player') : '';
 };
+
+// The server drops a player who lost their last chips from `seats` as the hand
+// ends, but the finished hand still shows their cards. The seat is drawn from
+// what was seen of it earlier in the hand (who sat there), for as long as that hand is on show.
+const roster = new Map(); // seat -> { player, name }
+let rosterKey = null;
+function noteRoster(m) {
+  if (rosterKey !== `${m.id}:${m.handNumber}`) roster.clear();
+  rosterKey = `${m.id}:${m.handNumber}`;
+  m.seats.forEach((s, seat) => {
+    if (s) roster.set(seat, { player: s.player, name: m.names[s.player] });
+  });
+}
+
+/** The player in `seat`: its entry, or for a player gone as the hand ended, a stand-in. */
+function occupant(m, seat) {
+  const s = m.seats[seat];
+  if (s) return s;
+  if (!m.hand?.finished || !playerOf(m, seat)?.occupied) return null;
+  const was = roster.get(seat);
+  return { player: was?.player ?? `gone:${seat}`, name: was?.name, stack: 0, in_hand: false, gone: true };
+}
 
 /** Chips in front of each seat this street, and the pot already collected. */
 function wagers(m) {
@@ -105,11 +149,11 @@ function inferActions(prev, next, carried) {
   next.hand.players.forEach((p, seat) => {
     const before = prev.hand.players[seat];
     if (!p?.occupied || !before?.occupied) return;
-    if (p.folded && !before.folded) out.set(seat, 'Fold');
-    else if (p.all_in && !before.all_in) out.set(seat, 'All-in');
+    if (p.folded && !before.folded) out.set(seat, 'fold');
+    else if (p.all_in && !before.all_in) out.set(seat, 'allin');
     else if (sameStreet && p.street_bet > before.street_bet) {
-      out.set(seat, before.street_bet === 0 && prev.hand.current_bet === 0 ? 'Bet' : p.street_bet > prev.hand.current_bet ? 'Raise' : 'Call');
-    } else if (sameStreet && prev.hand.actor === seat && next.hand.actor !== seat && p.street_bet === before.street_bet) out.set(seat, 'Check');
+      out.set(seat, before.street_bet === 0 && prev.hand.current_bet === 0 ? 'bet' : p.street_bet > prev.hand.current_bet ? 'raise' : 'call');
+    } else if (sameStreet && prev.hand.actor === seat && next.hand.actor !== seat && p.street_bet === before.street_bet) out.set(seat, 'check');
   });
   return out;
 }
@@ -140,15 +184,16 @@ export function mountTable(root, route) {
   let speaking = new Set();
   let spotlight = null; // player whose camera is shown large
   const others = new Map(); // the viewer's other cash tables: id -> { info, turn, release }
+  let showdown = null; // the finished hand on show: { key, phase, stop }, see syncShowdown
 
   const bar = h('header', { class: 'tbar tbar-float' });
-  const heading = h('h1', { class: 'sr-only' }, 'Poker table');
+  const heading = h('h1', { class: 'sr-only' }, t('table.label'));
   // The corner buttons are 40px with an 8px margin: keep seats from under them.
-  const stageView = createStage({ scene: () => buildScene(), label: 'Poker table', corners: 52 });
+  const stageView = createStage({ scene: () => buildScene(), label: t('table.label'), corners: 52 });
   const stage = stageView.el;
   const spotVideo = h('video', { class: 'seat-video-el', autoplay: true, playsinline: true, 'aria-hidden': 'true', onclick: () => closeSpotlight() });
   spotVideo.muted = true;
-  const spot = h('div', { class: 'video-spotlight', hidden: true, role: 'dialog', 'aria-label': 'Camera' });
+  const spot = h('div', { class: 'video-spotlight', hidden: true, role: 'dialog', 'aria-label': t('table.camera') });
   stage.append(spot);
   const paintStage = () => {
     stageView.paint();
@@ -156,10 +201,12 @@ export function mountTable(root, route) {
     // A moved <video> can pause; keep every camera tile playing.
     for (const video of stage.querySelectorAll('video')) if (video.paused) video.play().catch(() => {});
   };
-  const actions = h('footer', { class: 'actions', 'aria-label': 'Your actions' });
+  const actions = h('footer', { class: 'actions', 'aria-label': t('table.actions') });
   const menu = h('div', { class: 'tmenu', hidden: true, role: 'menu' });
   const announcer = h('p', { class: 'sr-only', 'aria-live': 'assertive' });
-  const screen = h('div', { class: 'table-screen' }, heading, stage, bar, actions, menu, announcer);
+  // Who won what, in whole sentences, as the showdown steps through the pots.
+  const resultNote = h('p', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
+  const screen = h('div', { class: 'table-screen' }, heading, stage, bar, actions, menu, announcer, resultNote);
   render(root, screen);
 
   // ----- rendering -----
@@ -167,8 +214,8 @@ export function mountTable(root, route) {
   /** The table's short line on the felt: its name and size (a tournament: the table and the blinds). */
   function tableInfo(m) {
     if (!m) return null;
-    if (kind === 'cash') return `${m.name} · ${m.config.seats === 2 ? 'Heads-up' : `${m.config.seats}-max`}`;
-    return `Table ${tableNo + 1} · ${fmtInt(m.config.small_blind)}/${fmtInt(m.config.big_blind)}`;
+    if (kind === 'cash') return t('table.info', { name: m.name, size: m.config.seats === 2 ? t('table.headsUp') : t('table.max', { count: m.config.seats }) });
+    return t('table.tourneyInfo', { table: tableNo + 1, blinds: `${fmtInt(m.config.small_blind)}/${fmtInt(m.config.big_blind)}` });
   }
 
   /** The corner buttons over the felt: back, and the menu with what is going on behind it. */
@@ -177,19 +224,14 @@ export function mountTable(root, route) {
     const turnElsewhere = [...others.values()].some((entry) => entry.turn);
     const live = voice?.state === 'connected';
     const badge = turnElsewhere ? 'turn' : live ? 'voice' : voice?.active ? 'voice-wait' : '';
-    const label = `Table menu${turnElsewhere ? ': your turn at another table' : live ? ': voice chat on' : ''}`;
+    const label = turnElsewhere ? t('table.menuTurn') : live ? t('table.menuVoice') : t('table.menu');
     const info = tableInfo(m);
-    heading.textContent = info ?? 'Poker table';
-    stage.setAttribute('aria-label', m ? `Poker table ${m.name}` : 'Poker table');
+    heading.textContent = info ?? t('table.label');
+    stage.setAttribute('aria-label', m ? t('table.labelNamed', { name: m.name }) : t('table.label'));
     render(
       bar,
-      h('a', { class: 'icon-btn tbar-back', href: back, 'aria-label': kind === 'cash' ? 'Back to the lobby' : 'Back to the tournament' }, icon('back')),
-      h(
-        'button',
-        { type: 'button', class: 'icon-btn tbar-menu', 'aria-label': label, 'aria-haspopup': 'menu', 'aria-expanded': String(menuOpen), onclick: toggleMenu },
-        icon('more'),
-        badge ? h('span', { class: `tbar-badge is-${badge}`, 'aria-hidden': 'true' }) : null,
-      ),
+      button({ href: back, icon: 'back', label: kind === 'cash' ? t('common.backToLobby') : t('table.backToTournament'), iconOnly: true, variant: 'secondary', class: 'tbar-back' }),
+      iconButton({ icon: 'more', label, variant: 'secondary', class: 'tbar-menu', 'aria-haspopup': 'menu', 'aria-expanded': String(menuOpen), onclick: toggleMenu }, badge ? h('span', { class: `tbar-badge is-${badge}`, 'aria-hidden': 'true' }) : null),
     );
   }
 
@@ -209,12 +251,12 @@ export function mountTable(root, route) {
       if (menuOpen) paintMenu();
       if (voice.state === 'failed' && shown !== 'failed' && voice.error) toast(voice.error, { kind: 'error', timeout: voice.unreachable ? 12000 : undefined });
       // A working connection dropped: say it once; the button pulses while it retries.
-      if (voice.state === 'connecting' && voice.reconnecting && shown === 'connected') toast('Voice chat disconnected. Reconnecting…');
+      if (voice.state === 'connecting' && voice.reconnecting && shown === 'connected') toast(t('table.voice.reconnecting'));
       // Nobody else listening is the usual reason "they cannot hear me": say so once per join.
       if (voice.state === 'connected' && shown !== 'connected') {
         const joined = voice;
         setTimeout(() => {
-          if (joined === voice && joined.state === 'connected' && !joined.peers.size) toast('Nobody else is in the voice chat yet. Players at this table hear you once they join it from the table menu.');
+          if (joined === voice && joined.state === 'connected' && !joined.peers.size) toast(t('table.voice.nobody'));
         }, 2500);
       }
       shown = voice.state;
@@ -251,14 +293,14 @@ export function mountTable(root, route) {
   function voiceGroup(m) {
     if (!voiceOffered(m)) return null;
     if (!voiceAllowed(m)) {
-      return h('div', { class: 'tmenu-group' }, h('p', { class: 'tmenu-note' }, icon('headphones'), h('span', null, 'Take a seat to talk, listen and show your camera at this table.')));
+      return h('div', { class: 'tmenu-group' }, h('p', { class: 'tmenu-note' }, icon('headphones'), h('span', null, t('table.voice.takeSeat'))));
     }
     const v = voice;
     const on = Boolean(v?.active);
     const pending = v?.state === 'connecting';
     const live = v?.state === 'connected';
     const peers = live ? v.peers.size : 0;
-    const state = !on ? 'Off' : pending ? (v.reconnecting ? 'Reconnecting…' : 'Connecting…') : peers ? `${peers} other${peers === 1 ? '' : 's'} in it` : 'Nobody else yet';
+    const state = !on ? t('table.voice.off') : pending ? (v.reconnecting ? t('table.voice.reconnectingState') : t('table.voice.connecting')) : peers ? t('table.voice.others', { count: peers }) : t('table.voice.nobodyYet');
     const toggle = (which, active, iconOn, iconOff, text, label) =>
       h(
         'button',
@@ -275,14 +317,14 @@ export function mountTable(root, route) {
       );
     return h(
       'div',
-      { class: 'tmenu-group', role: 'group', 'aria-label': 'Voice and video chat' },
-      h('p', { class: 'tmenu-label' }, h('span', null, 'Voice and video'), h('em', null, state)),
+      { class: 'tmenu-group', role: 'group', 'aria-label': t('table.voice.group') },
+      h('p', { class: 'tmenu-label' }, h('span', null, t('table.voice.title')), h('em', null, state)),
       h(
         'div',
         { class: 'tmenu-toggles' },
-        toggle('listen', on, 'headphones', 'headphones', on ? 'Leave' : 'Join', on ? 'Leave the voice chat' : 'Join the voice chat'),
-        toggle('mic', Boolean(v?.mic), 'mic', 'mic_off', 'Mic', v?.mic ? 'Turn your microphone off' : 'Turn your microphone on'),
-        toggle('cam', Boolean(v?.cam), 'cam', 'cam_off', 'Camera', v?.cam ? 'Turn your camera off' : 'Turn your camera on'),
+        toggle('listen', on, 'headphones', 'headphones', on ? t('table.voice.leave') : t('table.voice.join'), on ? t('table.voice.leaveLabel') : t('table.voice.joinLabel')),
+        toggle('mic', Boolean(v?.mic), 'mic', 'mic_off', t('table.voice.mic'), v?.mic ? t('table.voice.micOff') : t('table.voice.micOn')),
+        toggle('cam', Boolean(v?.cam), 'cam', 'cam_off', t('table.voice.camera'), v?.cam ? t('table.voice.camOff') : t('table.voice.camOn')),
       ),
     );
   }
@@ -298,12 +340,12 @@ export function mountTable(root, route) {
     if (spotVideo.srcObject !== source.srcObject) spotVideo.srcObject = source.srcObject;
     spot.classList.toggle('speaking', speaking.has(spotlight));
     if (!spot.hidden && spot.contains(spotVideo)) return;
-    const name = model?.names?.[spotlight] ?? 'Player';
-    render(spot, spotVideo, h('span', { class: 'vs-name' }, name), h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close the camera view', onclick: () => closeSpotlight() }, icon('close')));
-    spot.setAttribute('aria-label', `${name}'s camera`);
+    const name = model?.names?.[spotlight] ?? t('common.player');
+    render(spot, spotVideo, h('span', { class: 'vs-name' }, name), iconButton({ icon: 'close', label: t('table.voice.closeCamera'), variant: 'secondary', onclick: () => closeSpotlight() }));
+    spot.setAttribute('aria-label', t('table.voice.cameraOf', { name }));
     spot.hidden = false;
     spotVideo.play().catch(() => {});
-    spot.querySelector('.icon-btn').focus({ preventScroll: true });
+    spot.querySelector('.btn-icon').focus({ preventScroll: true });
   }
 
   function closeSpotlight() {
@@ -330,7 +372,7 @@ export function mountTable(root, route) {
     const m = model;
     const seated = m?.you !== null && m?.you !== undefined;
     const item = (iconName, label, onclick, extra = null) => h('button', { type: 'button', role: 'menuitem', class: 'tmenu-item', onclick }, icon(iconName), h('span', null, label), extra);
-    const amountsLabel = { chips: 'Chips', coin: m?.asset?.symbol ?? 'Token', bb: 'Big blinds' }[prefs.amounts];
+    const amountsLabel = prefs.amounts === 'coin' ? m?.asset?.symbol ?? t('pref.amounts.coin') : t(`pref.amounts.${prefs.amounts}`);
     const elsewhere = [...others.values()];
     render(
       menu,
@@ -338,10 +380,10 @@ export function mountTable(root, route) {
         ? [
             h(
               'nav',
-              { class: 'tmenu-group', 'aria-label': 'Your other tables' },
-              h('p', { class: 'tmenu-label' }, h('span', null, 'Your other tables')),
+              { class: 'tmenu-group', 'aria-label': t('table.others') },
+              h('p', { class: 'tmenu-label' }, h('span', null, t('table.others'))),
               elsewhere.map(({ info, turn }) =>
-                h('a', { role: 'menuitem', class: `tmenu-item tmenu-table${turn ? ' turn' : ''}`, href: href('table', info.id), 'aria-label': `${info.name}${turn ? ', your turn' : ''}` }, h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', null, info.name), turn ? h('em', null, 'Your turn') : null),
+                h('a', { role: 'menuitem', class: `tmenu-item tmenu-table${turn ? ' turn' : ''}`, href: href('table', info.id), 'aria-label': turn ? t('table.otherTurn', { name: info.name }) : info.name }, h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', null, info.name), turn ? h('em', null, t('table.yourTurn')) : null),
               ),
             ),
             h('hr'),
@@ -349,12 +391,12 @@ export function mountTable(root, route) {
         : null,
       kind === 'cash' && seated
         ? [
-            item('topup', 'Top up chips', () => {
+            item('topup', t('table.topUpChips'), () => {
               dockMode = 'topup';
               closeMenu();
               paintActions(true);
             }),
-            item('leave', 'Leave table', () => {
+            item('leave', t('table.leaveTable'), () => {
               closeMenu();
               leave();
             }),
@@ -362,23 +404,23 @@ export function mountTable(root, route) {
           ]
         : null,
       voiceOffered(m) ? [voiceGroup(m), h('hr')] : null,
-      item('history', 'Hand history', () => {
+      item('history', t('table.handHistory'), () => {
         closeMenu();
         openHistory();
       }),
-      item('cash', 'Show amounts in', () => {
+      item('cash', t('pref.amounts.label'), () => {
         const order = ['chips', 'coin', 'bb'];
         setPref('amounts', order[(order.indexOf(prefs.amounts) + 1) % order.length]);
       }, h('em', null, amountsLabel)),
-      item(prefs.sound ? 'sound' : 'mute', 'Turn sound', () => setPref('sound', !prefs.sound), h('em', null, prefs.sound ? 'On' : 'Off')),
-      item('vibrate', 'Vibration', () => setPref('haptics', !prefs.haptics), h('em', null, prefs.haptics ? 'On' : 'Off')),
-      item('eye', 'Name my hand', () => setPref('handHints', !prefs.handHints), h('em', null, prefs.handHints ? 'On' : 'Off')),
-      item('cards', 'Deck colours', () => setPref('deck', prefs.deck === 'four' ? 'two' : 'four'), h('em', null, prefs.deck === 'four' ? 'Four' : 'Two')),
-      item('felt', 'Felt', () => {
+      item(prefs.sound ? 'sound' : 'mute', t('table.sound'), () => setPref('sound', !prefs.sound), h('em', null, prefs.sound ? t('table.on') : t('table.off'))),
+      item('vibrate', t('table.vibration'), () => setPref('haptics', !prefs.haptics), h('em', null, prefs.haptics ? t('table.on') : t('table.off'))),
+      item('eye', t('pref.handHints'), () => setPref('handHints', !prefs.handHints), h('em', null, prefs.handHints ? t('table.on') : t('table.off'))),
+      item('cards', t('pref.deck.label'), () => setPref('deck', prefs.deck === 'four' ? 'two' : 'four'), h('em', null, prefs.deck === 'four' ? t('table.deckFour') : t('table.deckTwo'))),
+      item('felt', t('pref.felt'), () => {
         const order = felts();
         setPref('felt', order[(order.indexOf(prefs.felt) + 1) % order.length]);
-      }, h('em', null, prefs.felt === 'room' ? roomName() : prefs.felt[0].toUpperCase() + prefs.felt.slice(1))),
-      item(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', 'Theme', () => setPref('theme', document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'), h('em', null, document.documentElement.dataset.theme === 'dark' ? 'Dark' : 'Light')),
+      }, h('em', null, prefs.felt === 'room' ? roomName() : hasMessage(`pref.felt.${prefs.felt}`) ? t(`pref.felt.${prefs.felt}`) : prefs.felt)),
+      item(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', t('pref.theme'), () => setPref('theme', document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'), h('em', null, document.documentElement.dataset.theme === 'dark' ? t('pref.theme.dark') : t('pref.theme.light'))),
     );
   }
 
@@ -404,7 +446,7 @@ export function mountTable(root, route) {
   /** Seat indices in screen order: the viewer (or seat 0) at the bottom, then clockwise. */
   function seatOrder(m) {
     const all = m.seats.map((_, i) => i);
-    const shown = kind === 'cash' ? all : all.filter((i) => m.seats[i]);
+    const shown = kind === 'cash' ? all : all.filter((i) => occupant(m, i));
     const anchor = m.you ?? (kind === 'cash' ? 0 : shown[0] ?? 0);
     const start = Math.max(0, shown.indexOf(anchor));
     return [...shown.slice(start), ...shown.slice(0, start)];
@@ -419,9 +461,10 @@ export function mountTable(root, route) {
     const { bets, collected } = wagers(m);
     const hand = m.hand;
     const showBoard = hand && (hand.board.length || !hand.finished);
+    const state = showdownState(m);
     const boardCards = [];
-    for (let i = 0; i < 5; i += 1) boardCards.push(hand?.board?.[i] !== undefined ? card(hand.board[i], 'board-card') : cardSlot());
-    const winners = hand?.finished ? hand.payouts.map((p, i) => ({ seat: i, amount: p })).filter((x) => x.amount > 0) : [];
+    for (let i = 0; i < 5; i += 1) boardCards.push(hand?.board?.[i] !== undefined ? card(hand.board[i], `board-card${markClass(boardMark(state, hand.board[i]))}`) : cardSlot());
+    const paid = hand?.finished ? state?.remaining ?? 0 : hand?.pot ?? 0;
     return {
       count: order.length,
       // A new hand number is what makes the stage deal cards instead of patching.
@@ -430,23 +473,21 @@ export function mountTable(root, route) {
       live: Boolean(hand && !hand.finished),
       info: tableInfo(m),
       board: showBoard ? boardCards : null,
-      pot: hand && !hand.finished && hand.pot ? h('span', { class: 'pot', title: collected !== hand.pot ? `${fmt(collected)} in the middle` : null }, chipStack(hand.pot), h('small', null, 'Pot'), fmt(hand.pot)) : null,
-      result: winners.length ? winnersText(m, winners) : '',
-      seat: (k, spot) => seatEl(m, order[k], spot, { winners, fmt, deadline: m.deadline }),
+      pot: paid ? h('span', { class: 'pot', title: !hand.finished && collected !== hand.pot ? t('table.inMiddle', { amount: fmt(collected) }) : null }, chipStack(paid), h('small', null, t('table.pot')), fmt(paid)) : null,
+      seat: (k, spot) => seatEl(m, order[k], spot, { state, fmt, deadline: m.deadline }),
       chips: (k, spot) => {
         const seat = order[k];
         const bet = bets[seat] ?? 0;
-        const won = winners.find((x) => x.seat === seat);
-        return [
-          bet > 0 ? betChips(spot, fmt(bet), bet) : won ? betChips(spot, `+${fmt(won.amount)}`, won.amount, 'bet-won') : null,
-          m.button === seat && m.seats[seat] ? dealerButton(spot) : null,
-        ];
+        const now = state?.seats.get(seat);
+        const pay = now?.kind === 'now' ? betChips(spot, m.result.showdown ? '' : `+${fmt(now.amount)}`, now.amount, 'bet-won') : null;
+        if (pay) pay.dataset.pay = String(state.step);
+        return [bet > 0 ? betChips(spot, fmt(bet), bet) : pay, m.button === seat && occupant(m, seat) ? dealerButton(spot) : null];
       },
     };
   }
 
-  function seatEl(m, seat, spot, { winners, fmt, deadline }) {
-    const s = m.seats[seat];
+  function seatEl(m, seat, spot, { state, fmt, deadline }) {
+    const s = occupant(m, seat);
     const base = { x: `${spot.x}px`, y: `${spot.y}px`, w: `${spot.w}px`, h: `${spot.h}px` };
     if (!s) {
       // A free seat is drawn only for a viewer who could take it: to seated
@@ -459,7 +500,7 @@ export function mountTable(root, route) {
           type: 'button',
           class: `seat seat-empty${chosenSeat === seat ? ' chosen' : ''}${spot.hero ? ' hero-spot' : ''}`,
           vars: base,
-          'aria-label': canSit ? `Sit at seat ${seat + 1}` : `Seat ${seat + 1} is free`,
+          'aria-label': canSit ? t('table.sitAt', { number: seat + 1 }) : t('table.seatFree', { number: seat + 1 }),
           onclick: () => {
             chosenSeat = seat;
             dockMode = null;
@@ -468,46 +509,51 @@ export function mountTable(root, route) {
           },
         },
         h('span', { class: 'empty-ring' }, icon('plus')),
-        h('span', { class: 'empty-label' }, 'Sit here'),
+        h('span', { class: 'empty-label' }, t('table.sitHere')),
       );
     }
     const p = playerOf(m, seat);
     const hero = m.you === seat;
     const acting = m.hand && !m.hand.finished && m.hand.actor === seat;
     const folded = Boolean(p?.occupied && p.folded);
-    const inHand = Boolean(s.in_hand && p?.occupied);
-    const won = winners.find((x) => x.seat === seat);
+    // A finished hand clears `in_hand`; whoever was dealt in (occupied) still has their cards on show.
+    const inHand = Boolean(p?.occupied && (s.in_hand || m.hand?.finished));
+    const shown = state?.seats.get(seat) ?? null;
     const stack = inHand ? p.stack : s.stack;
-    const name = m.names[s.player] ?? 'Player';
+    const name = m.names[s.player] ?? s.name ?? t('common.player');
     let tag = lastActions.get(seat) ?? null;
-    if (won) tag = 'Winner';
-    else if (p?.all_in && inHand && !folded) tag = 'All-in';
-    else if (s.leaving) tag = 'Leaving';
-    else if (s.missed_turns > 0 && !acting) tag = 'Away';
-    else if (!inHand && m.handLive) tag = tag ?? 'Next hand';
+    if (state) tag = null;
+    else if (p?.all_in && inHand && !folded) tag = 'allin';
+    else if (s.leaving) tag = 'leaving';
+    else if (s.missed_turns > 0 && !acting) tag = 'away';
+    else if (!inHand && m.handLive) tag = tag ?? 'nexthand';
     const holeCards = inHand && !folded ? p.hole_cards ?? [null, null] : hero && inHand && p?.hole_cards ? p.hole_cards : null;
     const showdown = Boolean(m.hand?.finished && p?.hole_cards && !hero);
-    // The viewer's own hand is named only when they ask for it (table menu); tabled hands always are.
-    const label = hero && prefs.handHints && p?.hole_cards && m.hand ? handLabel(p.hole_cards, m.hand.board) : showdown ? handLabel(p.hole_cards, m.hand.board) : '';
+    // While the hand is on, the viewer's own hand is named when they ask for it (table menu). A finished hand is named by the server.
+    const label = hero && prefs.handHints && p?.hole_cards && m.hand && !m.hand.finished ? handLabel(p.hole_cards, m.hand.board) : '';
+    const result = shown ? plateResult(shown, fmt) : null;
+    const made = shown?.hand ? handFull(shown.hand, p?.best) : '';
     const timer = acting && deadline ? h('span', { class: 'timer', dataset: { deadline: String(deadline), start: String(m.turnStartedAt ?? deadline - 30000) } }) : null;
     return playerSeat({
       spot,
       id: s.player,
       name,
       stack: fmt(stack),
-      stackTitle: `${fmtInt(stack)} chips`,
-      label: `${name}${hero ? ' (you)' : ''}, ${fmtInt(stack)} chips${acting ? ', to act' : ''}${tag ? `, ${tag}` : ''}`,
+      stackTitle: t('amount.chips', { count: stack }),
+      label: listFormat({ style: 'narrow', type: 'unit' }).format([hero ? t('table.seat.you', { name }) : name, t('amount.chips', { count: stack }), acting ? t('table.seat.toAct') : null, tag ? t(`table.tag.${tag}`) : null, made || null].filter(Boolean)),
       hero,
       acting,
       folded,
-      winner: Boolean(won),
+      winner: shown?.kind === 'now' ? 'now' : shown?.kind === 'won',
+      result,
+      marks: (p?.hole_cards ?? []).map((c) => (state && inHand && !folded ? holeMark(state, seat, c) : '')),
       sittingOut: !inHand && m.handLive,
       showdown,
       cards: holeCards,
       tag,
       handLabel: label,
       timer,
-      onOpen: (event) => openPlayer(s.player, name, event.currentTarget, { agent: Boolean(s.agent), seat: `Stack ${fmt(stack)}` }),
+      onOpen: (event) => openPlayer(s.player, name, event.currentTarget, { agent: Boolean(s.agent), seat: t('table.stack', { amount: fmt(stack) }) }),
       video: voice?.videoFor(s.player) ?? null,
       voice: voiceOf(s.player),
       speaking: speaking.has(s.player),
@@ -519,21 +565,57 @@ export function mountTable(root, route) {
     });
   }
 
-  function winnersText(m, winners) {
-    const fmt = (c) => money(c, m.asset, { mode: prefs.amounts === 'bb' ? 'chips' : prefs.amounts });
-    const parts = winners.map(({ seat, amount }) => {
-      const p = playerOf(m, seat);
-      const made = m.hand.showdown && p?.hole_cards && m.hand.board.length >= 3 ? ` (${describe(bestHand([...p.hole_cards, ...m.hand.board]))})` : '';
-      return `${m.you === seat ? 'You win' : `${nameOf(m, seat) || 'A player who left'} wins`} ${fmt(amount)}${made}`;
+  // ----- the showdown -----
+  // A finished hand steps through its phases (poker/showdown.js): the hands turn
+  // over, then each pot in turn. The server keeps the hand on show for its own
+  // pause, which the schedule fits; a hand seen already under way (a reload, a
+  // reconnect) starts where it would be by now.
+
+  const markClass = (mark) => (mark ? ` is-${mark}` : '');
+  const showdownKey = (m) => (m.hand?.finished ? `${m.handNumber}:${m.handEndedAt ?? ''}:${m.result?.steps.length ?? 0}` : '');
+
+  function showdownState(m) {
+    if (!m.result) return null;
+    const phase = showdown?.key === showdownKey(m) ? showdown.phase : lastPhase(m.result);
+    return stateAt(m.result, phase);
+  }
+
+  function syncShowdown(before) {
+    const key = showdownKey(model);
+    if (showdown?.key === key) return;
+    showdown?.stop();
+    showdown = null;
+    resultNote.textContent = '';
+    if (!key || !model.result?.steps.length) return;
+    const watched = before?.hand && !before.hand.finished && before.handNumber === model.handNumber;
+    const elapsed = watched || !model.handEndedAt ? 0 : Math.min(60000, Math.max(0, api.serverNow() - model.handEndedAt));
+    const run = { key, phase: 0, ready: false, stop: () => {} };
+    showdown = run;
+    run.stop = runSequence(schedule(model.result), elapsed, (phase) => {
+      run.phase = phase;
+      if (!run.ready) return;
+      paintStage();
+      announceShowdown(phase);
     });
-    return parts.join(' | ');
+    run.ready = true;
+    announceShowdown(run.phase);
+  }
+
+  /** Who showed what, who won which pot: whole sentences for screen readers. */
+  function announceShowdown(phase) {
+    const m = model;
+    resultNote.textContent = describePhase(m.result, phase, {
+      who: (seat) => ({ name: nameOf(m, seat) || t('table.leftPlayer'), you: m.you === seat }),
+      best: (seat) => m.hand.players[seat]?.best,
+      amount: (chips) => money(chips, m.asset, { mode: prefs.amounts === 'bb' ? 'chips' : prefs.amounts }),
+    });
   }
 
   function waitingText(m) {
     const seated = m.seats.filter(Boolean).length;
-    if (kind === 'tournament') return tournament?.tournament?.phase === 'finished' ? 'The tournament is over.' : 'Next hand shortly...';
-    if (seated < 2) return seated === 0 ? 'Waiting for players. Take a seat to start.' : 'Waiting for one more player...';
-    return 'Next hand shortly...';
+    if (kind === 'tournament') return tournament?.tournament?.phase === 'finished' ? t('table.tourneyOver') : t('table.nextHand');
+    if (seated < 2) return seated === 0 ? t('table.waitingPlayers') : t('table.waitingOne');
+    return t('table.nextHand');
   }
 
   // ----- side pane: a player, or the hand history -----
@@ -545,7 +627,7 @@ export function mountTable(root, route) {
     if (panel?.key === key) return closePanel();
     panel?.destroy();
     const content = build();
-    const close = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close panel', onclick: closePanel }, icon('close'));
+    const close = iconButton({ icon: 'close', label: t('table.closePanel'), size: 'sm', onclick: closePanel });
     const el = h(
       'aside',
       { class: 'pane', 'aria-label': label },
@@ -568,7 +650,8 @@ export function mountTable(root, route) {
   }
 
   function openPlayer(id, name, opener, details = {}) {
-    openPane(`player:${id}`, () => playerPanel({ id, name, ...details }), 'Player', opener, `Player: ${name}`);
+    if (id.startsWith('gone:')) return;
+    openPane(`player:${id}`, () => playerPanel({ id, name, ...details }), t('table.player'), opener, t('table.playerNamed', { name }));
   }
 
   let history = null;
@@ -576,10 +659,10 @@ export function mountTable(root, route) {
     openPane(
       'history',
       () => {
-        history = handList({ table: kind === 'cash' ? route.id : undefined, tournament: kind === 'tournament' ? tournamentId : undefined, empty: 'No hands finished here yet.' });
+        history = handList({ table: kind === 'cash' ? route.id : undefined, tournament: kind === 'tournament' ? tournamentId : undefined, empty: t('table.noHandsHere') });
         return { el: history.el, destroy: () => ((history.destroy?.()), (history = null)) };
       },
-      kind === 'cash' ? 'Hand history' : 'Tournament hands',
+      kind === 'cash' ? t('table.handHistory') : t('table.tournamentHands'),
     );
   }
 
@@ -620,8 +703,8 @@ export function mountTable(root, route) {
     actions.dataset.key = key;
     actions.className = 'actions';
     const m = model;
-    if (gone) return dock({ status: status('info', m ? 'This table has closed.' : 'There is no table here.'), row: [h('a', { class: 'btn btn-primary', href: back }, kind === 'cash' ? 'Back to the lobby' : 'Back to the tournament')] });
-    if (!m) return dock({ status: [h('span', { class: 'spinner' }), h('span', null, 'Opening the table...')], row: skeletonRow() });
+    if (gone) return dock({ status: status('info', m ? t('table.closed') : t('table.none')), row: [action({ href: back, label: kind === 'cash' ? t('common.backToLobby') : t('table.backToTournament'), icon: 'back', variant: 'primary' })] });
+    if (!m) return dock({ status: [h('span', { class: 'spinner' }), h('span', null, t('table.opening'))], row: skeletonRow() });
     if (m.you === null) return paintOutside(m);
     if (dockMode === 'topup') return paintTopUp(m);
     if (myTurn(m)) return paintTurn(m);
@@ -648,8 +731,8 @@ export function mountTable(root, route) {
     trayEl = h(
       'section',
       { class: 'act-tray', 'aria-label': def.title },
-      h('div', { class: 'tray-head' }, h('strong', null, def.title), h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: () => closeTray() }, icon('close'))),
-      def.content,
+      h('div', { class: 'tray-head' }, h('strong', null, def.title), iconButton({ icon: 'close', label: 'Close', size: 'sm', onclick: () => closeTray() })),
+      h('div', { class: 'tray-body' }, def.content),
     );
     actions.append(trayEl);
     actions.classList.add('tray-open');
@@ -670,20 +753,20 @@ export function mountTable(root, route) {
 
   const toggleTray = (def) => (trayWanted === def.id && trayEl ? closeTray() : openTray(def));
 
-  /** A button's two lines: what it does and, under it, the amount. */
-  const actLabel = (verb, amount = null) => [h('span', { class: 'act-verb' }, verb), amount === null ? null : h('b', { class: 'act-amt' }, amount)];
+  /** A table action: its icon, the verb and, under it (beside it on wide screens), the amount. */
+  const action = ({ label, detail = null, icon: name, variant = 'secondary', ...attrs }, ...extra) => button({ label, detail, icon: name, variant, size: 'lg', collapse: false, ...attrs }, ...extra);
 
   /**
    * The main action with its amount, and beside it (narrow screens) a caret
    * that opens the sizing tray. One tap plays the amount shown, so the common
    * size (the minimum raise, the usual buy-in) never needs the tray.
-   * `label(value)` gives the main button's lines for an amount.
+   * `label(value)` gives the main button's `{ label, detail, icon }` for an amount.
    */
   function splitAction({ main, tray, label, value, wide }) {
-    const set = (v) => render(main, label(v));
+    const set = (v) => setButton(main, label(v));
     set(value);
     if (wide) return { el: main, set };
-    const caret = h('button', { type: 'button', class: 'btn act-caret', 'aria-label': `${tray.title}: choose the amount`, 'aria-expanded': String(trayWanted === tray.id), onclick: () => toggleTray(tray) }, icon('down'));
+    const caret = iconButton({ icon: 'down', label: `${tray.title}: choose the amount`, variant: main.classList.contains('btn-primary') ? 'primary' : 'secondary', size: 'lg', class: 'act-caret', 'aria-expanded': String(trayWanted === tray.id), onclick: () => toggleTray(tray) });
     const onToggle = tray.onToggle;
     tray.onToggle = (open) => {
       caret.setAttribute('aria-expanded', String(open));
@@ -695,7 +778,7 @@ export function mountTable(root, route) {
   /** The viewer's seat at another table of this cash game: one seat per game, so they cannot sit here too. */
   function seatedElsewhere(m) {
     if (kind !== 'cash' || m.you !== null || !session.signedIn) return null;
-    return account.value?.me?.games?.tables?.find((t) => t.game === m.game && t.id !== m.id) ?? null;
+    return account.value?.me?.games?.tables?.find((entry) => entry.game === m.game && entry.id !== m.id) ?? null;
   }
 
   function tournamentPlace() {
@@ -709,65 +792,65 @@ export function mountTable(root, route) {
       const standing = tournament?.tournament?.standings?.find((x) => x.player === session.id);
       if (entrant?.place) {
         return dock({
-          status: [icon('trophy'), h('span', null, h('strong', null, `You finished ${ordinal(entrant.place)}`))],
-          meta: standing?.prize ? `Won ${money(standing.prize, m.asset, { mode: 'coin' })}` : null,
-          row: [h('a', { class: 'btn btn-primary', href: back }, icon('trophy'), 'Tournament results')],
+          status: [icon('trophy'), h('span', null, h('strong', null, t('table.finished', { place: entrant.place })))],
+          meta: standing?.prize ? t('table.won', { amount: money(standing.prize, m.asset, { mode: 'coin' }) }) : null,
+          row: [action({ href: back, label: t('table.results'), icon: 'trophy', variant: 'primary' })],
         });
       }
-      return dock({ status: status('eye', m.handLive ? 'You are watching this table' : waitingText(m)), row: [h('a', { class: 'btn btn-ghost', href: back }, icon('back'), 'Tournament lobby')] });
+      return dock({ status: status('eye', m.handLive ? t('table.watching') : waitingText(m)), row: [action({ href: back, label: t('table.tournamentLobby'), icon: 'back', variant: 'ghost' })] });
     }
     const free = m.seats.filter((x) => !x).length;
-    const lobby = () => h('a', { class: 'btn btn-ghost act-icon', href: back, 'aria-label': 'Back to the lobby', title: 'Lobby' }, icon('back'), h('span', null, 'Lobby'));
+    const lobby = () => action({ href: back, label: t('table.lobby'), icon: 'back', variant: 'ghost', collapse: true });
     if (!session.signedIn) {
-      const join = { id: 'join', title: 'Join to play', content: joinPanel({ intro: 'Pick a table name to take a seat. No e-mail, no password.', onReady: () => (closeTray(), paintActions(true)) }) };
+      const join = { id: 'join', title: t('table.joinToPlay'), content: joinPanel({ intro: t('table.joinIntro'), onReady: () => (closeTray(), paintActions(true)) }) };
       return dock({
-        status: status('eye', m.handLive ? 'You are watching' : waitingText(m)),
-        meta: free ? `${free} ${free === 1 ? 'seat' : 'seats'} open` : 'Table full',
-        row: [lobby(), h('button', { type: 'button', class: 'btn btn-primary grow', onclick: () => toggleTray(join) }, icon('seat'), 'Join to play')],
+        status: status('eye', m.handLive ? t('table.watchingShort') : waitingText(m)),
+        meta: free ? t('table.seatsOpen', { count: free }) : t('table.full'),
+        row: [lobby(), action({ label: t('table.joinToPlay'), icon: 'user_plus', variant: 'primary', class: 'grow', onclick: () => toggleTray(join) })],
         tray: join,
       });
     }
     const elsewhere = seatedElsewhere(m);
     if (elsewhere) {
       return dock({
-        status: status('seat', `You play this game at ${elsewhere.name}`),
-        meta: 'One seat per game',
-        row: [lobby(), h('a', { class: 'btn btn-primary grow', href: href('table', elsewhere.id) }, icon('seat'), h('span', null, 'Go to your table'))],
+        status: status('seat', t('table.playElsewhere', { name: elsewhere.name })),
+        meta: t('table.oneSeat'),
+        row: [lobby(), action({ href: href('table', elsewhere.id), label: t('table.goToTable'), icon: 'seat', variant: 'primary', class: 'grow' })],
       });
     }
-    if (!free) return dock({ status: status('users', 'This table is full.'), row: [lobby(), h('a', { class: 'btn btn-primary grow', href: back }, 'Find another table')] });
-    if (!account.value) return dock({ status: [h('span', { class: 'spinner' }), h('span', null, 'Loading your balance...')], row: skeletonRow() });
+    if (!free) return dock({ status: status('users', t('table.isFull')), row: [lobby(), action({ href: back, label: t('table.findAnother'), icon: 'search', variant: 'primary', class: 'grow' })] });
+    if (!account.value) return dock({ status: [h('span', { class: 'spinner' }), h('span', null, t('table.loadingBalance'))], row: skeletonRow() });
     const range = m.buyIn ?? { min: m.config.min_buy_in, max: m.config.max_buy_in };
     const balance = account.balance(m.asset?.id);
     const max = Math.min(range.max, balance);
     if (max < range.min) {
       return dock({
-        status: status('info', `The buy-in starts at ${money(range.min, m.asset, { mode: 'coin' })}.`),
-        meta: `Balance ${money(balance, m.asset, { mode: 'coin' })}`,
-        row: [lobby(), m.asset?.unit ? h('a', { class: 'btn btn-primary grow', href: `${href('cashier', 'deposit')}?asset=${encodeURIComponent(m.asset.id)}` }, icon('down_arrow'), `Deposit ${m.asset.symbol}`) : null],
+        status: status('info', t('table.buyInStarts', { amount: money(range.min, m.asset, { mode: 'coin' }) })),
+        meta: t('table.balance', { amount: money(balance, m.asset, { mode: 'coin' }) }),
+        row: [lobby(), m.asset?.unit ? action({ href: `${href('cashier', 'deposit')}?asset=${encodeURIComponent(m.asset.id)}`, label: t('table.deposit', { symbol: m.asset.symbol }), icon: 'deposit', variant: 'primary', class: 'grow' }) : null],
       });
     }
     const wide = WIDE.matches;
     const bb = m.config.big_blind;
     const start = Math.min(max, Math.max(range.min, bb * 100));
-    const def = { id: 'amount', title: range.min > m.config.min_buy_in ? 'Buy-in (at least what you left with)' : 'Buy-in', content: null };
+    const def = { id: 'amount', title: range.min > m.config.min_buy_in ? t('table.buyInAtLeast') : t('table.buyIn'), content: null };
     let split = null;
     const control = amountControl({
       min: range.min,
       max,
       value: start,
       asset: m.asset,
-      label: 'Buy-in',
+      label: t('table.buyIn'),
       presets: [
-        { label: 'Min', value: range.min },
+        { label: t('table.min'), value: range.min },
         { label: '100 BB', value: start },
-        { label: 'Max', value: max },
+        { label: t('table.maxPreset'), value: max },
       ],
       onChange: (v) => split?.set(v),
     });
     def.content = control.el;
-    const sit = h('button', { type: 'button', class: 'btn btn-primary act-main' });
-    split = splitAction({ main: sit, tray: def, wide, value: control.value, label: (v) => actLabel(chosenSeat === null ? 'Sit down' : `Sit at seat ${chosenSeat + 1}`, `Buy in ${money(v, m.asset, { mode: 'coin' })}`) });
+    const sit = action({ label: t('table.sitDown'), icon: 'seat', variant: 'primary', class: 'act-main' });
+    split = splitAction({ main: sit, tray: def, wide, value: control.value, label: (v) => ({ label: chosenSeat === null ? t('table.sitDown') : t('table.sitAt', { number: chosenSeat + 1 }), detail: t('table.buyInDetail', { amount: money(v, m.asset, { mode: 'coin' }) }) }) });
     sit.addEventListener('click', () =>
       busy(sit, async () => {
         try {
@@ -785,8 +868,8 @@ export function mountTable(root, route) {
       }),
     );
     return dock({
-      status: status('seat', chosenSeat !== null ? `Seat ${chosenSeat + 1}: buy in to sit down` : m.handLive ? 'Pick a seat, or sit anywhere' : waitingText(m)),
-      meta: `Balance ${money(balance, m.asset, { mode: 'coin' })}`,
+      status: status('seat', chosenSeat !== null ? t('table.buyInToSit', { number: chosenSeat + 1 }) : m.handLive ? t('table.pickSeat') : waitingText(m)),
+      meta: t('table.balance', { amount: money(balance, m.asset, { mode: 'coin' }) }),
       side: wide ? control.el : null,
       row: [split.el],
       tray: wide ? null : def,
@@ -798,18 +881,18 @@ export function mountTable(root, route) {
     const balance = account.balance(m.asset?.id);
     const minAdd = Math.max(1, m.config.min_buy_in - s.stack);
     const maxAdd = Math.min(m.config.max_buy_in - s.stack, balance);
-    const cancel = h('button', { type: 'button', class: 'btn btn-ghost act-icon', 'aria-label': 'Cancel the top-up', title: 'Cancel', onclick: () => ((dockMode = null), paintActions(true)) }, icon('close'), h('span', null, 'Cancel'));
-    const meta = `Stack ${fmtInt(s.stack)} | Balance ${money(balance, m.asset, { mode: 'coin' })}`;
+    const cancel = action({ label: t('common.cancel'), icon: 'close', variant: 'ghost', collapse: true, onclick: () => ((dockMode = null), paintActions(true)) });
+    const meta = t('table.stackBalance', { stack: fmtInt(s.stack), balance: money(balance, m.asset, { mode: 'coin' }) });
     if (maxAdd < minAdd) {
-      return dock({ status: status('info', s.stack >= m.config.max_buy_in ? 'Your stack is at the table maximum.' : 'Not enough balance to top up.'), meta, row: [cancel] });
+      return dock({ status: status('info', s.stack >= m.config.max_buy_in ? t('table.stackMax') : t('table.noBalance')), meta, row: [cancel] });
     }
     const wide = WIDE.matches;
-    const def = { id: 'amount', title: 'Top up', content: null };
+    const def = { id: 'amount', title: t('table.topUp'), content: null };
     let split = null;
-    const control = amountControl({ min: minAdd, max: maxAdd, value: maxAdd, asset: m.asset, label: 'Top up', presets: [{ label: 'Min', value: minAdd }, { label: 'To max', value: maxAdd }], onChange: (v) => split?.set(v) });
+    const control = amountControl({ min: minAdd, max: maxAdd, value: maxAdd, asset: m.asset, label: t('table.topUp'), presets: [{ label: t('table.min'), value: minAdd }, { label: t('table.toMax'), value: maxAdd }], onChange: (v) => split?.set(v) });
     def.content = control.el;
-    const add = h('button', { type: 'button', class: 'btn btn-primary act-main' });
-    split = splitAction({ main: add, tray: def, wide, value: control.value, label: (v) => actLabel('Add chips', fmtInt(v)) });
+    const add = action({ label: t('table.addChips'), icon: 'chip', variant: 'primary', class: 'act-main' });
+    split = splitAction({ main: add, tray: def, wide, value: control.value, label: (v) => ({ label: t('table.addChips'), detail: fmtInt(v) }) });
     add.addEventListener('click', () =>
       busy(add, async () => {
         const view = await api.post(`/v1/tables/${m.id}/rebuy`, { chips: control.value });
@@ -818,10 +901,10 @@ export function mountTable(root, route) {
         feed.offer(view);
         refreshAccount();
         paintActions(true);
-        toast('Chips added. They play from the next hand.', { kind: 'success' });
+        toast(t('table.chipsAdded'), { kind: 'success' });
       }),
     );
-    return dock({ status: status('topup', 'Top up your stack'), meta, side: wide ? control.el : null, row: [cancel, split.el], tray: wide ? null : def });
+    return dock({ status: status('topup', t('table.topUpStack')), meta, side: wide ? control.el : null, row: [cancel, split.el], tray: wide ? null : def });
   }
 
   function paintTurn(m) {
@@ -833,11 +916,11 @@ export function mountTable(root, route) {
     const opening = m.hand.current_bet === 0;
     const wide = WIDE.matches;
     const kbd = (key) => (wide ? h('kbd', null, key) : null);
-    const fold = h('button', { type: 'button', class: 'btn act-fold', 'aria-keyshortcuts': 'F', onclick: () => send({ type: 'fold' }) }, actLabel('Fold'), kbd('F'));
+    const fold = action({ label: t('table.tag.fold'), icon: 'fold', class: 'act-fold', 'aria-keyshortcuts': 'F', onclick: () => send({ type: 'fold' }) }, kbd('F'));
     const passive = legal.can_check
-      ? h('button', { type: 'button', class: 'btn act-call', 'aria-keyshortcuts': 'C', onclick: () => send({ type: 'check' }) }, actLabel('Check'), kbd('C'))
+      ? action({ label: t('table.tag.check'), icon: 'check', class: 'act-call', 'aria-keyshortcuts': 'C', onclick: () => send({ type: 'check' }) }, kbd('C'))
       : legal.can_call
-        ? h('button', { type: 'button', class: 'btn act-call', 'aria-keyshortcuts': 'C', onclick: () => send({ type: 'call' }) }, actLabel('Call', fmt(Math.min(legal.to_call, p.stack))), kbd('C'))
+        ? action({ label: t('table.tag.call'), detail: fmt(Math.min(legal.to_call, p.stack)), icon: 'chip', class: 'act-call', 'aria-keyshortcuts': 'C', onclick: () => send({ type: 'call' }) }, kbd('C'))
         : null;
     let raise = null;
     let side = null;
@@ -846,18 +929,18 @@ export function mountTable(root, route) {
       const street = m.hand.current_bet;
       const fraction = (f) => Math.round(street + legal.to_call + f * potAfterCall);
       const presets = [
-        { label: 'Min', value: legal.min_raise_to },
-        { label: '½ pot', value: fraction(0.5) },
-        { label: '¾ pot', value: fraction(0.75) },
-        { label: 'Pot', value: fraction(1) },
-        { label: 'All-in', value: legal.max_raise_to },
+        { label: t('table.min'), value: legal.min_raise_to },
+        { label: t('table.halfPot'), value: fraction(0.5) },
+        { label: t('table.threeQuarterPot'), value: fraction(0.75) },
+        { label: t('table.pot'), value: fraction(1) },
+        { label: t('table.tag.allin'), value: legal.max_raise_to },
       ].filter((x, i, arr) => x.value >= legal.min_raise_to && x.value <= legal.max_raise_to && arr.findIndex((y) => y.value === x.value) === i);
-      const main = h('button', { type: 'button', class: 'btn btn-primary act-raise', 'aria-keyshortcuts': 'R' });
+      const main = action({ label: opening ? t('table.tag.bet') : t('table.tag.raise'), icon: 'raise', variant: 'primary', class: 'act-raise', 'aria-keyshortcuts': 'R' }, kbd('R'));
       let split = null;
-      const sizing = amountControl({ min: legal.min_raise_to, max: legal.max_raise_to, value: legal.min_raise_to, asset: m.asset, label: opening ? 'Bet size' : 'Raise to', presets, onChange: (v) => split?.set(v) });
-      tray = { id: 'raise', title: opening ? 'Bet size' : 'Raise to', content: sizing.el };
+      const sizing = amountControl({ min: legal.min_raise_to, max: legal.max_raise_to, value: legal.min_raise_to, asset: m.asset, label: opening ? t('table.betSize') : t('table.raiseTo'), presets, onChange: (v) => split?.set(v) });
+      tray = { id: 'raise', title: opening ? t('table.betSize') : t('table.raiseTo'), content: sizing.el };
       // The button always plays the amount it shows: the minimum until the player sizes it.
-      const label = (v) => [...actLabel(v >= legal.max_raise_to ? 'All-in' : opening ? 'Bet' : 'Raise', fmt(v)), kbd('R')];
+      const label = (v) => (v >= legal.max_raise_to ? { label: t('table.tag.allin'), detail: fmt(v), icon: 'bolt' } : { label: opening ? t('table.tag.bet') : t('table.tag.raise'), detail: fmt(v), icon: 'raise' });
       split = splitAction({ main, tray, wide, value: sizing.value, label });
       if (wide) side = sizing.el;
       main.addEventListener('click', () => {
@@ -866,11 +949,11 @@ export function mountTable(root, route) {
       });
       raise = split.el;
     } else if (legal.all_in_to && !legal.can_call) {
-      raise = h('button', { type: 'button', class: 'btn btn-primary act-raise', 'aria-keyshortcuts': 'R', onclick: () => send({ type: 'all_in' }) }, actLabel('All-in', fmt(legal.all_in_to)), kbd('R'));
+      raise = action({ label: t('table.tag.allin'), detail: fmt(legal.all_in_to), icon: 'bolt', variant: 'primary', class: 'act-raise', 'aria-keyshortcuts': 'R', onclick: () => send({ type: 'all_in' }) }, kbd('R'));
     }
     dock({
       // The pot is on the felt, the street on the board and the call on its button.
-      status: [h('span', null, h('strong', null, 'Your turn'))],
+      status: [h('span', null, h('strong', null, t('table.yourTurn')))],
       side,
       row: [fold, passive, raise],
       tray: wide ? null : tray,
@@ -886,62 +969,55 @@ export function mountTable(root, route) {
     const p = playerOf(m, m.you);
     const live = m.hand && !m.hand.finished && s?.in_hand && p && !p.folded && !p.all_in;
     const fmt = (c) => money(c, m.asset, { mode: prefs.amounts, bigBlind: m.config.big_blind });
-    const topUp = (primary) => h('button', { type: 'button', class: `btn ${primary ? 'btn-primary grow' : 'btn-ghost act-icon'}`, 'aria-label': primary ? null : 'Top up chips', title: primary ? null : 'Top up', onclick: () => ((dockMode = 'topup'), paintActions(true)) }, icon('topup'), h('span', null, 'Top up'));
+    const topUp = (primary) => action({ label: t('table.topUp'), icon: 'chip', variant: primary ? 'primary' : 'ghost', collapse: !primary, class: primary ? 'grow' : '', onclick: () => ((dockMode = 'topup'), paintActions(true)) });
     if (s?.leaving) {
-      return dock({ status: status('leave', 'You leave the table when this hand ends.'), row: [h('a', { class: 'btn btn-ghost', href: back }, icon('back'), 'Lobby')] });
+      return dock({ status: status('leave', t('table.leavesAfter')), row: [action({ href: back, label: t('table.lobby'), icon: 'back', variant: 'ghost' })] });
     }
     if (kind === 'cash' && s && s.stack === 0 && !(p && s.in_hand && !p.folded)) {
-      return dock({ status: status('topup', 'Out of chips. Top up to keep playing.'), row: [leaveButton(), topUp(true)] });
+      return dock({ status: status('topup', t('table.outOfChips')), row: [leaveButton(), topUp(true)] });
     }
     if (!live) {
-      const note = !m.handLive ? waitingText(m) : m.hand?.finished ? 'Next hand shortly...' : p?.folded ? 'Folded. Waiting for the next hand.' : p?.all_in ? 'All-in. Good luck!' : 'You are dealt in from the next hand.';
+      const note = !m.handLive ? waitingText(m) : m.hand?.finished ? t('table.nextHand') : p?.folded ? t('table.foldedWaiting') : p?.all_in ? t('table.allInLuck') : t('table.dealtNext');
       return dock({
         status: status(p?.all_in && m.handLive ? 'bolt' : 'clock', note),
-        row: kind === 'cash' ? [leaveButton(), topUp(false)] : [h('a', { class: 'btn btn-ghost', href: back }, icon('trophy'), 'Tournament lobby')],
+        row: kind === 'cash' ? [leaveButton(), topUp(false)] : [action({ href: back, label: t('table.tournamentLobby'), icon: 'trophy', variant: 'ghost' })],
       });
     }
     // Pre-actions: decided now, played the moment the turn comes.
     const toCall = Math.max(0, m.hand.current_bet - p.street_bet);
     const options = toCall === 0
       ? [
-          { key: 'check_fold', label: 'Check/Fold' },
-          { key: 'check', label: 'Check' },
-          { key: 'call_any', label: 'Call any' },
+          { key: 'check_fold', label: t('table.checkFold'), icon: 'fold' },
+          { key: 'check', label: t('table.tag.check'), icon: 'check' },
+          { key: 'call_any', label: t('table.callAny'), icon: 'chip' },
         ]
       : [
-          { key: 'fold', label: 'Fold' },
-          { key: `call:${toCall}`, label: `Call ${fmt(Math.min(toCall, p.stack))}` },
-          { key: 'call_any', label: 'Call any' },
+          { key: 'fold', label: t('table.tag.fold'), icon: 'fold' },
+          { key: `call:${toCall}`, label: t('table.callAmount', { amount: fmt(Math.min(toCall, p.stack)) }), icon: 'chip' },
+          { key: 'call_any', label: t('table.callAny'), icon: 'chip' },
         ];
     const chosen = preAction ? (preAction.call ? `call:${preAction.call}` : preAction.kind) : null;
     dock({
-      status: [icon('clock'), h('span', null, `${nameOf(m, m.hand.actor) || 'The next player'} to act`)],
+      status: [icon('clock'), h('span', null, nameOf(m, m.hand.actor) ? t('table.toAct', { name: nameOf(m, m.hand.actor) }) : t('table.nextToAct'))],
       row: options.map((o) =>
-        h(
-          'button',
-          {
-            type: 'button',
-            class: 'btn pre-btn',
-            'aria-pressed': String(chosen === o.key),
-            onclick: () => {
-              preAction = chosen === o.key ? null : o.key.startsWith('call:') ? { call: toCall } : { kind: o.key };
-              preKey = `${m.handNumber}:${m.hand.street}`;
-              paintActions(true);
-            },
+        action({
+          label: o.label,
+          icon: chosen === o.key ? 'check' : o.icon,
+          class: 'pre-btn',
+          'aria-pressed': String(chosen === o.key),
+          onclick: () => {
+            preAction = chosen === o.key ? null : o.key.startsWith('call:') ? { call: toCall } : { kind: o.key };
+            preKey = `${m.handNumber}:${m.hand.street}`;
+            paintActions(true);
           },
-          h('span', { class: 'pre-box', 'aria-hidden': 'true' }),
-          h('span', null, o.label),
-        ),
+        }),
       ),
     });
-    actions.querySelector('.act-row')?.setAttribute('aria-label', 'Act in advance');
+    actions.querySelector('.act-row')?.setAttribute('aria-label', t('table.actInAdvance'));
   }
 
   function leaveButton() {
-    const button = confirmButton({ label: 'Leave', confirmLabel: 'Tap again to leave', iconName: 'leave', className: 'btn-ghost act-icon', onConfirm: () => leave() });
-    button.setAttribute('aria-label', 'Leave the table');
-    button.title = 'Leave';
-    return button;
+    return confirmButton({ label: t('table.leave'), confirmLabel: t('table.tapToLeave'), icon: 'leave', variant: 'ghost', size: 'lg', class: 'act-leave', onConfirm: () => leave() });
   }
 
 
@@ -951,7 +1027,7 @@ export function mountTable(root, route) {
       preAction = null;
       feed.offer(view);
       refreshAccount();
-      toast(view.table.you === null ? 'You left the table. Your chips are back in your balance.' : 'You leave when this hand ends.', { kind: 'success' });
+      toast(view.table.you === null ? t('table.left') : t('table.leavesAfterShort'), { kind: 'success' });
     } catch (error) {
       fail(error);
     }
@@ -1044,8 +1120,8 @@ export function mountTable(root, route) {
       voice?.leave();
       // Never opened: say so where the felt would be instead of showing it loading.
       if (!model) {
-        render(stageView.center, emptyState({ iconName: 'search', title: kind === 'cash' ? 'Table not found' : 'Tournament table not found', text: 'It has closed, or the link is wrong.' }));
-        setMeta({ title: 'Table not found', noindex: true });
+        render(stageView.center, emptyState({ iconName: 'search', title: kind === 'cash' ? t('table.notFound') : t('table.tourneyNotFound'), text: t('table.notFoundText') }));
+        setMeta({ title: t('table.notFound'), noindex: true });
       }
       paintBar();
       paintActions();
@@ -1056,6 +1132,8 @@ export function mountTable(root, route) {
     lastActions = inferActions(model, next, lastActions);
     prev = model;
     model = next;
+    noteRoster(model);
+    syncShowdown(prev);
     if (chosenSeat !== null && model.seats[chosenSeat]) chosenSeat = null;
     if (model.you === null && dockMode) dockMode = null;
     if (voice?.active && !voiceAllowed(model)) voice.leave();
@@ -1074,11 +1152,11 @@ export function mountTable(root, route) {
         alertedFor = turnKey;
         if (!prev || !myTurn(prev)) {
           yourTurn();
-          announcer.textContent = 'Your turn.';
+          announcer.textContent = t('table.yourTurnSentence');
         }
       }
     }
-    if (!prev || prev.name !== model.name) setMeta({ title: model.name, description: `${model.name}: No-Limit Hold'em, ${money(model.config.small_blind, model.asset)}/${money(model.config.big_blind, model.asset)} blinds. Watch live or take a seat.`, path: route.canonical });
+    if (!prev || prev.name !== model.name) setMeta({ title: model.name, description: t('table.description', { name: model.name, blinds: `${money(model.config.small_blind, model.asset)}/${money(model.config.big_blind, model.asset)}` }), path: route.canonical });
     if (history && prev?.lastHand !== model.lastHand) history.reload();
     paintBar();
     paintActions();
@@ -1093,13 +1171,13 @@ export function mountTable(root, route) {
       tournamentFeed(tournamentId).use((overview) => {
         if (!overview) return;
         tournament = overview;
-        const t = overview.tournament;
-        const me = t.entrants.find((e) => e.player === session.id);
+        const info = overview.tournament;
+        const me = info.entrants.find((e) => e.player === session.id);
         // Follow the player when the tournament moves them to another table.
-        if (me && me.place === null && t.your_table !== null && t.your_table !== undefined && t.your_table !== tableNo) {
-          toast(`You moved to table ${t.your_table + 1}.`);
+        if (me && me.place === null && info.your_table !== null && info.your_table !== undefined && info.your_table !== tableNo) {
+          toast(t('table.moved', { number: info.your_table + 1 }));
           if (voice?.active) voiceCarry = { tournament: tournamentId, mic: voice.mic, cam: voice.cam };
-          go(href('tournament', tournamentId, 'table', t.your_table), { replace: true });
+          go(href('tournament', tournamentId, 'table', info.your_table), { replace: true });
           return;
         }
         if (model) {
@@ -1115,25 +1193,25 @@ export function mountTable(root, route) {
   // The viewer's other cash tables: listed in the menu, whose button shows a
   // badge while it is their turn at one of them.
   function syncOthers() {
-    const tables = (account.value?.me?.games?.tables ?? []).filter((t) => t.id !== route.id);
-    const ids = new Set(tables.map((t) => t.id));
+    const tables = (account.value?.me?.games?.tables ?? []).filter((entry) => entry.id !== route.id);
+    const ids = new Set(tables.map((entry) => entry.id));
     for (const [id, entry] of others) {
       if (!ids.has(id)) {
         entry.release();
         others.delete(id);
       }
     }
-    for (const t of tables) {
-      if (others.has(t.id)) continue;
-      const entry = { info: t, turn: false, release: null };
-      entry.release = tableFeed(t.id).use((view) => {
+    for (const info of tables) {
+      if (others.has(info.id)) continue;
+      const entry = { info, turn: false, release: null };
+      entry.release = tableFeed(info.id).use((view) => {
         const turn = Boolean(view && view.table.you !== null && view.table.hand && !view.table.hand.finished && view.table.hand.actor === view.table.you);
         if (turn !== entry.turn) {
           entry.turn = turn;
           paintOthers();
         }
       });
-      others.set(t.id, entry);
+      others.set(info.id, entry);
     }
     paintOthers();
   }
@@ -1181,7 +1259,7 @@ export function mountTable(root, route) {
   document.addEventListener('keydown', onKey);
   document.addEventListener('pointerdown', onOutside);
 
-  if (!model) render(stageView.center, h('div', { class: 'stage-skeleton', role: 'status', 'aria-label': 'Opening the table' }, sk('circle', 'sk-felt'), h('div', { class: 'sk-board' }, Array.from({ length: 5 }, () => sk('box')))));
+  if (!model) render(stageView.center, h('div', { class: 'stage-skeleton', role: 'status', 'aria-label': t('table.opening') }, sk('circle', 'sk-felt'), h('div', { class: 'sk-board' }, Array.from({ length: 5 }, () => sk('box')))));
   paintBar();
   paintActions();
   rafId = requestAnimationFrame(tick);
@@ -1189,6 +1267,7 @@ export function mountTable(root, route) {
   return {
     destroy() {
       for (const release of releases) release();
+      showdown?.stop();
       for (const entry of others.values()) entry.release();
       stageView.destroy();
       panel?.destroy();
@@ -1198,10 +1277,4 @@ export function mountTable(root, route) {
       document.removeEventListener('pointerdown', onOutside);
     },
   };
-}
-
-function ordinal(n) {
-  const v = n % 100;
-  const suffix = v >= 11 && v <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th';
-  return `${n}${suffix}`;
 }

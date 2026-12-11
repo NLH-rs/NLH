@@ -3,6 +3,7 @@
 // (a table's name or a player's name). app.js sets the route's default first.
 
 import { absolute } from './router.js';
+import { t } from './i18n.js';
 import { room } from './room.js';
 
 let current = { title: null, description: null, path: null, noindex: false };
@@ -19,7 +20,7 @@ function tag(selector, create) {
 function paint() {
   const { title, description, path, noindex } = current;
   document.title = title ? `${title} | ${room.name}` : room.tagline ? `${room.name} | ${room.tagline}` : room.name;
-  tag('meta[name="description"]', () => Object.assign(document.createElement('meta'), { name: 'description' })).setAttribute('content', description || room.description || room.tagline || room.name);
+  tag('meta[name="description"]', () => Object.assign(document.createElement('meta'), { name: 'description' })).setAttribute('content', description || room.description || t('meta.default'));
   const canonical = tag('link[rel="canonical"]', () => Object.assign(document.createElement('link'), { rel: 'canonical' }));
   if (path) canonical.setAttribute('href', absolute(path));
   else canonical.removeAttribute('href');

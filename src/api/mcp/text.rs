@@ -13,7 +13,7 @@ use serde::Serialize;
 use crate::{
     api::{
         accounts::Me,
-        agent_view::{AgentHand, AgentLegal, AgentTable, AgentTurns},
+        agent_view::{AgentHand, AgentLegal, AgentPot, AgentTable, AgentTurns},
     },
     games::{GameInfo, TournamentDetail, TournamentInfo},
     store::Note,
@@ -126,10 +126,22 @@ pub fn table(t: &AgentTable, now: u64) -> String {
         if let Some(hole) = &seat.cards {
             let _ = write!(out, ", cards {}", cards(hole));
         }
+        if let Some(shown) = shown_hand(seat.hand.as_deref(), seat.best.as_deref()) {
+            let _ = write!(out, ", showed {shown}");
+        }
         if seat.won > 0 {
             let _ = write!(out, ", won {}", seat.won);
         }
         out.push('\n');
+    }
+    if t.finished {
+        let name_of = |seat: usize| {
+            t.seats
+                .iter()
+                .find(|s| s.seat == seat)
+                .map_or_else(|| format!("seat {seat}"), |s| s.name.clone())
+        };
+        out.push_str(&pots(&t.pots, name_of));
     }
     let empty: Vec<String> = (0..t.size)
         .filter(|i| t.seats.iter().all(|s| s.seat != *i))
@@ -176,6 +188,43 @@ pub fn table(t: &AgentTable, now: u64) -> String {
         let _ = writeln!(out, "You are not seated. Buy-in range: {min}..{max}.");
     }
     let _ = writeln!(out, "Revision: {}.", t.revision);
+    out
+}
+
+/// `"two_pair (Ac Ad Ks Kh Qc)"`, or nothing for a hand that was not shown.
+fn shown_hand(category: Option<&str>, best: Option<&[String]>) -> Option<String> {
+    let category = category?;
+    Some(best.map_or_else(
+        || category.to_owned(),
+        |best| format!("{category} ({})", cards(best)),
+    ))
+}
+
+/// One line per awarded pot: who won how much, with what hand.
+fn pots(pots: &[AgentPot], name_of: impl Fn(usize) -> String) -> String {
+    let mut out = String::new();
+    for (i, pot) in pots.iter().enumerate() {
+        let label = if i == 0 {
+            "Main pot".to_owned()
+        } else {
+            format!("Side pot {i}")
+        };
+        let winners: Vec<String> = pot
+            .winners
+            .iter()
+            .map(|w| {
+                let with = shown_hand(w.hand.as_deref(), w.best.as_deref())
+                    .map_or_else(String::new, |h| format!(" with {h}"));
+                format!(
+                    "{} (seat {}) won {}{with}",
+                    name_of(w.seat),
+                    w.seat,
+                    w.amount
+                )
+            })
+            .collect();
+        let _ = writeln!(out, "{label} {}: {}.", pot.amount, winners.join("; "));
+    }
     out
 }
 
@@ -332,9 +381,11 @@ pub fn hands(list: &[AgentHand], next: Option<&str>) -> String {
                 .cards
                 .as_ref()
                 .map_or_else(String::new, |c| format!(", cards {}", cards(c)));
+            let made = shown_hand(seat.hand.as_deref(), seat.best.as_deref())
+                .map_or_else(String::new, |h| format!(", showed {h}"));
             let _ = writeln!(
                 out,
-                "  seat {}: {} stack {}{shown}",
+                "  seat {}: {} stack {}{shown}{made}",
                 seat.seat, seat.name, seat.stack
             );
         }
@@ -360,12 +411,22 @@ pub fn hands(list: &[AgentHand], next: Option<&str>) -> String {
                 let _ = writeln!(out, "    {line}");
             }
         }
-        for w in &h.winners {
-            let how = w
-                .hand
-                .as_ref()
-                .map_or_else(String::new, |c| format!(" with {c}"));
-            let _ = writeln!(out, "  {} won {}{how}", w.name, w.amount);
+        if h.pots.len() > 1 {
+            let name_of = |seat: usize| {
+                h.seats
+                    .iter()
+                    .find(|s| s.seat == seat)
+                    .map_or_else(|| format!("seat {seat}"), |s| s.name.clone())
+            };
+            for line in pots(&h.pots, name_of).lines() {
+                let _ = writeln!(out, "  {line}");
+            }
+        } else {
+            for w in &h.winners {
+                let how = shown_hand(w.hand.as_deref(), w.best.as_deref())
+                    .map_or_else(String::new, |c| format!(" with {c}"));
+                let _ = writeln!(out, "  {} won {}{how}", w.name, w.amount);
+            }
         }
     }
     if let Some(next) = next {

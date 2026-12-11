@@ -315,6 +315,11 @@ pub struct DetailSeat {
     pub cards: Option<[u8; 2]>,
     /// The cards were tabled at showdown.
     pub shown: bool,
+    /// Category of the seat's best hand; only for a seat that showed at
+    /// showdown (whatever the viewer may see of its hole cards).
+    pub hand: Option<HandCategory>,
+    /// The five cards of that hand, most significant first; only with `hand`.
+    pub best: Option<[u8; 5]>,
 }
 
 /// One entry of the action log of a [`HandDetail`].
@@ -362,6 +367,10 @@ pub struct DetailWinner {
     /// Category of the winning hand (`pair`, `flush`, ...); only when the hand
     /// was shown at showdown.
     pub hand: Option<HandCategory>,
+    /// The five cards of the winning hand, most significant first; only when
+    /// the hand was shown at showdown (and for hands stored since the field
+    /// exists).
+    pub best: Option<[u8; 5]>,
 }
 
 /// One awarded pot of a [`HandDetail`].
@@ -448,6 +457,8 @@ impl HandDetail {
                         stack: seat.stack,
                         cards: visible(seat).then_some(seat.cards),
                         shown: seat.shown,
+                        hand: seat.made.map(|m| m.category),
+                        best: seat.made.map(|m| m.best),
                     })
                 })
                 .collect(),
@@ -488,6 +499,7 @@ impl HandDetail {
                                 player: player_of(w.seat)?,
                                 amount: w.amount,
                                 hand: w.hand,
+                                best: w.best,
                             })
                         })
                         .collect(),
@@ -539,7 +551,7 @@ impl Cursor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::poker::engine::{LoggedAction, RecordedPot, RecordedWinner};
+    use crate::poker::engine::{LoggedAction, PotWinner, RecordedPot};
 
     const A: Uuid = Uuid::from_u128(1);
     const B: Uuid = Uuid::from_u128(2);
@@ -579,12 +591,14 @@ mod tests {
                         stack: 100,
                         cards: [12, 25],
                         shown,
+                        made: None,
                     },
                     RecordedSeat {
                         seat: 2,
                         stack: 80,
                         cards: [0, 13],
                         shown,
+                        made: None,
                     },
                 ],
                 actions: vec![LoggedAction {
@@ -599,10 +613,11 @@ mod tests {
                 board: vec![1, 2, 3, 4],
                 pots: vec![RecordedPot {
                     amount: 8,
-                    winners: vec![RecordedWinner {
+                    winners: vec![PotWinner {
                         seat: 0,
                         amount: 8,
                         hand: None,
+                        best: None,
                     }],
                 }],
                 returns: Vec::new(),

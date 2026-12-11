@@ -3,7 +3,7 @@
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-use super::{Result, StoreError, Tx, to_i64, to_u64};
+use super::{CachedSql, Result, StoreError, Tx, to_i64, to_u64};
 use crate::config::AccountsConfig;
 
 /// The colour labels a note may carry.
@@ -69,7 +69,7 @@ pub struct Note {
 impl Tx<'_> {
     /// All of `account`'s notes, most recently changed first.
     pub fn notes(&self, account: &str) -> Result<Vec<Note>> {
-        let mut stmt = self.conn().prepare(
+        let mut stmt = self.conn().prepare_cached(
             "SELECT n.player, a.name, n.text, n.label, n.updated_at
                FROM player_notes n JOIN accounts a ON a.id = n.player
               WHERE n.account = ?1 ORDER BY n.updated_at DESC, n.player",
@@ -117,7 +117,7 @@ impl Tx<'_> {
         }
         let exists = self
             .conn()
-            .query_row(
+            .query_row_cached(
                 "SELECT 1 FROM player_notes WHERE account = ?1 AND player = ?2",
                 [account, player],
                 |_| Ok(()),
@@ -125,7 +125,7 @@ impl Tx<'_> {
             .optional()?
             .is_some();
         if !exists {
-            let count: i64 = self.conn().query_row(
+            let count: i64 = self.conn().query_row_cached(
                 "SELECT COUNT(*) FROM player_notes WHERE account = ?1",
                 [account],
                 |r| r.get(0),
@@ -134,7 +134,7 @@ impl Tx<'_> {
                 return Err(StoreError::NotesLimit(limits.max_notes));
             }
         }
-        self.conn().execute(
+        self.conn().execute_cached(
             "INSERT INTO player_notes (account, player, text, label, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (account, player)
@@ -150,7 +150,7 @@ impl Tx<'_> {
     /// Deletes `account`'s note about `player`, if there is one.
     pub fn delete_note(&self, account: &str, player: &str) -> Result<()> {
         self.check_noteworthy(account, player)?;
-        self.conn().execute(
+        self.conn().execute_cached(
             "DELETE FROM player_notes WHERE account = ?1 AND player = ?2",
             [account, player],
         )?;

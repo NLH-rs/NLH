@@ -3,7 +3,7 @@
 use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 
-use super::{Result, StoreError, Tx, to_i64, to_u64};
+use super::{CachedSql, Result, StoreError, Tx, to_i64, to_u64};
 use crate::{chain::address::normalize_address, config::AssetConfig};
 
 /// Payroof reference of an account, `acct-<uuid>`.
@@ -147,7 +147,7 @@ impl Tx<'_> {
     pub fn deposit_address(&self, account: &str) -> Result<Option<DepositAddress>> {
         Ok(self
             .conn()
-            .query_row(
+            .query_row_cached(
                 "SELECT account, address, reference FROM deposit_addresses WHERE account = ?1",
                 [account],
                 |r| {
@@ -177,7 +177,7 @@ impl Tx<'_> {
         if self.account(account)?.is_none() {
             return Err(StoreError::NotFound);
         }
-        let n = self.conn().execute(
+        let n = self.conn().execute_cached(
             "INSERT INTO deposit_addresses (account, address, reference, created_at) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT DO NOTHING",
             params![account, address, reference, to_i64(now)?],
@@ -201,7 +201,7 @@ impl Tx<'_> {
         };
         Ok(self
             .conn()
-            .query_row(
+            .query_row_cached(
                 "SELECT account FROM deposit_addresses WHERE address = ?1",
                 [norm],
                 |r| r.get(0),
@@ -213,7 +213,7 @@ impl Tx<'_> {
     pub fn account_by_reference(&self, reference: &str) -> Result<Option<String>> {
         Ok(self
             .conn()
-            .query_row(
+            .query_row_cached(
                 "SELECT account FROM deposit_addresses WHERE reference = ?1",
                 [reference],
                 |r| r.get(0),
@@ -244,7 +244,7 @@ impl Tx<'_> {
         }
         let seen: Option<i64> = self
             .conn()
-            .query_row(
+            .query_row_cached(
                 "SELECT 1 FROM receipts WHERE transfer = ?1",
                 [input.transfer],
                 |r| r.get(0),
@@ -272,7 +272,7 @@ impl Tx<'_> {
             Ok(chips) => (chips, ReceiptStatus::Credited, None, dust),
             Err(reason) => (0, ReceiptStatus::Rejected, Some(reason), 0),
         };
-        self.conn().execute(
+        self.conn().execute_cached(
             "INSERT INTO receipts (transfer, account, asset, amount, chips, dust, tx, block, block_hash, created_at, status, reason)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
@@ -322,7 +322,7 @@ impl Tx<'_> {
     }
 
     fn query_receipts(&self, filter: &str, arg: &str, limit: u32) -> Result<Vec<DepositReceipt>> {
-        let mut st = self.conn().prepare(&format!(
+        let mut st = self.conn().prepare_cached(&format!(
             "SELECT transfer, account, asset, amount, chips, dust, tx, block, block_hash, created_at, status, reason
              FROM receipts {filter} ORDER BY created_at DESC, rowid DESC LIMIT ?2"
         ))?;
@@ -609,11 +609,13 @@ mod tests {
         let a = account(&s, "alice");
         fund(&s, &a.id, "eth", 10, "t");
         assert!(
-            s.with_tx(|tx| Ok(tx.conn().execute("DELETE FROM receipts", [])?))
+            s.with_tx(|tx| Ok(tx.conn().execute_cached("DELETE FROM receipts", [])?))
                 .is_err()
         );
         assert!(
-            s.with_tx(|tx| Ok(tx.conn().execute("UPDATE receipts SET chips = 99", [])?))
+            s.with_tx(|tx| Ok(tx
+                .conn()
+                .execute_cached("UPDATE receipts SET chips = 99", [])?))
                 .is_err()
         );
     }

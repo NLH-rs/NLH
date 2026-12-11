@@ -14,11 +14,13 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   stakes, size, network and name are printed on the felt under the room's
   brand. Voice and video, the player's other tables (with a badge on the
   menu button when it is their turn there) and the settings are in the menu.
-  Pages such as Profile and Cashier scroll across the entire screen area,
-  including their side gutters. Long balance lists scroll independently
-  but pass scrolling back to the page at either end. The bottom navigation
-  sits outside the scroll area, and the desktop rail compacts and scrolls
-  in short windows.
+  Pages (Cashier, Profile, a tournament, a player) scroll as one across the
+  entire screen area, including their side gutters; no page holds a scroll
+  area of its own, and long lists (balances, tournament players) follow the
+  page's scroll (`VirtualList` with `page: true`). The lobby is the one
+  panel with a fixed toolbar, whose list is the only scroller on it. The
+  bottom navigation sits outside the scroll area, and the desktop rail
+  compacts and scrolls in short windows.
 - **One rhythm.** Every page is one full-width column (`--page-w`) with one
   panel padding and gap (`--pad`, `--gap`) and three control heights
   (`--h-sm` 36, `--h` 44, `--h-lg` 52), so buttons side by side match. Inputs
@@ -31,17 +33,18 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   rows, the deposit QR, the withdrawal form, the felt and board) until data
   arrives.
 - **Navigation stays out of the way.** Navigation is a floating dock at the bottom of
-  phones and a slim rail on wide screens. It hides at the table. Profile (or
-  Join) lives in the dock on phones and in the lobby's top bar only on wide
-  screens. A game opens
+  phones and a slim rail on wide screens, and it is the only place for the
+  sections (cash, tournaments, cashier, profile): the lobby has no tabs and no
+  profile capsule of its own. It hides at the table. A game opens
   in place (a side pane on desktop, the whole panel on phones). Sign-up,
   buy-in, top-up, leaving and confirmations happen inline, in the panel or in
   the table's action dock, never in a dialog.
 - **Motion that means something.** Hole cards fly from the dealer button to
   each seat in deal order (yours turn face up as they land), the flop is
   dealt card by card and the turn and river one card, each turning over.
-  Bets sweep into the pot at the end of a street and the pot slides to the
-  winners. The stage patches the felt instead of rebuilding it: unchanged
+  Bets sweep into the pot at the end of a street, and a finished hand is a
+  showdown (below): hands turn over, the winning five light up, the pots slide
+  to their winners. The stage patches the felt instead of rebuilding it: unchanged
   seats, chips and board cards keep their nodes, so nothing already on the
   table flashes when a card is added (`js/ui/stage.js`, `js/ui/motion.js`,
   Web Animations on transform and opacity only). Reduced motion gets fades.
@@ -63,13 +66,15 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   withdrawal token picker is an ARIA combobox over a virtual listbox: each
   option shows the token, a network chip and the balance, arrows, Home/End,
   Enter and Escape work, an outside tap closes it, and it is sized to the room
-  above the dock (opening upwards when there is more room there). On short
-  phone screens (up to 700 px high) the lobby keeps only the search box and a
-  Filters toggle, and the network and size filters open on demand.
-- **Casino look.** An art-deco brass-on-midnight floor (ivory in the light
-  theme) drawn with CSS gradients, glass panels (empty states are glass too), a wooden rail, four felt
-  colours, the room's mark on the felt and on the card backs, two- or
-  four-colour decks, and amounts in chips, tokens or big blinds.
+  above the dock (opening upwards when there is more room there). The lobby's
+  toolbar is one compact strip on every screen: search (an icon until wanted),
+  table size (or tournament status) as icons, a sort, and the network strip
+  with logos, so a phone spends two lines on filters and a wide screen one.
+- **Casino look.** An art-deco floor (ivory in the light theme) drawn with
+  CSS gradients in the accent colour, glass panels (empty states are glass
+  too), a wooden rail (lit from above, with grain, a rim and a bevel), four
+  felt colours with a velvet nap, the room's mark on the felt and on the card
+  backs, two- or four-colour decks, and amounts in chips, tokens or big blinds.
 - **An island that never jumps.** The action island floats clear of the
   screen's edges and has one height in every state (watching, buying in,
   waiting, pre-actions, your turn, top-up): a status line and one row of
@@ -118,8 +123,8 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   action, each street, the result) with play/pause, first/previous/next/last,
   1x/2x/4x, a scrubber, the keyboard (arrows, space, Home, End) and an action
   log that follows the step. Seats show their stacks at the deal, the button,
-  bets and the pot at every step, and the winners with their hand names at the
-  end. It is built for screen recordings: nothing but the felt, a caption and
+  bets and the pot at every step, and at the end the same showdown as at the
+  table (the result step plays it from its start). It is built for screen recordings: nothing but the felt, a caption and
   the controls, in portrait and wide. A link button copies (or shares) the
   address. See "Replays and who sees which cards".
 - **Players and private notes.** Tap a seat's plate, at a table or in a
@@ -162,6 +167,301 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   tournament) needs a solved Altcha challenge. It is solved in a Web Worker
   while the visitor types, so submitting rarely waits. See "Altcha".
 
+## UI foundation
+
+The pieces every screen is built from. Use them, do not restyle around them.
+
+**Icons** (`js/ui/icons.js`). Line icons on a 24-unit grid, `currentColor`,
+stroke 1.8, round caps and joins, sized by CSS (`svg.icon`, 20 px, 18 px in a
+button). `icon(name, label?)` is decorative unless given a label; `hasIcon(name)`.
+A new icon is a list of path strings (stroked) or `{ d, fill: true }` shapes
+(solid dots), drawn with 2 units of padding. Names: money (`cash`, `cashier`,
+`deposit`, `withdraw`, `hash`, `chip`, `history`, `trophy`), people (`profile`,
+`users`, `user_plus`, `login`, `logout`, `key`, `agent`), table actions (`fold`,
+`raise`, `check`, `bolt`, `seat`, `leave`, `topup`), editing (`edit`, `trash`,
+`note`, `copy`, `refresh`, `send`, `link`, `external`, `share`, `lock`),
+navigation (`back`, `arrow_left`, `arrow_right`, `chevron`, `chevron_up`,
+`down`, `close`, `plus`, `minus`, `more`, `search`, `filter`), status (`info`,
+`help`, `warning`, `clock`, `wifi_off`, `spark`), look (`palette`, `sun`,
+`moon`, `monitor`, `sound`, `mute`, `vibrate`) and the table sizes `size_any`,
+`size_hu`, `size_36`, `size_full`. `tableIcon(seats, kind)` draws a table seen
+from above with 2 to 9 seat dots (`kind`: `outline`, `soft`, `felt`).
+`js/ui/chains.js` is the separate multi-colour set of network logos (the solid,
+brand-coloured disc): `chainLogo(chainId | null | 'all', { className, label })`
+for Ethereum (1), Base (8453), Polygon (137), Arbitrum One (42161) and BNB Smart
+Chain (56), `null` for play money, `'all'` for all networks, a neutral generic
+logo for any other id; `assetChainLogo(asset)`, `chainName(id)`,
+`chainOfNetwork(assets, name)`. They are the badge on token marks (`.tm-chain`)
+and appear in filter chips (`chips` items take `chain`) and network chips.
+
+**Buttons** (`js/ui/button.js`). One component:
+`button({ label, icon, detail, variant, size, iconOnly, collapse, block, href, ...attrs })`.
+Variants `primary` (the screen's main action), `secondary` (default), `ghost`
+(toolbars and navigation) and `danger`; sizes `sm`, `md`, `lg` are `--h-sm`
+(36), `--h` (44) and `--h-lg` (52). Every button has an icon and a label;
+`iconOnly` gives a square with an `aria-label` and a tooltip (`iconButton`).
+On narrow, mobile-like screens (up to 599 px wide, or a phone held sideways)
+every variant but `primary` collapses to its icon (the label stays for screen
+readers and as a tooltip); a primary action whose meaning is its words (Fold,
+Call 50, Buy in, Register, Withdraw) keeps its text. Override with
+`collapse: true | false`. `detail` is a value shown with the label (under it on
+narrow screens, after it on wide ones). `setButton(el, { icon, label, detail })`
+repaints one; `confirmButton` and `copyButton` (in `components.js`) take the
+same options. States: hover, pressed, `:focus-visible`, disabled, `.is-busy`,
+`.armed`. CSS: `.btn`, `.btn-primary|secondary|ghost|danger`,
+`.btn-sm|md|lg`, `.btn-icon`, `.btn-collapse`, `.btn-block`.
+
+**Accent colour.** `--accent-src` is the one input. `css/tokens.css` derives
+`--accent` (clamped into a lightness band that reads on the theme),
+`--accent-hi`, `--accent-lo`, `--accent-text`, the `--fill*` surface shades,
+`--line*`, `--sel-bg`, `--ring` and the floor's pattern from it with
+`oklch(from ...)` and `color-mix()`, and `--on-accent` (near-black or
+near-white, whichever contrasts with `--fill`). Browsers without relative
+colours use plain mixes. The room's `[room.theme]` accent sets `--accent-src`
+per theme; a visitor's pick (Profile, Look and feel: the room's accent, seven
+presets, any colour) replaces it. It is stored as `nlh.accent`
+(`prefs.accent`, `setPref('accent', '#rrggbb' | null)`) and applied by
+`theme-init.js` before the first paint. Never write a literal brass colour.
+
+**Info tips** (`js/ui/tooltip.js`). `infoTip({ text, label })` is a small (i)
+button that replaces a sentence of explanation; `tip(el, text)` or `data-tip`
+puts a tooltip on any element (icon-only buttons have one). One shared bubble
+in the top layer: it shows on hover, keyboard focus and tap (an info button
+toggles on tap), Escape closes it, it is placed with fixed coordinates inside
+the viewport and takes no room, so it never shifts the layout. An info button
+is described to screen readers with `aria-describedby`.
+
+**Messages never move the layout.** A message about a field or a form goes in
+a message slot: `messageSlot({ hint })` (or `field({ label, control, info })`,
+which wires one up) is a line of fixed height (`--msg-h`) under the control
+that swaps between its hint and a problem (`msg.error(text)`, `msg.ok(text)`,
+`msg.clear()`), with a live region for screen readers and the full text as a
+tooltip if the line cuts it. Anything that belongs to no field (saved, a
+network error) is a `toast`, which floats over the page. Never insert or remove
+a line of text in a form. Keep messages to one short line (`errorText` maps the
+server's codes), and put explanations in info tips.
+
+**Scrolling.** A page never nests a scroll area in its scroll: it scrolls as one and
+a long list follows it. A container scrolls only when it holds more than it has room
+for. Its room is exact: the table's tray measures from its container (`100cqh`
+of `.table-screen`) minus the island, and frames (the tray, menu and panes) are
+a ring (`box-shadow`), not a border, so a frame never makes content one pixel
+too tall. Only the tray's body scrolls, never its header. Scrollbars are thin
+and themed (`scrollbar-width`, `scrollbar-color` on `:root`).
+`overscroll-behavior: contain` is only for overlays over a page that does not
+scroll. The cause of the bet tray's scrollbar in a short window was that its
+`max-height` was `100dvh` less four hand-counted offsets while its border added 2
+px, so a tray that needed 1 to 2 px more than its room (and showed no problem
+at any other height) got a full-height scrollbar, which in turn took width
+from its controls.
+
+**Standard blocks** (`js/ui/components.js`, additive). `chips({ className })`:
+`chips-seg` makes a strip one track, `chips-compact` shows only the logo or icon
+of every chip but the chosen one below 1100 px, `chips-icons` only the logo or
+icon of all, always; every chip's label is its tooltip when hidden. A switch is
+a button with `aria-pressed`. `phasePill(phase)` is a tournament's status with
+its icon, `cardTitle(icon, title, info?)` the heading of a card with an info tip
+in place of a sentence, `expandableSearch` the search every toolbar uses.
+`VirtualList({ page: true })` has no scrollbar: it is as tall as its rows and
+paints only those in view of the page (`.screen`). `joinPanel` keeps its
+explanation behind an info icon. The figure (`.stat`), the lobby tile (`.tile`,
+`--tile-h`) and the game pane (`.detail`) are one size each, whatever they hold.
+The lobby's game pane (`.lobby-pane`, and its skeleton) has one box whichever game is
+selected (measured 380x600 at 1280x800 for four games); tournament tiles share the
+cash tile's height and `tableIcon`. A tournament page has no scroll area of its own
+(`.tourney-body` is `overflow: visible`), so the wheel over it scrolls the page.
+A transaction link is `explorerTxUrl(assets, chainId, hash)` from the asset's
+`explorer_url`, absent when null.
+
+**Right to left.** Use logical properties (`inset-inline-start`,
+`margin-inline-end`, `border-start-end-radius`, `text-align: start`) and
+`--dir` (1, or -1 under `dir="rtl"`) for a translation. Text is never CSS
+`content`, and no sentence is assembled from fragments: strings live in JS, whole.
+
+## Languages
+
+The client speaks 13 languages: English (`en`), Tiếng Việt (`vi`), Português
+(Brasil) (`pt-BR`), Bahasa Indonesia (`id`), 简体中文 (`zh-CN`), فارسی (`fa`),
+हिन्दी (`hi`), اردو (`ur`), Українська (`uk`), Русский (`ru`), Español (`es`),
+Tagalog (`tl`) and বাংলা (`bn`). Persian and Urdu are right to left. A visitor
+picks one in Profile > Look and feel (`js/ui/language.js`, one radio chip per
+language, each named in its own language); until they do, the first of the
+browser's languages we speak is used, else English. The choice is kept in
+`localStorage` (`nlh.lang`). There is no build step: the messages are plain ES
+modules, loaded on demand.
+
+### How it loads
+
+- `js/core/i18n.js` is the whole API (below). It awaits its language file at
+  the top level, so every module that imports it starts with the right
+  language: nothing paints in English first. `theme-init.js` (the classic
+  script that also applies the theme) reads the saved code before the first
+  paint, sets `<html lang dir>` and starts the download with a
+  `modulepreload` link, so Persian and Urdu never flash left to right.
+- `locales/<code>.js` is `export default { 'key': 'text', ... }`: one key per
+  line, `//` comments on their own lines. A file may also nest objects
+  (`{ lobby: { title: '...' } }`); keys are the dotted paths. English
+  (`locales/en.js`) is always loaded and is the fallback for a key a language
+  lacks (or a plural form it lacks), so a half-translated language still works.
+- A language switch (`setLocale`) loads the file, updates `<html lang dir>`,
+  saves the choice and fires `localeChanged`. `app.js` answers it by rebuilding
+  the shell (skip link, navigation name, dock, document title) and remounting
+  the current screen, keeping its scroll position and the focus of any
+  control marked `data-focus-key`. So a screen needs no language code of its
+  own: it builds its text with `t()` when it mounts. A screen that keeps text
+  it built earlier (a list it does not rebuild on update) can subscribe to
+  `localeChanged` instead.
+- Dates, relative times, lists and numbers come from `Intl` with the active
+  language (`js/core/format.js`); numerals are Latin in every language
+  (`NUMBERING` in `i18n.js`: amounts, stakes and the digits people type
+  stay in one script), grouping and decimal marks follow the language, and a
+  language's own calendar is kept (Persian dates are Solar Hijri).
+  `chipsFromToken` reads a comma as the decimal mark too.
+
+### The API (`js/core/i18n.js`)
+
+| | |
+|---|---|
+| `t(key, params?)` | The message, `{name}` placeholders filled from `params`. Numbers are formatted for the language (`{count}` in `3,000`). An unknown key logs `[i18n] missing key: x` once and returns the key. |
+| `t('x.items', { count })` | Plural: `count` picks the form by the language's CLDR rules (`Intl.PluralRules`). Messages are `'x.items.one'`, `'x.items.other'` and, where the language has them, `.zero .two .few .many`. `.other` is the fallback. |
+| `tRich(key, params)` | Like `t`, for a placeholder that is a DOM node (a link, a bold name): returns an array of strings and nodes to spread into `h(tag, props, ...)`. |
+| `hasMessage(key)` | Whether English has the key (for keys built from data, such as an error code). |
+| `setLocale(code, { persist = true })` | Loads and switches; resolves to the active code (the previous one if the file could not be loaded). |
+| `locale()`, `direction()`, `LOCALES`, `match(tag)`, `negotiate()` | The active code and writing direction; the list (`code`, endonym `name`, `dir`, `intl`); `"pt-PT"` to `pt-BR`; saved choice, then `navigator.languages`, then `en`. |
+| `localeChanged` | `Emitter`; fires `(code)` after a switch. |
+| `numberFormat(opts)`, `dateFormat(opts)`, `relativeFormat(opts)`, `listFormat(opts)`, `collator(opts)` | Cached `Intl` formatters for the active language. |
+| `format.js` | `fmtInt`, `fmtNumber`, `fmtPercent`, `fmtCompact`, `fmtDateTime`, `fmtWhen`, `fmtTime`, `fmtMonth`, `fmtRelative`, `fmtSpan` (units, "1 hr 5 min"), `fmtList`, `compareText`, `networkName` / `networkLabel` ("Play money" is a key, the text is `network.play`), `tokenAmount` (for people) and `tokenAmountPlain` (`1234.5`, for an input). |
+
+### Writing messages
+
+1. **Every user-visible string is a message**: text, `aria-label`, `title`,
+   `placeholder`, tooltips, toasts, page titles, empty states. Add the key to
+   `locales/en.js` and use `t('area.name')`. Never concatenate fragments
+   (`'You have ' + n + ' chips'`): a language orders words differently. One
+   whole sentence per key, with `{placeholders}`.
+2. **Key names** are `area.thing`, `area.thing.detail`: `lobby.noGames`,
+   `profile.key.copy`, `tournament.startNow`, `error.<api code>`. The area is
+   the screen or component (`lobby`, `cashier`, `tournament`, `profile`,
+   `auth`, `join`, `agents`, `note`, `hands`, `player`, `pref`, `table`...);
+   `common.*` is for words shared by several screens. Name what the text *is*
+   (`cashier.enterAmount`), not how it looks (`cashier.redText`).
+3. **Plurals**: any message with a number of things is a plural key.
+   `t('lobby.tablesCount', { count: n })` with
+   `'lobby.tablesCount.one': '{count} table'` and `.other`. English needs
+   `one` and `other`; other languages add the forms they have (the sync tool
+   writes them). Two counts in one sentence: pick the plural of the main one
+   and put the other in as a nested message (`lobby.fact.openSeatsAt`).
+4. **Tables of labels** (a list of options, a status map) hold the *key*, not
+   the text, and call `t()` where they draw; a module-level `t()` would keep
+   the language of the first load.
+5. **Not translated**: the room's and players' names, token symbols, the
+   poker notation (stakes `1/2`, `BB`, card ranks and suits, `All-in` in the
+   table's own wording is a message but `100 BB` is not), the text of the
+   message handed to an AI agent (it points at an English skill), commands and
+   configuration snippets, and the server's own error messages (an API error
+   code with an `error.<code>` message is translated, an unknown one shows the
+   server's text). Give a new API error code its `error.<code>` message.
+6. Keep message text free of markup. A link inside a sentence is
+   `tRich('x.help', { link: h('a', { href }, t('x.helpLink')) })` with
+   `'x.help': 'See {link} for details.'`.
+7. Do not assume a direction (below), the length of a text (German or Russian
+   run 30 to 40 % longer; Chinese is shorter) or an order of words.
+
+### Adding or changing strings
+
+1. Edit `locales/en.js` (keep the one-key-per-line layout, put the key in its
+   section).
+2. Run `node web/tools/i18n.mjs sync`: every other language file gets the new
+   key as the English text marked `// TODO`, in the same order as English, with
+   the plural forms its language needs. Translations already there are kept
+   verbatim; keys that left English are dropped.
+3. `node web/tools/i18n.mjs check` fails (exit 1) when the code uses a key
+   that English lacks, a language lacks or invents a key, a `{placeholder}`
+   differs from English, or `theme-init.js` disagrees with `LOCALES`. It also
+   prints how many lines of each language are still `// TODO`.
+
+Translators open `locales/<code>.js`, replace the text of each `// TODO` line
+(keep the key, the `{placeholders}` and the quoting; delete the `// TODO`) and
+run `check`. The files are copies of English until then, so an untranslated
+language is usable.
+
+### Adding a language
+
+Add `{ code, name (endonym), dir, intl }` to `LOCALES` in `js/core/i18n.js`
+and to the list in `theme-init.js` (1 for right to left), run
+`node web/tools/i18n.mjs add <code>`, translate, and run `check`.
+
+### Right to left (Persian, Urdu)
+
+`<html dir>` follows the language. The CSS uses logical properties
+(`margin-inline-start`, `inset-inline-end`, `padding-inline`, `text-align:
+start`), so a page mirrors by itself. Rules for new CSS:
+
+- No `left`/`right`, `margin-left`, `border-right`, `text-align: left`, four-value
+  `padding`/`margin` shorthands that mean left and right, or `translateX(n)`.
+  Use `inset-inline-*`, `padding-inline: a b`, `text-align: start`, and for a
+  sideways translation `translate: calc(n * var(--dir)) 0` (`--dir` is 1 or -1).
+  A gradient that runs with the reading direction uses `calc(90deg * var(--dir))`.
+- Icons that point somewhere (`back`, `arrow_left`, `arrow_right`, `chevron`,
+  `first`, `last`, `play`, `login`, `logout`, `send`) carry `.i-flip` (set by
+  `icon()`) and are mirrored by `[dir="rtl"] svg.icon.i-flip`. Add a new
+  directional icon to `FLIPS` in `js/ui/icons.js`.
+- **The poker table does not mirror.** `.stage` (the felt, in the table and
+  in a replay) is `direction: ltr` (css/base.css): seats, hole cards, the board
+  (dealt left to right), bets and the dealer button keep their places in every
+  language, and the seats' coordinates are physical (`left`/`top` from
+  `js/poker/geometry.js`). Everything around the felt (back and menu buttons,
+  the action bar, trays, panels) does mirror. Text placed on the felt (a name,
+  a status line in Persian) is ordered by its own script; give it
+  `unicode-bidi: plaintext` or `dir="auto"` when it is user text, and
+  `ltr(...)` from `core/dom.js` for figures such as `10 / 20` or `400 - 2,000`
+  (a space and a slash between numbers reverse in a right-to-left run). Code,
+  keys, addresses and commands (`pre`, `code`, `.mono`) stay left to right.
+- Small upper-case labels use `letter-spacing: var(--track)`: it is `0` for the
+  scripts whose letters join or stack (Arabic, Devanagari, Bengali), which must
+  never be tracked out.
+- `css/tokens.css` ends the font stacks with faces for Arabic, Devanagari,
+  Bengali and Chinese, so a system whose own fallback is weak still has one.
+
+## The showdown
+
+A finished hand is shown the way a card room does, from the server's data only
+(no hand is evaluated in the browser: `table.hand.players[].hand|best`,
+`table.hand.pots[]`, or `seats[]` and `pots[]` of `GET /v1/hands/{id}`).
+`js/poker/showdown.js` turns it into a *result* (pots in order, main first;
+each with its winners, their hand category and five cards) and a sequence of
+phases that the table and the replay both play:
+
+1. **Reveal.** Hands that were tabled turn face up on their seats (one seat
+   after another) and every seat that showed gets a muted hand-name tag. A
+   player who lost their last chips is dropped from `seats` as the hand ends:
+   their seat is drawn from the roster seen earlier in the hand.
+2. **One phase per pot.** The pot's winners' best five cards are lifted and
+   ringed in the accent colour on the board and in their hole cards (`is-win`),
+   all other cards dim (`is-dim`); the pot's chips slide from the pot to each
+   winner; the winner's plate shows the hand name and the chips won so far
+   (the pot pill counts down what is left in the middle). A split pot lights
+   every winner's five. The last pot's phase stays until the next hand.
+3. **Without a showdown** (everyone else folded) there is one phase: the chips
+   slide to the winner, whose plate says "Winner" and "+amount". Nothing turns.
+
+The badge overwrites the plate's text, never sits beside it: the seat keeps the
+box `poker/geometry.js` gave it, so nothing moves at any size. On a plate
+under 130 px a short hand name is used ("Trips"). Cards are marked in place
+(the stage keeps their nodes), so they ease instead of flashing. There is no
+text banner; the same sentences go to a polite `sr-only` live region ("Tom
+wins 9 from the main pot with Two pair, Kings and Tens."). Reduced motion keeps
+the ring and the dimming and drops the lift, the flights and the flips.
+
+Pace: the server keeps a finished showdown on screen for
+`games.showdown_delay_ms` (5 s) plus `showdown_pot_delay_ms` (1 s) per extra
+pot, and an uncontested hand for `hand_delay_ms`; `schedule()` fits the
+phases into that (0.9 s of reveal, the rest in equal shares, at least 1.4 s
+per pot). A view that arrives with the hand already under way (reload,
+reconnect) starts at the phase `hand_ended_at` puts it in. The hero's live hand
+name during play (`handrank.js`, "Name my hand") is the only hand evaluated on
+the client.
+
 ## State
 
 Every view (WebSocket push, polling fallback, command response) goes through
@@ -174,8 +474,8 @@ account's key is shown before the app switches to it: until the key is
 acknowledged the account is only *pending* (stored, so a reload keeps it, but
 not the session), and any join panel opened meanwhile shows the key again, so a
 repaint can never leave the app signed in with no feed following the account.
-Brass surfaces (main buttons, selected tabs) use the `--fill*` tokens and
-`--on-gold` text; the light theme's brass is dark enough for 4.5:1 contrast. Tournament players are
+Accent surfaces (main buttons, selected tabs) use the `--fill*` tokens and
+`--on-accent` text, picked for contrast (see "Accent colour"). Tournament players are
 taken to their table when the tournament starts, follow table moves, and see
 their result when they are knocked out. `GET /v1/me` lists the tables and
 tournaments you are in, so the lobby shows "Playing now" and the table shows
@@ -185,17 +485,19 @@ your other tables.
 
 | Path | Purpose |
 |---|---|
-| `index.html`, `theme-init.js`, `favicon.svg`, `config.js` | Shell, pre-paint theme, logo, API origin |
+| `index.html`, `theme-init.js`, `favicon.svg`, `config.js` | Shell, pre-paint theme and language, logo, API origin |
+| `locales/` | One file per language (`en.js` is the reference), see "Languages" |
+| `tools/i18n.mjs` | `check` and `sync` of the language files (Node, no dependencies) |
 | `app.js` | Start-up, screen mounting, network bar |
-| `css/tokens.css` | Design tokens: themes, felts, decks |
+| `css/tokens.css` | Design tokens: themes, accent, felts, wood, decks |
 | `css/base.css`, `css/shell.css` | Controls, floor, dock |
 | `css/lobby.css`, `css/table.css`, `css/pages.css` | Screens |
-| `js/core/` | `room` (the room's name, logo and look from `GET /v1/room`), `api` (HTTP, server clock), `live` (WebSocket, backoff, polling), `store` (feeds, assets, account), `session`, `router`, `prefs`, `format` (exact BigInt money), `dom` |
+| `js/core/` | `room` (the room's name, logo and look from `GET /v1/room`), `api` (HTTP, server clock), `live` (WebSocket, backoff, polling), `store` (feeds, assets, account), `session`, `router`, `prefs`, `format` (exact BigInt money, dates and numbers in the active language), `i18n` (messages, plurals, locale), `dom` |
 | `css/replay.css` | Replay, hand lists, notes, the table's side pane |
 | `js/workers/` | `altcha` (proof-of-work solver, a module worker) |
 | `js/rtc/` | `voice` (the table's voice and video chat: WebRTC to the server's SFU, speaking meters) |
-| `js/poker/` | `cards`, `geometry` (seat layout), `handrank` (hand names), `replay` (a recorded hand into steps; pure) |
-| `js/ui/` | `components` (chips, tabs, virtual list, combobox, amount control, toasts), `stage` (the felt, shared by table and replay, patched in place), `motion` (dealing, flips, chips to the pot and winners), `seat`, `hands` (hand lists), `playerpanel`, `notes`, `dock`, `join`, `icons`, `brand`, `qr` (QR encoder), `feedback` (sound, vibration), `agents` (agent keys and setup) |
+| `js/poker/` | `cards`, `geometry` (seat layout), `handrank` (the hero's own live hand hint only), `showdown` (the result, its phases and timing, hand names from the server's data), `replay` (a recorded hand into steps; pure) |
+| `js/ui/` | `button` (the one button), `icons` and `chains` (line icons, table glyphs, network logos, explorer links), `tooltip` (info tips), `accent` (the accent picker), `language` (the language picker), `components` (chips, tabs, search, fields and message slots, virtual list, combobox, amount control, toasts), `stage` (the felt, shared by table and replay, patched in place), `motion` (dealing, flips, chips to the pot and winners), `seat`, `hands` (hand lists), `playerpanel`, `notes`, `dock`, `join`, `icons`, `brand`, `qr` (QR encoder), `feedback` (sound, vibration), `agents` (agent keys and setup) |
 | `js/screens/` | `lobby`, `table`, `tournament`, `hand` (replay), `player`, `cashier`, `profile`, `notfound` |
 
 ## Routes
@@ -336,8 +638,12 @@ parameter is removed from the address once read.
   reconnects with jittered backoff; a bar appears only when push is degraded.
 - Token amounts are `chips * unit / 10^decimals`, computed exactly with
   `BigInt`; typed token amounts must be a whole number of chips.
-- Explorer links: Ethereum, OP, BNB, Polygon, zkSync, Base, Arbitrum,
-  Avalanche, Linea, Scroll and Sepolia (`EXPLORERS` in `js/core/format.js`).
+- Explorer links come from the server: `GET /v1/assets` gives every asset an
+  `explorer_url` (a string, or null when its chain has none). A deposit uses
+  its asset's; a withdrawal carries `chain_id`, and any asset of that chain
+  names the explorer (`explorerTxUrl` in `js/ui/chains.js`). The link is
+  `${explorer_url}/tx/${hash}`, only for an `https` address, and absent when
+  the explorer is null.
 - The turn clock runs on the server's clock, corrected from the `Date` header.
 
 ## Local testing

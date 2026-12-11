@@ -58,6 +58,8 @@ path = ":memory:"
 max_number = 1000
 [games]
 hand_delay_ms = 1000
+showdown_delay_ms = 1000
+showdown_pot_delay_ms = 0
 turn_timeout_secs = 10
 max_missed_turns = 2
 idle_table_secs = 60
@@ -94,12 +96,15 @@ path = ":memory:"
 max_number = 1000
 [games]
 hand_delay_ms = 1000
+showdown_delay_ms = 1000
+showdown_pot_delay_ms = 0
 turn_timeout_secs = 10
 idle_table_secs = 60
 [[chains]]
 id = 31337
 name = "Anvil"
 rpc_url = "{rpc_url}"
+explorer_url = "https://explorer.example"
 confirmations = 1
 rpc_timeout_secs = 2
 [payroof]
@@ -346,7 +351,12 @@ impl App {
     /// Advances the manual clock and runs one driver tick.
     pub fn tick(&self, advance_ms: u64) -> TickReport {
         self.clock.advance(advance_ms);
-        self.state.games().tick(self.clock.now())
+        let report = self.state.games().tick(self.clock.now());
+        self.state
+            .games()
+            .verify_seat_index()
+            .expect("the seat index follows every change");
+        report
     }
 
     /// Asserts the global accounting invariant and that the persisted escrow
@@ -364,6 +374,10 @@ impl App {
             .store()
             .with_read(|tx| tx.check_treasury(&refs))
             .expect("treasury invariant");
+        self.state
+            .games()
+            .verify_seat_index()
+            .expect("the seat index matches the games");
         nlh::games::Games::load(
             self.state.store().clone(),
             Arc::new(self.state.config().clone()),

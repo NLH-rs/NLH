@@ -12,6 +12,7 @@
 //! the URL, or nothing (relative links) when it is unset.
 
 use axum::{
+    body::Body,
     extract::State,
     http::{HeaderValue, header},
     response::{IntoResponse, Response},
@@ -43,7 +44,8 @@ pub fn skill_md(base: Option<&str>) -> String {
     }
 }
 
-pub(super) fn markdown(body: String) -> Response {
+pub(super) fn markdown(body: impl Into<Body>) -> Response {
+    let body: Body = body.into();
     (
         [(
             header::CONTENT_TYPE,
@@ -54,18 +56,14 @@ pub(super) fn markdown(body: String) -> Response {
         .into_response()
 }
 
-/// `GET /llms.txt` and `GET /`. Public.
+/// `GET /llms.txt` and `GET /`. Public. Rendered once at startup.
 pub async fn llms(State(state): State<AppState>) -> Response {
-    let cfg = state.config();
-    markdown(llms_txt(
-        &cfg.room.name,
-        cfg.server.public_url.as_deref().unwrap_or(""),
-    ))
+    markdown(state.documents().llms.clone())
 }
 
-/// `GET /skill.md`. Public.
+/// `GET /skill.md`. Public. Rendered once at startup.
 pub async fn skill(State(state): State<AppState>) -> Response {
-    markdown(skill_md(state.config().server.public_url.as_deref()))
+    markdown(state.documents().skill.clone())
 }
 
 #[cfg(test)]

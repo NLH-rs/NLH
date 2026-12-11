@@ -519,7 +519,7 @@ mod tests {
     }
 
     fn cfg() -> Config {
-        Config::from_toml_str(include_str!("../nlh.example.toml")).expect("example")
+        Config::from_toml_str(include_str!("testdata/anvil.toml")).expect("example")
     }
 
     fn event_json(event: &str, asset: &str) -> String {
@@ -708,6 +708,40 @@ mod tests {
         assert_eq!(e.kind(), EventKind::Seen);
         assert!(matches!(
             e.resolve(pr, chain, &c.assets),
+            Err(ResolveError::UnknownAsset(_))
+        ));
+    }
+
+    #[test]
+    fn native_assets_resolve_by_their_slip44_coin_type() {
+        let mut c = cfg();
+        c.chains[0].id = 137;
+        let pol = AssetConfig {
+            id: "pol".into(),
+            kind: AssetKind::Native,
+            symbol: "POL".into(),
+            decimals: Some(18),
+            unit: Some(crate::config::UnitValue::Int(1)),
+            chain: Some(137),
+            slip44: Some(966),
+            ..c.asset("eth").expect("eth").clone()
+        };
+        c.assets = vec![pol];
+        let (chain, pr) = (c.chains.as_slice(), c.payroof.as_ref().expect("payroof"));
+        let event = |asset: &str| {
+            let json = event_json("confirmed", asset).replace("eip155:31337\"", "eip155:137\"");
+            WebhookEvent::parse(json.as_bytes()).expect("event")
+        };
+        assert_eq!(
+            event("eip155:137/slip44:966")
+                .resolve(pr, chain, &c.assets)
+                .expect("pol")
+                .asset_id,
+            "pol"
+        );
+        // ETH's coin type is not POL's.
+        assert!(matches!(
+            event("eip155:137/slip44:60").resolve(pr, chain, &c.assets),
             Err(ResolveError::UnknownAsset(_))
         ));
     }

@@ -47,7 +47,7 @@ use serde::Serialize;
 use sha2::Sha256;
 
 use super::{
-    Result, StoreError, Tx,
+    CachedSql, Result, StoreError, Tx,
     accounts::{Account, hash_token, validate_name},
     to_i64, to_u64,
 };
@@ -144,7 +144,7 @@ impl Tx<'_> {
         now: u64,
     ) -> Result<(AgentKey, String)> {
         let name = validate_name(name, limits)?;
-        let count: i64 = self.conn().query_row(
+        let count: i64 = self.conn().query_row_cached(
             "SELECT COUNT(*) FROM agent_keys WHERE account = ?1 AND is_default = 0",
             [account],
             |r| r.get(0),
@@ -154,7 +154,7 @@ impl Tx<'_> {
         }
         let id = uuid::Uuid::new_v4().to_string();
         let token = generate_agent_token()?;
-        self.conn().execute(
+        self.conn().execute_cached(
             "INSERT INTO agent_keys (id, account, name, token_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![id, account, name, hash_token(&token).as_slice(), to_i64(now)?],
         )?;
@@ -182,7 +182,7 @@ impl Tx<'_> {
     ) -> Result<(AgentKey, String)> {
         let existing = self
             .conn()
-            .query_row(
+            .query_row_cached(
                 "SELECT id, name, created_at, last_used_at, token_hash FROM agent_keys
                   WHERE account = ?1 AND is_default = 1",
                 [account],
@@ -201,7 +201,7 @@ impl Tx<'_> {
             let token = derive_default_token(account_token, &id);
             let current = hash_token(&token);
             if hash != current {
-                self.conn().execute(
+                self.conn().execute_cached(
                     "UPDATE agent_keys SET token_hash = ?1 WHERE id = ?2",
                     params![current.as_slice(), id],
                 )?;
@@ -228,7 +228,7 @@ impl Tx<'_> {
     ) -> Result<(AgentKey, String)> {
         let id = uuid::Uuid::new_v4().to_string();
         let token = derive_default_token(account_token, &id);
-        self.conn().execute(
+        self.conn().execute_cached(
             "INSERT INTO agent_keys (id, account, name, token_hash, created_at, is_default)
              VALUES (?1, ?2, ?3, ?4, ?5, 1)",
             params![
@@ -255,14 +255,14 @@ impl Tx<'_> {
     pub(super) fn rederive_default_agent_key(&self, account: &str, new_token: &str) -> Result<()> {
         let id = self
             .conn()
-            .query_row(
+            .query_row_cached(
                 "SELECT id FROM agent_keys WHERE account = ?1 AND is_default = 1",
                 [account],
                 |r| r.get::<_, String>(0),
             )
             .optional()?;
         if let Some(id) = id {
-            self.conn().execute(
+            self.conn().execute_cached(
                 "UPDATE agent_keys SET token_hash = ?1 WHERE id = ?2",
                 params![
                     hash_token(&derive_default_token(new_token, &id)).as_slice(),
@@ -275,7 +275,7 @@ impl Tx<'_> {
 
     /// The account's keys: the default key first, then oldest first.
     pub fn agent_keys(&self, account: &str) -> Result<Vec<AgentKey>> {
-        let mut stmt = self.conn().prepare(
+        let mut stmt = self.conn().prepare_cached(
             "SELECT id, name, created_at, last_used_at, is_default, oauth_client, oauth_client_name
                FROM agent_keys
               WHERE account = ?1 ORDER BY is_default DESC, created_at, id",
@@ -313,7 +313,7 @@ impl Tx<'_> {
     /// default key resets it: the next [`Tx::ensure_default_agent_key`]
     /// provisions a new one.
     pub fn delete_agent_key(&self, account: &str, id: &str) -> Result<()> {
-        let deleted = self.conn().execute(
+        let deleted = self.conn().execute_cached(
             "DELETE FROM agent_keys WHERE id = ?1 AND account = ?2",
             params![id, account],
         )?;
@@ -330,7 +330,7 @@ impl Tx<'_> {
         }
         let row = self
             .conn()
-            .query_row(
+            .query_row_cached(
                 "SELECT k.id, k.last_used_at, k.account FROM agent_keys k WHERE k.token_hash = ?1",
                 [hash_token(token).as_slice()],
                 |r| {
@@ -355,7 +355,7 @@ impl Tx<'_> {
 
     /// Records a use of the key.
     pub fn mark_agent_key_used(&self, id: &str, now: u64) -> Result<()> {
-        self.conn().execute(
+        self.conn().execute_cached(
             "UPDATE agent_keys SET last_used_at = ?1 WHERE id = ?2",
             params![to_i64(now)?, id],
         )?;
@@ -441,7 +441,7 @@ mod tests {
         // Only the hash is stored.
         let stored: Vec<u8> = s
             .with_read(|tx| {
-                Ok(tx.conn().query_row(
+                Ok(tx.conn().query_row_cached(
                     "SELECT token_hash FROM agent_keys WHERE account = ?1 AND is_default = 0 LIMIT 1",
                     [&alice.id],
                     |r| r.get(0),
@@ -462,7 +462,7 @@ mod tests {
 
     fn stored_hashes(s: &crate::store::Store, account: &str) -> Vec<Vec<u8>> {
         s.with_read(|tx| {
-            let mut stmt = tx.conn().prepare(
+            let mut stmt = tx.conn().prepare_cached(
                 "SELECT token_hash FROM agent_keys WHERE account = ?1 ORDER BY created_at, id",
             )?;
             let rows = stmt.query_map([account], |r| r.get(0))?;
@@ -538,7 +538,7 @@ mod tests {
         );
         // A stale hash is healed from the verified token.
         s.with_tx(|tx| {
-            tx.conn().execute(
+            tx.conn().execute_cached(
                 "UPDATE agent_keys SET token_hash = zeroblob(32) WHERE is_default = 1",
                 [],
             )?;

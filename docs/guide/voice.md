@@ -105,7 +105,7 @@ Publish the UDP and the TCP port and tell nlh the host's public address. The ima
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.10.0
+    image: ghcr.io/nlh-rs/nlh:0.11.0
     ports:
       - "127.0.0.1:8080:8080"
       - "3478:3478/udp"

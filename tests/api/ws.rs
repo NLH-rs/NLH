@@ -359,6 +359,54 @@ async fn table_updates_are_pushed_and_hole_cards_reach_only_their_owner() {
 }
 
 #[tokio::test]
+async fn watchers_of_a_table_share_one_rendering_per_change() {
+    const WATCHERS: u64 = 12;
+    let live = live().await;
+    let app = &live.app;
+    let (a, b) = (app.signup("a").await, app.signup("b").await);
+    let table = two_player_table(app, &a, &b).await;
+    app.tick(0);
+    let path = format!("/v1/tables/{table}");
+    let topic = format!("table:{table}");
+    let mut watchers = Vec::new();
+    for _ in 0..WATCHERS {
+        let mut ws = live.open(None).await;
+        subscribe(&mut ws, &topic).await;
+        watchers.push(ws);
+    }
+
+    let before = app.state.websocket_stats();
+    let now = rest(app, &path, None).await;
+    let actor = now["table"]["hand"]["actor"].as_u64().expect("actor");
+    let seat_a = rest(app, &path, Some(&a.token)).await["table"]["you"]
+        .as_u64()
+        .expect("seat");
+    let mover = if actor == seat_a { &a } else { &b };
+    let (s, _) = app
+        .post(
+            &format!("{path}/actions"),
+            &mover.token,
+            json!({"revision": now["revision"], "action": {"type": "call"}}),
+        )
+        .await;
+    assert_eq!(s, axum::http::StatusCode::OK);
+    let current = rest(app, &path, None).await;
+    for ws in &mut watchers {
+        let update = next(ws).await;
+        assert_eq!(update["type"], "update");
+        assert_eq!(update["data"], current);
+    }
+    let after = app.state.websocket_stats();
+    assert_eq!(
+        after.renders - before.renders,
+        1,
+        "rendered once, not per watcher"
+    );
+    assert_eq!(after.shared - before.shared, WATCHERS - 1);
+    live.shutdown().await;
+}
+
+#[tokio::test]
 async fn buy_in_ranges_are_rendered_per_viewer_and_follow_cash_outs() {
     let live = live_with(|cfg| cfg.lobby.cash[0].min_open = 2).await;
     let app = &live.app;
@@ -995,5 +1043,106 @@ async fn the_account_topic_pushes_membership_changes_without_a_ledger_move() {
         update["data"]["me"],
         rest(app, "/v1/me", Some(&c.token)).await
     );
+    live.shutdown().await;
+}
+
+/// Resident set size of this process in KiB (`ps`), 0 when unavailable.
+fn rss_kib() -> u64 {
+    std::process::Command::new("ps")
+        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+/// Fan-out benchmark: `NLH_BENCH_CLIENTS` (default 400) anonymous sockets
+/// watch the lobby and one busy table; every move at the table is delivered
+/// to all of them. Prints memory per connection and the time for a burst of
+/// moves to reach everybody. Run with
+/// `cargo test --release --test api fanout_benchmark -- --ignored --nocapture`.
+#[tokio::test]
+#[ignore = "benchmark; run explicitly"]
+async fn fanout_benchmark() {
+    let clients: usize = std::env::var("NLH_BENCH_CLIENTS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(400);
+    let live = live_with(|cfg| cfg.websocket.max_connections = 5_000).await;
+    let app = &live.app;
+    let (a, b) = (app.signup("a").await, app.signup("b").await);
+    let table = two_player_table(app, &a, &b).await;
+    app.tick(0);
+    let topic = format!("table:{table}");
+    let path = format!("/v1/tables/{table}");
+
+    let before = rss_kib();
+    let mut sockets = Vec::with_capacity(clients);
+    for _ in 0..clients {
+        let mut ws = live.open(None).await;
+        for t in ["lobby", topic.as_str()] {
+            send(&mut ws, json!({"op": "subscribe", "topic": t})).await;
+            for _ in 0..2 {
+                ws.next().await.expect("frame").expect("ok");
+            }
+        }
+        sockets.push(ws);
+    }
+    let after = rss_kib();
+    println!(
+        "connections={clients} rss_per_connection={} KiB (server and client side of one process)",
+        after.saturating_sub(before) / clients as u64
+    );
+
+    // Alternate the two players' moves; each one is an update of the table and the lobby.
+    let moves = 20;
+    let started = std::time::Instant::now();
+    for _ in 0..moves {
+        let (_, now) = app.get(&path, None).await;
+        let actor = now["table"]["hand"]["actor"].as_u64();
+        let Some(actor) = actor else { break };
+        let seat_a = {
+            let (_, v) = app.get(&path, Some(&a.token)).await;
+            v["table"]["you"].as_u64().expect("seat")
+        };
+        let mover = if actor == seat_a { &a } else { &b };
+        let (s, _) = app
+            .post(
+                &format!("{path}/actions"),
+                &mover.token,
+                json!({"revision": now["revision"], "action": {"type": "call"}}),
+            )
+            .await;
+        if s != axum::http::StatusCode::OK {
+            break;
+        }
+        // Every client sees the move (two topics may arrive as two frames).
+        for ws in &mut sockets {
+            let frame = tokio::time::timeout(Duration::from_secs(10), ws.next())
+                .await
+                .expect("delivered")
+                .expect("open")
+                .expect("ok");
+            assert!(matches!(frame, Message::Text(_)), "{frame:?}");
+        }
+        // Drain whatever else the move produced before the next one.
+        for ws in &mut sockets {
+            while tokio::time::timeout(Duration::from_millis(1), ws.next())
+                .await
+                .is_ok()
+            {}
+        }
+    }
+    println!(
+        "delivered a burst of moves to {clients} watchers in {:?}",
+        started.elapsed()
+    );
+    let stats = app.state.websocket_stats();
+    println!(
+        "renderings built: {}, shared between connections: {}",
+        stats.renders, stats.shared
+    );
+    drop(sockets);
     live.shutdown().await;
 }

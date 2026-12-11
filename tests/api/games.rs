@@ -217,3 +217,51 @@ fn presets_with_colliding_or_table_like_ids_are_refused_at_start_up() {
     assert!(err.contains("user-created game"), "{err}");
     assert!(with(&preset("PLAY 3/6")).is_ok());
 }
+
+/// Driver benchmark: the cost of a tick while `NLH_BENCH_TABLES` (default 300)
+/// tables are mid-hand and nothing is due. Run with
+/// `cargo test --release --test api tick_benchmark -- --ignored --nocapture`.
+#[tokio::test]
+#[ignore = "benchmark; run explicitly"]
+async fn tick_benchmark() {
+    let tables: usize = std::env::var("NLH_BENCH_TABLES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(300);
+    let mut cfg = nlh::config::Config::from_toml_str(&play_config("")).expect("config");
+    cfg.games.max_tables = tables + 10;
+    cfg.assets[0].starting_balance = 1_000_000;
+    cfg.games.max_games_per_account = tables + 10;
+    cfg.fair_play.max_cash_tables = u32::try_from(tables + 10).expect("fits");
+    let store = nlh::store::Store::open(&cfg.database).expect("store");
+    let app = App::with_store(cfg, &secrets(false), store, nlh::Clock::manual(START));
+    let (a, b) = (app.signup("a").await, app.signup("b").await);
+    for i in 0..tables {
+        let (s, t) = app
+            .post("/v1/tables", &a.token, user_table(&format!("bench {i}"), 2))
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{t}");
+        let id = t["id"].as_str().expect("id").to_owned();
+        for p in [&a, &b] {
+            let (s, v) = app
+                .post(
+                    &format!("/v1/tables/{id}/join"),
+                    &p.token,
+                    json!({"buy_in": 40}),
+                )
+                .await;
+            assert_eq!(s, StatusCode::OK, "{v}");
+        }
+    }
+    app.tick(0); // deals every table
+    let ticks = 2_000u32;
+    let games = app.state.games();
+    let now = app.clock.now();
+    let started = std::time::Instant::now();
+    for _ in 0..ticks {
+        let report = games.tick(now + 1);
+        assert_eq!(report.changed + report.opened + report.closed, 0);
+    }
+    let per_tick = started.elapsed() / ticks;
+    println!("{tables} live tables, nothing due: {per_tick:?} per tick");
+}

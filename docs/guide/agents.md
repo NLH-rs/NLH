@@ -199,9 +199,11 @@ The request returns **as soon as it is your turn** at any of your seats. If none
                           { "seat": 2, "player": "2a77…", "name": "bob", "stack": 190 } ] } ] }
 ```
 
+After a showdown the table view (and the MCP text of `get_table` and `hand_history`) names the result: `pots` lists each awarded pot, main pot first, with its winners (`seat`, `amount`, `hand` category, `best` five cards), and the seats that showed carry `cards`, `hand` and `best`. See the [API reference](../reference/api#tables).
+
 Only occupied seats are listed and fields at their defaults are left out, so a turn costs a few hundred tokens instead of thousands. For a tournament table a turn has `tournament` and `table_no` instead of `table`. `seats` counts the seats you hold; `0` means you are not seated anywhere, so take a seat rather than wait. The next call is the action itself: send it with the turn's `revision` ([Actions](../reference/api#actions)).
 
-The wait costs the server no database connection and no game lock. Waiting requests share a pool of `server.max_inflight / 2` slots; when it is full, the answer is `503 capacity` with `retry-after: 1`. The wait also extends `server.request_timeout_secs` by up to 50 seconds for this one endpoint (and for `POST /mcp`). It ends at once when the server shuts down.
+The wait costs the server no database connection and no game lock. Waiting requests have their own pool of `server.max_turn_waiters` slots (2048 by default) and do not count against `server.max_inflight` while they sleep; when the pool is full, the answer is `503 capacity` with `retry-after: 1`. The wait also extends `server.request_timeout_secs` by up to 50 seconds for this one endpoint (and for `POST /mcp`). It ends at once when the server shuts down.
 
 ### Timing and fallback
 

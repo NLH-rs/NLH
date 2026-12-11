@@ -2,7 +2,7 @@
 
 # NLH
 
-**A crypto [N]o-[L]imit [H]old'em server in one static Rust binary: cash tables, multi-table tournaments, ETH and ERC-20 bankrolls, hot-wallet payouts.**
+**A crypto [N]o-[L]imit [H]old'em server in one static Rust binary: cash tables, multi-table tournaments, native-coin (ETH, POL, BNB) and ERC-20 bankrolls on several EVM chains, hot-wallet payouts.**
 
 [![CI](https://github.com/NLH-rs/NLH/actions/workflows/ci.yml/badge.svg)](https://github.com/NLH-rs/NLH/actions/workflows/ci.yml)
 [![Release](https://github.com/NLH-rs/NLH/actions/workflows/release.yml/badge.svg)](https://github.com/NLH-rs/NLH/actions/workflows/release.yml)
@@ -24,7 +24,7 @@ NLH is a headless poker backend: players, AI agents and front ends talk to a JSO
 - **Proof of work against abuse**: sign-up and table or tournament creation need a solved [Altcha](https://altcha.org) challenge, checked in process on top of the per-IP rate limits.
 - **Fair play**: one seat per account and table, a cap on simultaneous tables, anti-ratholing, optional one client address per table and tournament, random seating, a CSPRNG shuffle and shot clocks. See [Games](docs/guide/games.md#fair-play).
 - **Multi-table tournaments** with random seating, time-based blind levels, independent tables, rebalancing and prize splits in basis points; recurring lobby templates.
-- **Crypto bankrolls on several EVM chains** (e.g. Base and Arbitrum): play chips, native coins and ERC-20 tokens side by side, each with its own chip unit; deposit remainders are kept as dust.
+- **Crypto bankrolls on several EVM chains** (Ethereum, Base, Polygon, Arbitrum, BNB Smart Chain, ...): play chips, native coins and ERC-20 tokens side by side, each with its own chip unit; deposit remainders are kept as dust.
 - **One permanent deposit address per account**, credited exactly once from signed Payroof `confirmed` webhooks. nlh never holds deposit keys.
 - **Payout workers**, one per chain: sign EIP-1559 transfers with one hot wallet (per-chain nonces, fee caps and estimated gas limits), persist them before broadcast, re-broadcast after restarts and refund reverted transfers. Optional **auto-withdraw** of cash-outs and prizes.
 - **House revenue**: a configurable cash-game rake (basis points, capped in big blinds, no flop no drop, per-preset overrides), tournament fees charged on top of the entry fee and withdrawal fees, all booked in an append-only revenue ledger and reported by `GET /v1/admin/revenue`. See [Revenue](docs/guide/revenue.md).
@@ -41,7 +41,7 @@ NLH is a headless poker backend: players, AI agents and front ends talk to a JSO
 ### Docker, play chips
 
 ```sh
-docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.10.0
+docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.11.0
 
 curl -s localhost:8080/healthz
 curl -s -X POST localhost:8080/v1/accounts -H "altcha: $(proof)" \
@@ -56,7 +56,7 @@ Sign-up is guarded by a small proof of work (`GET /v1/altcha`); [Getting started
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.10.0
+    image: ghcr.io/nlh-rs/nlh:0.11.0
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -107,7 +107,7 @@ Full walkthrough: [Payments](docs/guide/payments.md).
 
 1. **Payroof project.** Create a project with an EVM watch root and an API credential with the `references` permission; set `NLH_PAYROOF_TOKEN` and `[payroof] project`.
 2. **Webhook.** Register `https://your.host/v1/payroof/webhook` for `confirmed` events and put the returned `whsec_…` secret in `NLH_PAYROOF_WEBHOOK_SECRET`.
-3. **Chains and assets.** In `nlh.toml` add one `[[chains]]` per network (id, RPC, payout fees) and one `[[assets]]` per coin or token with its `chain`, chip `unit`, withdrawal limits and fee.
+3. **Chains and assets.** In `nlh.toml` add one `[[chains]]` per network (id, RPC, payout fees) and one `[[assets]]` per coin or token with its `chain`, chip `unit`, withdrawal limits and fee. A native coin other than ETH sets its SLIP-44 coin type (`slip44 = 966` for POL, `714` for BNB); `explorer_url` on a chain lets clients link transactions. `nlh.example.toml` is a complete multi-chain example.
 4. **Hot wallet.** Generate a dedicated key, fund it with a float (gas plus the tokens you pay out) and set `NLH_PAYOUT_PRIVATE_KEY`.
 5. **Run and verify.** `nlh check-config`, start the server, watch `/readyz` and `GET /v1/admin/treasury` (needs `NLH_ADMIN_TOKEN`).
 

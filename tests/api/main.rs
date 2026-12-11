@@ -21,5 +21,6 @@ mod players;
 mod revenue;
 mod server;
 pub mod tournaments;
+mod turns;
 mod voice;
 mod ws;

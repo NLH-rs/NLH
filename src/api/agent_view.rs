@@ -29,7 +29,7 @@ use uuid::Uuid;
 use crate::{
     games::{TableDetail, TournamentTableDetail, Turn, TurnView, Turns},
     history::{HandDetail, HandSummary},
-    poker::engine::{HandView, LegalActions, LoggedKind, Street},
+    poker::engine::{HandCategory, HandView, LegalActions, LoggedKind, Street},
 };
 
 const RANKS: [char; 13] = [
@@ -188,9 +188,53 @@ pub struct AgentSeat {
     /// Hole cards: yours, or tabled at showdown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cards: Option<Vec<String>>,
+    /// Category of the hand the seat showed at showdown (`pair`, `flush`, ...).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hand: Option<String>,
+    /// The five cards of that hand, most significant first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub best: Option<Vec<String>>,
     /// Chips won from the finished hand.
     #[serde(skip_serializing_if = "is_zero")]
     pub won: u64,
+}
+
+/// A winner of one pot of a finished hand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AgentPotWinner {
+    /// Seat index.
+    pub seat: usize,
+    /// Chips won from this pot.
+    pub amount: u64,
+    /// Category of the winning hand, when shown at showdown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hand: Option<String>,
+    /// The five cards of the winning hand, when shown at showdown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub best: Option<Vec<String>>,
+}
+
+/// One awarded pot of a finished hand (the main pot first, then side pots).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AgentPot {
+    /// Chips awarded, after the rake.
+    pub amount: u64,
+    /// Who won them.
+    pub winners: Vec<AgentPotWinner>,
+}
+
+fn pot_winner(
+    seat: usize,
+    amount: u64,
+    hand: Option<&HandCategory>,
+    best: Option<&[u8; 5]>,
+) -> AgentPotWinner {
+    AgentPotWinner {
+        seat,
+        amount,
+        hand: hand.map(snake),
+        best: best.map(|b| cards(b)),
+    }
 }
 
 /// A table as one viewer sees it.
@@ -235,9 +279,12 @@ pub struct AgentTable {
     /// `preflop`, `flop`, `turn` or `river` (with a hand).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub street: Option<Street>,
-    /// The hand is over (its results are in the seats' `won`).
+    /// The hand is over (its results are in `pots` and the seats' `won`).
     #[serde(skip_serializing_if = "is_false")]
     pub finished: bool,
+    /// The awarded pots of a finished hand, main pot first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pots: Vec<AgentPot>,
     /// Community cards.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub board: Vec<String>,
@@ -309,6 +356,8 @@ fn assemble(s: Shared<'_>) -> AgentTable {
                 all_in: player.is_some_and(|p| p.all_in && !p.folded),
                 bet: player.map_or(0, |p| p.street_bet),
                 cards: player.and_then(|p| p.hole_cards).map(|c| cards(&c)),
+                hand: player.and_then(|p| p.hand.as_ref()).map(snake),
+                best: player.and_then(|p| p.best).map(|b| cards(&b)),
                 won: s
                     .hand
                     .and_then(|h| h.payouts.get(index))
@@ -330,6 +379,19 @@ fn assemble(s: Shared<'_>) -> AgentTable {
         blind_seats: hand.map(|h| [h.small_blind_seat, h.big_blind_seat]),
         street: hand.map(|h| h.street),
         finished: hand.is_some_and(|h| h.finished),
+        pots: hand.map_or_else(Vec::new, |h| {
+            h.pots
+                .iter()
+                .map(|pot| AgentPot {
+                    amount: pot.amount,
+                    winners: pot
+                        .winners
+                        .iter()
+                        .map(|w| pot_winner(w.seat, w.amount, w.hand.as_ref(), w.best.as_ref()))
+                        .collect(),
+                })
+                .collect()
+        }),
         board: hand.map_or_else(Vec::new, |h| cards(&h.board)),
         pot: hand.map_or(0, |h| h.pot),
         bet: hand.map_or(0, |h| h.current_bet),
@@ -456,6 +518,12 @@ pub struct AgentHandSeat {
     /// The cards were tabled at showdown.
     #[serde(skip_serializing_if = "is_false")]
     pub shown: bool,
+    /// Category of the hand the seat showed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hand: Option<String>,
+    /// The five cards of that hand, most significant first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub best: Option<Vec<String>>,
 }
 
 /// One betting round of a finished hand.
@@ -485,6 +553,9 @@ pub struct AgentWinner {
     /// Category of the winning hand, when shown at showdown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hand: Option<String>,
+    /// The five cards of the winning hand, when shown at showdown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub best: Option<Vec<String>>,
 }
 
 /// A finished hand as one viewer may see it.
@@ -522,8 +593,11 @@ pub struct AgentHand {
     /// The betting by round (absent in summaries).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub streets: Vec<AgentStreet>,
-    /// Who won chips.
+    /// Who won chips, over all pots.
     pub winners: Vec<AgentWinner>,
+    /// The awarded pots, main pot first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pots: Vec<AgentPot>,
     /// Chips the house took.
     #[serde(skip_serializing_if = "is_zero")]
     pub rake: u64,
@@ -577,24 +651,23 @@ pub fn hand(d: &HandDetail, actions: bool) -> AgentHand {
             }
         }
     }
-    let mut won: BTreeMap<usize, (u64, Option<String>)> = BTreeMap::new();
+    // What each seat won over all pots, with the first hand it showed.
+    let mut won: BTreeMap<usize, AgentWinner> = BTreeMap::new();
     for w in d.pots.iter().flat_map(|p| &p.winners) {
-        let entry = won.entry(w.seat).or_default();
-        entry.0 += w.amount;
-        if entry.1.is_none() {
-            entry.1 = w.hand.as_ref().map(snake);
+        let entry = won.entry(w.seat).or_insert_with(|| AgentWinner {
+            seat: w.seat,
+            name: name_of(w.seat),
+            amount: 0,
+            hand: None,
+            best: None,
+        });
+        entry.amount += w.amount;
+        if entry.hand.is_none() {
+            entry.hand = w.hand.as_ref().map(snake);
+            entry.best = w.best.map(|b| cards(&b));
         }
     }
-    let mut winners: Vec<AgentWinner> = won
-        .into_iter()
-        .filter(|(_, (amount, _))| *amount > 0)
-        .map(|(seat, (amount, hand))| AgentWinner {
-            seat,
-            name: name_of(seat),
-            amount,
-            hand,
-        })
-        .collect();
+    let mut winners: Vec<AgentWinner> = won.into_values().filter(|w| w.amount > 0).collect();
     winners.sort_by(|a, b| b.amount.cmp(&a.amount).then(a.seat.cmp(&b.seat)));
     AgentHand {
         id: s.id,
@@ -618,10 +691,24 @@ pub fn hand(d: &HandDetail, actions: bool) -> AgentHand {
                 stack: x.stack,
                 cards: x.cards.map(|c| cards(&c)),
                 shown: x.shown,
+                hand: x.hand.as_ref().map(snake),
+                best: x.best.map(|b| cards(&b)),
             })
             .collect(),
         streets,
         winners,
+        pots: d
+            .pots
+            .iter()
+            .map(|pot| AgentPot {
+                amount: pot.amount,
+                winners: pot
+                    .winners
+                    .iter()
+                    .map(|w| pot_winner(w.seat, w.amount, w.hand.as_ref(), w.best.as_ref()))
+                    .collect(),
+            })
+            .collect(),
         rake: d.rake,
     }
 }

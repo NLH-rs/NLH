@@ -66,3 +66,12 @@ export function vars(el, values) {
 export function classes(el, map) {
   for (const [name, on] of Object.entries(map)) el.classList.toggle(name, Boolean(on));
 }
+
+/**
+ * Figures that read left to right inside right-to-left text: `ltr('10 / 20')`
+ * keeps "10 / 20" in that order in a Persian or Urdu page, where the browser
+ * would reverse the numbers around a space and a slash. An isolate, so it also
+ * stops the surrounding text from reordering its edges. Use it for ranges,
+ * blinds, "a + b", "alive / total", never for words.
+ */
+export const ltr = (text) => h('bdi', { dir: 'ltr' }, text);

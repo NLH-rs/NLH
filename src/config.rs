@@ -41,6 +41,8 @@ pub use voice::VoiceConfig;
 pub const MAX_SEATS: u8 = 9;
 /// Largest value stored in a SQLite `INTEGER` column; every chip amount obeys it.
 pub const MAX_CHIPS: u64 = i64::MAX as u64;
+/// SLIP-44 coin type of ETH, the default of a native asset.
+pub const DEFAULT_SLIP44: u32 = 60;
 /// Upper bound for tournament entrants.
 pub const MAX_ENTRANTS_LIMIT: u32 = 10_000;
 /// Default config file name used when no path is given and the file exists.
@@ -159,6 +161,10 @@ pub struct ServerConfig {
     pub max_body_bytes: usize,
     /// Maximum concurrently handled requests.
     pub max_inflight: usize,
+    /// Maximum clients waiting for a turn at once (`GET /v1/me/turns?wait=`
+    /// and MCP `wait_for_turn`). They do not count against `max_inflight`
+    /// while they sleep; beyond this number a wait is answered `503 capacity`.
+    pub max_turn_waiters: usize,
     /// Per peer IP request budget.
     pub requests_per_minute: u32,
     /// Per peer IP sign-up budget.
@@ -192,6 +198,7 @@ impl Default for ServerConfig {
             request_timeout_secs: 15,
             max_body_bytes: 65536,
             max_inflight: 512,
+            max_turn_waiters: 2048,
             requests_per_minute: 6000,
             signups_per_minute: 60,
             log_format: LogFormat::Text,
@@ -309,8 +316,14 @@ pub struct GamesConfig {
     pub max_tournaments: usize,
     /// Seconds a player has to act.
     pub turn_timeout_secs: u64,
-    /// Pause between hands.
+    /// Pause between hands when the finished hand had no showdown (everybody
+    /// else folded). The result stays on show for this long.
     pub hand_delay_ms: u64,
+    /// The same pause after a hand that went to a showdown, so the players can
+    /// see who won with what. Not shorter than `hand_delay_ms`.
+    pub showdown_delay_ms: u64,
+    /// Added to `showdown_delay_ms` for every awarded pot beyond the first.
+    pub showdown_pot_delay_ms: u64,
     /// Consecutive timeouts before a cash seat is removed.
     pub max_missed_turns: u32,
     /// Background driver period.
@@ -330,6 +343,8 @@ impl Default for GamesConfig {
             max_tournaments: 200,
             turn_timeout_secs: 30,
             hand_delay_ms: 1500,
+            showdown_delay_ms: 5000,
+            showdown_pot_delay_ms: 1000,
             max_missed_turns: 2,
             tick_ms: 250,
             idle_table_secs: 600,
@@ -621,6 +636,9 @@ pub struct ChainConfig {
     pub max_fee_per_gas_gwei: Option<Gwei>,
     /// Priority fee of payouts on this chain instead of `payout.priority_fee_gwei`.
     pub priority_fee_gwei: Option<Gwei>,
+    /// Block explorer origin (`https://etherscan.io`), exposed to clients to
+    /// link transactions as `<explorer_url>/tx/<hash>`.
+    pub explorer_url: Option<String>,
 }
 
 impl Default for ChainConfig {
@@ -633,6 +651,7 @@ impl Default for ChainConfig {
             rpc_timeout_secs: 10,
             max_fee_per_gas_gwei: None,
             priority_fee_gwei: None,
+            explorer_url: None,
         }
     }
 }
@@ -729,7 +748,7 @@ impl Default for PayoutConfig {
 pub enum AssetKind {
     /// Virtual chips, no chain.
     Play,
-    /// Chain native coin (`slip44:60`).
+    /// Chain native coin (`slip44:<AssetConfig::slip44>`, 60 unless set).
     Native,
     /// ERC-20 token.
     Erc20,
@@ -792,6 +811,11 @@ pub struct AssetConfig {
     /// EIP-155 id of the chain the asset lives on (required for native/erc20).
     #[serde(default)]
     pub chain: Option<u64>,
+    /// SLIP-44 coin type of a native asset, used in its Payroof/CAIP-19 id
+    /// (`eip155:<chain>/slip44:<n>`): 60 for ETH (the default), 966 for POL,
+    /// 714 for BNB. Native assets only.
+    #[serde(default)]
+    pub slip44: Option<u32>,
     /// Chips credited once at account creation (play only).
     #[serde(default)]
     pub starting_balance: u64,
@@ -831,12 +855,17 @@ impl AssetConfig {
             .and_then(|c| address::parse_address(c).ok())
     }
 
+    /// SLIP-44 coin type of a native asset ([`DEFAULT_SLIP44`] unless set).
+    pub fn slip44_code(&self) -> u32 {
+        self.slip44.unwrap_or(DEFAULT_SLIP44)
+    }
+
     /// Payroof/CAIP-19 asset identifier on the asset's chain.
     pub fn caip19(&self) -> Option<String> {
         let chain_id = self.chain?;
         match self.kind {
             AssetKind::Play => None,
-            AssetKind::Native => Some(format!("eip155:{chain_id}/slip44:60")),
+            AssetKind::Native => Some(format!("eip155:{chain_id}/slip44:{}", self.slip44_code())),
             AssetKind::Erc20 => self
                 .contract_address()
                 .map(|a| format!("eip155:{chain_id}/erc20:{}", address::to_lower_hex(&a))),
@@ -940,6 +969,7 @@ fn default_assets() -> Vec<AssetConfig> {
         unit: None,
         contract: None,
         chain: None,
+        slip44: None,
         starting_balance: 10_000,
         min_withdrawal: default_min_withdrawal(),
         max_withdrawal: default_max_withdrawal(),
@@ -1162,6 +1192,7 @@ impl Config {
         e.positive("server.request_timeout_secs", s.request_timeout_secs);
         e.positive("server.max_body_bytes", s.max_body_bytes as u64);
         e.positive("server.max_inflight", s.max_inflight as u64);
+        e.positive("server.max_turn_waiters", s.max_turn_waiters as u64);
         e.positive("server.requests_per_minute", s.requests_per_minute.into());
         e.positive("server.signups_per_minute", s.signups_per_minute.into());
         validate_cors_origins(&s.cors_origins, e);
@@ -1201,6 +1232,12 @@ impl Config {
         e.positive("games.max_tables", g.max_tables as u64);
         e.positive("games.max_tournaments", g.max_tournaments as u64);
         e.positive("games.turn_timeout_secs", g.turn_timeout_secs);
+        if g.showdown_delay_ms < g.hand_delay_ms {
+            e.push(
+                "games.showdown_delay_ms",
+                "must not be shorter than games.hand_delay_ms",
+            );
+        }
         e.positive("games.max_missed_turns", g.max_missed_turns.into());
         e.positive("games.tick_ms", g.tick_ms);
         e.positive("games.idle_table_secs", g.idle_table_secs);
@@ -1280,6 +1317,14 @@ impl Config {
             }
             if !valid_http_url(&c.rpc_url) {
                 e.push(k("rpc_url"), "must be an http:// or https:// URL");
+            }
+            if let Some(url) = &c.explorer_url
+                && !is_https_origin(url)
+            {
+                e.push(
+                    k("explorer_url"),
+                    "must be an https origin such as https://etherscan.io (no path or trailing slash)",
+                );
             }
             e.positive(&k("confirmations"), c.confirmations);
             e.positive(&k("rpc_timeout_secs"), c.rpc_timeout_secs);
@@ -1363,6 +1408,7 @@ impl Config {
                         (a.contract.is_some(), "contract"),
                         (a.decimals.is_some(), "decimals"),
                         (a.chain.is_some(), "chain"),
+                        (a.slip44.is_some(), "slip44"),
                     ] {
                         if set {
                             e.push(k(field), "not allowed for kind \"play\"");
@@ -1423,6 +1469,9 @@ impl Config {
                             e.push(k("contract"), "not allowed for kind \"native\"");
                         }
                     } else {
+                        if a.slip44.is_some() {
+                            e.push(k("slip44"), "only allowed for kind \"native\"");
+                        }
                         match a.contract.as_deref().map(address::parse_address) {
                             None => e.push(k("contract"), "is required for kind \"erc20\""),
                             Some(Err(err)) => e.push(k("contract"), err.to_string()),
@@ -1747,6 +1796,10 @@ impl Secrets {
 
 /// Whether `origin` is a serialized origin (`scheme://host[:port]`, http or
 /// https, lowercase host, no path), as browsers send it in `Origin`.
+fn is_https_origin(origin: &str) -> bool {
+    origin.starts_with("https://") && is_origin(origin)
+}
+
 fn is_origin(origin: &str) -> bool {
     origin
         .split_once("://")
@@ -1821,6 +1874,134 @@ mod tests {
     }
 
     #[test]
+    fn example_offers_every_format_on_every_network() {
+        let cfg = example();
+        // Network of a preset: its asset's chain id, `None` for play chips.
+        let network = |asset: &str| cfg.asset(asset).and_then(|a| a.chain);
+        let mut networks: Vec<Option<u64>> = cfg.chains.iter().map(|c| Some(c.id)).collect();
+        networks.insert(0, None);
+        assert_eq!(
+            cfg.chains.iter().map(|c| c.id).collect::<Vec<_>>(),
+            [1, 8453, 137, 42161, 56]
+        );
+        for net in networks {
+            for seats in [2u8, 6, 9] {
+                assert!(
+                    cfg.lobby
+                        .cash
+                        .iter()
+                        .any(|c| c.seats == seats && network(&c.asset) == net),
+                    "no {seats}-seat cash preset on network {net:?}"
+                );
+            }
+        }
+        let stakes: HashSet<_> = cfg
+            .lobby
+            .cash
+            .iter()
+            .map(|c| (c.small_blind, c.big_blind))
+            .collect();
+        assert!(stakes.len() >= 6, "stakes should vary");
+
+        let ts = &cfg.lobby.tournaments;
+        for entrants in [2u32, 6, 9] {
+            assert!(ts.iter().any(|t| t.max_entrants == entrants), "{entrants}");
+        }
+        for entrants in [18u32, 27, 45] {
+            assert!(ts.iter().any(|t| t.max_entrants == entrants), "{entrants}");
+        }
+        assert!(ts.iter().any(|t| {
+            cfg.asset(&t.asset)
+                .is_some_and(|a| a.kind == AssetKind::Play)
+        }));
+        let onchain_networks: HashSet<_> = ts.iter().filter_map(|t| network(&t.asset)).collect();
+        assert!(onchain_networks.len() >= 4, "{onchain_networks:?}");
+        let speeds: HashSet<_> = ts.iter().map(|t| t.level_secs).collect();
+        assert!(speeds.len() >= 3);
+    }
+
+    #[test]
+    fn example_native_assets_use_their_slip44_coin_type() {
+        let cfg = example();
+        let caip = |id: &str| cfg.asset(id).and_then(AssetConfig::caip19);
+        assert_eq!(caip("eth").as_deref(), Some("eip155:1/slip44:60"));
+        assert_eq!(caip("eth-base").as_deref(), Some("eip155:8453/slip44:60"));
+        assert_eq!(caip("pol").as_deref(), Some("eip155:137/slip44:966"));
+        assert_eq!(caip("bnb").as_deref(), Some("eip155:56/slip44:714"));
+        assert_eq!(
+            caip("usdt").as_deref(),
+            Some("eip155:1/erc20:0xdac17f958d2ee523a2206206994597c13d831ec7")
+        );
+        assert_eq!(
+            caip("usdc-pol").as_deref(),
+            Some("eip155:137/erc20:0x3c499c542cef5e3811e1192ce70d8cc03d5c3359")
+        );
+        for c in &cfg.chains {
+            assert!(c.explorer_url.is_some(), "{} has an explorer", c.id);
+        }
+    }
+
+    #[test]
+    fn slip44_is_only_for_native_assets() {
+        let mut cfg = example();
+        let erc20 = cfg
+            .assets
+            .iter()
+            .position(|a| a.kind == AssetKind::Erc20)
+            .expect("erc20");
+        cfg.assets[erc20].slip44 = Some(60);
+        assert!(has(
+            &cfg,
+            &format!("assets[{erc20}].slip44: only allowed for kind \"native\"")
+        ));
+
+        let mut cfg = example();
+        cfg.assets[0].slip44 = Some(60);
+        assert!(has(&cfg, "assets[0].slip44: not allowed for kind \"play\""));
+
+        let cfg = Config::from_toml_str(
+            "payroof={}\n[[chains]]\nid=137\nrpc_url=\"http://node\"\n\
+             [[assets]]\nid=\"pol\"\nkind=\"native\"\nchain=137\nsymbol=\"POL\"\ndecimals=18\nunit=1\nslip44=966\n",
+        )
+        .expect("parse");
+        cfg.validate().expect("valid");
+        assert_eq!(
+            cfg.assets[0].caip19().as_deref(),
+            Some("eip155:137/slip44:966")
+        );
+        let eth = Config::from_toml_str(
+            "payroof={}\n[[chains]]\nid=1\nrpc_url=\"http://node\"\n\
+             [[assets]]\nid=\"eth\"\nkind=\"native\"\nchain=1\nsymbol=\"ETH\"\ndecimals=18\nunit=1\n",
+        )
+        .expect("parse");
+        assert_eq!(
+            eth.assets[0].caip19().as_deref(),
+            Some("eip155:1/slip44:60")
+        );
+    }
+
+    #[test]
+    fn explorer_url_is_a_plain_https_origin() {
+        for good in ["https://etherscan.io", "https://explorer.example.com:8443"] {
+            let mut cfg = example();
+            cfg.chains[0].explorer_url = Some(good.into());
+            cfg.validate().unwrap_or_else(|e| panic!("{good}: {e}"));
+        }
+        for bad in [
+            "https://etherscan.io/",
+            "https://etherscan.io/tx",
+            "http://etherscan.io",
+            "etherscan.io",
+            "https://",
+            "",
+        ] {
+            let mut cfg = example();
+            cfg.chains[0].explorer_url = Some(bad.into());
+            assert!(has(&cfg, "chains[0].explorer_url"), "{bad:?}");
+        }
+    }
+
+    #[test]
     fn lobby_is_validated_against_the_engine_and_capacity() {
         let mut cfg = example();
         cfg.lobby.cash[0].big_blind = cfg.lobby.cash[0].small_blind;
@@ -1862,6 +2043,7 @@ mod tests {
             "request_timeout_secs",
             "max_body_bytes",
             "max_inflight",
+            "max_turn_waiters",
             "requests_per_minute",
             "signups_per_minute",
             "log_format",
@@ -1873,6 +2055,8 @@ mod tests {
             "max_tournaments",
             "turn_timeout_secs",
             "hand_delay_ms",
+            "showdown_delay_ms",
+            "showdown_pot_delay_ms",
             "max_missed_turns",
             "tick_ms",
             "idle_table_secs",
@@ -1884,6 +2068,8 @@ mod tests {
             "rpc_url",
             "confirmations",
             "rpc_timeout_secs",
+            "explorer_url",
+            "slip44",
             "origin",
             "project",
             "timeout_secs",
@@ -2084,7 +2270,7 @@ mod tests {
     #[test]
     fn unit_accepts_int_and_big_string() {
         let cfg = Config::from_toml_str(
-            "payroof={}\n[[chains]]\nid=1\nrpc_url=\"http://n\"\n\
+            "payroof={}\n[[chains]]\nid=1\nrpc_url=\"http://node\"\n\
              [[assets]]\nid=\"eth\"\nkind=\"native\"\nchain=1\nsymbol=\"ETH\"\ndecimals=18\nunit=\"1000000000000\"\n\
              [[assets]]\nid=\"b\"\nkind=\"native\"\nchain=1\nsymbol=\"B\"\ndecimals=0\nunit=5\n",
         )
@@ -2100,7 +2286,7 @@ mod tests {
         cfg.chains.clear();
         cfg.payroof = None;
         assert!(has(&cfg, "chains: at least one"));
-        assert!(has(&cfg, "chain: unknown chain 31337"));
+        assert!(has(&cfg, "chain: unknown chain 1"));
         assert!(has(&cfg, "payroof: section is required"));
     }
 
@@ -2118,22 +2304,23 @@ mod tests {
         let mut cfg = example();
         let dup = cfg.chains[0].clone();
         cfg.chains.push(dup);
-        assert!(has(&cfg, "chains[1].id: duplicate chain id"));
+        assert!(has(&cfg, "chains[5].id: duplicate chain id"));
 
         let mut cfg = example();
-        let mut base = cfg.chains[0].clone();
-        base.id = 8453;
-        base.priority_fee_gwei = Some(Gwei::parse_decimal("0.001").expect("gwei"));
-        cfg.chains.push(base);
+        let mut optimism = cfg.chains[0].clone();
+        optimism.id = 10;
+        optimism.priority_fee_gwei = Some(Gwei::parse_decimal("0.001").expect("gwei"));
+        cfg.chains.push(optimism);
+        let last = cfg.chains.len() - 1;
         // The same token and a second native coin are fine on another chain.
         for id in ["eth", "usdt"] {
             let mut a = cfg.asset(id).expect("asset").clone();
-            a.id = format!("{id}-base");
-            a.chain = Some(8453);
+            a.id = format!("{id}-op");
+            a.chain = Some(10);
             cfg.assets.push(a);
         }
-        cfg.validate().expect("two chains are valid");
-        assert_eq!(cfg.chains[1].priority_fee(&cfg.payout), 1_000_000);
+        cfg.validate().expect("another chain is valid");
+        assert_eq!(cfg.chains[last].priority_fee(&cfg.payout), 1_000_000);
         assert_eq!(cfg.chains[0].priority_fee(&cfg.payout), 1_000_000_000);
 
         let mut cfg = example();

@@ -5,12 +5,12 @@
   --dock-space: calc(var(--dock-h) + var(--dock-edge));
   position: fixed; inset: 0; display: grid; grid-template: "screen" minmax(0, 1fr) / minmax(0, 1fr);
 }
-.screen { grid-area: screen; position: relative; min-width: 0; min-height: 0; overflow: hidden auto; overscroll-behavior-y: contain; scroll-padding-block: 8px; outline: none; }
+.screen { grid-area: screen; position: relative; min-width: 0; min-height: 0; overflow: hidden auto; scroll-padding-block: 8px; outline: none; }
 .screen-host { height: 100%; min-height: 0; }
 
 .dock {
   position: fixed; z-index: 40;
-  left: calc(10px + var(--safe-l)); right: calc(10px + var(--safe-r)); margin-inline: auto;
+  inset-inline: calc(10px + var(--safe-l)) calc(10px + var(--safe-r)); margin-inline: auto;
   bottom: var(--dock-edge);
   height: var(--dock-h);
   max-width: 440px;
@@ -25,15 +25,15 @@
 }
 .dock-brand { display: none; }
 .dock-items { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; width: 100%; }
-.dock-item { position: relative; display: grid; justify-items: center; align-content: center; gap: 3px; height: calc(var(--dock-h) - 8px); border-radius: 18px; color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .02em; transition: color .2s, background .2s; }
+.dock-item { position: relative; display: grid; justify-items: center; align-content: center; gap: 3px; height: calc(var(--dock-h) - 8px); border-radius: var(--r-btn-lg); color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .02em; transition: color .2s, background .2s; }
 .dock-item svg.icon { width: 22px; height: 22px; }
-.dock-item[aria-current="page"] { color: var(--gold-text); background: color-mix(in srgb, var(--gold) 14%, transparent); }
+.dock-item[aria-current="page"] { color: var(--accent-text); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .dock-item:focus-visible, .dock-brand:focus-visible { outline-offset: -2px; }
 @media (hover: hover) {
   .dock-item:hover:not([aria-current]) { color: var(--text); background: var(--surface-2); }
 }
 .dock-avatar { width: 24px; height: 24px; font-size: 9px; }
-.dock-badge { position: absolute; top: 4px; left: calc(50% + 8px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 10px; font-weight: 800; display: grid; place-items: center; box-shadow: 0 0 0 2px var(--surface-solid); }
+.dock-badge { position: absolute; top: 4px; inset-inline-start: calc(50% + 8px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 10px; font-weight: 800; display: grid; place-items: center; box-shadow: 0 0 0 2px var(--surface-solid); }
 
 .app.immersive { --dock-space: var(--safe-b); }
 .app.immersive .dock { display: none; }
@@ -49,10 +49,6 @@
   width: 100%; max-width: calc(var(--page-w) + 28px); margin: 0 auto;
 }
 .page > * { width: 100%; }
-.page-head { display: grid; gap: 4px; }
-.page-head h1 { font-size: 28px; }
-.page-head p { color: var(--muted); font-size: 14px; }
-.page > .page-back { justify-self: start; width: auto; padding-left: 10px; }
 
 @media (min-width: 900px) {
   .app { --dock-space: var(--safe-b); grid-template: "dock screen" minmax(0, 1fr) / calc(var(--rail-w) + var(--safe-l)) minmax(0, 1fr); }
@@ -61,7 +57,7 @@
     position: relative; grid-area: dock; inset: auto;
     height: auto; min-height: 0; margin: calc(12px + var(--safe-t)) 0 calc(12px + var(--safe-b)) calc(12px + var(--safe-l));
     flex-direction: column; justify-content: flex-start; gap: 18px; padding: 16px 6px;
-    border-radius: 26px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+    border-radius: 26px; overflow-y: auto;
   }
   .dock-brand { display: grid; place-items: center; width: 52px; height: 52px; flex: none; }
   .dock-brand .brand-mark { width: 44px; height: 44px; }
@@ -98,10 +94,10 @@
 }
 
 /* Brand mark colours (also used on the felt and card backs). */
-.brand-mark .bm-frame { fill: var(--surface-solid); stroke: var(--gold); stroke-width: 3; }
-.brand-mark .bm-inner { fill: none; stroke: var(--gold); stroke-opacity: .45; stroke-width: 1.5; }
-.brand-mark .bm-spade { fill: var(--gold-hi); }
-[data-theme="light"] .brand-mark .bm-spade { fill: var(--gold); }
+.brand-mark .bm-frame { fill: var(--surface-solid); stroke: var(--accent); stroke-width: 3; }
+.brand-mark .bm-inner { fill: none; stroke: var(--accent); stroke-opacity: .45; stroke-width: 1.5; }
+.brand-mark .bm-spade { fill: var(--accent-hi); }
+[data-theme="light"] .brand-mark .bm-spade { fill: var(--accent); }
 
 /* Grid tracks never grow past the viewport because of wide content. */
 .page, .lobby, .cashier-body, .lobby-tools, .tourney-body { grid-template-columns: minmax(0, 1fr); }

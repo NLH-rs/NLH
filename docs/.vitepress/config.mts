@@ -3,7 +3,7 @@ import { defineConfig } from 'vitepress'
 // Single place to change the repository URL.
 const REPO_URL = 'https://github.com/NLH-rs/NLH'
 const DESCRIPTION =
-  'nlh is a crypto No-Limit Hold\'em server in Rust: cash tables, multi-table tournaments, ETH and ERC-20 bankrolls via Payroof, hot-wallet payouts. One static binary, SQLite.'
+  'nlh is a crypto No-Limit Hold\'em server in Rust: cash tables, multi-table tournaments, native-coin (ETH, POL, BNB) and ERC-20 bankrolls on several EVM chains via Payroof, hot-wallet payouts. One static binary, SQLite.'
 
 export default defineConfig({
   title: 'nlh',

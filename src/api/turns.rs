@@ -7,15 +7,18 @@
 //! carries the table view, so the next call is the action itself.
 //!
 //! The wait is built on the [`notify`](crate::notify) hub like the WebSocket
-//! API: the request subscribes to the tables the account sits at (and to its
-//! `account` topic, which announces new seats) and sleeps until one of them
-//! changes. While it sleeps it holds **no database connection and no game
-//! lock**, only one of the `max_inflight / 2` waiter slots (503 `capacity`
-//! beyond that, so waiters can never starve other requests). The request
-//! timeout of the admission guard is extended by the longest wait
+//! API: the request subscribes to one topic, [`Topic::Turn`] of the account,
+//! which the game runtime publishes when a new turn of that account begins at
+//! any of its seats (cash or tournament, including new hands and timeouts),
+//! and sleeps until it fires. While it sleeps it holds **no database
+//! connection, no game lock and no admission slot**, only one of the
+//! `server.max_turn_waiters` waiter slots (503 `capacity` beyond that), so
+//! waiters can never starve other requests. Looking up the turns costs the
+//! number of the account's own seats (the seat index of the games runtime).
+//! The request timeout of the admission guard is extended by the longest wait
 //! ([`MAX_WAIT_SECS`], see `guard`), and shutdown ends every wait at once.
 
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use axum::{Json, extract::State, http::StatusCode};
 use serde::Deserialize;
@@ -26,6 +29,7 @@ use super::{
     agent_view::AgentTurns,
     auth::Authed,
     error::{ApiError, ApiQuery},
+    guard::Admission,
     state::AppState,
 };
 use crate::{
@@ -51,11 +55,12 @@ pub struct TurnsQuery {
 /// expires (an empty `turns`) or the server stops.
 pub async fn get(
     State(state): State<AppState>,
+    admission: Admission,
     auth: Authed,
     ApiQuery(q): ApiQuery<TurnsQuery>,
 ) -> Result<Json<AgentTurns>, ApiError> {
     let wait = wait_from(q.wait.unwrap_or(0))?;
-    let turns = wait_for_turns(&state, auth.id, wait).await?;
+    let turns = wait_for_turns(&state, &admission, auth.id, wait).await?;
     Ok(Json(AgentTurns::of(&turns)))
 }
 
@@ -81,6 +86,9 @@ impl Drop for Waiter {
     }
 }
 
+/// Looks up the pending turns of `player`: O(own seats), but it takes the
+/// registry lock, which writers hold across their database commit, so it runs
+/// on the blocking pool and never stalls the event loop.
 async fn scan(state: &AppState, player: Uuid) -> Result<Turns, ApiError> {
     state
         .blocking(move |s| Ok(s.games().turns(player, s.clock().now())))
@@ -89,12 +97,19 @@ async fn scan(state: &AppState, player: Uuid) -> Result<Turns, ApiError> {
 
 /// Returns the turns of `player` that are pending now; when there are none,
 /// waits up to `wait` for one. Shared by the HTTP endpoint and the MCP tool.
+///
+/// While it sleeps the request holds no admission slot (`admission` is
+/// released) but one of the `server.max_turn_waiters` waiter slots, and it
+/// listens to a single topic, [`Topic::Turn`] of the player, which the game
+/// runtime publishes exactly when a new turn of that player begins. So an
+/// action elsewhere at the player's tables wakes nobody.
 pub(super) async fn wait_for_turns(
     state: &AppState,
+    admission: &Admission,
     player: Uuid,
     wait: Duration,
 ) -> Result<Turns, ApiError> {
-    let mut turns = scan(state, player).await?;
+    let turns = scan(state, player).await?;
     if !turns.turns.is_empty() || wait.is_zero() {
         return Ok(turns);
     }
@@ -108,41 +123,33 @@ pub(super) async fn wait_for_turns(
             )
             .retry_after(1)
         })?;
+    admission.release();
     let deadline = Instant::now() + wait;
     let mut stop = state.stop_signal();
     let waiter = Waiter {
         hub: Arc::clone(state.store().hub()),
         subscriber: Subscriber::new(),
     };
-    let mut watching = BTreeSet::new();
+    // Subscribe first, then look: a turn that begins between the look and the
+    // subscription would otherwise be missed. From here on every new turn
+    // wakes us, and the permit it leaves makes the next sleep return at once.
+    waiter
+        .hub
+        .subscribe(&waiter.subscriber, Topic::Turn(player));
     loop {
-        // Subscribe first, then look again: a change that lands between the
-        // look and the subscription would otherwise be missed. Once the
-        // subscriptions match what the scan asked for, any later change wakes us.
-        let wanted: BTreeSet<Topic> = turns.topics.iter().cloned().collect();
-        if wanted != watching {
-            for topic in wanted.difference(&watching) {
-                waiter.hub.subscribe(&waiter.subscriber, topic.clone());
-            }
-            for topic in watching.difference(&wanted) {
-                waiter.hub.unsubscribe(&waiter.subscriber, topic);
-            }
-            watching = wanted;
-            turns = scan(state, player).await?;
-            if !turns.turns.is_empty() {
-                return Ok(turns);
-            }
-            continue;
-        }
-        tokio::select! {
-            () = waiter.subscriber.woken() => {}
-            () = tokio::time::sleep_until(deadline) => return Ok(turns),
-            _ = stop.wait_for(|stopped| *stopped) => return Ok(turns),
-        }
         waiter.subscriber.take_dirty();
-        turns = scan(state, player).await?;
+        let turns = scan(state, player).await?;
         if !turns.turns.is_empty() {
             return Ok(turns);
+        }
+        let woken = tokio::select! {
+            () = waiter.subscriber.woken() => true,
+            () = tokio::time::sleep_until(deadline) => false,
+            _ = stop.wait_for(|stopped| *stopped) => false,
+        };
+        if !woken {
+            // The wait is over: answer with the current seat count.
+            return scan(state, player).await;
         }
     }
 }

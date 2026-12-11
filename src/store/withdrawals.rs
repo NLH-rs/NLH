@@ -9,7 +9,7 @@ use std::{fmt, str::FromStr};
 use rusqlite::{OptionalExtension, Row, params};
 use serde::Serialize;
 
-use super::{Result, StoreError, Tx, deposits::ser_u128, to_i64, to_u64};
+use super::{CachedSql, Result, StoreError, Tx, deposits::ser_u128, to_i64, to_u64};
 use crate::{
     chain::address::{normalize_address, to_lower_hex},
     config::{AssetConfig, MAX_CHIPS},
@@ -158,7 +158,7 @@ impl Tx<'_> {
     ) -> Result<Vec<Withdrawal>> {
         let mut st = self
             .conn()
-            .prepare(&format!("SELECT {COLS} FROM withdrawals {sql_tail}"))?;
+            .prepare_cached(&format!("SELECT {COLS} FROM withdrawals {sql_tail}"))?;
         let mut rows = st.query(p)?;
         let mut out = Vec::new();
         while let Some(r) = rows.next()? {
@@ -266,7 +266,7 @@ impl Tx<'_> {
                 .ok_or_else(|| StoreError::Invalid(format!("asset {} has no chain", asset.id)))?,
         )?;
         let id = uuid::Uuid::new_v4().to_string();
-        self.conn().execute(
+        self.conn().execute_cached(
             "INSERT INTO withdrawals (id, account, asset, chain, chips, fee, amount, address, status, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', ?9, ?9)",
             params![id, account, asset.id, chain, to_i64(chips)?, to_i64(fee)?, amount.to_string(), address, to_i64(now)?],
@@ -350,7 +350,7 @@ impl Tx<'_> {
         let chain = to_i64(chain)?;
         let stored: Option<i64> = self
             .conn()
-            .query_row(
+            .query_row_cached(
                 "SELECT next FROM payout_nonces WHERE chain = ?1",
                 [chain],
                 |r| r.get(0),
@@ -362,7 +362,7 @@ impl Tx<'_> {
             .unwrap_or(0)
             .max(chain_pending);
         let next = nonce.checked_add(1).ok_or(StoreError::AmountTooLarge)?;
-        self.conn().execute(
+        self.conn().execute_cached(
             "INSERT INTO payout_nonces (chain, next) VALUES (?1, ?2)
              ON CONFLICT (chain) DO UPDATE SET next = excluded.next",
             params![chain, to_i64(next)?],
@@ -379,7 +379,7 @@ impl Tx<'_> {
         tx_hash: &str,
         now: u64,
     ) -> Result<()> {
-        let n = self.conn().execute(
+        let n = self.conn().execute_cached(
             "UPDATE withdrawals SET status = 'signed', nonce = ?2, raw_tx = ?3, tx_hash = ?4, updated_at = ?5
              WHERE id = ?1 AND status = 'pending'",
             params![id, to_i64(nonce)?, format!("0x{}", hex::encode(raw_tx)), tx_hash, to_i64(now)?],
@@ -404,7 +404,7 @@ impl Tx<'_> {
 
     /// `pending|signed|broadcast -> failed` with `error`; the hold (chips + fee) is refunded.
     pub fn mark_failed(&self, id: &str, error: &str, now: u64) -> Result<()> {
-        let n = self.conn().execute(
+        let n = self.conn().execute_cached(
             "UPDATE withdrawals SET status = 'failed', error = ?2, updated_at = ?3
              WHERE id = ?1 AND status IN ('pending', 'signed', 'broadcast')",
             params![id, error, to_i64(now)?],
@@ -428,7 +428,7 @@ impl Tx<'_> {
         let block = block.map(to_i64).transpose()?;
         let n = self
             .conn()
-            .execute(
+            .execute_cached(
                 "UPDATE withdrawals SET status = ?2, updated_at = ?3, block = COALESCE(?4, block) WHERE id = ?1",
                 params![id, to.as_str(), to_i64(now)?, block],
             )
@@ -443,7 +443,7 @@ impl Tx<'_> {
         }
         if let Some(account) = self
             .conn()
-            .query_row("SELECT account FROM withdrawals WHERE id = ?1", [id], |r| {
+            .query_row_cached("SELECT account FROM withdrawals WHERE id = ?1", [id], |r| {
                 r.get::<_, String>(0)
             })
             .optional()?
@@ -457,7 +457,7 @@ impl Tx<'_> {
     pub fn count_withdrawals(&self, status: WithdrawalStatus) -> Result<u64> {
         let n: i64 = self
             .conn()
-            .query_row(
+            .query_row_cached(
                 "SELECT COUNT(*) FROM withdrawals WHERE status = ?1",
                 [status.as_str()],
                 |r| r.get(0),
@@ -676,7 +676,8 @@ mod tests {
             "UPDATE withdrawals SET status = 'confirmed'",
         ] {
             assert!(
-                s.with_tx(|tx| Ok(tx.conn().execute(sql, [])?)).is_err(),
+                s.with_tx(|tx| Ok(tx.conn().execute_cached(sql, [])?))
+                    .is_err(),
                 "{sql}"
             );
         }

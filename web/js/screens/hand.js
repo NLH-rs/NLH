@@ -16,7 +16,8 @@ import { absolute, hasNavigated, href } from '../core/router.js';
 import { session, sessionChanged } from '../core/session.js';
 import { assetById } from '../core/store.js';
 import { card, cardSlot, cardText } from '../poker/cards.js';
-import { bestHand, describe, handLabel } from '../poker/handrank.js';
+import { boardMark, buildResult, describePhase, handFull, holeMark, plateResult, runSequence, schedule as pace, stateAt } from '../poker/showdown.js';
+import { listFormat, t } from '../core/i18n.js';
 import { buildReplay, holeCards } from '../poker/replay.js';
 import { emptyState, errorText, fail, sk, toast } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
@@ -25,21 +26,18 @@ import { playerSeat } from '../ui/seat.js';
 import { betChips, chipStack, createStage, dealerButton } from '../ui/stage.js';
 
 const SPEEDS = [1, 2, 4];
-const STREET_NAMES = { preflop: 'Pre-flop', flop: 'Flop', turn: 'Turn', river: 'River', showdown: 'Showdown' };
-const TAGS = { small_blind: 'SB', big_blind: 'BB', ante: 'Ante', fold: 'Fold', check: 'Check', call: 'Call', bet: 'Bet', raise: 'Raise', all_in: 'All-in' };
-const MADE_HANDS = {
-  high_card: 'High card',
-  pair: 'Pair',
-  two_pair: 'Two pair',
-  three_of_a_kind: 'Three of a kind',
-  straight: 'Straight',
-  flush: 'Flush',
-  full_house: 'Full house',
-  four_of_a_kind: 'Four of a kind',
-  straight_flush: 'Straight flush',
-};
+// What a recorded action leaves on the seat: a tag kind (its text is `table.tag.<kind>`).
+const TAGS = { small_blind: 'sb', big_blind: 'bb', ante: 'ante', fold: 'fold', check: 'check', call: 'call', bet: 'bet', raise: 'raise', all_in: 'allin' };
+const streetName = (street) => t(`replay.street.${street}`);
 /** How long a step stays on screen at 1x, in ms. */
 const DWELL = { deal: 1500, action: 1300, street: 1400 };
+
+/** The hand's result for the showdown: its pots (main first), and the hands that showed. */
+function showdownOf(hand) {
+  const shown = new Map();
+  for (const s of hand.seats) if (s.hand) shown.set(s.seat, { hand: s.hand, best: s.best ?? null });
+  return buildResult({ showdown: hand.seats.some((s) => s.shown), shown, pots: hand.pots ?? [] });
+}
 
 export function mountHand(root, route) {
   const wide = window.matchMedia('(min-width: 1000px) and (min-height: 560px)');
@@ -54,41 +52,45 @@ export function mountHand(root, route) {
   let logOpen = false;
   let side = 'log'; // 'log' | the player id shown in the pane
   let playerView = null;
+  let result = null; // the showdown from the hand's pots (poker/showdown.js)
+  let showdown = null; // its sequence on the result step: { index, phase, stop }
 
-  const backLink = h('a', { class: 'icon-btn rbar-back', 'aria-label': 'Back' }, icon('back'));
+  const backLink = h('a', { class: 'icon-btn rbar-back', 'aria-label': t('replay.back') }, icon('back'));
   const title = h('div', { class: 'tbar-title rbar-title' }, sk('line'));
-  const shareButton = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Share this hand', onclick: share }, icon('share'));
+  const shareButton = h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('replay.share'), onclick: share }, icon('share'));
   const bar = h('header', { class: 'tbar rbar' }, backLink, title, shareButton);
-  const stageView = createStage({ scene: () => buildScene(), label: 'Hand replay' });
+  const stageView = createStage({ scene: () => buildScene(), label: t('replay.label') });
   const caption = h('p', { class: 'rcaption', role: 'status', 'aria-live': 'polite' });
+  // Who showed what and who won which pot, in whole sentences, as the result step plays.
+  const resultNote = h('p', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
   const reveal = h('p', { class: 'rreveal', hidden: true });
-  const main = h('div', { class: 'rstage-col' }, stageView.el, caption, reveal);
-  const side_ = h('aside', { class: 'rside', 'aria-label': 'Hand log' });
+  const main = h('div', { class: 'rstage-col' }, stageView.el, caption, reveal, resultNote);
+  const side_ = h('aside', { class: 'rside', 'aria-label': t('replay.log') });
   const body = h('div', { class: 'rmain' }, main, side_);
-  const scrub = h('input', { type: 'range', class: 'rscrub ac-range', min: '0', max: '0', step: '1', value: '0', 'aria-label': 'Step through the hand', oninput: () => seek(Number(scrub.value)) });
+  const scrub = h('input', { type: 'range', class: 'rscrub ac-range', min: '0', max: '0', step: '1', value: '0', 'aria-label': t('replay.scrub'), oninput: () => seek(Number(scrub.value)) });
   const count = h('span', { class: 'rcount' });
-  const play = h('button', { type: 'button', class: 'rplay', 'aria-label': 'Play', onclick: toggle });
-  const speedButton = h('button', { type: 'button', class: 'rspeed', 'aria-label': 'Playback speed 1x', onclick: cycleSpeed }, '1x');
-  const logToggle = h('button', { type: 'button', class: 'rbtn rlog-toggle', 'aria-label': 'Show the log', 'aria-expanded': 'false', onclick: () => ((logOpen = !logOpen), paintPane()) }, icon('list'));
+  const play = h('button', { type: 'button', class: 'rplay', 'aria-label': t('replay.play'), onclick: toggle });
+  const speedButton = h('button', { type: 'button', class: 'rspeed', 'aria-label': t('replay.speed', { speed: 1 }), onclick: cycleSpeed }, '1x');
+  const logToggle = h('button', { type: 'button', class: 'rbtn rlog-toggle', 'aria-label': t('replay.showLog'), 'aria-expanded': 'false', onclick: () => ((logOpen = !logOpen), paintPane()) }, icon('list'));
   const controls = h(
     'footer',
-    { class: 'rcontrols', 'aria-label': 'Replay controls' },
+    { class: 'rcontrols', 'aria-label': t('replay.controls') },
     h('div', { class: 'rscrub-row' }, scrub, count),
     h(
       'div',
       { class: 'rbuttons' },
       logToggle,
-      h('button', { type: 'button', class: 'rbtn rfirst', 'aria-label': 'First step', onclick: () => seek(0) }, icon('first')),
-      h('button', { type: 'button', class: 'rbtn', 'aria-label': 'Previous step', 'aria-keyshortcuts': 'ArrowLeft', onclick: () => seek(index - 1) }, icon('back')),
+      h('button', { type: 'button', class: 'rbtn rfirst', 'aria-label': t('replay.first'), onclick: () => seek(0) }, icon('first')),
+      h('button', { type: 'button', class: 'rbtn', 'aria-label': t('replay.previous'), 'aria-keyshortcuts': 'ArrowLeft', onclick: () => seek(index - 1) }, icon('back')),
       play,
-      h('button', { type: 'button', class: 'rbtn', 'aria-label': 'Next step', 'aria-keyshortcuts': 'ArrowRight', onclick: () => seek(index + 1) }, icon('chevron')),
-      h('button', { type: 'button', class: 'rbtn rlast', 'aria-label': 'Last step', onclick: () => seek(Infinity) }, icon('last')),
+      h('button', { type: 'button', class: 'rbtn', 'aria-label': t('replay.next'), 'aria-keyshortcuts': 'ArrowRight', onclick: () => seek(index + 1) }, icon('chevron')),
+      h('button', { type: 'button', class: 'rbtn rlast', 'aria-label': t('replay.last'), onclick: () => seek(Infinity) }, icon('last')),
       speedButton,
     ),
   );
   const screen = h('div', { class: 'replay-screen' }, bar, body, controls);
   render(root, screen);
-  render(stageView.center, h('div', { class: 'stage-skeleton', role: 'status', 'aria-label': 'Opening the hand' }, sk('circle', 'sk-felt'), h('div', { class: 'sk-board' }, Array.from({ length: 5 }, () => sk('box')))));
+  render(stageView.center, h('div', { class: 'stage-skeleton', role: 'status', 'aria-label': t('replay.opening') }, sk('circle', 'sk-felt'), h('div', { class: 'sk-board' }, Array.from({ length: 5 }, () => sk('box')))));
   screen.classList.add('loading');
 
   // ----- words -----
@@ -96,57 +98,78 @@ export function mountHand(root, route) {
   const asset = () => assetById(hand?.asset);
   const fmt = (chips) => money(chips, asset(), { mode: prefs.amounts, bigBlind: hand?.big_blind ?? 0 });
   const fmtShort = (chips) => money(chips, asset(), { mode: prefs.amounts, bigBlind: hand?.big_blind ?? 0, compact: true });
-  const nameOf = (seat) => replay.seats.find((s) => s.seat === seat)?.name ?? 'Player';
+  const nameOf = (seat) => replay.seats.find((s) => s.seat === seat)?.name ?? t('common.player');
   const me = () => session.id;
 
-  /** The made hand of a winner: the exact hand when the cards are on view, else the server's name. */
-  function madeHand(frame, seat) {
-    const entry = replay.seats.find((s) => s.seat === seat);
-    const cards = entry && holeCards(hand, entry, frame, me());
-    if (cards && cards[0] !== null && frame.board.length >= 5) return describe(bestHand([...cards, ...frame.board]));
-    const named = frame.result.handNames[seat];
-    return named ? MADE_HANDS[named] ?? named : '';
-  }
-
+  /** Who won what at the result, one line per pot winner (and uncalled chips back), from the server's pots. */
   function resultLines(frame) {
-    const { payouts, returns } = frame.result;
-    const lines = Object.entries(payouts).map(([seat, amount]) => {
-      const made = madeHand(frame, Number(seat));
-      return { seat: Number(seat), text: `${nameOf(Number(seat))} wins ${fmt(amount)}`, made };
+    const lines = [];
+    result.steps.forEach((step, i) => {
+      for (const w of step.winners) {
+        lines.push({ seat: w.seat, text: t(result.steps.length > 1 && result.showdown ? (i === 0 ? 'replay.winsMain' : 'replay.winsSide') : 'replay.wins', { name: nameOf(w.seat), amount: fmt(w.amount), pot: i }), made: handFull(w.hand, w.best) });
+      }
     });
-    const given = Object.entries(returns).map(([seat, amount]) => ({ seat: Number(seat), text: `${fmt(amount)} returned to ${nameOf(Number(seat))}`, made: '' }));
+    const given = Object.entries(frame.result.returns).map(([seat, amount]) => ({ seat: Number(seat), text: t('replay.returned', { amount: fmt(amount), name: nameOf(Number(seat)) }), made: '' }));
     return [...lines, ...given];
   }
 
   function describeFrame(frame) {
-    if (frame.kind === 'deal') return `Cards are dealt | Blinds ${fmt(hand.small_blind)}/${fmt(hand.big_blind)}`;
-    if (frame.kind === 'street') return `${STREET_NAMES[frame.street]}: ${frame.board.slice(-(frame.street === 'flop' ? 3 : 1)).map(cardText).join(' ')}`;
-    if (frame.kind === 'result') return `Hand complete | Pot ${fmt(hand.pot)}`;
+    if (frame.kind === 'deal') return t('replay.deal', { blinds: `${fmt(hand.small_blind)}/${fmt(hand.big_blind)}` });
+    if (frame.kind === 'street') return t('replay.streetCards', { street: streetName(frame.street), cards: frame.board.slice(-(frame.street === 'flop' ? 3 : 1)).map(cardText).join(' ') });
+    if (frame.kind === 'result') return t('replay.complete', { pot: fmt(hand.pot) });
     const a = frame.action;
     const who = nameOf(a.seat);
     switch (a.type) {
       case 'small_blind':
-        return `${who} posts the small blind ${fmt(a.amount)}`;
+        return t('replay.action.small_blind', { name: who, amount: fmt(a.amount) });
       case 'big_blind':
-        return `${who} posts the big blind ${fmt(a.amount)}`;
+        return t('replay.action.big_blind', { name: who, amount: fmt(a.amount) });
       case 'ante':
-        return `${who} posts the ante ${fmt(a.amount)}`;
+        return t('replay.action.ante', { name: who, amount: fmt(a.amount) });
       case 'fold':
-        return `${who} folds`;
+        return t('replay.action.fold', { name: who });
       case 'check':
-        return `${who} checks`;
+        return t('replay.action.check', { name: who });
       case 'call':
-        return `${who} calls ${fmt(a.amount)}`;
+        return t('replay.action.call', { name: who, amount: fmt(a.amount) });
       case 'bet':
-        return `${who} bets ${fmt(a.to)}`;
+        return t('replay.action.bet', { name: who, amount: fmt(a.to) });
       case 'raise':
-        return `${who} raises to ${fmt(a.to)}`;
+        return t('replay.action.raise', { name: who, amount: fmt(a.to) });
       default:
-        return `${who} is all in for ${fmt(a.to)}`;
+        return t('replay.action.all_in', { name: who, amount: fmt(a.to) });
     }
   }
 
   // ----- the felt -----
+
+  const markClass = (mark) => (mark ? ` is-${mark}` : '');
+
+  /** The result step plays the showdown (poker/showdown.js) from its start, whenever it is reached. */
+  function syncShowdown(frame) {
+    if (showdown?.index === frame.index) return;
+    showdown?.stop();
+    showdown = null;
+    resultNote.textContent = '';
+    if (frame.kind !== 'result' || !result?.steps.length) return;
+    const run = { index: frame.index, phase: 0, ready: false, stop: () => {} };
+    showdown = run;
+    const say = (phase) => {
+      resultNote.textContent = describePhase(result, phase, {
+        who: (seat) => ({ name: nameOf(seat), you: replay.seats.find((x) => x.seat === seat)?.player === me() }),
+        best: (seat) => hand.seats.find((x) => x.seat === seat)?.best,
+        amount: (chips) => money(chips, asset(), { mode: prefs.amounts === 'bb' ? 'chips' : prefs.amounts }),
+      });
+    };
+    run.stop = runSequence(pace(result), 0, (phase) => {
+      run.phase = phase;
+      if (!run.ready) return;
+      stageView.paint();
+      say(phase);
+    });
+    run.ready = true;
+    say(run.phase);
+  }
 
   function buildScene() {
     if (!replay) return null;
@@ -155,50 +178,53 @@ export function mountHand(root, route) {
     const mine = dealt.findIndex((s) => s.player === me());
     const start = Math.max(0, mine);
     const order = [...dealt.slice(start), ...dealt.slice(0, start)];
-    const result = frame.kind === 'result' ? frame.result : null;
+    const finished = frame.kind === 'result' ? frame.result : null;
+    const state = finished && result ? stateAt(result, showdown?.index === frame.index ? showdown.phase : result.steps.length) : null;
     // Only cards dealt after the last painted frame animate in.
-    const board = Array.from({ length: 5 }, (_, i) => (frame.board[i] === undefined ? cardSlot() : card(frame.board[i], i >= shownBoard ? 'board-card' : 'board-card still')));
+    const board = Array.from({ length: 5 }, (_, i) => (frame.board[i] === undefined ? cardSlot() : card(frame.board[i], `${i >= shownBoard ? 'board-card' : 'board-card still'}${markClass(state && boardMark(state, frame.board[i]))}`)));
     return {
       count: order.length,
       hero: mine >= 0,
       live: frame.kind !== 'result',
       board,
-      pot: frame.pot ? h('span', { class: 'pot' }, chipStack(frame.pot), h('small', null, 'Pot'), fmtShort(frame.pot)) : null,
-      result: result ? resultLines(frame).map((l) => (l.made ? `${l.text} (${l.made})` : l.text)).join(' | ') : '',
+      pot: (state ? state.remaining : frame.pot) ? h('span', { class: 'pot' }, chipStack(state ? state.remaining : frame.pot), h('small', null, t('table.pot')), fmtShort(state ? state.remaining : frame.pot)) : null,
       seat: (k, spot) => {
         const entry = order[k];
         const st = frame.seats[entry.seat];
         const hero = entry.player === me();
         const cards = holeCards(hand, entry, frame, me());
         const faceUp = Boolean(cards && cards[0] !== null);
-        const won = (result?.payouts[entry.seat] ?? 0) > 0;
+        const shown = state?.seats.get(entry.seat) ?? null;
         let tag = TAGS[st.last] ?? null;
-        if (st.allIn && !st.folded && st.last !== null) tag = 'All-in';
-        if (result) tag = st.folded ? 'Fold' : null;
+        if (st.allIn && !st.folded && st.last !== null) tag = 'allin';
+        if (finished) tag = st.folded ? 'fold' : null;
         return playerSeat({
           spot,
           id: entry.player,
           name: entry.name,
           stack: fmtShort(st.stack),
-          stackTitle: `${fmtInt(st.stack)} chips`,
-          label: `${entry.name}${hero ? ' (you)' : ''}, ${fmtInt(st.stack)} chips${tag ? `, ${tag}` : ''}`,
+          stackTitle: t('amount.chips', { count: st.stack }),
+          label: listFormat({ style: 'narrow', type: 'unit' }).format([hero ? t('table.seat.you', { name: entry.name }) : entry.name, t('amount.chips', { count: st.stack }), tag ? t(`table.tag.${tag}`) : null].filter(Boolean)),
           hero,
           acting: frame.actor === entry.seat && frame.kind === 'action',
           folded: st.folded,
-          winner: won,
+          winner: shown?.kind === 'now' ? 'now' : shown?.kind === 'won',
+          result: shown ? plateResult(shown, fmtShort) : null,
+          marks: (cards ?? []).map((c) => (state && c !== null ? holeMark(state, entry.seat, c) : '')),
           showdown: faceUp && !hero,
           cards,
           tag,
-          handLabel: faceUp && (hero || frame.kind === 'result') ? handLabel(cards, frame.board) : '',
           onOpen: () => openPlayer(entry.player, entry.name),
         });
       },
       chips: (k, spot) => {
         const entry = order[k];
         const st = frame.seats[entry.seat];
-        const won = result?.payouts[entry.seat] ?? 0;
+        const now = state?.seats.get(entry.seat);
+        const pay = now?.kind === 'now' ? betChips(spot, result.showdown ? '' : `+${fmtShort(now.amount)}`, now.amount, 'bet-won') : null;
+        if (pay) pay.dataset.pay = String(state.step);
         return [
-          st.bet > 0 ? betChips(spot, fmtShort(st.bet), st.bet) : won > 0 ? betChips(spot, `+${fmtShort(won)}`, won, 'bet-won') : null,
+          st.bet > 0 ? betChips(spot, fmtShort(st.bet), st.bet) : pay,
           hand.button === entry.seat ? dealerButton(spot) : null,
         ];
       },
@@ -215,11 +241,11 @@ export function mountHand(root, route) {
     for (const frame of replay.frames) {
       if (frame.kind !== 'result' && frame.street !== street) {
         street = frame.street;
-        items.push(h('li', { class: 'rlog-street', 'aria-hidden': 'true' }, STREET_NAMES[street]));
+        items.push(h('li', { class: 'rlog-street', 'aria-hidden': 'true' }, streetName(street)));
       }
       let content;
       if (frame.kind === 'result') {
-        items.push(h('li', { class: 'rlog-street', 'aria-hidden': 'true' }, 'Result'));
+        items.push(h('li', { class: 'rlog-street', 'aria-hidden': 'true' }, t('replay.result')));
         content = resultLines(frame).map((l) => h('span', { class: 'rlog-win' }, l.text, l.made ? h('em', null, l.made) : null));
       } else content = describeFrame(frame);
       items.push(
@@ -251,11 +277,11 @@ export function mountHand(root, route) {
     const open = wide.matches || logOpen;
     side_.classList.toggle('open', open);
     logToggle.setAttribute('aria-expanded', String(logOpen));
-    logToggle.setAttribute('aria-label', logOpen ? 'Hide the log' : 'Show the log');
+    logToggle.setAttribute('aria-label', logOpen ? t('replay.hideLog') : t('replay.showLog'));
     logToggle.classList.toggle('active', logOpen);
     if (!replay) return;
     if (side === 'log') {
-      render(side_, h('div', { class: 'pane-bar' }, h('strong', null, 'Hand log'), h('span', { class: 'muted small' }, `${replay.frames.length} steps`), h('button', { type: 'button', class: 'icon-btn log-close', 'aria-label': 'Close the log', onclick: () => ((logOpen = false), paintPane()) }, icon('close'))), h('div', { class: 'rlog-box' }, logList));
+      render(side_, h('div', { class: 'pane-bar' }, h('strong', null, t('replay.log')), h('span', { class: 'muted small' }, t('replay.steps', { count: replay.frames.length })), h('button', { type: 'button', class: 'icon-btn log-close', 'aria-label': t('replay.closeLog'), onclick: () => ((logOpen = false), paintPane()) }, icon('close'))), h('div', { class: 'rlog-box' }, logList));
       markLog();
     }
   }
@@ -268,7 +294,7 @@ export function mountHand(root, route) {
     logOpen = true;
     render(
       side_,
-      h('div', { class: 'pane-bar' }, h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: closePlayer }, icon('back'), 'Log'), h('strong', null, name), h('button', { type: 'button', class: 'icon-btn pane-close', 'aria-label': 'Close', onclick: closePlayer }, icon('close'))),
+      h('div', { class: 'pane-bar' }, h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: closePlayer }, icon('back'), t('replay.logShort')), h('strong', null, name), h('button', { type: 'button', class: 'icon-btn pane-close', 'aria-label': t('replay.close'), onclick: closePlayer }, icon('close'))),
       h('div', { class: 'pane-body' }, playerView.el),
     );
     paintPane();
@@ -286,13 +312,14 @@ export function mountHand(root, route) {
 
   function paintStep() {
     const frame = replay.frames[index];
+    syncShowdown(frame);
     stageView.paint();
     shownBoard = frame.board.length;
     shownIndex = index;
     caption.textContent = describeFrame(frame);
-    count.textContent = `${index + 1} / ${replay.frames.length}`;
+    count.textContent = t('replay.count', { step: index + 1, total: replay.frames.length });
     scrub.value = String(index);
-    scrub.setAttribute('aria-valuetext', `Step ${index + 1} of ${replay.frames.length}: ${caption.textContent}`);
+    scrub.setAttribute('aria-valuetext', t('replay.stepOf', { step: index + 1, total: replay.frames.length, text: caption.textContent }));
     vars(scrub, { fill: `${replay.frames.length > 1 ? (index / (replay.frames.length - 1)) * 100 : 100}%` });
     markLog();
     paintPlay();
@@ -301,7 +328,7 @@ export function mountHand(root, route) {
   function paintPlay() {
     const atEnd = index >= replay.frames.length - 1;
     play.replaceChildren(icon(playing ? 'pause' : 'play'));
-    play.setAttribute('aria-label', playing ? 'Pause' : atEnd ? 'Play again' : 'Play');
+    play.setAttribute('aria-label', playing ? t('replay.pause') : atEnd ? t('replay.playAgain') : t('replay.play'));
     play.setAttribute('aria-keyshortcuts', 'Space');
     screen.classList.toggle('playing', playing);
   }
@@ -346,7 +373,7 @@ export function mountHand(root, route) {
   function cycleSpeed() {
     speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
     speedButton.textContent = `${speed}x`;
-    speedButton.setAttribute('aria-label', `Playback speed ${speed}x`);
+    speedButton.setAttribute('aria-label', t('replay.speed', { speed }));
     if (playing) schedule();
   }
 
@@ -386,24 +413,24 @@ export function mountHand(root, route) {
   // ----- data -----
 
   function paintReveal() {
-    const note = hand.reveal === 'all' ? 'All cards are revealed.' : revealNote();
+    const note = hand.reveal === 'all' ? t('replay.allRevealed') : revealNote();
     reveal.hidden = !note;
     reveal.textContent = note;
   }
 
   function revealNote() {
-    if (hand.reveal_at === null || hand.reveal_at === undefined) return 'Cards that were not shown at showdown stay hidden.';
-    if (hand.reveal_at <= api.serverNow()) return 'Folded cards are public now. Reload to see them.';
-    return `Folded cards are revealed ${fmtRelative(hand.reveal_at, api.serverNow())}.`;
+    if (hand.reveal_at === null || hand.reveal_at === undefined) return t('replay.hidden');
+    if (hand.reveal_at <= api.serverNow()) return t('replay.public');
+    return t('replay.revealedIn', { when: fmtRelative(hand.reveal_at, api.serverNow()) });
   }
 
   function paintHeader() {
     const stakes = `${fmt(hand.small_blind)}/${fmt(hand.big_blind)}`;
-    const where = hand.tournament ? `Tournament table ${hand.table_number + 1}` : `NLH ${stakes}`;
-    render(title, h('strong', null, `Hand #${fmtInt(hand.hand_number)}`), h('span', null, `${where} | ${fmtWhen(hand.ended_at)}`));
+    const where = hand.tournament ? t('replay.tourneyTable', { number: hand.table_number + 1 }) : t('replay.stakes', { stakes });
+    render(title, h('strong', null, t('hands.number', { number: fmtInt(hand.hand_number) })), h('span', null, t('replay.where', { where, when: fmtWhen(hand.ended_at) })));
     const to = hand.tournament ? href('tournament', hand.tournament) : href('table', hand.table);
     backLink.setAttribute('href', to);
-    backLink.setAttribute('aria-label', hasNavigated() ? 'Back' : hand.tournament ? 'Back to the tournament' : 'Back to the table');
+    backLink.setAttribute('aria-label', hasNavigated() ? t('replay.back') : hand.tournament ? t('table.backToTournament') : t('replay.backToTable'));
   }
 
   backLink.addEventListener('click', (event) => {
@@ -414,21 +441,21 @@ export function mountHand(root, route) {
 
   async function share() {
     const url = absolute(href('hand', route.id));
-    const text = `Hand #${hand?.hand_number ?? ''}`.trim();
+    const text = t('hands.number', { number: hand?.hand_number ?? '' }).trim();
     try {
       if (navigator.share && window.matchMedia('(pointer: coarse)').matches) await navigator.share({ title: text, url });
       else {
         await navigator.clipboard.writeText(url);
-        toast('Link copied.', { kind: 'success' });
+        toast(t('replay.linkCopied'), { kind: 'success' });
       }
     } catch (error) {
-      if (error?.name !== 'AbortError') toast('Copy is blocked by the browser. Copy the address instead.', { kind: 'error' });
+      if (error?.name !== 'AbortError') toast(t('replay.copyBlocked'), { kind: 'error' });
     }
   }
 
   function winnersSummary() {
-    const winners = (hand.winners ?? []).map((w) => `${w.name} won ${fmt(w.amount)}`).join(', ');
-    return winners ? `${winners}.` : '';
+    const winners = listFormat().format((hand.winners ?? []).map((w) => t('replay.won', { name: w.name, amount: fmt(w.amount) })));
+    return winners ? t('replay.sentence', { text: winners }) : '';
   }
 
   async function load() {
@@ -437,6 +464,9 @@ export function mountHand(root, route) {
       const first = hand === null;
       hand = next;
       replay = buildReplay(hand);
+      showdown?.stop();
+      showdown = null;
+      result = showdownOf(hand);
       const wanted = Number(route.params.get('step'));
       index = first ? (Number.isInteger(wanted) && wanted > 0 ? Math.min(wanted, replay.frames.length - 1) : 0) : Math.min(index, replay.frames.length - 1);
       screen.classList.remove('loading', 'failed');
@@ -448,8 +478,8 @@ export function mountHand(root, route) {
       shownBoard = replay.frames[index].board.length;
       paintStep();
       setMeta({
-        title: `Hand #${hand.hand_number} replay`,
-        description: `Replay of hand #${hand.hand_number} at ${hand.tournament ? 'a tournament table' : 'a cash table'}, blinds ${hand.small_blind}/${hand.big_blind}. ${winnersSummary()}`.trim(),
+        title: t('replay.title', { number: hand.hand_number }),
+        description: t(hand.tournament ? 'replay.descriptionTourney' : 'replay.descriptionCash', { number: hand.hand_number, blinds: `${hand.small_blind}/${hand.big_blind}`, winners: winnersSummary() }).trim(),
         path: route.canonical,
       });
     } catch (error) {
@@ -461,12 +491,12 @@ export function mountHand(root, route) {
         body,
         emptyState({
           iconName: 'cards',
-          title: notFound ? 'Hand not found' : 'Could not open this hand',
-          text: notFound ? 'This hand does not exist.' : errorText(error),
-          action: notFound ? h('a', { class: 'btn btn-primary', href: '/' }, 'Back to the lobby') : h('button', { type: 'button', class: 'btn btn-primary', onclick: () => ((screen.classList.remove('failed'), render(body, main, side_), screen.classList.add('loading')), load()) }, 'Try again'),
+          title: notFound ? t('replay.notFound') : t('replay.failed'),
+          text: notFound ? t('replay.notFoundText') : errorText(error),
+          action: notFound ? h('a', { class: 'btn btn-primary', href: '/' }, t('common.backToLobby')) : h('button', { type: 'button', class: 'btn btn-primary', onclick: () => ((screen.classList.remove('failed'), render(body, main, side_), screen.classList.add('loading')), load()) }, t('common.tryAgain')),
         }),
       );
-      setMeta({ title: notFound ? 'Hand not found' : 'Hand', noindex: true });
+      setMeta({ title: notFound ? t('replay.notFound') : t('replay.hand'), noindex: true });
     }
   }
 
@@ -484,6 +514,7 @@ export function mountHand(root, route) {
   return {
     destroy() {
       clearTimeout(timer);
+      showdown?.stop();
       stageView.destroy();
       playerView?.destroy();
       for (const release of releases) release();

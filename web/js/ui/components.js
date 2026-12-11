@@ -3,35 +3,23 @@
 // over a virtual list, so 1,000 tokens render only the rows in view.
 
 import { h, s, render, vars } from '../core/dom.js';
-import { assetLabel, assetSearchText, chipsFromToken, fmtInt, hue, isOnchain, networkOf, tokenAmount } from '../core/format.js';
+import { assetLabel, assetSearchText, chipsFromToken, compareText, fmtInt, hue, isOnchain, networkLabel, networkOf, tokenAmount } from '../core/format.js';
+import { hasMessage, t } from '../core/i18n.js';
+import { button, iconButton, setButton } from './button.js';
+import { assetChainLogo, chainLogo } from './chains.js';
 import { icon } from './icons.js';
+import { infoTip } from './tooltip.js';
 
 // ----- toasts --------------------------------------------------------------------
 
-const FRIENDLY = {
-  network: 'The poker room cannot be reached. Check your connection.',
-  insufficient_funds: 'Not enough balance for that.',
-  rate_limited: 'Too many requests. Wait a moment and try again.',
-  table_full: 'That table just filled up.',
-  seat_unavailable: 'That seat was just taken. Pick another one.',
-  already_seated: 'You are already seated in this game.',
-  table_limit: 'You are at the most tables one account may play at once.',
-  same_address: 'Another account from your network is already in this game.',
-  not_your_turn: 'It is not your turn any more.',
-  tournament_full: 'The tournament is full.',
-  wrong_phase: 'Registration for this tournament is closed.',
-  capacity: 'The room is at capacity right now. Try again shortly.',
-  name_taken: 'That name is taken. Try another one.',
-  altcha_required: 'Verification is needed. Try again.',
-  altcha_invalid: 'The verification expired. Try again.',
-  busy: 'The room is busy right now. Try again in a moment.',
-  notes_limit: 'You have reached the most notes one account may keep. Delete one first.',
-  player_not_found: 'That player does not exist.',
-};
-
+// The messages are short enough for one line: a field's message slot (see
+// `messageSlot`) never grows. An error's `code` names its text, `error.<code>`
+// in the locale files; a code without one shows the server's own message.
+/** A readable, translated message for an error (an ApiError or any thrown value). */
 export function errorText(error) {
-  if (!error) return 'Something went wrong.';
-  return FRIENDLY[error.code] ?? error.message ?? String(error);
+  if (!error) return t('error.fallback');
+  const key = `error.${error.code}`;
+  return (error.code && hasMessage(key) ? t(key) : error.message) ?? String(error);
 }
 
 let toastRegion = null;
@@ -41,7 +29,7 @@ export function toast(message, { kind = 'info', timeout = kind === 'error' ? 600
   const el = h(
     'div',
     { class: `toast toast-${kind}`, role: kind === 'error' ? 'alert' : 'status' },
-    icon(kind === 'error' ? 'info' : kind === 'success' ? 'check' : 'spark'),
+    icon(kind === 'error' ? 'warning' : kind === 'success' ? 'check' : 'info'),
     h('span', null, message),
   );
   const close = () => {
@@ -75,6 +63,68 @@ export async function busy(button, task) {
   }
 }
 
+// ----- messages without layout shift ---------------------------------------------------
+
+let slotCount = 0;
+
+/**
+ * The one pattern for a message about a field or a form: a slot of fixed
+ * height under it that swaps between a hint and a problem, so showing or
+ * hiding a message never moves anything. One line (a longer message is cut
+ * with an ellipsis and carries its full text as a tooltip), a live region so
+ * screen readers hear it. Messages that belong to no field (a network error,
+ * "saved") go to `toast` instead, which floats above the page.
+ *
+ *   const msg = messageSlot({ hint: 'At most 32 characters' });
+ *   input.setAttribute('aria-describedby', msg.el.id);
+ *   msg.error('That name is taken.');   // red; `msg.ok(text)` is green
+ *   msg.clear();                        // back to the hint
+ *
+ * Give the slot a `hint` only when it earns its line; an empty slot still
+ * keeps its height, so the form does not change when a problem appears.
+ */
+export function messageSlot({ hint = '', id = `msg-${(slotCount += 1)}` } = {}) {
+  const el = h('p', { class: 'msg', id, role: 'status' });
+  const set = (kind, text) => {
+    el.dataset.kind = text ? kind : 'hint';
+    el.setAttribute('aria-live', kind === 'error' && text ? 'assertive' : 'polite');
+    el.textContent = text || hint;
+    // A message cut by the line's width keeps its full text for hover and focus.
+    delete el.dataset.tip;
+    if (el.textContent) requestAnimationFrame(() => el.scrollWidth > el.clientWidth && (el.dataset.tip = el.textContent));
+  };
+  set('hint', '');
+  return {
+    el,
+    error: (text) => set('error', text),
+    ok: (text) => set('ok', text),
+    hint: (text) => set('hint', text),
+    clear: () => set('hint', ''),
+    get text() {
+      return el.dataset.kind === 'hint' ? '' : el.textContent;
+    },
+  };
+}
+
+/**
+ * A labelled form field with its message slot: label (with an optional info
+ * tooltip), the control, and the slot, wired together for assistive tech.
+ * Returns `{ el, control, msg }`.
+ */
+export function field({ label, control, hint = '', info = null, className = '' }) {
+  const msg = messageSlot({ hint });
+  control.id ||= `fld-${(slotCount += 1)}`;
+  control.setAttribute('aria-describedby', msg.el.id);
+  const el = h(
+    'div',
+    { class: `field ${className}`.trim() },
+    label ? h('label', { for: control.id }, label, info ? infoTip({ text: info, label: t('common.about', { topic: label }) }) : null) : null,
+    control,
+    msg.el,
+  );
+  return { el, control, msg };
+}
+
 // ----- identity --------------------------------------------------------------------
 
 export function initials(label) {
@@ -87,24 +137,27 @@ export function avatar(label, seed = label, className = '') {
   return h('span', { class: `avatar ${className}`, 'aria-hidden': 'true', vars: { hue: hue(seed) } }, initials(label));
 }
 
-/** A round token mark with a corner badge for its network. */
+/** A round token mark with a corner badge: the logo of its network (none for play money). */
 export function tokenMark(asset, className = '') {
   const symbol = asset?.symbol ?? '?';
   return h(
     'span',
     { class: `token-mark ${className}`, 'aria-hidden': 'true', vars: { hue: hue(symbol) } },
     h('span', { class: 'tm-symbol' }, symbol.slice(0, symbol.length > 4 ? 3 : 4)),
-    asset?.chain
-      ? h('span', { class: 'tm-chain', vars: { hue: hue(asset.chain) } }, asset.chain.slice(0, 1))
-      : null,
+    isOnchain(asset) || asset?.chain ? assetChainLogo(asset, { className: 'tm-chain' }) : null,
   );
 }
 
 // ----- chips, segments, search -------------------------------------------------------
 
 /**
- * A row of filter chips that scrolls sideways. `items`: [{ key, label, count? }].
- * Calls `onChange(key)`. The caller re-renders with the new value.
+ * A row of filter chips that scrolls sideways. `items`: [{ key, label, count?,
+ * icon?, chain? }]: `icon` is a line icon, `chain` a network logo (chain id,
+ * 'all' or null for play money). Calls `onChange(key)`; the caller re-renders
+ * with the new value. `className`: `chips-seg` makes the options one track;
+ * `chips-compact` shows only the logo or icon of every chip but the chosen
+ * one, and `chips-icons` only the logo or icon of all, on narrow screens
+ * (the label is then each chip's tooltip and accessible name).
  */
 export function chips({ items, value, onChange, label, className = '' }) {
   return h(
@@ -117,11 +170,14 @@ export function chips({ items, value, onChange, label, className = '' }) {
           type: 'button',
           class: 'chip',
           role: 'radio',
+          // The label is a tooltip where a compact strip hides it (see `.chips-compact`).
+          'data-tip': item.label,
+          'data-tip-when': 'collapsed',
           'aria-checked': String(item.key === value),
           onclick: () => item.key !== value && onChange(item.key),
         },
-        item.icon ? icon(item.icon) : null,
-        h('span', null, item.label),
+        item.chain !== undefined ? chainLogo(item.chain) : item.icon ? icon(item.icon) : null,
+        h('span', { class: 'chip-label' }, item.label),
         item.count !== undefined ? h('span', { class: 'chip-count' }, fmtInt(item.count)) : null,
       ),
     ),
@@ -172,14 +228,60 @@ export function searchField({ placeholder, value = '', onInput, label = placehol
   return h('label', { class: `search ${className}` }, icon('search'), input);
 }
 
-/** A switch (checkbox with role=switch). */
+let searchCount = 0;
+
+/**
+ * A search that takes the room of one icon button until it is wanted: the
+ * button reveals the field and focuses it; the field folds back when it loses
+ * focus empty, and Escape clears and closes it (focus returns to the button).
+ * A field with text stays open. Returns `{ el, input, open(), close() }`; the
+ * parent should let `el` grow (`.xsearch.is-open` is `flex: 1`).
+ */
+export function expandableSearch({ placeholder, value = '', onInput, label = placeholder, className = '' }) {
+  const id = `xs-${(searchCount += 1)}`;
+  const field = searchField({ placeholder, value, onInput, label, className: 'xs-field' });
+  const input = field.querySelector('input');
+  input.id = id;
+  const toggle = iconButton({ icon: 'search', label, variant: 'secondary', 'aria-expanded': 'false', 'aria-controls': id, onclick: () => open() });
+  const el = h('div', { class: `xsearch ${className}`.trim() }, toggle, field);
+
+  function set(next) {
+    el.classList.toggle('is-open', next);
+    toggle.hidden = next;
+    toggle.setAttribute('aria-expanded', String(next));
+    field.toggleAttribute('inert', !next);
+  }
+  function open() {
+    set(true);
+    input.focus({ preventScroll: true });
+  }
+  function close({ refocus = false } = {}) {
+    set(false);
+    if (refocus) toggle.focus({ preventScroll: true });
+  }
+  input.addEventListener('blur', () => !input.value && close());
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (input.value) {
+      input.value = '';
+      onInput('');
+    }
+    close({ refocus: true });
+  });
+  set(Boolean(value));
+  return { el, input, open, close };
+}
+
+/** A switch (checkbox with role=switch). A `hint` is an info tooltip beside the label. */
 export function toggle({ label, checked, onChange, hint }) {
   const input = h('input', { type: 'checkbox', role: 'switch', checked });
   input.addEventListener('change', () => onChange(input.checked));
   return h(
     'label',
     { class: 'toggle' },
-    h('span', { class: 'toggle-text' }, h('span', null, label), hint ? h('small', null, hint) : null),
+    h('span', { class: 'toggle-text' }, h('span', null, label), hint ? infoTip({ text: hint, label: t('common.about', { topic: label }) }) : null),
     input,
     h('span', { class: 'toggle-track', 'aria-hidden': 'true' }, h('span', { class: 'toggle-thumb' })),
   );
@@ -190,27 +292,58 @@ export function toggle({ label, checked, onChange, hint }) {
 /**
  * Renders only the rows in view (plus a margin). Rows have a fixed height in
  * CSS pixels; `renderRow(item, index)` returns an element.
+ *
+ * By default the list is its own scroller (a popup list, a fixed-height box).
+ * With `page: true` it has no scrollbar of its own: it is as tall as all its
+ * rows and follows the scroll of the page (`.screen`), painting only the rows
+ * in view, so a long list never traps the wheel or the touch in an inner
+ * scroll area.
  */
 export class VirtualList {
   #items = [];
   #first = -1;
   #last = -1;
+  #scroller = null;
 
-  constructor({ rowHeight, renderRow, className = '', label, empty = null, role = 'list' }) {
+  constructor({ rowHeight, renderRow, className = '', label, empty = null, role = 'list', page = false }) {
     this.rowHeight = rowHeight;
     this.renderRow = renderRow;
     this.empty = empty;
+    this.page = page;
     this.spacer = h('div', { class: 'vl-spacer' });
     this.window = h('div', { class: 'vl-window', role });
-    this.el = h('div', { class: `vlist ${className}`, 'aria-label': label }, this.spacer, this.window);
+    this.el = h('div', { class: `vlist${page ? ' vlist-page' : ''} ${className}`.trim(), 'aria-label': label }, this.spacer, this.window);
     this.el.addEventListener('scroll', () => this.#paint(), { passive: true });
-    new ResizeObserver(() => this.#paint(true)).observe(this.el);
+    new ResizeObserver(() => {
+      if (page) this.#follow();
+      this.#paint(true);
+    }).observe(this.el);
+  }
+
+  /** Starts following the page's scroll once the list is in it. */
+  #follow() {
+    const scroller = this.el.closest('.screen');
+    if (!scroller || scroller === this.#scroller) return;
+    this.#scroller?.removeEventListener('scroll', this.#onScroll);
+    this.#scroller = scroller;
+    scroller.addEventListener('scroll', this.#onScroll, { passive: true });
+  }
+
+  #onScroll = () => this.#paint();
+
+  /** The visible span in the list's own coordinates: [top, bottom). */
+  #viewport() {
+    if (!this.page) return [this.el.scrollTop, this.el.scrollTop + (this.el.clientHeight || 400)];
+    const scroller = this.#scroller;
+    if (!scroller) return [0, 400];
+    const top = scroller.getBoundingClientRect().top - this.el.getBoundingClientRect().top;
+    return [top, top + scroller.clientHeight];
   }
 
   setItems(items) {
     this.#items = items;
     this.spacer.style.setProperty('height', `${items.length * this.rowHeight}px`);
-    if (this.el.scrollTop > items.length * this.rowHeight) this.el.scrollTop = 0;
+    if (!this.page && this.el.scrollTop > items.length * this.rowHeight) this.el.scrollTop = 0;
     this.#paint(true);
   }
 
@@ -219,6 +352,10 @@ export class VirtualList {
   }
 
   scrollToIndex(index) {
+    if (this.page) {
+      this.el.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     const top = index * this.rowHeight;
     const bottom = top + this.rowHeight;
     if (top < this.el.scrollTop) this.el.scrollTop = top;
@@ -227,10 +364,11 @@ export class VirtualList {
   }
 
   #paint(force = false) {
-    const viewport = this.el.clientHeight || 400;
+    if (this.page && !this.#scroller) this.#follow();
+    const [from, to] = this.#viewport();
     const overscan = 6;
-    const first = Math.max(0, Math.floor(this.el.scrollTop / this.rowHeight) - overscan);
-    const last = Math.min(this.#items.length, Math.ceil((this.el.scrollTop + viewport) / this.rowHeight) + overscan);
+    const first = Math.min(this.#items.length, Math.max(0, Math.floor(from / this.rowHeight) - overscan));
+    const last = Math.min(this.#items.length, Math.max(first, Math.ceil(to / this.rowHeight) + overscan));
     if (!force && first === this.#first && last === this.#last) return;
     this.#first = first;
     this.#last = last;
@@ -244,6 +382,11 @@ export class VirtualList {
     }
     if (this.#items.length === 0 && this.empty) rows.push(this.empty());
     render(this.window, rows);
+  }
+
+  destroy() {
+    this.#scroller?.removeEventListener('scroll', this.#onScroll);
+    this.#scroller = null;
   }
 }
 
@@ -260,11 +403,11 @@ function bottomObstruction() {
 }
 
 /** A token with its network as a small chip. */
-const networkChip = (asset) => h('span', { class: 'net-chip', vars: { hue: hue(networkOf(asset)) } }, networkOf(asset));
+const networkChip = (asset) => h('span', { class: 'net-chip' }, assetChainLogo(asset), networkLabel(asset));
 
 /** The token's balance as a person reads it: token units, with chips below. */
 function balanceText(asset, chipsHeld) {
-  return isOnchain(asset) ? [tokenAmount(chipsHeld, asset), `${fmtInt(chipsHeld)} chips`] : [fmtInt(chipsHeld), 'play chips'];
+  return isOnchain(asset) ? [tokenAmount(chipsHeld, asset), t('amount.chips', { count: chipsHeld })] : [fmtInt(chipsHeld), t('amount.playChips')];
 }
 
 /**
@@ -275,7 +418,7 @@ function balanceText(asset, chipsHeld) {
  * there is more room there, and closes on an outside tap.
  * `balanceOf(id)` orders and annotates the candidate `assets`.
  */
-export function assetCombobox({ assets, value, onPick, balanceOf = () => 0, label = 'Token', placeholder = 'Search token or network' }) {
+export function assetCombobox({ assets, value, onPick, balanceOf = () => 0, label = t('combo.label'), placeholder = t('combo.placeholder') }) {
   const id = `cb-${Math.random().toString(36).slice(2, 8)}`;
   let query = '';
   let active = 0;
@@ -283,7 +426,7 @@ export function assetCombobox({ assets, value, onPick, balanceOf = () => 0, labe
   const ordered = () =>
     assets
       .filter((a) => !query || assetSearchText(a).includes(query))
-      .sort((a, b) => (balanceOf(b.id) > 0) - (balanceOf(a.id) > 0) || a.symbol.localeCompare(b.symbol) || networkOf(a).localeCompare(networkOf(b)));
+      .sort((a, b) => (balanceOf(b.id) > 0) - (balanceOf(a.id) > 0) || compareText(a.symbol, b.symbol) || compareText(networkOf(a), networkOf(b)));
 
   const list = new VirtualList({
     rowHeight: COMBO_ROW,
@@ -311,7 +454,7 @@ export function assetCombobox({ assets, value, onPick, balanceOf = () => 0, labe
         h('span', { class: 'cb-check' }, asset.id === value ? icon('check') : null),
       );
     },
-    empty: () => h('div', { class: 'cb-empty' }, 'No token matches.'),
+    empty: () => h('div', { class: 'cb-empty' }, t('combo.empty')),
   });
 
   const current = () => assets.find((a) => a.id === value) ?? null;
@@ -344,7 +487,7 @@ export function assetCombobox({ assets, value, onPick, balanceOf = () => 0, labe
       shown,
       asset
         ? [tokenMark(asset), h('span', { class: 'cb-name' }, h('strong', null, asset.symbol), networkChip(asset)), h('span', { class: 'cb-balance' }, h('strong', null, balanceText(asset, balanceOf(asset.id))[0]))]
-        : h('span', { class: 'muted' }, 'Choose a token'),
+        : h('span', { class: 'muted' }, t('combo.choose')),
     );
     input.setAttribute('aria-label', asset ? `${label}: ${assetLabel(asset)}` : label);
     root.classList.toggle('has-value', Boolean(asset));
@@ -459,10 +602,10 @@ export function assetCombobox({ assets, value, onPick, balanceOf = () => 0, labe
  * Slider, steppers and an exact field for a chip amount in [min, max].
  * `presets`: [{ label, value }] quick picks. Shows the token value.
  */
-export function amountControl({ min, max, value, step = 1, asset = null, presets = [], label = 'Amount', onChange = () => {}, unitLabel = 'chips' }) {
+export function amountControl({ min, max, value, step = 1, asset = null, presets = [], label = t('amount.label'), onChange = () => {} }) {
   let current = clamp(value ?? min);
   const range = h('input', { type: 'range', class: 'ac-range', min: String(min), max: String(max), step: String(step), value: String(current), 'aria-label': label });
-  const field = h('input', { type: 'text', inputmode: 'numeric', class: 'ac-field', 'aria-label': `${label} in ${unitLabel}`, value: String(current), autocomplete: 'off' });
+  const field = h('input', { type: 'text', inputmode: 'numeric', class: 'ac-field', 'aria-label': t('amount.inChips', { label }), value: String(current), autocomplete: 'off' });
   const token = h('span', { class: 'ac-token' });
   const presetRow = h('div', { class: 'ac-presets' });
 
@@ -477,7 +620,7 @@ export function amountControl({ min, max, value, step = 1, asset = null, presets
     if (document.activeElement !== field) field.value = String(current);
     const span = max - min || 1;
     vars(range, { fill: `${((current - min) / span) * 100}%` });
-    token.textContent = isOnchain(asset) ? `About ${tokenAmount(current, asset)} ${asset.symbol}` : `${fmtInt(current)} ${unitLabel}`;
+    token.textContent = isOnchain(asset) ? t('amount.about', { token: tokenAmount(current, asset), symbol: asset.symbol }) : t('amount.chips', { count: current });
     for (const b of presetRow.children) b.setAttribute('aria-pressed', String(Number(b.dataset.value) === current));
   }
 
@@ -506,7 +649,7 @@ export function amountControl({ min, max, value, step = 1, asset = null, presets
     render(
       presetRow,
       unique.map((p) =>
-        h('button', { type: 'button', class: 'ac-preset', dataset: { value: String(clamp(p.value)) }, onclick: () => set(p.value) }, p.label),
+        button({ label: p.label, variant: 'secondary', size: 'sm', class: 'ac-preset', dataset: { value: String(clamp(p.value)) }, onclick: () => set(p.value) }),
       ),
     );
   }
@@ -519,9 +662,9 @@ export function amountControl({ min, max, value, step = 1, asset = null, presets
     h(
       'div',
       { class: 'ac-row' },
-      h('button', { type: 'button', class: 'ac-step', 'aria-label': 'Less', onclick: () => stepBy(-1) }, icon('minus')),
+      iconButton({ icon: 'minus', label: t('amount.less'), variant: 'secondary', size: 'sm', class: 'ac-step', onclick: () => stepBy(-1) }),
       range,
-      h('button', { type: 'button', class: 'ac-step', 'aria-label': 'More', onclick: () => stepBy(1) }, icon('plus')),
+      iconButton({ icon: 'plus', label: t('amount.more'), variant: 'secondary', size: 'sm', class: 'ac-step', onclick: () => stepBy(1) }),
     ),
     h('div', { class: 'ac-readout' }, field, token),
   );
@@ -545,7 +688,7 @@ export function amountControl({ min, max, value, step = 1, asset = null, presets
 
 /** A decimal token amount field that maps to exact chips (or null). */
 export function tokenAmountField({ asset, onChange, placeholder = '0.00' }) {
-  const input = h('input', { type: 'text', inputmode: 'decimal', class: 'token-field', placeholder, autocomplete: 'off', 'aria-label': `Amount in ${asset?.symbol ?? 'chips'}` });
+  const input = h('input', { type: 'text', inputmode: 'decimal', class: 'token-field', placeholder, autocomplete: 'off', 'aria-label': asset?.symbol ? t('amount.inToken', { symbol: asset.symbol }) : t('amount.inChipsShort') });
   input.addEventListener('input', () => {
     const chips = isOnchain(asset) ? chipsFromToken(input.value, asset) : /^\d+$/.test(input.value.trim()) ? Number(input.value.trim()) : null;
     onChange(chips, input.value);
@@ -555,46 +698,65 @@ export function tokenAmountField({ asset, onChange, placeholder = '0.00' }) {
 
 // ----- buttons --------------------------------------------------------------------------
 
-/** A two-step button: the first tap arms it, the second within 3 s confirms. */
-export function confirmButton({ label, confirmLabel, onConfirm, className = '', iconName }) {
+/**
+ * A two-step button: the first press arms it (it shows `confirmLabel`, in the
+ * danger colour), the second within 3 s confirms. Takes `button()`'s options
+ * (`variant`, `size`, `collapse`, ...); an armed button always shows its words.
+ */
+export function confirmButton({ label, confirmLabel, onConfirm, icon: iconName, ...options }) {
   let timer = null;
-  const text = h('span', null, label);
-  const button = h('button', { type: 'button', class: `btn ${className}` }, iconName ? icon(iconName) : null, text);
-  button.addEventListener('click', () => {
-    if (!button.classList.contains('armed')) {
-      button.classList.add('armed');
-      text.textContent = confirmLabel;
-      timer = setTimeout(() => {
-        button.classList.remove('armed');
-        text.textContent = label;
-      }, 3000);
+  const el = button({ ...options, label, icon: iconName, onclick: () => press() });
+  const disarm = () => {
+    clearTimeout(timer);
+    el.classList.remove('armed');
+    setButton(el, { label });
+  };
+  function press() {
+    if (!el.classList.contains('armed')) {
+      el.classList.add('armed');
+      setButton(el, { label: confirmLabel });
+      timer = setTimeout(disarm, 3000);
       return;
     }
-    clearTimeout(timer);
-    button.classList.remove('armed');
-    text.textContent = label;
-    onConfirm(button);
-  });
-  return button;
+    disarm();
+    onConfirm(el);
+  }
+  return el;
 }
 
-/** A copy button that defaults to the standard control size. */
-export function copyButton(text, label = 'Copy', className = '') {
-  const button = h('button', { type: 'button', class: `btn btn-ghost copy ${className}`.trim(), 'aria-label': label }, icon('copy'), h('span', null, label));
-  button.addEventListener('click', async () => {
+/** A copy button: copies `text` (or what a function returns) and shows a check for a moment. */
+export function copyButton(text, label = t('common.copy'), options = {}) {
+  const el = button({ variant: 'ghost', ...options, label, icon: 'copy', class: `copy ${options.class ?? ''}`.trim() });
+  el.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(typeof text === 'function' ? text() : text);
-      button.classList.add('done');
-      render(button, icon('check'), h('span', null, 'Copied'));
+      el.classList.add('done');
+      setButton(el, { icon: 'check', label: t('common.copied') });
       setTimeout(() => {
-        button.classList.remove('done');
-        render(button, icon('copy'), h('span', null, label));
+        el.classList.remove('done');
+        setButton(el, { icon: 'copy', label });
       }, 1600);
     } catch {
-      toast('Copy is blocked by the browser. Select the text instead.', { kind: 'error' });
+      toast(t('common.copyBlocked'), { kind: 'error' });
     }
   });
-  return button;
+  return el;
+}
+
+// ----- status and headings -------------------------------------------------------------
+
+const PHASE_ICONS = { registering: 'user_plus', running: 'play', finished: 'trophy', cancelled: 'close' };
+
+/** A tournament phase as a small pill with its icon: the same everywhere it appears. */
+export function phasePill(phase) {
+  const key = `phase.${phase}`;
+  const label = hasMessage(key) ? t(key) : phase;
+  return h('span', { class: `pill pill-${phase}`, 'data-tip': label, 'data-tip-when': 'collapsed' }, icon(PHASE_ICONS[phase] ?? 'info'), h('span', { class: 'pill-label' }, label));
+}
+
+/** The heading of a card: icon, title and, optionally, an info tip in place of a sentence. */
+export function cardTitle(iconName, title, info = null) {
+  return h('h2', null, icon(iconName), h('span', null, title), info ? infoTip({ text: info, label: t('common.about', { topic: title }) }) : null);
 }
 
 // ----- skeletons ---------------------------------------------------------------------------
@@ -614,6 +776,7 @@ export function skRow(mark = 'circle', widths = ['w-50', 'w-30']) {
   return h('div', { class: 'sk-row' }, sk(mark), h('div', { class: 'sk-stack' }, widths.map((w) => sk('line', w))));
 }
 
+/** A centred message for an empty list or a missing page: icon, title, optional line and action. */
 export function emptyState({ iconName = 'spark', title, text, action }) {
   return h('div', { class: 'empty' }, h('span', { class: 'empty-icon' }, icon(iconName)), h('strong', null, title), text ? h('p', null, text) : null, action ?? null);
 }

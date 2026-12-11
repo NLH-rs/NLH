@@ -15,6 +15,20 @@ const PAYOUT: &str = "0x70997970c51812dc3a010c7d01b50e0d17dc79c8";
 const FIVE_THOUSAND_CHIPS: &str = "5000000000000000";
 
 #[tokio::test]
+async fn assets_carry_the_explorer_of_their_chain() {
+    let m = money_app().await;
+    let (status, body) = m.app.get("/v1/assets", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let asset = |id: &str| {
+        body.as_array()
+            .and_then(|all| all.iter().find(|a| a["id"] == id))
+            .unwrap_or_else(|| panic!("asset {id}"))
+    };
+    assert_eq!(asset("eth")["explorer_url"], "https://explorer.example");
+    assert!(asset("play")["explorer_url"].is_null());
+}
+
+#[tokio::test]
 async fn webhook_credits_once_and_rejects_everything_else() {
     let m = money_app().await;
     let app = &m.app;
