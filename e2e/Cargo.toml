@@ -10,7 +10,7 @@ publish = false
 [workspace]
 
 [dependencies]
-altcha = "=1.0.0"
+altcha = "=1.1.0"
 anyhow = "1"
 bip32 = { version = "0.6", features = ["alloc"] }
 bip39 = { version = "3", features = ["rand"] }
