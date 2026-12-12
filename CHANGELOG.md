@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-12
+
+### Changed
+
+- **The lobby opens as the compact list** by default; the tiles grid stays one tap away.
+- **Desktop rail:** Cash and Tournaments sit at the top, Cashier and Profile at the bottom.
+- **Not enough balance says why.** A game the player cannot afford shows the minimum buy-in and the balance in words, not in a tooltip. Its deposit button opens the cashier with `chips=` set to the missing amount, and the deposit page shows the token and that amount above the address.
+
 ## [0.12.0] - 2026-12-12
 
 ### Added
