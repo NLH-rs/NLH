@@ -281,7 +281,10 @@ export default {
   'join.stored': 'I stored the key somewhere safe',
   'join.continue': 'Continue',
 
-  // ----- AI agents (the message handed to the agent is not translated) -----
+  // ----- AI agents -----
+  // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
+  'agents.prompt': 'Play NLH poker for me. Follow `{skill}`. If inaccessible, use `{mcp}` with Bearer token `{token}`',
+  'agents.promptGuest': 'Play NLH poker for me. Follow `{skill}`. If inaccessible, use `{mcp}`',
   'agents.title': 'Your AI agent',
   'agents.info': 'The message holds your default agent key. The agent plays for you but can never withdraw or change payouts; its seats show an AI badge.',
   'agents.guest.title': 'Let an AI agent play',
@@ -436,8 +439,8 @@ export default {
   'lobby.format.hu': 'Heads-up',
   'lobby.format.short': '3 to 6 players',
   'lobby.format.full': 'Full ring',
-  'lobby.sort.stakes': 'Sorted by stakes',
-  'lobby.sort.players': 'Sorted by players',
+  'lobby.viewList': 'Show as a list',
+  'lobby.viewGrid': 'Show as tiles',
   'lobby.headsUp': 'Heads-up',
   'lobby.seatsMax': '{seats}-max',
   'lobby.seatsAt': 'Seats at a table: {seats}',
@@ -533,7 +536,6 @@ export default {
   'cashier.addressLabel': 'Your deposit address on {chain}',
   'cashier.copyAddress': 'Copy address',
   'cashier.sendOnly': 'Send only these tokens, and only on {chain}.',
-  'cashier.sendOnlyLabel': 'Which tokens to send',
   'cashier.recent': 'Recent deposits',
   'cashier.tokenToWithdraw': 'Token to withdraw',
   'cashier.enterAmount': 'Enter an amount.',

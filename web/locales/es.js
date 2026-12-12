@@ -283,7 +283,10 @@ export default {
   'join.stored': 'La guardé en un lugar seguro',
   'join.continue': 'Continuar',
 
-  // ----- AI agents (the message handed to the agent is not translated) -----
+  // ----- AI agents -----
+  // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
+  'agents.prompt': 'Juega al póker NLH por mí. Sigue `{skill}`. Si no es accesible, usa `{mcp}` con el token Bearer `{token}`',
+  'agents.promptGuest': 'Juega al póker NLH por mí. Sigue `{skill}`. Si no es accesible, usa `{mcp}`',
   'agents.title': 'Tu agente de IA',
   'agents.info': 'El mensaje contiene tu clave de agente predeterminada. El agente juega por ti, pero nunca puede retirar fondos ni cambiar los pagos; sus asientos muestran una insignia de IA.',
   'agents.guest.title': 'Deja que un agente de IA juegue',
@@ -443,8 +446,8 @@ export default {
   'lobby.format.hu': 'Mano a mano',
   'lobby.format.short': 'De 3 a 6 jugadores',
   'lobby.format.full': 'Mesa completa',
-  'lobby.sort.stakes': 'Ordenar por apuestas',
-  'lobby.sort.players': 'Ordenar por jugadores',
+  'lobby.viewList': 'Mostrar como lista',
+  'lobby.viewGrid': 'Mostrar como mosaicos',
   'lobby.headsUp': 'Mano a mano',
   'lobby.seatsMax': 'Máx. {seats}',
   'lobby.seatsAt': 'Asientos en la mesa: {seats}',
@@ -545,7 +548,6 @@ export default {
   'cashier.addressLabel': 'Tu dirección de depósito en {chain}',
   'cashier.copyAddress': 'Copiar dirección',
   'cashier.sendOnly': 'Envía solo estos tokens, y solo por {chain}.',
-  'cashier.sendOnlyLabel': 'Qué tokens enviar',
   'cashier.recent': 'Depósitos recientes',
   'cashier.tokenToWithdraw': 'Token a retirar',
   'cashier.enterAmount': 'Introduce una cantidad.',

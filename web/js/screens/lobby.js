@@ -2,7 +2,7 @@
 // asset, stakes and size, from GET /v1/games), never thousands of tables:
 // a player picks a game and is seated at a random table with a free seat.
 // One toolbar: a search that is a button until it is wanted, the table-size
-// (or tournament status) filter as icons, a sort, and the network strip. A
+// (or tournament status) filter as icons, a grid or list switch, and the network strip. A
 // game opens in place (a side pane on wide screens, the whole panel on
 // phones), never in a modal, and the pane has the same size for every game.
 
@@ -21,10 +21,11 @@ import { icon, tableIcon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
 import { infoTip, tip } from '../ui/tooltip.js';
 
-// Filters survive navigation within the session.
-const filters = { network: 'all', format: 'any', query: '', sort: 'stakes', status: 'open' };
+// Filters survive navigation within the session. Lists are sorted by players;
+// `view` is the tiles grid or the compact list.
+const filters = { network: 'all', format: 'any', query: '', view: 'grid', status: 'open' };
 
-// Filter and sort options. `label` is a message key: it is translated where it is drawn, so a language switch reaches it.
+// Filter options. `label` is a message key: it is translated where it is drawn, so a language switch reaches it.
 const FORMATS = [
   { key: 'any', label: 'lobby.format.any', icon: 'size_any' },
   { key: 'hu', label: 'lobby.format.hu', icon: 'size_hu', test: (n) => n === 2 },
@@ -37,11 +38,6 @@ const STATUSES = [
   { key: 'running', label: 'phase.running', icon: 'play', test: (tn) => tn.phase === 'running' },
   { key: 'done', label: 'phase.finished', icon: 'trophy', test: (tn) => tn.phase === 'finished' || tn.phase === 'cancelled' },
   { key: 'all', label: 'tournament.all', icon: 'layers', test: () => true },
-];
-
-const SORTS = [
-  { key: 'stakes', label: 'lobby.sort.stakes' },
-  { key: 'players', label: 'lobby.sort.players' },
 ];
 
 /** An option list with its labels translated. */
@@ -91,10 +87,15 @@ function gameTile(g, selected) {
   );
 }
 
+/** A tournament's players: those left of those entered while it runs, else the registered of its room. */
+const tournamentPlayers = (tn) =>
+  tn.phase === 'running'
+    ? figure('users', `${fmtInt(tn.alive)}/${fmtInt(tn.entrants)}`, t('lobby.playersLeft', { alive: fmtInt(tn.alive), entrants: fmtInt(tn.entrants), count: tn.tables }))
+    : figure('users', `${fmtInt(tn.entrants)}/${fmtInt(tn.max_entrants)}`, t('lobby.playersRegistered', { registered: fmtInt(tn.entrants), max: fmtInt(tn.max_entrants) }));
+
 function tournamentTile(tn) {
   const asset = assetById(tn.asset);
   const fill = tn.max_entrants ? tn.entrants / tn.max_entrants : 0;
-  const running = tn.phase === 'running';
   return h(
     'a',
     { class: `tile tourney-tile phase-${tn.phase}`, href: href('tournament', tn.id), role: 'listitem' },
@@ -109,11 +110,52 @@ function tournamentTile(tn) {
       'div',
       { class: 'tile-foot' },
       h('div', { class: 'bar', role: 'progressbar', 'aria-label': t('tournament.registeredBar'), 'aria-valuemin': '0', 'aria-valuemax': String(tn.max_entrants), 'aria-valuenow': String(tn.entrants), vars: { fill: `${Math.round(fill * 100)}%` } }),
-      running
-        ? figure('users', `${fmtInt(tn.alive)}/${fmtInt(tn.entrants)}`, t('lobby.playersLeft', { alive: fmtInt(tn.alive), entrants: fmtInt(tn.entrants), count: tn.tables }))
-        : figure('users', `${fmtInt(tn.entrants)}/${fmtInt(tn.max_entrants)}`, t('lobby.playersRegistered', { registered: fmtInt(tn.entrants), max: fmtInt(tn.max_entrants) })),
+      tournamentPlayers(tn),
     ),
   );
+}
+
+// ----- rows (the compact list) -------------------------------------------------------
+// The same facts as a tile, one line each: token and name, the stakes or the
+// buy-in, and the figures. The list is the view for many games at once.
+
+function gameRow(g, selected) {
+  const asset = assetById(g.asset);
+  return h(
+    'a',
+    { class: `row${selected ? ' selected' : ''}`, href: href('cash', g.id), role: 'listitem', 'aria-current': selected ? 'true' : null },
+    tokenMark(asset),
+    h('span', { class: 'row-asset' }, h('strong', null, asset?.symbol ?? g.asset), h('small', null, networkLabel(asset))),
+    h('span', { class: 'row-stakes' }, `${fmtCompact(g.small_blind)}/${fmtCompact(g.big_blind)}`),
+    h('span', { class: 'row-format' }, tableIcon(g.seats, 'soft'), h('b', null, formatLabel(g.seats))),
+    h(
+      'span',
+      { class: 'row-figs' },
+      figure('users', fmtInt(g.players), t('lobby.playersNow')),
+      figure('layers', fmtInt(g.tables), t('lobby.tablesLabel')),
+      figure('seat', g.free_seats ? fmtInt(g.free_seats) : '0', t(g.free_seats ? 'lobby.openSeats' : 'lobby.noOpenSeat'), g.free_seats ? 'ok' : 'muted'),
+    ),
+    icon('chevron'),
+  );
+}
+
+function tournamentRow(tn) {
+  const asset = assetById(tn.asset);
+  return h(
+    'a',
+    { class: 'row', href: href('tournament', tn.id), role: 'listitem' },
+    tokenMark(asset),
+    h('span', { class: 'row-asset' }, h('strong', null, tn.name), h('small', null, assetLabel(asset))),
+    h('span', { class: 'row-stakes' }, tn.fee ? `${fmtCompact(tn.entry_fee)}+${fmtCompact(tn.fee)}` : fmtCompact(tn.entry_fee)),
+    phasePill(tn.phase),
+    h('span', { class: 'row-figs' }, tournamentPlayers(tn)),
+    icon('chevron'),
+  );
+}
+
+/** A placeholder row for the compact list, while the lobby loads. */
+function rowSkeleton() {
+  return h('div', { class: 'row row-skeleton', role: 'listitem', 'aria-hidden': 'true' }, sk('circle'), h('div', { class: 'sk-stack row-asset' }, sk('line', 'w-50'), sk('line', 'w-30')), sk('line', 'w-20'));
 }
 
 /** A placeholder with the tile's exact boxes. */
@@ -318,7 +360,7 @@ export function mountLobby(root, route) {
 
   // The search keeps its element (and focus) while the chips around it repaint.
   let search = null;
-  const parts = { nets: null, seg: null, sort: null };
+  const parts = { nets: null, seg: null, view: null };
   function swap(name, next) {
     if (parts[name]) parts[name].replaceWith(next);
     parts[name] = next;
@@ -340,8 +382,8 @@ export function mountLobby(root, route) {
         paintGrid();
       },
     });
-    const sort = SORTS.find((x) => x.key === filters.sort);
-    const sortHadFocus = document.activeElement === parts.sort;
+    const viewHadFocus = document.activeElement === parts.view;
+    const listView = filters.view === 'list';
     swap(
       'nets',
       chips({
@@ -361,27 +403,28 @@ export function mountLobby(root, route) {
         ? chips({ label: t('lobby.tableSize'), className: 'tools-seg chips-seg chips-icons', value: filters.format, items: labelled(FORMATS), onChange: (key) => ((filters.format = key), refresh()) })
         : chips({ label: t('lobby.status'), className: 'tools-seg chips-seg chips-icons', value: filters.status, items: labelled(STATUSES), onChange: (key) => ((filters.status = key), refresh()) }),
     );
+    // The icon is the view a tap switches to: a list from the tiles, tiles from the list.
     swap(
-      'sort',
+      'view',
       iconButton({
-        icon: 'sort',
-        label: t(sort.label),
+        icon: listView ? 'grid' : 'list',
+        label: t(listView ? 'lobby.viewGrid' : 'lobby.viewList'),
         variant: 'secondary',
-        class: 'tools-sort',
+        class: 'tools-view',
         onclick: () => {
-          filters.sort = SORTS[(SORTS.indexOf(sort) + 1) % SORTS.length].key;
+          filters.view = listView ? 'grid' : 'list';
           paintTools();
           paintGrid();
         },
       }),
     );
-    if (fresh) render(tools, search.el, parts.nets, parts.seg, parts.sort);
-    if (sortHadFocus) parts.sort.focus({ preventScroll: true });
+    if (fresh) render(tools, search.el, parts.nets, parts.seg, parts.view);
+    if (viewHadFocus) parts.view.focus({ preventScroll: true });
   }
 
   function visibleGames() {
     const format = FORMATS.find((f) => f.key === filters.format);
-    const order = (x) => allAssets().findIndex((a) => a.id === x.asset);
+    // Games you can sit at now come first, then the busiest.
     const affordable = (x) => (account.balance(x.asset) >= x.min_buy_in ? 0 : 1);
     return (data?.games ?? [])
       .filter((g) => {
@@ -392,11 +435,7 @@ export function mountLobby(root, route) {
           matchesQuery(asset, `${g.preset ?? ''} ${g.small_blind}/${g.big_blind}`)
         );
       })
-      .sort((a, b) =>
-        filters.sort === 'players'
-          ? affordable(a) - affordable(b) || b.players - a.players || a.big_blind - b.big_blind
-          : affordable(a) - affordable(b) || order(a) - order(b) || a.big_blind - b.big_blind || a.seats - b.seats,
-      );
+      .sort((a, b) => affordable(a) - affordable(b) || b.players - a.players || a.big_blind - b.big_blind || a.seats - b.seats);
   }
 
   function visibleTournaments() {
@@ -406,7 +445,7 @@ export function mountLobby(root, route) {
         const asset = assetById(tn.asset);
         return (filters.network === 'all' || networkOf(asset) === filters.network) && status.test(tn) && matchesQuery(asset, tn.name);
       })
-      .sort((a, b) => (filters.sort === 'players' ? b.entrants - a.entrants : a.entry_fee - b.entry_fee || b.entrants - a.entrants));
+      .sort((a, b) => b.entrants - a.entrants || a.entry_fee - b.entry_fee);
   }
 
   /** Resets the section filters when none of the results match. */
@@ -430,16 +469,18 @@ export function mountLobby(root, route) {
   }
 
   function paintGrid() {
+    const listView = filters.view === 'list';
+    grid.classList.toggle('is-list', listView);
     if (!data) {
-      render(grid, Array.from({ length: 6 }, () => tileSkeleton(section)));
+      render(grid, Array.from({ length: 6 }, () => (listView ? rowSkeleton() : tileSkeleton(section))));
       return;
     }
     if (section === 'cash') {
       const games = visibleGames();
-      render(grid, games.length ? games.map((g) => gameTile(g, g.id === selected)) : emptyState({ iconName: 'cash', title: t('lobby.noGames'), action: clearFilters() }));
+      render(grid, games.length ? games.map((g) => (listView ? gameRow(g, g.id === selected) : gameTile(g, g.id === selected))) : emptyState({ iconName: 'cash', title: t('lobby.noGames'), action: clearFilters() }));
     } else {
       const ts = visibleTournaments();
-      render(grid, ts.length ? ts.map(tournamentTile) : emptyState({ iconName: 'trophy', title: t('lobby.noTourneys'), action: clearFilters() }));
+      render(grid, ts.length ? ts.map(listView ? tournamentRow : tournamentTile) : emptyState({ iconName: 'trophy', title: t('lobby.noTourneys'), action: clearFilters() }));
     }
   }
 
@@ -544,7 +585,7 @@ export function mountLobby(root, route) {
       if (sectionChanged) {
         paintTitle();
         search = null;
-        parts.nets = parts.seg = parts.sort = null;
+        parts.nets = parts.seg = parts.view = null;
         paintTools();
       }
       paintGrid();

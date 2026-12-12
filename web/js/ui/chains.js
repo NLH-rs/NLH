@@ -51,7 +51,8 @@ const LOGOS = {
   // Not a chain: the room's play chips.
   play: {
     shapes: [
-      DISC('#8247E5'),
+      // The disc takes the player's accent (css/base.css), so it has no fixed fill.
+      { tag: 'circle', cx: 12, cy: 12, r: 10.5, class: 'logo-accent' },
       { tag: 'g', fill: 'none', stroke: '#fff', 'stroke-width': 1.35, children: [{ tag: 'circle', cx: 12, cy: 12, r: 7 }, { tag: 'circle', cx: 12, cy: 12, r: 4.8 }, path('M12 5v2.2m0 9.6V19M5 12h2.2m9.6 0H19M7.05 7.05l1.56 1.56m6.78 6.78 1.56 1.56M7.05 16.95l1.56-1.56m6.78-6.78 1.56-1.56')] },
       path('M12 8.8c-1.1 1.5-3 2.5-3 4a1.8 1.8 0 0 0 2.8 1.5l-.8 1.3h2l-.8-1.3a1.8 1.8 0 0 0 2.8-1.5c0-1.5-1.9-2.5-3-4Z', { fill: '#fff' }),
     ],

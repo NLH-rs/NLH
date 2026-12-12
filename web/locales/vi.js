@@ -273,7 +273,10 @@ export default {
   'join.stored': 'Tôi đã lưu khóa ở nơi an toàn',
   'join.continue': 'Tiếp tục',
 
-  // ----- AI agents (the message handed to the agent is not translated) -----
+  // ----- AI agents -----
+  // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
+  'agents.prompt': 'Chơi poker NLH thay tôi. Làm theo `{skill}`. Nếu không truy cập được, dùng `{mcp}` với Bearer token `{token}`',
+  'agents.promptGuest': 'Chơi poker NLH thay tôi. Làm theo `{skill}`. Nếu không truy cập được, dùng `{mcp}`',
   'agents.title': 'Agent AI của bạn',
   'agents.info': 'Tin nhắn chứa khóa agent mặc định của bạn. Agent chơi thay bạn nhưng không bao giờ được rút tiền hay đổi địa chỉ thanh toán; ghế của nó có huy hiệu AI.',
   'agents.guest.title': 'Để agent AI chơi',
@@ -423,8 +426,8 @@ export default {
   'lobby.format.hu': 'Heads-up',
   'lobby.format.short': '3 đến 6 người chơi',
   'lobby.format.full': 'Full ring',
-  'lobby.sort.stakes': 'Sắp theo mức cược',
-  'lobby.sort.players': 'Sắp theo số người chơi',
+  'lobby.viewList': 'Hiển thị dạng danh sách',
+  'lobby.viewGrid': 'Hiển thị dạng ô',
   'lobby.headsUp': 'Heads-up',
   'lobby.seatsMax': 'Tối đa {seats}',
   'lobby.seatsAt': 'Số ghế ở bàn: {seats}',
@@ -515,7 +518,6 @@ export default {
   'cashier.addressLabel': 'Địa chỉ nạp của bạn trên {chain}',
   'cashier.copyAddress': 'Sao chép địa chỉ',
   'cashier.sendOnly': 'Chỉ gửi các token này, và chỉ trên {chain}.',
-  'cashier.sendOnlyLabel': 'Token nào cần gửi',
   'cashier.recent': 'Lần nạp gần đây',
   'cashier.tokenToWithdraw': 'Token cần rút',
   'cashier.enterAmount': 'Nhập số tiền.',

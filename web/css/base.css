@@ -227,9 +227,13 @@ hr { border: 0; border-top: 1px solid var(--line-2); margin: var(--sp-2) 0; }
    accessible name). */
 .chips-icons .chip { padding-inline: 0; min-width: var(--h-sm); }
 .chips-icons .chip > :is(.chip-label, .chip-count) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.chips-icons .chip svg.table-icon { margin-inline-start: 0; }
+/* A chip with only its icon centres it: the negative lead that tucks a logo
+   or table icon beside its label is dropped. */
+.chips-icons .chip svg.table-icon, .chips-icons .chip svg.chain-logo { margin-inline-start: 0; }
+.chip { justify-content: center; }
 @media (max-width: 1099px) {
   .chips-compact .chip:not([aria-checked="true"]) { padding-inline: 10px; }
+  .chips-compact .chip:not([aria-checked="true"]) svg { margin-inline-start: 0; }
   .chips-compact .chip:not([aria-checked="true"]) > :is(.chip-label, .chip-count) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
@@ -263,7 +267,9 @@ hr { border: 0; border-top: 1px solid var(--line-2); margin: var(--sp-2) 0; }
 .token-mark.lg { width: 48px; height: 48px; font-size: 13px; }
 /* Network logos (js/ui/chains.js): inline, or as the badge on a token mark. */
 svg.chain-logo { width: 18px; height: 18px; flex: none; }
-.tm-chain { position: absolute; inset-inline-end: -4px; bottom: -4px; width: 17px; height: 17px; border-radius: 50%; box-shadow: 0 0 0 2px var(--surface-solid); }
+.tm-chain { position: absolute; inset-inline-end: -4px; bottom: -4px; width: 17px; height: 17px; border-radius: 50%; }
+/* Play money's logo takes the player's accent. */
+.chain-logo .logo-accent { fill: var(--accent); }
 .token-mark.lg .tm-chain { width: 22px; height: 22px; inset-inline-end: -5px; bottom: -5px; }
 /* Tables seen from above (js/ui/icons.js tableIcon): outline, soft tint or felt. */
 svg.table-icon { width: 30px; height: auto; flex: none; overflow: visible; }
@@ -325,6 +331,10 @@ svg.table-icon { width: 30px; height: auto; flex: none; overflow: visible; }
 
 /* Virtual list */
 .vlist { position: relative; overflow-y: auto; min-height: 0; }
+/* Empty: the box holds its message at the middle instead of collapsing to its border. */
+.vlist.is-empty { display: grid; min-height: 160px; }
+.vlist.is-empty > .vl-window { position: static; }
+.vlist.is-empty .cb-empty { align-self: center; }
 .vlist.vlist-page { overflow: clip; }
 .vl-spacer { width: 1px; }
 .vl-window { position: absolute; inset: 0 0 auto 0; will-change: transform; }

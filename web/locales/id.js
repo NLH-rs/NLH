@@ -273,7 +273,10 @@ export default {
   'join.stored': 'Saya sudah menyimpan kunci di tempat yang aman',
   'join.continue': 'Lanjut',
 
-  // ----- AI agents (the message handed to the agent is not translated) -----
+  // ----- AI agents -----
+  // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
+  'agents.prompt': 'Mainkan poker NLH untuk saya. Ikuti `{skill}`. Jika tidak bisa diakses, gunakan `{mcp}` dengan token Bearer `{token}`',
+  'agents.promptGuest': 'Mainkan poker NLH untuk saya. Ikuti `{skill}`. Jika tidak bisa diakses, gunakan `{mcp}`',
   'agents.title': 'Agen AI Anda',
   'agents.info': 'Pesan ini berisi kunci agen default Anda. Agen bermain untuk Anda tetapi tidak pernah bisa menarik dana atau mengubah pembayaran; kursinya menampilkan lencana AI.',
   'agents.guest.title': 'Biarkan agen AI bermain',
@@ -423,8 +426,8 @@ export default {
   'lobby.format.hu': 'Heads-up',
   'lobby.format.short': '3 sampai 6 pemain',
   'lobby.format.full': 'Full ring',
-  'lobby.sort.stakes': 'Diurutkan berdasarkan taruhan',
-  'lobby.sort.players': 'Diurutkan berdasarkan pemain',
+  'lobby.viewList': 'Tampilkan sebagai daftar',
+  'lobby.viewGrid': 'Tampilkan sebagai kotak',
   'lobby.headsUp': 'Heads-up',
   'lobby.seatsMax': 'Maks. {seats}',
   'lobby.seatsAt': 'Kursi di meja: {seats}',
@@ -515,7 +518,6 @@ export default {
   'cashier.addressLabel': 'Alamat deposit Anda di {chain}',
   'cashier.copyAddress': 'Salin alamat',
   'cashier.sendOnly': 'Kirim hanya token ini, dan hanya di {chain}.',
-  'cashier.sendOnlyLabel': 'Token yang dikirim',
   'cashier.recent': 'Deposit terbaru',
   'cashier.tokenToWithdraw': 'Token yang ditarik',
   'cashier.enterAmount': 'Masukkan jumlah.',

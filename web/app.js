@@ -89,7 +89,7 @@ function bootSkeleton(route) {
       h(
         'div',
         { class: 'lobby' },
-        h('div', { class: 'lobby-tools' }, sk('btn', 'tools-sk-search'), sk('btn', 'tools-sk-seg'), sk('btn', 'tools-sk-sort'), h('div', { class: 'sk-row tools-sk-nets' }, sk('pill'), sk('pill'), sk('pill'))),
+        h('div', { class: 'lobby-tools' }, sk('btn', 'tools-sk-search'), sk('btn', 'tools-sk-seg'), sk('btn', 'tools-sk-view'), h('div', { class: 'sk-row tools-sk-nets' }, sk('pill'), sk('pill'), sk('pill'))),
         h('div', { class: 'lobby-main' }, h('div', { class: 'lobby-list' }, h('div', { class: 'lobby-grid' }, Array.from({ length: 6 }, () => tileSkeleton(route.section))))),
       ),
     ], 'boot-skeleton');

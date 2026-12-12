@@ -365,6 +365,8 @@ export class VirtualList {
 
   #paint(force = false) {
     if (this.page && !this.#scroller) this.#follow();
+    // Nothing to list: the box takes its height from the message, not from the (absent) rows.
+    this.el.classList.toggle('is-empty', this.#items.length === 0);
     const [from, to] = this.#viewport();
     const overscan = 6;
     const first = Math.min(this.#items.length, Math.max(0, Math.floor(from / this.rowHeight) - overscan));

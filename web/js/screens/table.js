@@ -980,7 +980,8 @@ export function mountTable(root, route) {
       const note = !m.handLive ? waitingText(m) : m.hand?.finished ? t('table.nextHand') : p?.folded ? t('table.foldedWaiting') : p?.all_in ? t('table.allInLuck') : t('table.dealtNext');
       return dock({
         status: status(p?.all_in && m.handLive ? 'bolt' : 'clock', note),
-        row: kind === 'cash' ? [leaveButton(), topUp(false)] : [action({ href: back, label: t('table.tournamentLobby'), icon: 'trophy', variant: 'ghost' })],
+        // Leave and Top up share the row evenly, both with their words.
+        row: kind === 'cash' ? [leaveButton(), action({ label: t('table.topUp'), icon: 'chip', variant: 'ghost', onclick: () => ((dockMode = 'topup'), paintActions(true)) })] : [action({ href: back, label: t('table.tournamentLobby'), icon: 'trophy', variant: 'ghost' })],
       });
     }
     // Pre-actions: decided now, played the moment the turn comes.

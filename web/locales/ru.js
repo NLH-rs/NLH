@@ -288,7 +288,10 @@ export default {
   'join.stored': 'Я сохранил ключ в надёжном месте',
   'join.continue': 'Продолжить',
 
-  // ----- AI agents (the message handed to the agent is not translated) -----
+  // ----- AI agents -----
+  // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
+  'agents.prompt': 'Играй за меня в покер NLH. Следуй инструкции `{skill}`. Если она недоступна, используй `{mcp}` с Bearer-токеном `{token}`',
+  'agents.promptGuest': 'Играй за меня в покер NLH. Следуй инструкции `{skill}`. Если она недоступна, используй `{mcp}`',
   'agents.title': 'Ваш ИИ-агент',
   'agents.info': 'Сообщение содержит ключ вашего агента по умолчанию. Агент играет за вас, но не может выводить средства или менять выплаты; его места помечены значком ИИ.',
   'agents.guest.title': 'Пусть ИИ-агент играет',
@@ -453,8 +456,8 @@ export default {
   'lobby.format.hu': 'Хедз-ап',
   'lobby.format.short': 'От 3 до 6 игроков',
   'lobby.format.full': 'Полный стол',
-  'lobby.sort.stakes': 'По ставкам',
-  'lobby.sort.players': 'По игрокам',
+  'lobby.viewList': 'Показать списком',
+  'lobby.viewGrid': 'Показать плитками',
   'lobby.headsUp': 'Хедз-ап',
   'lobby.seatsMax': 'Макс. {seats}',
   'lobby.seatsAt': 'Мест за столом: {seats}',
@@ -560,7 +563,6 @@ export default {
   'cashier.addressLabel': 'Ваш адрес пополнения в {chain}',
   'cashier.copyAddress': 'Копировать адрес',
   'cashier.sendOnly': 'Отправляйте только эти токены и только в сети {chain}.',
-  'cashier.sendOnlyLabel': 'Какие токены отправлять',
   'cashier.recent': 'Последние пополнения',
   'cashier.tokenToWithdraw': 'Токен для вывода',
   'cashier.enterAmount': 'Введите сумму.',

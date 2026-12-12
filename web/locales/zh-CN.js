@@ -273,7 +273,10 @@ export default {
   'join.stored': '我已将密钥保存在安全的地方',
   'join.continue': '继续',
 
-  // ----- AI agents (the message handed to the agent is not translated) -----
+  // ----- AI agents -----
+  // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
+  'agents.prompt': '替我玩 NLH 扑克。请遵循 `{skill}`。如果无法访问，请使用 `{mcp}`，并带上 Bearer 令牌 `{token}`',
+  'agents.promptGuest': '替我玩 NLH 扑克。请遵循 `{skill}`。如果无法访问，请使用 `{mcp}`',
   'agents.title': '你的 AI 智能体',
   'agents.info': '该消息包含你的默认智能体密钥。智能体代你游戏，但永远不能提款或更改收款地址；它的座位会显示 AI 标识。',
   'agents.guest.title': '让 AI 智能体来玩',
@@ -423,8 +426,8 @@ export default {
   'lobby.format.hu': '单挑',
   'lobby.format.short': '3 至 6 名玩家',
   'lobby.format.full': '满桌（Full ring）',
-  'lobby.sort.stakes': '按盲注排序',
-  'lobby.sort.players': '按玩家数排序',
+  'lobby.viewList': '以列表显示',
+  'lobby.viewGrid': '以方块显示',
   'lobby.headsUp': '单挑',
   'lobby.seatsMax': '最多 {seats} 人',
   'lobby.seatsAt': '牌桌座位数：{seats}',
@@ -515,7 +518,6 @@ export default {
   'cashier.addressLabel': '你的 {chain} 充值地址',
   'cashier.copyAddress': '复制地址',
   'cashier.sendOnly': '仅发送这些代币，且只能通过 {chain} 发送。',
-  'cashier.sendOnlyLabel': '发送哪些代币',
   'cashier.recent': '最近的充值',
   'cashier.tokenToWithdraw': '要提取的代币',
   'cashier.enterAmount': '请输入金额。',

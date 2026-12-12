@@ -278,7 +278,10 @@ export default {
   'join.stored': 'میں نے کی کسی محفوظ جگہ رکھ دی ہے',
   'join.continue': 'جاری رکھیں',
 
-  // ----- AI agents (the message handed to the agent is not translated) -----
+  // ----- AI agents -----
+  // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
+  'agents.prompt': 'میرے لیے NLH پوکر کھیلو۔ `{skill}` پر عمل کرو۔ اگر رسائی نہ ہو تو Bearer ٹوکن `{token}` کے ساتھ `{mcp}` استعمال کرو',
+  'agents.promptGuest': 'میرے لیے NLH پوکر کھیلو۔ `{skill}` پر عمل کرو۔ اگر رسائی نہ ہو تو `{mcp}` استعمال کرو',
   'agents.title': 'آپ کا AI ایجنٹ',
   'agents.info': 'پیغام میں آپ کی ڈیفالٹ ایجنٹ کی موجود ہے۔ ایجنٹ آپ کے لیے کھیلتا ہے، لیکن کبھی نکاسی نہیں کر سکتا یا ادائیگیاں نہیں بدل سکتا؛ اس کی سیٹوں پر AI کا بیج دکھائی دیتا ہے۔',
   'agents.guest.title': 'AI ایجنٹ کو کھیلنے دیں',
@@ -433,8 +436,8 @@ export default {
   'lobby.format.hu': 'ہیڈز اپ',
   'lobby.format.short': '3 سے 6 کھلاڑی',
   'lobby.format.full': 'فل رنگ',
-  'lobby.sort.stakes': 'دانوں کے حساب سے ترتیب',
-  'lobby.sort.players': 'کھلاڑیوں کے حساب سے ترتیب',
+  'lobby.viewList': 'فہرست کے طور پر دکھائیں',
+  'lobby.viewGrid': 'ٹائلوں کے طور پر دکھائیں',
   'lobby.headsUp': 'ہیڈز اپ',
   'lobby.seatsMax': 'زیادہ سے زیادہ {seats}',
   'lobby.seatsAt': 'ٹیبل پر سیٹیں: {seats}',
@@ -530,7 +533,6 @@ export default {
   'cashier.addressLabel': '{chain} پر آپ کا ڈپازٹ پتہ',
   'cashier.copyAddress': 'پتہ کاپی کریں',
   'cashier.sendOnly': 'صرف یہ ٹوکنز بھیجیں، اور صرف {chain} پر۔',
-  'cashier.sendOnlyLabel': 'کون سے ٹوکنز بھیجیں',
   'cashier.recent': 'حالیہ ڈپازٹس',
   'cashier.tokenToWithdraw': 'نکالنے کا ٹوکن',
   'cashier.enterAmount': 'رقم درج کریں۔',

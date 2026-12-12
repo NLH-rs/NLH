@@ -15,27 +15,27 @@
 .mine-slot { flex: none; margin-bottom: 10px; }
 .mine-slot:empty { display: none; }
 
-/* Toolbar. Phones: search, table size (or status) and sort on the first line,
+/* Toolbar. Phones: search, table size (or status) and the view on the first line,
    the network strip on the second. From 700 px (or sideways on a phone) it is
    one line. An open search takes the first line and hides what shares it. */
 .lobby-tools {
   display: grid; flex: none; align-items: center; gap: 8px;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas: "search seg sort" "nets nets nets";
+  grid-template-areas: "search seg view" "nets nets nets";
 }
 .lobby-tools > .xsearch { grid-area: search; }
 .lobby-tools > .tools-seg { grid-area: seg; justify-self: center; }
-.lobby-tools > .tools-sort { grid-area: sort; }
+.lobby-tools > .tools-view { grid-area: view; }
 .lobby-tools > .tools-nets { grid-area: nets; min-width: 0; }
 .lobby-tools .xsearch.is-open { width: 100%; grid-column: 1 / -1; }
-.lobby-tools:has(.xsearch.is-open) > :is(.tools-seg, .tools-sort) { display: none; }
+.lobby-tools:has(.xsearch.is-open) > :is(.tools-seg, .tools-view) { display: none; }
 .lobby-tools .search-input { min-height: var(--h); }
 .lobby-tools .chips { padding-block: 2px; }
 
 @media (min-width: 700px), (max-height: 500px) and (min-width: 480px) {
-  .lobby-tools { grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "search nets seg sort"; }
+  .lobby-tools { grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "search nets seg view"; }
   .lobby-tools .xsearch.is-open { width: min(280px, 36vw); grid-column: auto; }
-  .lobby-tools:has(.xsearch.is-open) > :is(.tools-seg, .tools-sort) { display: flex; }
+  .lobby-tools:has(.xsearch.is-open) > :is(.tools-seg, .tools-view) { display: flex; }
   .lobby-tools > .tools-seg { justify-self: end; }
 }
 
@@ -46,6 +46,35 @@
 /* Nothing to list: the message fills the panel and sits in its middle. */
 .lobby-grid:has(> .empty) { flex: 1 0 auto; grid-auto-rows: auto; min-height: 220px; }
 .lobby-grid > .empty { height: 100%; }
+
+/* The compact list: one line per game or tournament, the same facts as a tile. */
+.lobby-grid.is-list { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; gap: 6px; }
+.row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; align-items: center; gap: 12px;
+  min-height: 56px; padding: 6px 14px 6px 10px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line);
+  color: inherit; text-decoration: none; min-width: 0;
+  transition: border-color .2s, background .2s;
+}
+@media (hover: hover) { .row:hover { border-color: var(--line-strong); } }
+.row.selected { border-color: var(--accent); background: var(--sel-bg); }
+.row:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.row-asset { display: grid; min-width: 0; line-height: 1.2; }
+.row-asset strong, .row-asset small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-asset small { color: var(--muted); font-size: 12px; }
+.row-stakes { font: 800 17px/1 var(--font-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row-format { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.row-format svg.table-icon { width: 24px; }
+.row-figs { display: inline-flex; align-items: center; gap: 12px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.row > svg.icon { width: 16px; height: 16px; color: var(--muted); }
+.row .pill { justify-self: start; }
+.row-skeleton { pointer-events: none; }
+.row-skeleton .sk-stack { gap: 6px; }
+@media (max-width: 479px) {
+  .row-format { display: none; }
+}
+@media (max-width: 359px) {
+  .row-figs .tf:not(:first-child) { display: none; }
+}
 
 /* The game pane: over the list on narrow screens, beside it on wide ones. */
 .lobby-pane { display: none; }
@@ -58,7 +87,8 @@
 .mine-label { display: inline-grid; place-items: center; width: var(--h-sm); height: var(--h-sm); flex: none; border-radius: 50%; background: var(--sel-bg); color: var(--accent-text); }
 .mine-row { display: flex; flex: 1; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .mine-chip { display: inline-flex; align-items: center; gap: 8px; height: var(--h-sm); padding-block: 0; padding-inline: 3px 8px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); border: 1px solid var(--line-strong); white-space: nowrap; }
-.mine-chip > span { display: flex; align-items: baseline; gap: 6px; font-size: 13px; }
+/* The name and stakes beside the token mark (a span too: it is left out here). */
+.mine-chip > span:not(.token-mark) { display: flex; align-items: baseline; gap: 6px; font-size: 13px; }
 .mine-chip small { color: var(--muted); font-size: 11px; }
 .mine-chip > svg:first-child { color: var(--accent); margin-inline: 6px 0; }
 .mine-chip > svg:last-child { width: 16px; height: 16px; color: var(--muted); }
@@ -112,8 +142,8 @@
 /* Detail pane: one box of one size for every game. The body is the only
    part that gives way (and scrolls) when a phone is too short for it. */
 .detail {
-  height: 100%; min-height: 0; display: grid; gap: 10px; padding: var(--pad);
-  grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto;
+  height: 100%; min-height: 0; display: grid; gap: 10px; padding: var(--pad); overflow-y: auto;
+  grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(180px, 1fr) auto;
   grid-template-areas: "head" "facts" "body" "action";
   border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-2);
   backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
@@ -129,6 +159,7 @@
 .fact dt { display: flex; align-items: center; gap: 2px; height: 18px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: var(--track); }
 .fact dt .info-tip { width: 20px; height: 20px; margin-inline-start: auto; margin-block: -2px; }
 .fact dd { margin: 0; font: 750 17px/1.2 var(--font-display); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The body never shrinks to nothing: on a short screen the whole pane scrolls instead. */
 .detail-body { grid-area: body; min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 10px; }
 .detail-body > * { min-width: 0; }
 .detail-section { display: grid; gap: 10px; }
@@ -172,7 +203,7 @@
 
 @media (min-width: 900px) and (height > 320px) {
   .lobby[data-section="cash"] .lobby-main { grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; }
-  .lobby[data-section="cash"] .lobby-pane { display: block; position: static; align-self: start; height: min(100%, 600px); padding: 0; animation: none; }
+  .lobby[data-section="cash"] .lobby-pane { display: block; position: static; align-self: stretch; height: auto; min-height: 0; padding: 0; animation: none; }
   .lobby.has-detail .lobby-list { visibility: visible; overflow-y: auto; }
   .detail-close { display: none; }
 }
@@ -184,6 +215,6 @@
 /* The first paint's toolbar: the same slots. */
 .tools-sk-search { grid-area: search; width: var(--h); border-radius: var(--r-btn); }
 .tools-sk-seg { grid-area: seg; width: 150px; justify-self: center; }
-.tools-sk-sort { grid-area: sort; width: var(--h); border-radius: var(--r-btn); }
+.tools-sk-view { grid-area: view; width: var(--h); border-radius: var(--r-btn); }
 .tools-sk-nets { grid-area: nets; }
 @media (min-width: 700px), (max-height: 500px) and (min-width: 480px) { .tools-sk-seg { justify-self: end; } }

@@ -278,7 +278,10 @@ export default {
   'join.stored': 'Na-save ko ang key sa safe na lugar',
   'join.continue': 'Magpatuloy',
 
-  // ----- AI agents (the message handed to the agent is not translated) -----
+  // ----- AI agents -----
+  // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
+  'agents.prompt': 'Maglaro ng NLH poker para sa akin. Sundin ang `{skill}`. Kung hindi ma-access, gamitin ang `{mcp}` na may Bearer token na `{token}`',
+  'agents.promptGuest': 'Maglaro ng NLH poker para sa akin. Sundin ang `{skill}`. Kung hindi ma-access, gamitin ang `{mcp}`',
   'agents.title': 'Ang AI agent mo',
   'agents.info': 'Nasa message ang default agent key mo. Naglalaro ang agent para sa iyo pero hindi ito puwedeng mag-withdraw o magpalit ng payouts; may AI badge ang mga seat nito.',
   'agents.guest.title': 'Hayaang maglaro ang AI agent',
@@ -433,8 +436,8 @@ export default {
   'lobby.format.hu': 'Heads-up',
   'lobby.format.short': '3 to 6 players',
   'lobby.format.full': 'Full ring',
-  'lobby.sort.stakes': 'Naka-sort sa stakes',
-  'lobby.sort.players': 'Naka-sort sa players',
+  'lobby.viewList': 'Ipakita bilang listahan',
+  'lobby.viewGrid': 'Ipakita bilang mga tile',
   'lobby.headsUp': 'Heads-up',
   'lobby.seatsMax': '{seats}-max',
   'lobby.seatsAt': 'Seats sa isang table: {seats}',
@@ -530,7 +533,6 @@ export default {
   'cashier.addressLabel': 'Ang deposit address mo sa {chain}',
   'cashier.copyAddress': 'Kopyahin ang address',
   'cashier.sendOnly': 'Ipadala lang ang mga token na ito, at sa {chain} lang.',
-  'cashier.sendOnlyLabel': 'Anong tokens ang ipapadala',
   'cashier.recent': 'Recent deposits',
   'cashier.tokenToWithdraw': 'Token na iwi-withdraw',
   'cashier.enterAmount': 'Maglagay ng amount.',

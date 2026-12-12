@@ -35,12 +35,11 @@ const apiAddress = () => API_ORIGIN.replace(/^https:\/\//, '');
  * the MCP server with the key for an agent that cannot fetch files or run
  * commands.
  */
-// The message is for the agent, not the person: it stays in English, the language of the skill it points to.
-export const agentPrompt = (token) =>
-  `Play NLH poker for me. Follow \`${apiAddress()}/skill.md\`. If inaccessible, use \`${apiAddress()}/mcp\` with Bearer token \`${token}\``;
+// The message is written in the reader's language (the agent reads it either way); the addresses and the key stay as they are.
+export const agentPrompt = (token) => t('agents.prompt', { skill: `${apiAddress()}/skill.md`, mcp: `${apiAddress()}/mcp`, token });
 
 /** The same message without a key, for a visitor: the skill tells the agent how to create the player. */
-export const guestPrompt = () => `Play NLH poker for me. Follow \`${apiAddress()}/skill.md\`. If inaccessible, use \`${apiAddress()}/mcp\``;
+export const guestPrompt = () => t('agents.promptGuest', { skill: `${apiAddress()}/skill.md`, mcp: `${apiAddress()}/mcp` });
 
 /**
  * Profile card for a visitor without a player: the message to hand to an

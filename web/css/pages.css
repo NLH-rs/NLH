@@ -119,7 +119,7 @@
 .address-row { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
 .address { display: flex; align-items: center; flex: 1; min-width: 0; min-height: var(--h); padding: 6px 12px; border-radius: var(--r-btn); background: var(--surface-2); border: 1px solid var(--line); overflow-wrap: anywhere; word-break: break-all; font-size: 13px; line-height: 1.3; user-select: all; }
 .accepts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
-.accepts-label { display: inline-flex; align-items: center; gap: 2px; color: var(--warn); }
+.accepts-label { margin: 0; flex-basis: 100%; color: var(--muted); font-size: 13px; line-height: 1.4; }
 .accept-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .accept { display: inline-flex; align-items: center; gap: 6px; padding: 3px; padding-inline-end: 10px; border-radius: var(--r-pill); background: var(--surface-2); font-weight: 650; font-size: 13px; }
 .accept .token-mark { width: 24px; height: 24px; font-size: 7px; }

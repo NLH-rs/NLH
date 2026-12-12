@@ -240,7 +240,7 @@ function paintDeposit(body, wanted) {
           'div',
           { class: 'deposit-info' },
           h('div', { class: 'address-row' }, h('code', { class: 'address', tabindex: '0', 'aria-label': t('cashier.addressLabel', { chain: chain.name }) }, info.address), copyButton(info.address, t('cashier.copyAddress'), { variant: 'secondary', iconOnly: true })),
-          h('div', { class: 'accepts' }, h('span', { class: 'accepts-label' }, icon('warning'), infoTip({ text: t('cashier.sendOnly', { chain: chain.name }), label: t('cashier.sendOnlyLabel') })), h('div', { class: 'accept-row' }, assets.map((a) => h('span', { class: 'accept' }, tokenMark(a), a.symbol)))),
+          h('div', { class: 'accepts' }, h('p', { class: 'accepts-label' }, t('cashier.sendOnly', { chain: chain.name })), h('div', { class: 'accept-row' }, assets.map((a) => h('span', { class: 'accept' }, tokenMark(a), a.symbol)))),
         ),
       ),
     );

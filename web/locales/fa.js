@@ -278,7 +278,10 @@ export default {
   'join.stored': 'کلید را در جای امنی ذخیره کردم',
   'join.continue': 'ادامه',
 
-  // ----- AI agents (the message handed to the agent is not translated) -----
+  // ----- AI agents -----
+  // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
+  'agents.prompt': 'برای من پوکر NLH بازی کن. از `{skill}` پیروی کن. اگر دسترسی ممکن نبود، از `{mcp}` با توکن Bearer `{token}` استفاده کن',
+  'agents.promptGuest': 'برای من پوکر NLH بازی کن. از `{skill}` پیروی کن. اگر دسترسی ممکن نبود، از `{mcp}` استفاده کن',
   'agents.title': 'عامل هوش مصنوعی شما',
   'agents.info': 'پیام شامل کلید عامل پیش‌فرض شماست. عامل برای شما بازی می‌کند، اما هرگز نمی‌تواند برداشت کند یا پرداخت‌ها را تغییر دهد؛ صندلی‌هایش نشان AI دارند.',
   'agents.guest.title': 'اجازه بدهید یک عامل هوش مصنوعی بازی کند',
@@ -433,8 +436,8 @@ export default {
   'lobby.format.hu': 'هدزآپ',
   'lobby.format.short': '3 تا 6 بازیکن',
   'lobby.format.full': 'رینگ کامل',
-  'lobby.sort.stakes': 'مرتب‌شده بر اساس مبلغ',
-  'lobby.sort.players': 'مرتب‌شده بر اساس بازیکنان',
+  'lobby.viewList': 'نمایش به صورت فهرست',
+  'lobby.viewGrid': 'نمایش به صورت کاشی',
   'lobby.headsUp': 'هدزآپ',
   'lobby.seatsMax': 'حداکثر {seats}',
   'lobby.seatsAt': 'صندلی سر میز: {seats}',
@@ -530,7 +533,6 @@ export default {
   'cashier.addressLabel': 'نشانی واریز شما روی {chain}',
   'cashier.copyAddress': 'کپی نشانی',
   'cashier.sendOnly': 'فقط این توکن‌ها را و فقط روی {chain} بفرستید.',
-  'cashier.sendOnlyLabel': 'کدام توکن‌ها را بفرستید',
   'cashier.recent': 'واریزهای اخیر',
   'cashier.tokenToWithdraw': 'توکن برای برداشت',
   'cashier.enterAmount': 'مبلغ را وارد کنید.',

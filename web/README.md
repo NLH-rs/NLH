@@ -19,7 +19,7 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   area of its own, and long lists (balances, tournament players) follow the
   page's scroll (`VirtualList` with `page: true`). The lobby is the one
   panel with a fixed toolbar, whose list is the only scroller on it. The
-  bottom navigation sits outside the scroll area, and the desktop rail
+  bottom navigation floats over the content on phones: a scroll area runs beneath it and pads its end by the dock's height, so the last row clears it. The desktop rail
   compacts and scrolls in short windows.
 - **One rhythm.** Every page is one full-width column (`--page-w`) with one
   panel padding and gap (`--pad`, `--gap`) and three control heights
@@ -68,7 +68,7 @@ modules and CSS, no build step, no npm, no external fonts, scripts or images.
   Enter and Escape work, an outside tap closes it, and it is sized to the room
   above the dock (opening upwards when there is more room there). The lobby's
   toolbar is one compact strip on every screen: search (an icon until wanted),
-  table size (or tournament status) as icons, a sort, and the network strip
+  table size (or tournament status) as icons, a grid or list switch, and the network strip
   with logos, so a phone spends two lines on filters and a wide screen one.
 - **Casino look.** An art-deco floor (ivory in the light theme) drawn with
   CSS gradients in the accent colour, glass panels (empty states are glass
