@@ -325,6 +325,10 @@ min_open = 1
         .find(|g| g["preset"] == "HU")
         .expect("HU game");
     assert_eq!(
+        game["watch_table"], table,
+        "watch the full table, not its replacement"
+    );
+    assert_eq!(
         (&game["tables"], &game["players"], &game["free_seats"]),
         (&json!(2), &json!(2), &json!(2))
     );

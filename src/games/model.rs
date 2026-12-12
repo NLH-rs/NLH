@@ -344,6 +344,8 @@ pub struct GameInfo {
     pub players: usize,
     /// Free seats over all tables.
     pub free_seats: usize,
+    /// Most occupied table in this exact game, for spectators.
+    pub watch_table: Uuid,
 }
 
 /// Lobby line of a cash table.

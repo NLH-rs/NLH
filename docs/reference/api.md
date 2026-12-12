@@ -302,8 +302,11 @@ The cash games: every open table counted under its asset, preset, seat count, bl
 
 ```json
 [{ "id": "play-5-10", "asset": "play", "preset": "PLAY 5/10", "seats": 6, "small_blind": 5, "big_blind": 10,
-   "min_buy_in": 400, "max_buy_in": 2000, "tables": 12, "players": 57, "free_seats": 15 }]
+   "min_buy_in": 400, "max_buy_in": 2000, "tables": 12, "players": 57, "free_seats": 15,
+   "watch_table": "3e4666bf-d5e5-4aa7-b8ce-cefe41c7568a" }]
 ```
+
+`watch_table` is the ID of a most populated table in this game, even when it falls outside the first page of `/v1/tables`. Like seat counts, it reflects the current lobby snapshot.
 
 `preset` is `null` for games made of user-created tables. `id` is URL-safe (`[a-z0-9-]+`): the slugified preset name (`PLAY 5/10` is `play-5-10`), or for user-created tables the stakes spelled out, `{asset}-{small_blind}-{big_blind}-{seats}max-{min_buy_in}-{max_buy_in}` (`usdc-base-1-2-6max-40-200`). Ids are stable while the game exists and never collide: the configuration is refused if two presets slugify alike or a preset's slug looks like a user-created game's.
 

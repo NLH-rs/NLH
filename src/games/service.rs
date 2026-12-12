@@ -758,7 +758,7 @@ impl Games {
     /// counts, ordered by asset, big blind and size. At most `limit` games.
     pub fn list_games(&self, asset: Option<&str>, limit: usize) -> Vec<GameInfo> {
         let reg = self.lock();
-        let mut games: BTreeMap<GameKey, GameInfo> = BTreeMap::new();
+        let mut games: BTreeMap<GameKey, (GameInfo, usize)> = BTreeMap::new();
         for e in reg
             .cash
             .values()
@@ -775,24 +775,39 @@ impl Games {
                 c.max_buy_in,
                 e.meta.lobby.clone(),
             );
-            let game = games.entry(key).or_insert_with(|| GameInfo {
-                id: ids::game_id(e.meta.lobby.as_deref(), &e.meta.asset, &c),
-                asset: e.meta.asset.clone(),
-                preset: e.meta.lobby.clone(),
-                seats: c.seats,
-                small_blind: c.small_blind,
-                big_blind: c.big_blind,
-                min_buy_in: c.min_buy_in,
-                max_buy_in: c.max_buy_in,
-                tables: 0,
-                players: 0,
-                free_seats: 0,
+            let (game, busiest) = games.entry(key).or_insert_with(|| {
+                (
+                    GameInfo {
+                        id: ids::game_id(e.meta.lobby.as_deref(), &e.meta.asset, &c),
+                        asset: e.meta.asset.clone(),
+                        preset: e.meta.lobby.clone(),
+                        seats: c.seats,
+                        small_blind: c.small_blind,
+                        big_blind: c.big_blind,
+                        min_buy_in: c.min_buy_in,
+                        max_buy_in: c.max_buy_in,
+                        tables: 0,
+                        players: 0,
+                        free_seats: 0,
+                        watch_table: e.id,
+                    },
+                    0,
+                )
             });
+            // Stable across registry iteration orders, including empty tables.
+            if (s.occupied, e.id) > (*busiest, game.watch_table) {
+                *busiest = s.occupied;
+                game.watch_table = e.id;
+            }
             game.tables += 1;
             game.players += s.occupied;
             game.free_seats += s.free;
         }
-        games.into_values().take(limit).collect()
+        games
+            .into_values()
+            .take(limit)
+            .map(|(game, _)| game)
+            .collect()
     }
 
     /// One cash game by id (see [`GameInfo::id`]).

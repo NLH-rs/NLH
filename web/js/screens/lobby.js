@@ -15,7 +15,7 @@ import { go, href } from '../core/router.js';
 import { session, sessionChanged } from '../core/session.js';
 import { account, allAssets, assetById, lobbyFeed, refreshAccount, tableFeed } from '../core/store.js';
 import { button, iconButton } from '../ui/button.js';
-import { amountControl, busy, chips, emptyState, expandableSearch, fail, phasePill, sk, skeleton, tokenMark } from '../ui/components.js';
+import { amountControl, busy, chips, emptyState, expandableSearch, phasePill, sk, skeleton, tokenMark } from '../ui/components.js';
 import { chainOfNetwork } from '../ui/chains.js';
 import { icon, tableIcon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
@@ -248,7 +248,7 @@ function gameDetail(g, { onClose }) {
   function watchButton({ block = false } = {}) {
     // Beside a main action it is just its icon (the pane is narrow); alone it has its words.
     const watch = button({ label: t('lobby.watch'), icon: 'eye', size: 'lg', block, iconOnly: !block, class: 'detail-watch' });
-    watch.addEventListener('click', () => busy(watch, () => watchGame(g)));
+    watch.addEventListener('click', () => go(href('table', g.watch_table)));
     return watch;
   }
 
@@ -329,17 +329,6 @@ function gameDetail(g, { onClose }) {
     },
     destroy: () => (offAccount(), offSession()),
   };
-}
-
-async function watchGame(g) {
-  const tables = await api.get(`/v1/tables?asset=${encodeURIComponent(g.asset)}&limit=200`);
-  const same = tables.filter((tn) => (g.preset ? tn.lobby === g.preset : tn.lobby === null && tn.big_blind === g.big_blind && tn.seats === g.seats));
-  same.sort((a, b) => b.occupied - a.occupied);
-  if (!same.length) {
-    fail({ message: t('lobby.noTable') });
-    return;
-  }
-  go(href('table', same[0].id));
 }
 
 // ----- screen -----------------------------------------------------------------------------
