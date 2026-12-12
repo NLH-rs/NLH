@@ -514,6 +514,7 @@ export default {
   'cashier.playOnlyWithdraw': 'Chip chơi vẫn ở trong phòng',
   'cashier.depositUnavailable': 'Hiện chưa thể nạp',
   'cashier.depositInfo': 'Cùng một địa chỉ dùng được trên mọi mạng được liệt kê, nhưng mỗi token chỉ được ghi có trên mạng của chính nó. Tiền nạp được ghi có tự động sau khi {chain} xác nhận. Số lượng dưới một chip sẽ bị giữ lại như bụi.',
+  'cashier.depositNeeded': 'Gửi ít nhất {amount} để vào bàn chơi.',
   'cashier.qr': 'Mã QR địa chỉ nạp của bạn trên {chain}',
   'cashier.addressLabel': 'Địa chỉ nạp của bạn trên {chain}',
   'cashier.copyAddress': 'Sao chép địa chỉ',

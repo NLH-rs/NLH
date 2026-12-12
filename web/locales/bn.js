@@ -529,6 +529,7 @@ export default {
   'cashier.playOnlyWithdraw': 'প্লে চিপস রুমেই থাকে',
   'cashier.depositUnavailable': 'ডিপোজিট পাওয়া যাচ্ছে না',
   'cashier.depositInfo': 'একই ঠিকানা প্রতিটি তালিকাভুক্ত নেটওয়ার্কে কাজ করে, কিন্তু প্রতিটি টোকেন শুধু নিজের নেটওয়ার্কে জমা হয়। {chain} নিশ্চিত করার পর ডিপোজিট স্বয়ংক্রিয়ভাবে জমা হয়। এক চিপের কম পরিমাণ ডাস্ট হিসেবে থাকে।',
+  'cashier.depositNeeded': 'খেলায় যোগ দিতে অন্তত {amount} পাঠান।',
   'cashier.qr': '{chain}-এ আপনার ডিপোজিট ঠিকানার QR কোড',
   'cashier.addressLabel': '{chain}-এ আপনার ডিপোজিট ঠিকানা',
   'cashier.copyAddress': 'ঠিকানা কপি করুন',

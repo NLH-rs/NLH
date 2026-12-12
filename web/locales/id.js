@@ -514,6 +514,7 @@ export default {
   'cashier.playOnlyWithdraw': 'Chip main tetap di ruangan',
   'cashier.depositUnavailable': 'Deposit tidak tersedia',
   'cashier.depositInfo': 'Alamat yang sama berlaku di setiap jaringan yang tercantum, tetapi setiap token hanya dikreditkan di jaringannya sendiri. Deposit dikreditkan otomatis setelah {chain} mengonfirmasinya. Jumlah di bawah satu chip tetap sebagai debu.',
+  'cashier.depositNeeded': 'Kirim minimal {amount} untuk bergabung ke permainan.',
   'cashier.qr': 'Kode QR alamat deposit Anda di {chain}',
   'cashier.addressLabel': 'Alamat deposit Anda di {chain}',
   'cashier.copyAddress': 'Salin alamat',

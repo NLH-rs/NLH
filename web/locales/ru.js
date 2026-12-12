@@ -559,6 +559,7 @@ export default {
   'cashier.playOnlyWithdraw': 'Игровые фишки остаются в комнате',
   'cashier.depositUnavailable': 'Пополнение недоступно',
   'cashier.depositInfo': 'Один и тот же адрес работает во всех указанных сетях, но каждый токен зачисляется только в своей сети. Пополнения зачисляются автоматически после подтверждения в {chain}. Суммы меньше одной фишки остаются как пыль.',
+  'cashier.depositNeeded': 'Отправьте минимум {amount}, чтобы войти в игру.',
   'cashier.qr': 'QR-код адреса пополнения в {chain}',
   'cashier.addressLabel': 'Ваш адрес пополнения в {chain}',
   'cashier.copyAddress': 'Копировать адрес',

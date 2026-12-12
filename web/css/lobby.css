@@ -168,7 +168,9 @@
 .section-row h3 { font-size: 15px; }
 .detail-notice { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: var(--r); background: color-mix(in srgb, var(--info) 10%, transparent); border: 1px solid color-mix(in srgb, var(--info) 24%, transparent); }
 .detail-notice > svg:first-child { color: var(--info); }
-.detail-notice > strong { flex: 1; min-width: 0; font-size: 14px; }
+.detail-notice-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.detail-notice-text strong { font-size: 14px; }
+.detail-notice-text p { margin: 0; font-size: 13px; line-height: 1.4; color: var(--text-2); }
 .detail-action { grid-area: action; display: flex; gap: 10px; }
 .detail-action > .btn { --btn-px: 14px; }
 .detail-action > .detail-main, .detail-action > .detail-sk-main { flex: 1; min-width: 0; }

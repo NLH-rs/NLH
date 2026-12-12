@@ -22,8 +22,8 @@ import { joinPanel } from '../ui/join.js';
 import { infoTip, tip } from '../ui/tooltip.js';
 
 // Filters survive navigation within the session. Lists are sorted by players;
-// `view` is the tiles grid or the compact list.
-const filters = { network: 'all', format: 'any', query: '', view: 'grid', status: 'open' };
+// `view` is the compact list (the default) or the tiles grid.
+const filters = { network: 'all', format: 'any', query: '', view: 'list', status: 'open' };
 
 // Filter options. `label` is a message key: it is translated where it is drawn, so a language switch reaches it.
 const FORMATS = [
@@ -252,7 +252,8 @@ function gameDetail(g, { onClose }) {
     return watch;
   }
 
-  const noticeBlock = (iconName, title, info) => h('div', { class: 'detail-notice' }, icon(iconName), h('strong', null, title), infoTip({ text: info, label: title }));
+  // The notice says what is wrong in words: the title, then the sentence that explains it.
+  const noticeBlock = (iconName, title, info) => h('div', { class: 'detail-notice' }, icon(iconName), h('div', { class: 'detail-notice-text' }, h('strong', null, title), h('p', null, info)));
 
   function paintAction() {
     if (!session.signedIn) {
@@ -283,7 +284,7 @@ function gameDetail(g, { onClose }) {
       render(
         action,
         isOnchain(asset)
-          ? button({ label: t('lobby.deposit', { symbol: asset.symbol }), icon: 'deposit', variant: 'primary', size: 'lg', collapse: false, href: `${href('cashier', 'deposit')}?asset=${encodeURIComponent(g.asset)}`, class: 'detail-main' })
+          ? button({ label: t('lobby.deposit', { symbol: asset.symbol }), icon: 'deposit', variant: 'primary', size: 'lg', collapse: false, href: `${href('cashier', 'deposit')}?asset=${encodeURIComponent(g.asset)}&chips=${Math.max(0, g.min_buy_in - balance)}`, class: 'detail-main' })
           : button({ label: t('lobby.takeSeat'), icon: 'seat', variant: 'primary', size: 'lg', disabled: true, class: 'detail-main' }),
         watchButton(),
       );

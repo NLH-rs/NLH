@@ -529,6 +529,7 @@ export default {
   'cashier.playOnlyWithdraw': 'پلے چپس روم میں ہی رہتے ہیں',
   'cashier.depositUnavailable': 'ڈپازٹس دستیاب نہیں',
   'cashier.depositInfo': 'یہی پتہ ہر درج شدہ نیٹ ورک پر کام کرتا ہے، لیکن ہر ٹوکن صرف اپنے نیٹ ورک پر جمع ہوتا ہے۔ {chain} کی تصدیق کے بعد ڈپازٹس خود بخود جمع ہو جاتے ہیں۔ ایک چپ سے کم رقم ڈَسٹ کے طور پر رہتی ہے۔',
+  'cashier.depositNeeded': 'اس کھیل میں شامل ہونے کے لیے کم از کم {amount} بھیجیں۔',
   'cashier.qr': '{chain} پر آپ کے ڈپازٹ پتے کا QR کوڈ',
   'cashier.addressLabel': '{chain} پر آپ کا ڈپازٹ پتہ',
   'cashier.copyAddress': 'پتہ کاپی کریں',

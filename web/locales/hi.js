@@ -529,6 +529,7 @@ export default {
   'cashier.playOnlyWithdraw': 'प्ले चिप्स रूम में ही रहते हैं',
   'cashier.depositUnavailable': 'डिपॉज़िट उपलब्ध नहीं हैं',
   'cashier.depositInfo': 'यही पता हर सूचीबद्ध नेटवर्क पर काम करता है, लेकिन हर टोकन केवल अपने नेटवर्क पर जमा होता है। {chain} पुष्टि करने के बाद डिपॉज़िट अपने आप जमा हो जाते हैं। एक चिप से कम राशि डस्ट के रूप में रहती है।',
+  'cashier.depositNeeded': 'इस खेल में शामिल होने के लिए कम से कम {amount} भेजें।',
   'cashier.qr': '{chain} पर आपके डिपॉज़िट पते का QR कोड',
   'cashier.addressLabel': '{chain} पर आपका डिपॉज़िट पता',
   'cashier.copyAddress': 'पता कॉपी करें',

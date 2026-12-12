@@ -529,6 +529,7 @@ export default {
   'cashier.playOnlyWithdraw': 'Mananatili ang play chips sa room',
   'cashier.depositUnavailable': 'Hindi available ang deposits',
   'cashier.depositInfo': 'Pareho ang address sa lahat ng nakalistang network, pero sa sarili nitong network lang nako-credit ang bawat token. Automatic na nako-credit ang deposits pagkatapos kumpirmahin ng {chain}. Ang amounts na mas mababa sa isang chip ay mananatiling dust.',
+  'cashier.depositNeeded': 'Magpadala ng kahit {amount} para makasali sa laro.',
   'cashier.qr': 'QR code ng deposit address mo sa {chain}',
   'cashier.addressLabel': 'Ang deposit address mo sa {chain}',
   'cashier.copyAddress': 'Kopyahin ang address',

@@ -529,6 +529,7 @@ export default {
   'cashier.playOnlyWithdraw': 'چیپ‌های بازی در اتاق می‌مانند',
   'cashier.depositUnavailable': 'واریز در دسترس نیست',
   'cashier.depositInfo': 'همین نشانی روی هر شبکه فهرست‌شده کار می‌کند، اما هر توکن فقط روی شبکه خودش اعتبار می‌گیرد. واریزها پس از تأیید {chain} به‌طور خودکار اعتبار می‌گیرند. مبالغ کمتر از یک چیپ به‌عنوان گرد و غبار باقی می‌مانند.',
+  'cashier.depositNeeded': 'برای پیوستن به بازی حداقل {amount} واریز کنید.',
   'cashier.qr': 'کد QR نشانی واریز شما روی {chain}',
   'cashier.addressLabel': 'نشانی واریز شما روی {chain}',
   'cashier.copyAddress': 'کپی نشانی',

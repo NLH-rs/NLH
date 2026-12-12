@@ -532,6 +532,7 @@ export default {
   'cashier.playOnlyWithdraw': 'Play chips stay in the room',
   'cashier.depositUnavailable': 'Deposits are unavailable',
   'cashier.depositInfo': 'The same address works on every listed network, but each token is credited only on its own network. Deposits are credited automatically after {chain} confirms them. Amounts below one chip stay as dust.',
+  'cashier.depositNeeded': 'Send at least {amount} to join this game.',
   'cashier.qr': 'QR code of your deposit address on {chain}',
   'cashier.addressLabel': 'Your deposit address on {chain}',
   'cashier.copyAddress': 'Copy address',

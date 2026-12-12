@@ -30,9 +30,13 @@ const statusText = (status) => (hasMessage(`cashier.status.${status}`) ? t(`cash
 const view = { query: '', network: 'all', hideZero: false };
 let depositAddress = null; // cached per session
 
+/** The chips a deposit should bring to join a game (`?chips=`): a positive whole number, else 0. */
+const neededChips = (value) => (/^\d+$/.test(value ?? '') && Number(value) > 0 ? Number(value) : 0);
+
 export function mountCashier(root, route) {
   let tab = TABS.some((tb) => tb.key === route.tab) ? route.tab : 'balances';
   let wanted = route.params.get('asset');
+  let needed = neededChips(route.params.get('chips'));
   let cleanup = [];
 
   const tabs = h('div', { class: 'cashier-tabs' });
@@ -59,7 +63,7 @@ export function mountCashier(root, route) {
       return;
     }
     const painter = { balances: paintBalances, deposit: paintDeposit, withdraw: paintWithdraw, history: paintHistory }[tab];
-    cleanup.push(painter(body, wanted));
+    cleanup.push(painter(body, wanted, needed));
   }
 
   const offAccount = account.changed.on(paintTabs);
@@ -76,6 +80,7 @@ export function mountCashier(root, route) {
       if (next.name !== 'cashier') return false;
       tab = TABS.some((tb) => tb.key === next.tab) ? next.tab : 'balances';
       wanted = next.params.get('asset');
+      needed = neededChips(next.params.get('chips'));
       paintTabs();
       paintBody();
       return true;
@@ -202,7 +207,7 @@ function paintBalances(body) {
 
 // ----- deposit ----------------------------------------------------------------------
 
-function paintDeposit(body, wanted) {
+function paintDeposit(body, wanted, needed = 0) {
   const onchain = allAssets().filter(isOnchain);
   if (!onchain.length) {
     render(body, emptyState({ iconName: 'cash', title: t('cashier.playOnlyDeposit') }));
@@ -211,7 +216,8 @@ function paintDeposit(body, wanted) {
   const card = h('div', { class: 'card deposit' }, depositSkeleton());
   const recent = h('div', { class: 'recent' });
   render(body, card, recent);
-  let chainId = assetById(wanted)?.chain_id ?? null;
+  const wantedAsset = assetById(wanted);
+  let chainId = wantedAsset?.chain_id ?? null;
   let alive = true;
 
   async function load() {
@@ -231,6 +237,8 @@ function paintDeposit(body, wanted) {
     render(
       card,
       cardTitle('deposit', t('cashier.tab.deposit'), t('cashier.depositInfo', { chain: chain.name })),
+      // Coming from a game that needs more: the token and the amount to send, above the address.
+      needed > 0 && wantedAsset ? h('div', { class: 'deposit-need' }, tokenMark(wantedAsset), h('p', null, t('cashier.depositNeeded', { amount: `${tokenAmount(needed, wantedAsset)} ${wantedAsset.symbol}` }))) : null,
       info.chains.length > 1 ? chips({ label: t('common.network'), className: 'chips-compact', value: chain.chain_id, items: info.chains.map((c) => ({ key: c.chain_id, label: c.name, chain: c.chain_id })), onChange: (k) => ((chainId = k), paint()) }) : null,
       h(
         'div',

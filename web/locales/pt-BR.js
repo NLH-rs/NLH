@@ -544,6 +544,7 @@ export default {
   'cashier.playOnlyWithdraw': 'As fichas de jogo ficam na sala',
   'cashier.depositUnavailable': 'Depósitos indisponíveis',
   'cashier.depositInfo': 'O mesmo endereço funciona em todas as redes listadas, mas cada token é creditado só na própria rede. Os depósitos são creditados automaticamente após a confirmação na {chain}. Valores abaixo de uma ficha ficam como poeira.',
+  'cashier.depositNeeded': 'Envie pelo menos {amount} para entrar no jogo.',
   'cashier.qr': 'QR code do seu endereço de depósito na {chain}',
   'cashier.addressLabel': 'Seu endereço de depósito na {chain}',
   'cashier.copyAddress': 'Copiar endereço',

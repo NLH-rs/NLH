@@ -514,6 +514,7 @@ export default {
   'cashier.playOnlyWithdraw': '游戏筹码留在房间内',
   'cashier.depositUnavailable': '暂不支持充值',
   'cashier.depositInfo': '同一地址适用于所有列出的网络，但每种代币只会在其所属网络上入账。{chain} 确认后，充值会自动入账。低于一个筹码的金额将作为尘埃留存。',
+  'cashier.depositNeeded': '至少充值 {amount} 才能加入此局。',
   'cashier.qr': '你的 {chain} 充值地址二维码',
   'cashier.addressLabel': '你的 {chain} 充值地址',
   'cashier.copyAddress': '复制地址',
