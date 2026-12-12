@@ -483,7 +483,6 @@ export default {
   'lobby.takeSeat': 'Take a seat',
   'lobby.presetMin': 'Min',
   'lobby.presetMax': 'Max',
-  'lobby.noTable': 'No table of this game is open right now.',
   'lobby.details': 'Game details',
   'lobby.searchCash': 'Token, network or stakes',
   'lobby.searchTourneys': 'Tournament, token or network',

@@ -47,7 +47,9 @@
 .lobby-grid:has(> .empty) { flex: 1 0 auto; grid-auto-rows: auto; min-height: 220px; }
 .lobby-grid > .empty { height: 100%; }
 
-/* The compact list: one line per game or tournament, the same facts as a tile. */
+/* Size rows against their pane, not the viewport: the desktop detail pane
+   can leave less room than a landscape phone. */
+.lobby-list { container-type: inline-size; }
 .lobby-grid.is-list { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; gap: 6px; }
 .row {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; align-items: center; gap: 12px;
@@ -61,19 +63,34 @@
 .row-asset { display: grid; min-width: 0; line-height: 1.2; }
 .row-asset strong, .row-asset small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-asset small { color: var(--muted); font-size: 12px; }
-.row-stakes { font: 800 17px/1 var(--font-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row-stakes { font: 800 17px/1.2 var(--font-display); font-variant-numeric: tabular-nums; direction: ltr; justify-self: end; overflow-wrap: anywhere; }
 .row-format { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 12px; font-weight: 700; white-space: nowrap; }
 .row-format svg.table-icon { width: 24px; }
 .row-figs { display: inline-flex; align-items: center; gap: 12px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .row > svg.icon { width: 16px; height: 16px; color: var(--muted); }
-.row .pill { justify-self: start; }
+.row .pill { justify-self: start; max-width: 100%; min-width: 0; }
+.row .pill-label { overflow: hidden; text-overflow: ellipsis; }
 .row-skeleton { pointer-events: none; }
 .row-skeleton .sk-stack { gap: 6px; }
-@media (max-width: 479px) {
-  .row-format { display: none; }
+@container (width < 640px) {
+  .row {
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.3fr);
+    grid-template-areas: "mark asset stakes" "mark asset figures" "mark format figures";
+    gap: 3px 8px; padding: 9px 10px;
+  }
+  .row > .token-mark { grid-area: mark; }
+  .row-asset { grid-area: asset; }
+  .row-stakes { grid-area: stakes; }
+  .row-format, .row .pill { grid-area: format; }
+  .row-format svg, .row > svg.icon { display: none; }
+  .row-figs { grid-area: figures; align-self: end; justify-content: end; flex-wrap: wrap; gap: 4px 10px; }
+  .row-figs .tf { gap: 3px; }
+  .row-figs .tf:last-child { margin-inline-start: 0; }
+  .row-figs b { overflow-wrap: anywhere; }
 }
-@media (max-width: 359px) {
-  .row-figs .tf:not(:first-child) { display: none; }
+@container (width < 360px) {
+  .row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); grid-template-areas: "asset stakes" "asset figures" "format figures"; }
+  .row > .token-mark { display: none; }
 }
 
 /* The game pane: over the list on narrow screens, beside it on wide ones. */

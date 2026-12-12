@@ -625,10 +625,13 @@ next to `index.html`.
 
 ## Configure
 
-`config.js` exports `API_ORIGIN`, `https://api.nlhe.top` by default. Open the
-site once with `?api=http://127.0.0.1:18080` to use another server (kept in
-`localStorage` as `nlh.api`; `?api=` with an empty value resets it). The
-parameter is removed from the address once read.
+For development checks, use Node.js 24 as in CI (plural categories vary
+with the ICU version). From `web/`, run `node tools/i18n.mjs check` and
+`node --test tests/*.test.mjs`.
+
+`config.js` exports `API_ORIGIN`, `https://api.nlhe.top` by default. Set it
+in the deployed copy, never via a URL parameter. Serve each deployment on a
+distinct web origin so that accounts cannot cross API environments.
 
 ## Behaviour notes
 
@@ -662,4 +665,5 @@ CADDY
 Any static server that falls back to `index.html` for paths without a file
 works; `python3 -m http.server` does not (deep links would be 404s).
 
-Then open `http://127.0.0.1:18081/?api=http://127.0.0.1:18080`.
+Set `API_ORIGIN` to `http://127.0.0.1:18080` in your local copy and open
+`http://127.0.0.1:18081/`.

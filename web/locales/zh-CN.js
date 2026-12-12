@@ -1,5 +1,5 @@
-// 简体中文 (zh-CN). Translate the text on each line that is still in English, then delete the marker.
-// Keep the keys, the {placeholders} and the one-key-per-line layout.
+// 简体中文 (zh-CN). Translate the text on each line that ends with "// TODO", then delete the
+// "// TODO". Keep the keys, the {placeholders} and the one-key-per-line layout.
 // Plural keys come in this language's forms: other (CLDR). Poker notation (BB, blinds
 // such as 1/2, card ranks) and brand or room names stay as they are.
 // Run `node web/tools/i18n.mjs check` before you commit.
@@ -465,7 +465,6 @@ export default {
   'lobby.takeSeat': '入座',
   'lobby.presetMin': '最低',
   'lobby.presetMax': '最高',
-  'lobby.noTable': '目前没有开放这局游戏的牌桌。',
   'lobby.details': '游戏详情',
   'lobby.searchCash': '代币、网络或盲注',
   'lobby.searchTourneys': '锦标赛、代币或网络',

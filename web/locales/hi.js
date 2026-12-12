@@ -480,7 +480,6 @@ export default {
   'lobby.takeSeat': 'सीट लें',
   'lobby.presetMin': 'न्यूनतम',
   'lobby.presetMax': 'अधिकतम',
-  'lobby.noTable': 'इस गेम की कोई टेबल अभी खुली नहीं है।',
   'lobby.details': 'गेम का विवरण',
   'lobby.searchCash': 'टोकन, नेटवर्क या दाँव',
   'lobby.searchTourneys': 'टूर्नामेंट, टोकन या नेटवर्क',

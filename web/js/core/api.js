@@ -55,7 +55,8 @@ async function request(method, path, { body, auth = true, bearer, headers: extra
     // Not JSON: reported below.
   }
   if (!response.ok) {
-    if (response.status === 401 && credential && bearer === undefined) unauthorized.emit();
+    // A late response from before a key rotation must not end the new session.
+    if (response.status === 401 && credential && credential === token && bearer === undefined) unauthorized.emit();
     throw new ApiError(response.status, payload?.error ?? 'error', payload?.message ?? t('error.request', { status: response.status }));
   }
   return payload;

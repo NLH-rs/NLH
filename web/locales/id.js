@@ -1,5 +1,5 @@
-// Bahasa Indonesia (id). Translate the text on each line that is still in English, then delete the marker.
-// Keep the keys, the {placeholders} and the one-key-per-line layout.
+// Bahasa Indonesia (id). Translate the text on each line that ends with "// TODO", then delete the
+// "// TODO". Keep the keys, the {placeholders} and the one-key-per-line layout.
 // Plural keys come in this language's forms: other (CLDR). Poker notation (BB, blinds
 // such as 1/2, card ranks) and brand or room names stay as they are.
 // Run `node web/tools/i18n.mjs check` before you commit.
@@ -465,7 +465,6 @@ export default {
   'lobby.takeSeat': 'Duduk',
   'lobby.presetMin': 'Min',
   'lobby.presetMax': 'Maks',
-  'lobby.noTable': 'Tidak ada meja game ini yang terbuka sekarang.',
   'lobby.details': 'Detail game',
   'lobby.searchCash': 'Token, jaringan, atau taruhan',
   'lobby.searchTourneys': 'Turnamen, token, atau jaringan',

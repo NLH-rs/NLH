@@ -495,7 +495,6 @@ export default {
   'lobby.takeSeat': 'Sentarse',
   'lobby.presetMin': 'Mín',
   'lobby.presetMax': 'Máx',
-  'lobby.noTable': 'Ahora mismo no hay mesas abiertas de esta partida.',
   'lobby.details': 'Detalles de la partida',
   'lobby.searchCash': 'Token, red o apuestas',
   'lobby.searchTourneys': 'Torneo, token o red',

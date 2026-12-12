@@ -480,7 +480,6 @@ export default {
   'lobby.takeSeat': 'نشستن سر میز',
   'lobby.presetMin': 'حداقل',
   'lobby.presetMax': 'حداکثر',
-  'lobby.noTable': 'الان میزی از این بازی باز نیست.',
   'lobby.details': 'جزئیات بازی',
   'lobby.searchCash': 'توکن، شبکه یا مبالغ',
   'lobby.searchTourneys': 'تورنمنت، توکن یا شبکه',

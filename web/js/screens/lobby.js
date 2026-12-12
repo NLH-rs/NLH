@@ -58,7 +58,15 @@ function matchesQuery(asset, text) {
 }
 
 /** A small stat with an icon and a tooltip naming it: players, tables, seats. */
-const figure = (iconName, value, tipText, className = '') => tip(h('span', { class: `tf ${className}`.trim(), tabindex: '0' }, icon(iconName), h('b', null, value)), tipText);
+const figure = (iconName, value, tipText, className = '') => tip(h('span', { class: `tf ${className}`.trim() }, icon(iconName), h('span', { class: 'sr-only' }, `${tipText}: `), h('b', null, value)), tipText);
+
+function gameFigures(g) {
+  return [
+    figure('users', fmtInt(g.players), t('lobby.playersNow')),
+    figure('layers', fmtInt(g.tables), t('lobby.tablesLabel')),
+    figure('seat', fmtInt(g.free_seats), t(g.free_seats ? 'lobby.openSeats' : 'lobby.noOpenSeat'), g.free_seats ? 'ok' : 'muted'),
+  ];
+}
 
 // ----- tiles ---------------------------------------------------------------------
 // Every tile, cash or tournament, is the same box: a header, one figure line
@@ -68,7 +76,7 @@ function gameTile(g, selected) {
   const asset = assetById(g.asset);
   return h(
     'a',
-    { class: `tile game-tile${selected ? ' selected' : ''}`, href: href('cash', g.id), role: 'listitem', 'aria-current': selected ? 'true' : null },
+    { class: `tile game-tile${selected ? ' selected' : ''}`, href: href('cash', g.id), 'aria-current': selected ? 'true' : null },
     h(
       'div',
       { class: 'tile-top' },
@@ -77,13 +85,7 @@ function gameTile(g, selected) {
       tip(h('span', { class: 'tile-format' }, tableIcon(g.seats, 'soft'), h('b', null, formatLabel(g.seats))), t('lobby.seatsAt', { seats: g.seats })),
     ),
     h('div', { class: 'tile-mid' }, h('span', { class: 'stakes-blinds' }, `${fmtCompact(g.small_blind)}/${fmtCompact(g.big_blind)}`)),
-    h(
-      'div',
-      { class: 'tile-foot' },
-      figure('users', fmtInt(g.players), t('lobby.playersNow')),
-      figure('layers', fmtInt(g.tables), t('lobby.tablesLabel')),
-      figure('seat', g.free_seats ? fmtInt(g.free_seats) : '0', t(g.free_seats ? 'lobby.openSeats' : 'lobby.noOpenSeat'), g.free_seats ? 'ok' : 'muted'),
-    ),
+    h('div', { class: 'tile-foot' }, ...gameFigures(g)),
   );
 }
 
@@ -98,7 +100,7 @@ function tournamentTile(tn) {
   const fill = tn.max_entrants ? tn.entrants / tn.max_entrants : 0;
   return h(
     'a',
-    { class: `tile tourney-tile phase-${tn.phase}`, href: href('tournament', tn.id), role: 'listitem' },
+    { class: `tile tourney-tile phase-${tn.phase}`, href: href('tournament', tn.id) },
     h('div', { class: 'tile-top' }, tokenMark(asset), h('span', { class: 'tile-asset' }, h('strong', null, tn.name), h('small', null, assetLabel(asset))), phasePill(tn.phase)),
     h(
       'div',
@@ -123,18 +125,12 @@ function gameRow(g, selected) {
   const asset = assetById(g.asset);
   return h(
     'a',
-    { class: `row${selected ? ' selected' : ''}`, href: href('cash', g.id), role: 'listitem', 'aria-current': selected ? 'true' : null },
+    { class: `row${selected ? ' selected' : ''}`, href: href('cash', g.id), 'aria-current': selected ? 'true' : null },
     tokenMark(asset),
     h('span', { class: 'row-asset' }, h('strong', null, asset?.symbol ?? g.asset), h('small', null, networkLabel(asset))),
     h('span', { class: 'row-stakes' }, `${fmtCompact(g.small_blind)}/${fmtCompact(g.big_blind)}`),
     h('span', { class: 'row-format' }, tableIcon(g.seats, 'soft'), h('b', null, formatLabel(g.seats))),
-    h(
-      'span',
-      { class: 'row-figs' },
-      figure('users', fmtInt(g.players), t('lobby.playersNow')),
-      figure('layers', fmtInt(g.tables), t('lobby.tablesLabel')),
-      figure('seat', g.free_seats ? fmtInt(g.free_seats) : '0', t(g.free_seats ? 'lobby.openSeats' : 'lobby.noOpenSeat'), g.free_seats ? 'ok' : 'muted'),
-    ),
+    h('span', { class: 'row-figs' }, ...gameFigures(g)),
     icon('chevron'),
   );
 }
@@ -143,7 +139,7 @@ function tournamentRow(tn) {
   const asset = assetById(tn.asset);
   return h(
     'a',
-    { class: 'row', href: href('tournament', tn.id), role: 'listitem' },
+    { class: 'row', href: href('tournament', tn.id) },
     tokenMark(asset),
     h('span', { class: 'row-asset' }, h('strong', null, tn.name), h('small', null, assetLabel(asset))),
     h('span', { class: 'row-stakes' }, tn.fee ? `${fmtCompact(tn.entry_fee)}+${fmtCompact(tn.fee)}` : fmtCompact(tn.entry_fee)),
@@ -342,7 +338,7 @@ export function mountLobby(root, route) {
   const title = h('h1', { class: 'sr-only' });
   const mine = h('div', { class: 'mine-slot' });
   const tools = h('div', { class: 'lobby-tools' });
-  const grid = h('div', { class: 'lobby-grid', role: 'list', 'aria-live': 'polite' });
+  const grid = h('div', { class: 'lobby-grid', 'aria-live': 'polite' });
   const pane = h('aside', { class: 'lobby-pane', 'aria-label': t('lobby.details') });
   const list = h('div', { class: 'lobby-list' }, mine, grid);
   const layout = h('div', { class: 'lobby' }, title, tools, h('div', { class: 'lobby-main' }, list, pane));

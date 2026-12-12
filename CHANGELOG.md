@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-13
+
+### Fixed
+
+- Watch opens a busiest table in the exact game using `watch_table` from the lobby, even beyond the first page of tables.
+- Pot-fraction raises no longer count the call twice. Short stacks get correct call and shove choices, and pre-actions expire on street changes.
+- The browser uses only the API origin in `config.js`. Shared links and stored overrides can no longer redirect authenticated requests. Late responses cannot sign out a rotated key.
+
+### Changed
+
+- Compact lobby rows keep format, stakes and seat availability visible in narrow panes. Table controls have larger sizing targets and preserve a chosen raise across layout changes.
+- Deploy the server before the web client. Set the API origin in the deployed configuration instead of using `?api=`.
+
 ## [0.13.0] - 2026-12-12
 
 ### Changed

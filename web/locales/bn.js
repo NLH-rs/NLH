@@ -480,7 +480,6 @@ export default {
   'lobby.takeSeat': 'সিট নিন',
   'lobby.presetMin': 'সর্বনিম্ন',
   'lobby.presetMax': 'সর্বোচ্চ',
-  'lobby.noTable': 'এই গেমের কোনো টেবিল এখন খোলা নেই।',
   'lobby.details': 'গেমের বিবরণ',
   'lobby.searchCash': 'টোকেন, নেটওয়ার্ক বা স্টেক',
   'lobby.searchTourneys': 'টুর্নামেন্ট, টোকেন বা নেটওয়ার্ক',

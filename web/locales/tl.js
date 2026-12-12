@@ -480,7 +480,6 @@ export default {
   'lobby.takeSeat': 'Umupo',
   'lobby.presetMin': 'Min',
   'lobby.presetMax': 'Max',
-  'lobby.noTable': 'Walang bukas na table ng game na ito ngayon.',
   'lobby.details': 'Game details',
   'lobby.searchCash': 'Token, network o stakes',
   'lobby.searchTourneys': 'Tournament, token o network',

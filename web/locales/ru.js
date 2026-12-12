@@ -510,7 +510,6 @@ export default {
   'lobby.takeSeat': 'Сесть за стол',
   'lobby.presetMin': 'Мин',
   'lobby.presetMax': 'Макс',
-  'lobby.noTable': 'Сейчас нет открытых столов этой игры.',
   'lobby.details': 'Детали игры',
   'lobby.searchCash': 'Токен, сеть или ставки',
   'lobby.searchTourneys': 'Турнир, токен или сеть',

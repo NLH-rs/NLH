@@ -1,5 +1,5 @@
-// Tiếng Việt (vi). Translate the text on each line that is still in English, then delete the marker.
-// Keep the keys, the {placeholders} and the one-key-per-line layout.
+// Tiếng Việt (vi). Translate the text on each line that ends with "// TODO", then delete the
+// "// TODO". Keep the keys, the {placeholders} and the one-key-per-line layout.
 // Plural keys come in this language's forms: other (CLDR). Poker notation (BB, blinds
 // such as 1/2, card ranks) and brand or room names stay as they are.
 // Run `node web/tools/i18n.mjs check` before you commit.
@@ -465,7 +465,6 @@ export default {
   'lobby.takeSeat': 'Ngồi xuống',
   'lobby.presetMin': 'Min',
   'lobby.presetMax': 'Max',
-  'lobby.noTable': 'Hiện không có bàn nào của trò chơi này đang mở.',
   'lobby.details': 'Chi tiết trò chơi',
   'lobby.searchCash': 'Token, mạng hoặc mức cược',
   'lobby.searchTourneys': 'Giải đấu, token hoặc mạng',

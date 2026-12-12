@@ -1,5 +1,5 @@
-// Português (Brasil) (pt-BR). Translate the text on each line that is still in English, then delete the marker.
-// Keep the keys, the {placeholders} and the one-key-per-line layout.
+// Português (Brasil) (pt-BR). Translate the text on each line that ends with "// TODO", then delete the
+// "// TODO". Keep the keys, the {placeholders} and the one-key-per-line layout.
 // Plural keys come in this language's forms: one, many, other (CLDR). Poker notation (BB, blinds
 // such as 1/2, card ranks) and brand or room names stay as they are.
 // Run `node web/tools/i18n.mjs check` before you commit.
@@ -495,7 +495,6 @@ export default {
   'lobby.takeSeat': 'Sentar',
   'lobby.presetMin': 'Mín',
   'lobby.presetMax': 'Máx',
-  'lobby.noTable': 'Nenhuma mesa deste jogo está aberta agora.',
   'lobby.details': 'Detalhes do jogo',
   'lobby.searchCash': 'Token, rede ou limites',
   'lobby.searchTourneys': 'Torneio, token ou rede',

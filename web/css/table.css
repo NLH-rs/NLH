@@ -398,7 +398,7 @@
    the tray to choose another. Two halves of one shape, a hairline between. */
 .act-split { display: flex; min-width: 0; }
 .act-split > .act-main, .act-split > .act-raise { flex: 1 1 0; min-width: 0; border-start-end-radius: 0; border-end-end-radius: 0; }
-.act-row .act-split > .act-caret { flex: none; width: 40px; padding: 0; margin-inline-start: -1px; border-start-start-radius: 0; border-end-start-radius: 0; }
+.act-row .act-split > .act-caret { flex: none; width: 44px; padding: 0; border-start-start-radius: 0; border-end-start-radius: 0; }
 .act-split > .btn-primary.act-caret { box-shadow: inset 1px 0 0 color-mix(in srgb, var(--on-accent) 28%, transparent); }
 /* The caret points up to the tray it opens, down while it is open. */
 .act-caret svg { rotate: 180deg; transition: rotate .2s var(--ease); }
@@ -437,10 +437,13 @@
    phone, fewer on the narrowest screens), and never push the tray wider. */
 .act-tray .ac-presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(54px, 1fr)); gap: 6px; }
 .act-tray .ac-preset { min-width: 0; }
+.actions .amount-control .btn, .actions .tray-head .btn-icon { --btn-h: 44px; }
+.actions .ac-range { height: 44px; }
+.actions .ac-field { min-height: 44px; }
 
 /* Wide screens: sizing beside the buttons, in the same fixed height. */
 @media (min-width: 1000px) and (min-height: 640px) {
-  .actions { --act-h: 124px; --act-btn: 60px; --island: 16px; width: min(1080px, calc(100% - var(--island) * 2)); padding: 12px 16px 14px; }
+  .actions { --act-h: 140px; --act-btn: 60px; --island: 16px; width: min(1080px, calc(100% - var(--island) * 2)); padding: 8px 16px 10px; }
   .act-body.has-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 20px; }
   .act-side { display: block; min-width: 0; }
   .act-side .amount-control { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "presets readout" "slider slider"; gap: 6px 10px; align-items: center; }
@@ -450,9 +453,8 @@
   .act-side .ac-readout { grid-area: readout; }
   .act-side .ac-token { display: none; }
   .act-row kbd { display: inline; }
-  /* One line: icon, verb, amount. */
-  .act-row .btn:has(> .btn-detail) { grid-template-columns: auto minmax(0, auto) minmax(0, auto) auto; grid-template-areas: "i l d k"; }
-  .act-row .btn:has(> .btn-detail):not(:has(> svg)) { grid-template-columns: minmax(0, auto) minmax(0, auto) auto; grid-template-areas: "l d k"; }
+  /* Keep the full wager on its own line beside the shortcut. */
+  .act-row .btn:has(> .btn-detail) { grid-template-columns: auto minmax(0, auto) auto; grid-template-areas: "i l k" "i d k"; }
   .act-row .btn > kbd { grid-area: k; }
   .stage { margin: 0 24px; }
 }
@@ -502,11 +504,16 @@
 .stage-skeleton .sk-board .sk { width: 34px; height: 48px; border-radius: 6px; }
 .tbar .sk-line { width: 140px; height: 14px; }
 
-/* The narrowest phones: smaller words and icons, so Fold, Call and Raise keep their room. */
+/* Reserve the sizing target before dividing space between the three verbs. */
+@media (max-width: 559px) {
+  .actions.turn .act-row { gap: 5px; }
+  .actions.turn .act-row > .act-split { flex: 1.25 1 44px; }
+  .actions.turn .act-row .btn:not(.act-caret), .act-row .pre-btn { --btn-px: 4px; --btn-fs: 14px; }
+  .actions.turn .act-row .btn:not(.act-caret) > svg, .act-row .pre-btn > svg { display: none; }
+  .actions.turn .act-row .btn:has(> .btn-detail) { grid-template-columns: minmax(0, auto); grid-template-areas: "l" "d"; justify-items: center; text-align: center; }
+}
 @media (max-width: 359px) {
   .act-row .btn { --btn-fs: 13px; --btn-px: 6px; --btn-icon: 16px; column-gap: 5px; }
-  /* Each button gets the room its words need, and the rest is shared; the caret slims. */
-  .act-row > * { flex: 1 1 auto; }
-  .act-row .act-split > .act-caret { width: 32px; }
+  .actions:not(.turn) .act-row > * { flex: 1 1 auto; }
   .act-tray { padding: 8px 10px 10px; }
 }
