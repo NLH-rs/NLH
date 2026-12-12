@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-12
+
+### Added
+
+- **Compact lobby list.** The lobby's toolbar switches between the tiles grid and a list with one game or tournament per line, with the same facts as a tile.
+
+### Changed
+
+- **Lobby sorts by players.** Games and tournaments are ordered by the number of players by default (games you can sit at now first); the sort button is gone.
+- **AI agent message in your language.** The message in *AI agents* is translated into the language you play in. Its addresses and key are unchanged.
+- **Cashier.** The "send only these tokens" note on a deposit address is shown as plain text.
+- **Floating dock on phones.** The bottom navigation floats over the content: a scroll area runs beneath it and clears it at its end.
+- **Play money** uses your accent colour for its network logo, and network badges have no shadow.
+- **Game pane** takes the full height of the lobby on wide screens and keeps its body visible on short screens; the whole pane scrolls instead.
+
+### Fixed
+
+- Empty lists (tournament players, a combobox with no match) show their message in the box instead of a bare border line.
+- Icon-only filter chips are centred in their circle.
+- The "Playing now" token mark is no longer misaligned.
+- Waiting at a cash table, *Leave* and *Top up* share the row evenly.
+
 ## [0.11.0] - 2026-12-11
 
 ### Added
