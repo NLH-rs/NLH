@@ -11,6 +11,7 @@
 //                                   categories, removed keys are dropped
 //   node web/tools/i18n.mjs add xx  (after adding { code: 'xx', ... } to LOCALES
 //                                   in js/core/i18n.js) creates locales/xx.js
+//   node web/tools/i18n.mjs plurals  refresh the catalog schema from this Node's ICU
 //
 // No dependencies; `check` exits with 1 on a problem, so it can run in CI.
 
@@ -61,7 +62,27 @@ function groups(en) {
   return out;
 }
 
-const categoriesOf = (def) => new Intl.PluralRules(def.intl).resolvedOptions().pluralCategories;
+// The catalog is a versioned schema. A Node upgrade must not silently add or
+// delete translated forms during sync. Browsers still select via Intl, with
+// the required `other` form as fallback for newer categories.
+const schemaFile = join(web, 'tools/plurals.json');
+const discover = (def) => new Intl.PluralRules(def.intl).resolvedOptions().pluralCategories;
+const schema = existsSync(schemaFile) ? JSON.parse(readFileSync(schemaFile, 'utf8')) : {};
+
+function categoriesOf(def) {
+  const categories = schema[def.intl];
+  if (!Array.isArray(categories) || !categories.includes('other') || !categories.every((c) => CATEGORIES.includes(c))) {
+    throw new Error(`Missing or invalid plural schema for ${def.intl}; run node web/tools/i18n.mjs plurals`);
+  }
+  return categories;
+}
+
+function updateSchema(defs) {
+  for (const def of defs) schema[def.intl] = discover(def);
+  const rows = languages().filter((def) => schema[def.intl]).map(({ intl }) =>
+    `  ${JSON.stringify(intl)}: ${JSON.stringify(schema[intl])}`);
+  writeFileSync(schemaFile, `{\n${rows.join(',\n')}\n}\n`);
+}
 
 /** The keys a language needs: English's, with each plural key in the language's own categories. */
 function expectedKeys(en, def) {
@@ -211,5 +232,10 @@ async function sync(only = null) {
 const [command = 'check', arg] = process.argv.slice(2);
 if (command === 'check') await check();
 else if (command === 'sync') await sync();
-else if (command === 'add' && arg) await sync(arg);
-else console.log('usage: node tools/i18n.mjs check | sync | add <code>');
+else if (command === 'plurals') updateSchema(languages());
+else if (command === 'add' && arg) {
+  const def = languages().find((language) => language.code === arg);
+  if (!def) throw new Error(`Add ${arg} to LOCALES first`);
+  if (!schema[def.intl]) updateSchema([def]);
+  await sync(arg);
+} else console.log('usage: node tools/i18n.mjs check | sync | plurals | add <code>');

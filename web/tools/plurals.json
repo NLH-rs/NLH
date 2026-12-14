@@ -1,0 +1,15 @@
+{
+  "en": ["one","other"],
+  "vi": ["other"],
+  "pt-BR": ["one","many","other"],
+  "id": ["other"],
+  "zh-CN": ["other"],
+  "fa": ["one","other"],
+  "hi": ["one","other"],
+  "ur": ["one","other"],
+  "uk": ["one","few","many","other"],
+  "ru": ["one","few","many","other"],
+  "es": ["one","many","other"],
+  "tl": ["one","other"],
+  "bn": ["one","other"]
+}

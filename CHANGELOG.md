@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.15.0] - 2026-12-14
+## [0.15.1] - 2026-12-14
 
 **Breaking change:** Start with a fresh database. Back up and reconcile previous ledgers before switching. Deploy the server before the web client.
 
@@ -21,6 +21,15 @@ All notable changes to this project are documented here. The format follows
 
 - Redesigned lobby details, tournament payouts and player links, table controls, wooden rails and Profile. Deposit directly from a game without leaving the page.
 - Added `server.max_tcp_connections`, idle socket deadlines and lighter browser polling. Native clients need `tauri://localhost` and `https://tauri.localhost` in `server.cors_origins`.
+
+### Fixed
+
+- Pin translation plural categories across Node and ICU versions. The 0.15.0 tag failed CI before publication because Node 24 and 26 disagreed on Vietnamese plurals.
+- Keep positioned labels inside the lobby list so long game lists do not extend the screen.
+
+## [0.15.0] - 2026-12-14
+
+Superseded by 0.15.1 before publication.
 
 ## [0.14.0] - 2026-12-13
 

@@ -636,9 +636,11 @@ next to `index.html`.
 
 ## Configure
 
-For development checks, use Node.js 24 as in CI (plural categories vary
-with the ICU version). From `web/`, run `node tools/i18n.mjs check` and
-`node --test tests/*.test.mjs`.
+From `web/`, run `node tools/i18n.mjs check` and `node --test tests/*.test.mjs`.
+`tools/plurals.json` pins the catalog forms across Node/ICU versions. To adopt
+new CLDR rules intentionally, run `node tools/i18n.mjs plurals` with the CI
+Node version, review the schema diff, then `sync`, translate and `check`.
+Browser formatting still uses the device's `Intl` rules and falls back to `.other`.
 
 `config.js` exports `API_ORIGIN`, `https://api.nlhe.top` by default. Set it
 in the deployed copy, never via a URL parameter. Serve each deployment on a
