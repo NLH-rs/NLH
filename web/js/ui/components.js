@@ -137,13 +137,33 @@ export function avatar(label, seed = label, className = '') {
   return h('span', { class: `avatar ${className}`, 'aria-hidden': 'true', vars: { hue: hue(seed) } }, initials(label));
 }
 
-/** A round token mark with a corner badge: the logo of its network (none for play money). */
+// A token and its settlement network are distinct (ETH on Base, for
+// example). Keep the chain badge separate even when the symbols coincide.
+const TOKEN_ICONS = new Map([['ETH', 1], ['POL', 137], ['BNB', 56]]);
+function tokenFace(symbol, play) {
+  if (play) return chainLogo(null, { className: 'coin-face' });
+  const chain = TOKEN_ICONS.get(symbol);
+  if (chain) return chainLogo(chain, { className: 'coin-face' });
+  if (symbol === 'USDC' || symbol === 'USDT') {
+    return s('svg', { class: 'coin-face', viewBox: '0 0 32 32', 'aria-hidden': 'true' },
+      s('circle', { cx: 16, cy: 16, r: 14, fill: symbol === 'USDC' ? '#2269bc' : '#008667' }),
+      symbol === 'USDC'
+        ? s('path', { fill: 'none', stroke: 'white', 'stroke-width': 1.85, 'stroke-linecap': 'round',
+          d: 'M20 12.5c-1-4.2-8-3.7-8 .4 0 4.3 8 1.8 8 6.2 0 4.1-7.5 4.8-8.4.2M16 8v2m0 12v2M12 6.4a10.4 10.4 0 0 0 0 19.2M20 6.4a10.4 10.4 0 0 1 0 19.2' })
+        : s('path', { fill: 'white', 'fill-rule': 'evenodd',
+          d: 'M8.5 8h15v3.7H18v4.7h-4v-4.7H8.5ZM14 18h4v7h-4ZM5 16q0-2.4 11-2.4T27 16t-11 2.5T5 16m1.6-.3q0 1.4 9.4 1.4t9.4-1.4-9.4-1.6-9.4 1.6' }));
+  }
+  return h('span', { class: 'tm-symbol' }, symbol.slice(0, 3));
+}
+
 export function tokenMark(asset, className = '') {
   const symbol = asset?.symbol ?? '?';
   return h(
     'span',
     { class: `token-mark ${className}`, 'aria-hidden': 'true', vars: { hue: hue(symbol) } },
-    h('span', { class: 'tm-symbol' }, symbol.slice(0, symbol.length > 4 ? 3 : 4)),
+    document.documentElement.hasAttribute('data-club')
+      ? tokenFace(symbol.toUpperCase(), asset?.kind === 'play')
+      : h('span', { class: 'tm-symbol' }, symbol.slice(0, symbol.length > 4 ? 3 : 4)),
     isOnchain(asset) || asset?.chain ? assetChainLogo(asset, { className: 'tm-chain' }) : null,
   );
 }
@@ -774,6 +794,14 @@ export function sk(kind = 'line', extra = '') {
 /** A loading placeholder for screen readers and eyes: bones in a busy region. */
 export function skeleton(label, children, className = '') {
   return h('div', { class: `skeleton-panel ${className}`.trim(), role: 'status', 'aria-busy': 'true', 'aria-label': label }, children);
+}
+
+export function stageSkeleton(label) {
+  return h('div', { class: 'stage-skeleton', role: 'status', 'aria-label': label, 'aria-busy': 'true' },
+    sk('circle', 'sk-felt'),
+    document.documentElement.hasAttribute('data-club') ?
+      Array.from({ length: 6 }, () => h('div', { class: 'sk-seat' }, sk('line', 'w-80'), sk('line', 'w-50'))) : null,
+    h('div', { class: 'sk-board' }, Array.from({ length: 5 }, () => sk('box'))));
 }
 
 /** An avatar or token mark with two lines of text beside it. */

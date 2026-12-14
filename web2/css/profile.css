@@ -1,0 +1,99 @@
+/* Club member card and settings. Keep the action strip outside the panels. */
+html[data-club] .page.profile {
+  --page-w: 1120px;
+  --pad: clamp(12px, 1.6vw, 18px);
+  --gap: 12px;
+  gap: 16px;
+  padding-block-start: clamp(14px, 2vw, 24px);
+}
+.profile :is(.profile-stack, .profile-columns) { gap: 16px; }
+.profile .card > h2 { font-size: 18px; padding-block-end: 9px; }
+.profile .card > h2 > svg:first-child { width: 26px; height: 26px; padding: 3px; }
+.profile .identity h1 { font-size: clamp(24px, 3vw, 34px); }
+.profile .identity > .profile-actions {
+  display: flex;
+  gap: 10px;
+  max-width: 38vw;
+}
+.profile .profile-actions .btn { min-width: 0; min-height: var(--h); }
+.profile .profile-actions .profile-hands-open { justify-content: center; }
+.profile .profile-hands-open > svg:last-child { display: none; }
+.profile :is(.identity code, .key-value, .input.mono) { direction: ltr; unicode-bidi: isolate; }
+.profile .identity code:dir(rtl) { text-align: right; }
+.profile :is(.profile-actions, .row-actions) .btn,
+.profile .btn-block {
+  white-space: normal;
+  padding: 7px 10px;
+  line-height: 1.2;
+}
+.profile .row-actions .btn { flex-basis: 9rem; }
+.profile .welcome { padding: var(--pad); gap: var(--gap); }
+.profile .welcome h1 { font-size: clamp(26px, 3vw, 38px); }
+.profile .welcome .brand-mark { width: 44px; height: 44px; }
+.profile .agent-fold summary { min-height: 40px; }
+.profile .agent-fold + .agent-fold { margin-block-start: -10px; }
+
+.profile-tabs.segmented {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: var(--surface-solid);
+  border: 2px solid var(--outline);
+  box-shadow: var(--stamp);
+  border-radius: var(--r);
+}
+.profile-tabs [role="tab"] {
+  min-height: 42px;
+  padding: 6px;
+  white-space: normal;
+  font: 800 15px/1.2 var(--headline);
+}
+.profile-tabs [role="tab"]:hover:not([aria-selected="true"]) { background: var(--surface-2); }
+.profile-tabs [role="tab"] > span { min-width: 0; }
+.profile .prefs .card { gap: 10px; }
+.profile .prefs .toggle:first-child { border: 0; padding: 0; }
+.profile .prefs :is(.pref-row, .deck-pick) { gap: 7px; }
+.profile .prefs .card > * + * { border-top: 1px solid var(--line); padding-top: 10px; }
+.profile .pref-label { font-weight: 750; }
+.profile .lang-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
+  gap: 6px;
+}
+.profile .lang-chip { padding-inline: 4px; }
+.profile .swatches { gap: 10px; }
+.profile .deck-preview { --cw: 28px; }
+.profile-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block-start: 12px;
+  border-top: 1px solid var(--line);
+}
+.profile-foot .page-foot { text-align: start; }
+.profile-foot .profile-signout { min-height: var(--h); flex: none; max-width: 50%; }
+
+/* Reserve the actual label, input, switch and action rows during account load. */
+.profile .profile-since-sk { width: min(100%, 16rem); height: 14px; margin-block: 3px; }
+.profile .profile-payout-sk { gap: 12px; }
+.profile-payout-sk .sk-row { min-height: 46px; }
+.profile-payout-sk .sk-pill { width: 44px; height: 26px; }
+.profile-payout-sk .sk-btn, .profile .agents .sk-btn { border-radius: var(--r-btn); }
+
+@media (min-width: 820px) {
+  .profile [role="tabpanel"] > .card .fair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 24px;
+  }
+  .profile [role="tabpanel"] > .card .fair li:nth-child(2) { border-top: 0; }
+}
+@media (max-width: 680px) {
+  .profile .identity { grid-template-columns: auto minmax(0, 1fr); }
+  .profile .identity > .profile-actions { grid-column: 1 / -1; max-width: none; }
+  .profile-actions .btn { flex: 1; }
+  .profile .identity .avatar { width: 48px; height: 48px; }
+  .profile-tabs [role="tab"] { flex-direction: column; gap: 4px; font-size: 13px; padding-inline: 2px; }
+  .profile-foot { flex-direction: column; }
+  .profile-foot .page-foot { text-align: center; }
+  .profile-foot .profile-signout { width: 100%; max-width: none; }
+}

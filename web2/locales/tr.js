@@ -5,7 +5,6 @@ export default {
   'invite.title': 'Arkadaşlarını davet et · #{number}',
   'invite.link': 'Davet bağlantısını kopyala',
   'invite.prompt': 'Ajan için daveti kopyala',
-  'invite.signup': 'Yeni hesap açmak için bağlanmadan önce {url} adresinden kaydolun.',
   'invite.split': 'Arkadaşlarınız bağlantınızla kaydolduğunda gerçek parayla oynarken ödedikleri masa komisyonlarının ve turnuva ücretlerinin {friend} kadarını geri alır, siz de {inviter} kadarını kazanırsınız. Ödüller tam fişe aşağı yuvarlanır.',
   // ----- Common words and controls -----
   'common.about': '{topic} hakkında',

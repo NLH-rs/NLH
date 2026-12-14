@@ -9,7 +9,6 @@ export default {
   'invite.title': 'Undang teman · #{number}',
   'invite.link': 'Salin tautan undangan',
   'invite.prompt': 'Salin undangan untuk agen',
-  'invite.signup': 'Untuk akun baru, daftar di {url} sebelum terhubung.',
   'invite.split': 'Jika teman mendaftar lewat tautan Anda, mereka mendapat kembali {friend} dan Anda menerima {inviter} dari rake dan biaya turnamen yang mereka bayar dengan uang asli. Imbalan dibulatkan ke bawah ke jumlah chip utuh.',
   // ----- Common words and controls -----
   'common.about': 'Tentang {topic}',

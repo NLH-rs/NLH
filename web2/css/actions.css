@@ -1,0 +1,165 @@
+/* Club table only. Keep table.css's island footprint, tray-room calculation
+   and breakpoints: the stage measures the space left over by this grid. */
+.actions {
+  --key-shadow: 0 3px var(--outline), inset 0 2px #fff4;
+  border-color: var(--outline);
+  box-shadow: 0 0 0 1px var(--outline), 3px 4px var(--outline);
+}
+.actions.turn {
+  box-shadow: 0 0 0 1px var(--outline), 0 0 0 3px var(--sun), 2px 4px var(--outline);
+}
+.actions .act-head { gap: 9px; font-weight: 650; }
+.actions .act-status { gap: 6px; }
+.actions .act-status svg { color: var(--accent-text); }
+.actions .act-status strong { font-family: var(--headline); font-weight: 900; }
+.actions .act-meta { font-size: .94em; }
+
+/* Registration stripes fill the spare header space until the clock arrives. */
+.actions .act-head:not(:has(.turn-clock))::after {
+  content: "";
+  flex: 1 0 0;
+  height: 7px;
+  background: repeating-linear-gradient(-55deg, var(--line) 0 2px, transparent 2px 5px);
+}
+.actions .act-meta { order: 1; }
+.quick-size { display: none; }
+/* Keep the three decision buttons anchored at the bottom. The shortcuts
+   update the displayed amount, never submit. The full slider remains in
+   the tray on short phones and landscape displays. */
+@media (min-height: 610px) {
+  .actions.turn:has(.quick-size) { --act-h: 152px; }
+  .act-body:has(.quick-size) { grid-template-rows: 44px minmax(0, 1fr); gap: 8px; }
+  .quick-size { display: flex; gap: 5px; }
+  .quick-size .btn {
+    flex: 1 1 0; min-width: 0; --btn-h: 44px; --btn-px: 3px; --btn-fs: clamp(11px, 3.1vw, 14px);
+    --btn-bg: var(--surface-2); white-space: normal; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+  }
+  .quick-size .btn[aria-pressed="true"] {
+    --btn-bg: var(--text); --btn-bg-hover: var(--text); --btn-border: var(--text); color: var(--bg);
+  }
+  .actions:has(.quick-size) .act-tray .ac-presets { display: none; }
+}
+.actions .turn-clock {
+  min-width: 24px;
+  height: 10px;
+  border: 1px solid var(--outline);
+  border-radius: 3px;
+}
+.actions .turn-bar {
+  border-radius: 0;
+  background-image: repeating-linear-gradient(-55deg, transparent 0 7px, #0002 7px 9px);
+}
+.actions .turn-time { font: 900 14px/1 var(--mono); }
+.actions .act-head:has(.turn-bar.low) svg { color: var(--danger); }
+
+/* Firm key faces. Keep the split seam still on hover: only the pressed
+   half travels, and opening the tray never changes the wager target. */
+.actions .act-row .btn:not(.btn-ghost, .pre-btn) {
+  --btn-border: var(--outline);
+  --btn-shadow: var(--key-shadow);
+  border-width: 2px;
+}
+.actions .act-fold { --btn-bg: #ffb8a9; --btn-bg-hover: #ff9e8e; }
+.actions .act-call { --btn-bg: #98e8c7; --btn-bg-hover: #75dfb6; }
+.actions .act-row .btn-primary:hover:not(:disabled, [aria-disabled="true"]) {
+  transform: none;
+  box-shadow: var(--key-shadow);
+}
+.actions .act-split .act-caret {
+  border-inline-start: 0;
+  background-image: linear-gradient(#0001, #0001);
+}
+.actions .act-split .act-caret[aria-expanded="true"] {
+  --btn-bg-hover: var(--ink);
+  background: var(--ink);
+  color: var(--sun);
+}
+.actions .act-row .btn:has(> .btn-detail) .btn-label { font-weight: 750; }
+.actions .act-row .btn-detail { font-weight: 900; }
+.actions .act-row kbd { border-bottom-width: 2px; opacity: .8; }
+.actions .act-row .btn:focus-visible { z-index: 1; }
+
+/* Preselection is a toggle, not a live bet. Invert the paper and keep
+   the checkmark provided by the action renderer for the armed choice. */
+.actions .act-row .pre-btn {
+  --btn-bg: var(--surface-2);
+  --btn-bg-hover: var(--sel-bg);
+  font-family: var(--font);
+  font-weight: 750;
+  border-style: dashed;
+  border-width: 1px;
+  border-color: var(--muted);
+  box-shadow: 0 2px var(--line);
+}
+.actions .pre-btn .btn-label, .actions .ac-preset .btn-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-height: 2.3em;
+  line-height: 1.15;
+}
+.actions .act-row .pre-btn[aria-pressed="true"],
+.actions .ac-preset[aria-pressed="true"] {
+  --btn-bg: var(--text);
+  --btn-bg-hover: var(--text);
+  background: var(--text);
+  color: var(--surface);
+  border: 1px solid var(--text);
+  box-shadow: inset 0 -3px var(--sun);
+}
+
+/* A perforated header and a ruled amount field work in both paper themes. */
+.actions .tray-head { border-bottom: 1px dashed var(--muted); }
+.actions .tray-head strong { border-inline-start: 6px solid var(--sun); padding-inline-start: 8px; }
+.actions .tray-body { overscroll-behavior: contain; }
+.actions .ac-presets:empty { display: none; }
+.actions .amount-control .btn {
+  --btn-border: var(--outline);
+  --btn-shadow: 0 2px var(--outline);
+  font-weight: 800;
+}
+.actions .ac-step { --btn-icon: 20px; color: var(--text); }
+.actions .ac-field {
+  background: var(--surface-2);
+  border: 2px solid var(--text);
+  font-weight: 850;
+}
+.actions .ac-field:focus { outline: 2px solid var(--ring); outline-offset: 2px; }
+.actions .ac-range { cursor: grab; }
+.actions .ac-range:active { cursor: grabbing; }
+.actions :is(.act-row, .amount-control) .btn:not(.btn-ghost):active:not(:disabled, [aria-disabled="true"]) {
+  transform: translateY(2px);
+  box-shadow: inset 0 2px #0002;
+}
+
+/* Inline sizing uses exactly the same media query as table.js WIDE. */
+@media (min-width: 1000px) and (min-height: 640px) {
+  .actions .act-body.has-side .act-row::before {
+    width: 0;
+    border-inline-start: 1px dashed var(--muted);
+  }
+  .actions .act-row .btn { column-gap: 5px; }
+  .actions .act-side .ac-presets { gap: 5px; }
+}
+
+/* Divide the remaining width after reserving a full 44px for sizing.
+   Size even short amounts against their own column on a 320px phone. */
+@media (max-width: 559px) {
+  .actions .act-head { gap: 6px; padding-inline: 1px; font-size: 12px; }
+  .actions .act-row { gap: 6px; }
+  .actions.turn .act-row > .act-fold { flex: .76 1 0; }
+  .actions.turn .act-row > .act-call { flex: 1 1 0; }
+  .actions.turn .act-row .btn:has(> .btn-detail) { container-type: inline-size; }
+  .actions.turn .act-row .btn > .btn-detail {
+    font-size: clamp(9px, calc(100cqw / (var(--digits) * .67)), 1em);
+  }
+  .actions .act-row .pre-btn { --btn-fs: clamp(12px, 3.5vw, 14px); }
+}
+@media (orientation: landscape) and (min-width: 560px) and (max-height: 560px) {
+  .actions .act-head { gap: 5px; padding: 0; }
+  .actions .act-row .btn { column-gap: 5px; }
+  .actions .act-row .act-caret { width: max(44px, var(--act-btn)); }
+}
+@media (max-width: 559px), (orientation: landscape) and (max-height: 560px) {
+  .actions .act-tray .ac-presets { grid-template-columns: repeat(auto-fit, minmax(46px, 1fr)); gap: 5px; }
+  .actions .ac-preset { --btn-px: 2px; --btn-fs: 12px; }
+}

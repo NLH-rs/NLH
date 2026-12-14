@@ -22,6 +22,21 @@ import { infoTip } from '../ui/tooltip.js';
 /** Back to the tournament lobby: an icon button, the same on every tournament page. */
 const backLink = () => button({ label: t('tournament.all'), icon: 'back', iconOnly: true, variant: 'ghost', href: '/tournaments', class: 'page-back' });
 
+export function tournamentSkeleton() {
+  const stats = Array.from({ length: 4 }, () => h('div', { class: 'stat' }, sk('line', 'w-60'), sk('line', 'lg w-40')));
+  return {
+    header: skeleton(t('tournament.loading'), [
+      h('div', { class: 'th-top' }, sk('btn'), sk('circle'), h('div', { class: 'th-title' }, sk('line', 'xl w-60'), sk('line', 'w-40')), sk('btn')),
+      h('div', { class: 'th-stats' }, stats),
+    ], 'sk-tourney'),
+    action: h('div', { class: 'cta-card' }, sk('circle'), h('div', { class: 'cta-text' }, sk('line', 'w-40'), sk('line', 'w-70')), h('div', { class: 'cta-actions' }, sk('btn'))),
+    tabs: h('div', { class: 'sk-tabs' }, sk('line'), sk('line'), sk('line')),
+    levels: h('div', { class: 'levels' },
+      h('div', { class: 'level-row head' }, sk('line', 'w-50'), sk('line', 'w-30')),
+      Array.from({ length: 5 }, () => h('div', { class: 'level-row' }, sk('line', 'w-20'), sk('line', 'w-30')))),
+  };
+}
+
 // Only settled standings include prizes (including ties on inactivity).
 // Until then mirror split_prizes: renormalize the available places and
 // award any chips left over after integer division to first place.
@@ -344,7 +359,13 @@ export function mountTournament(root, route) {
     sessionChanged.on(() => data && paintCta()),
     everySecond(tickClock),
   ];
-  if (!data) {
+  if (!data && document.documentElement.hasAttribute('data-club')) {
+    const loading = tournamentSkeleton();
+    render(hero, loading.header);
+    render(cta, loading.action);
+    render(tabsEl, loading.tabs);
+    render(body, loading.levels);
+  } else if (!data) {
     render(hero, skeleton(t('tournament.loading'), [h('div', { class: 'th-top' }, sk('circle'), sk('circle'), h('div', { class: 'sk-stack' }, sk('line', 'lg w-60'), sk('line', 'w-40'))), h('div', { class: 'th-stats' }, sk('box', 'stat-sk'), sk('box', 'stat-sk'), sk('box', 'stat-sk'), sk('box', 'stat-sk'))]));
     render(cta, h('div', { class: 'cta-card' }, sk('circle'), h('div', { class: 'sk-stack' }, sk('line', 'w-40'), sk('line', 'w-60')), sk('btn', 'w-30')));
     render(tabsEl, sk('btn', 'tabs-sk'));

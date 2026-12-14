@@ -26,7 +26,7 @@ import { handLabel } from '../poker/handrank.js';
 import { boardMark, buildResult, describePhase, handFull, holeMark, lastPhase, plateResult, runSequence, schedule, stateAt } from '../poker/showdown.js';
 import { roomName } from '../ui/brand.js';
 import { button, iconButton, setButton } from '../ui/button.js';
-import { amountControl, busy, confirmButton, emptyState, fail, sk, toast } from '../ui/components.js';
+import { amountControl, busy, confirmButton, emptyState, fail, sk, stageSkeleton, toast } from '../ui/components.js';
 import { hurry, yourTurn } from '../ui/feedback.js';
 import { icon } from '../ui/icons.js';
 import { inviteButton } from '../ui/invite.js';
@@ -951,6 +951,7 @@ export function mountTable(root, route) {
     let raise = null;
     let side = null;
     let tray = null;
+    let shortcuts = null;
     if (canRaise) {
       const presets = raisePresets(m.hand).map(({ key, value }) => ({ label: t(key), value }));
       const main = action({ label: opening ? t('table.tag.bet') : t('table.tag.raise'), icon: 'raise', variant: 'primary', class: 'act-raise', 'aria-keyshortcuts': 'R' }, kbd('R'));
@@ -961,6 +962,8 @@ export function mountTable(root, route) {
         onChange: (v) => {
           raiseTo = v;
           split.set(v);
+          shortcuts?.querySelectorAll('button').forEach((button) =>
+            button.setAttribute('aria-pressed', String(Number(button.dataset.value) === v)));
         },
       });
       tray = { id: 'raise', title: opening ? t('table.betSize') : t('table.raiseTo'), content: sizing.el };
@@ -968,6 +971,15 @@ export function mountTable(root, route) {
       const label = (v) => (v >= legal.max_raise_to ? { label: t('table.tag.allin'), detail: fmt(v), icon: 'bolt' } : { label: opening ? t('table.tag.bet') : t('table.raiseTo'), detail: fmt(v), icon: 'raise' });
       split = splitAction({ main, tray, wide, value: sizing.value, label });
       if (wide) side = sizing.el;
+      // On phones, preview a pot fraction without covering play or placing
+      // a bet. The raise button is still the only control that commits it.
+      else if (document.documentElement.hasAttribute('data-club')) {
+        shortcuts = h('div', { class: 'quick-size', role: 'group', 'aria-label': tray.title },
+          presets.map(({ label, value }) => button({
+            label, size: 'sm', dataset: { value }, 'aria-pressed': String(sizing.value === value),
+            'aria-label': `${label}: ${fmt(value)}`, onclick: () => sizing.set(value),
+          })));
+      }
       main.addEventListener('click', () => {
         const to = sizing.value;
         send(to >= legal.max_raise_to && legal.all_in_to === legal.max_raise_to ? { type: 'all_in' } : { type: 'raise', to });
@@ -985,6 +997,7 @@ export function mountTable(root, route) {
       tray: wide ? null : tray,
     });
     actions.classList.add('turn');
+    if (shortcuts) actions.querySelector('.act-body').prepend(shortcuts);
     if (m.deadline) actions.querySelector('.act-status').after(h('div', { class: 'turn-clock', 'aria-hidden': 'true' }, h('span', { class: 'turn-bar' })));
     // Focus Check or Call, not Fold, when the player uses a keyboard.
     if (FINE_POINTER.matches && document.activeElement === document.body) actions.querySelector('.act-call')?.focus({ preventScroll: true });
@@ -1275,7 +1288,7 @@ export function mountTable(root, route) {
   document.addEventListener('keydown', onKey);
   document.addEventListener('pointerdown', onOutside);
 
-  if (!model) render(stageView.center, h('div', { class: 'stage-skeleton', role: 'status', 'aria-label': t('table.opening') }, sk('circle', 'sk-felt'), h('div', { class: 'sk-board' }, Array.from({ length: 5 }, () => sk('box')))));
+  if (!model) render(stageView.center, stageSkeleton(t('table.opening')));
   paintBar();
   paintActions();
   rafId = requestAnimationFrame(tick);

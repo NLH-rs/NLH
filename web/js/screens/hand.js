@@ -19,7 +19,7 @@ import { card, cardSlot, cardText } from '../poker/cards.js';
 import { boardMark, buildResult, describePhase, handFull, holeMark, plateResult, runSequence, schedule as pace, stateAt } from '../poker/showdown.js';
 import { listFormat, t } from '../core/i18n.js';
 import { buildReplay, holeCards } from '../poker/replay.js';
-import { emptyState, errorText, fail, sk, toast } from '../ui/components.js';
+import { emptyState, errorText, fail, sk, stageSkeleton, toast } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { playerPanel } from '../ui/playerpanel.js';
 import { playerSeat } from '../ui/seat.js';
@@ -90,8 +90,16 @@ export function mountHand(root, route) {
   );
   const screen = h('div', { class: 'replay-screen' }, bar, body, controls);
   render(root, screen);
-  render(stageView.center, h('div', { class: 'stage-skeleton', role: 'status', 'aria-label': t('replay.opening') }, sk('circle', 'sk-felt'), h('div', { class: 'sk-board' }, Array.from({ length: 5 }, () => sk('box')))));
+  render(stageView.center, stageSkeleton(t('replay.opening')));
   screen.classList.add('loading');
+  if (document.documentElement.hasAttribute('data-club')) {
+    render(title, sk('line'), sk('line'));
+    render(caption, sk('line'));
+    const rows = ['w-60', 'w-40', 'w-70', 'w-50', 'w-60', 'w-40'].map((width) =>
+      h('div', { class: 'sk-row' }, sk('line', 'rlog-n'), sk('line', width)));
+    render(side_, h('div', { class: 'pane-bar' }, sk('line', 'w-40')),
+      h('div', { class: 'rlog-box' }, h('div', { class: 'rlog-street' }, sk('line', 'w-30')), rows));
+  }
 
   // ----- words -----
 

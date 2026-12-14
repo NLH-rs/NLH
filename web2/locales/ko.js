@@ -5,7 +5,6 @@ export default {
   'invite.title': '친구 초대 · #{number}',
   'invite.link': '초대 링크 복사',
   'invite.prompt': '에이전트용 초대 문구 복사',
-  'invite.signup': '새 계정을 사용하려면 연결하기 전에 {url}에서 가입하세요.',
   'invite.split': '친구가 내 링크로 가입하면 실제 자금으로 플레이하며 낸 레이크와 토너먼트 수수료 중 {friend}는 친구가 돌려받고 {inviter}는 내가 받습니다. 보상은 칩 단위로 소수점 이하를 버립니다.',
   // ----- Common words and controls -----
   'common.about': '{topic} 정보',

@@ -9,7 +9,6 @@ export default {
   'invite.title': 'Mời bạn bè · #{number}',
   'invite.link': 'Sao chép liên kết mời',
   'invite.prompt': 'Sao chép lời mời cho agent AI',
-  'invite.signup': 'Nếu cần tài khoản mới, hãy đăng ký tại {url} trước khi kết nối.',
   'invite.split': 'Khi bạn bè đăng ký qua liên kết của bạn, họ được hoàn {friend} và bạn nhận {inviter} từ phí rake và phí giải đấu tiền thật của họ. Phần thưởng được làm tròn xuống đến số chip nguyên.',
   // ----- Common words and controls -----
   'common.about': 'Giới thiệu {topic}',

@@ -5,7 +5,6 @@ export default {
   'invite.title': 'Vrienden uitnodigen · #{number}',
   'invite.link': 'Uitnodigingslink kopiëren',
   'invite.prompt': 'Uitnodiging voor een agent kopiëren',
-  'invite.signup': 'Registreer je voor een nieuw account op {url} voordat je verbinding maakt.',
   'invite.split': 'Als vrienden zich via je link registreren, krijgen ze {friend} terug en verdien jij {inviter} van de rake en toernooikosten die ze met echt geld betalen. Beloningen worden naar beneden afgerond op hele chips.',
   // ----- Common words and controls -----
   'common.about': 'Over {topic}',

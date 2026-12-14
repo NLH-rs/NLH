@@ -15,12 +15,12 @@
 :is(.profile, .player-page, .cashier) .card:not(.identity), .deposit {
   grid-template-columns: minmax(0, 1fr);
 }
-:is(.profile, .player-page, .cashier) .card > h2 {
+:is(.profile, .player-page, .cashier) :is(.card, .deposit-loading) > h2 {
   padding-block-end: 12px;
   border-bottom: 2px solid currentColor;
   font: 900 clamp(18px, 2vw, 22px)/1.15 var(--headline);
 }
-:is(.profile, .player-page, .cashier) .card > h2 > svg:first-child {
+:is(.profile, .player-page, .cashier) :is(.card, .deposit-loading) > h2 > svg:first-child {
   flex: none;
   width: 30px;
   height: 30px;
@@ -184,14 +184,16 @@
   border: 2px solid var(--ink);
 }
 .cashier-head h1::before { width: .7em; height: 1em; flex: none; }
-.cashier-tabs { flex: 1 1 440px; max-width: 620px; min-width: 0; }
+.cashier-tabs { flex: 1 1 490px; min-width: 0; }
+.cashier-tabs .segmented { border: 2px solid var(--outline); box-shadow: var(--stamp); }
+.cashier-tabs .segmented [role="tab"] { min-height: var(--h); font-weight: 800; }
+.cashier-tabs [role="tab"] svg { flex: none; }
 .cashier-body { display: grid; gap: var(--gap); align-content: start; grid-template-columns: minmax(0, 1fr); }
 .cashier-body > * { min-width: 0; }
+.cashier-body > :is(.pending, .recent):empty { display: none; }
 .cashier-body > .empty, .cashier-body > .card:has(> .empty) { min-height: 225px; align-content: center; }
-.cashier-body > .card:has(> .join), .cashier-body > .withdraw {
-  width: min(100%, 620px);
-  justify-self: center;
-}
+.cashier-body .card > .join { width: min(100%, 540px); justify-self: center; }
+.cashier-body .card > :is(.history, .join, .field, .combobox, .wd-amount) { min-width: 0; }
 .bal-summary .stat:first-child { background: var(--sun); color: var(--ink); }
 .bal-summary .stat:first-child .info-tip { color: inherit; }
 .bal-summary strong { font-size: clamp(32px, 4.5vw, 52px); }
@@ -202,9 +204,11 @@
 .bt-search, .bt-toggle { width: var(--h); }
 .bal-tools .xsearch.is-open { width: min(260px, 32vw); }
 .bal-tools .search-input { min-height: var(--h); }
-.bal-list:has(> .sk-row) { padding-inline: var(--pad); }
+.bal-list.is-empty { grid-template-rows: 0 1fr; }
+.bal-list.is-empty .vl-window { align-self: center; }
 .bal-row.zero > :not(.bal-actions) { color: var(--muted); }
-.bal-amount { display: grid; min-width: 0; max-width: 42%; text-align: end; line-height: 1.25; }
+.bal-amount { display: grid; min-width: 0; max-width: 42%; text-align: end; line-height: 1.25; gap: 3px; }
+.bal-amount strong, .tx-main strong { font-weight: 850; font-variant-numeric: tabular-nums; }
 .bal-actions, .tx-side { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
 .bal-actions { flex: none; }
 .deposit-main, .deposit-info, .wd-amount, .wd-summary, .agent-prompt, .agent-fold-body, .agent-revealed, .agent-keys {
@@ -212,7 +216,11 @@
   gap: 12px;
   grid-template-columns: minmax(0, 1fr);
 }
-.deposit-main { align-items: center; gap: 20px; }
+.deposit-main { align-items: center; gap: clamp(20px, 3vw, 36px); }
+.deposit .chips { flex-wrap: wrap; gap: 6px; }
+.deposit-info > strong { font: 850 17px/1.25 var(--headline); }
+.deposit .address { font-size: clamp(14px, 1.5vw, 17px); }
+.deposit > p.accepts-label, .deposit-note-sk { border-block-start: 1px solid var(--line); padding-block-start: 12px; font-size: 13px; }
 .qr-frame, .sk-qr { width: min(228px, 100%); justify-self: center; }
 .qr-frame { padding: 12px; border: 2px solid var(--ink); box-shadow: 5px 5px var(--sun); background: #fff; }
 .qr { display: block; width: 100%; height: auto; }
@@ -225,25 +233,50 @@
   overflow-wrap: anywhere;
 }
 .address, .agent-quote { margin: 0; font: 13px/1.5 var(--mono); user-select: all; }
-.accepts { display: grid; gap: 8px; }
+.accepts { display: grid; gap: 8px; margin-block-start: 4px; }
 .accepts-label { margin: 0; line-height: 1.45; }
 .deposit-need, .auth-player { padding: 12px; background: var(--surface-2); border-inline-start: 6px solid var(--sun); }
 .deposit-need p { margin: 0; font-weight: 800; }
 .deposit-need p span { display: block; font-weight: 500; }
-.accept { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 750; }
+.accept { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 750; padding: 4px 8px; background: var(--surface-2); border-radius: var(--r-sm); }
 .accept .token-mark { width: 24px; height: 24px; font-size: 7px; }
-.wd-amount { gap: 6px; }
-.wd-amount .section-row { flex-wrap: wrap; }
+.withdraw :is(.field, .wd-amount) { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.withdraw .field > label { font-size: 12px; font-weight: 850; text-transform: uppercase; letter-spacing: var(--track); color: var(--text); }
+.withdraw :is(.field, .wd-amount) > :first-child { min-height: 24px; }
+.withdraw .field .input { min-height: var(--h-lg); min-width: 0; }
+.withdraw .cb-current .cb-name { flex: 1; }
+.withdraw .cb-name > *, .withdraw .cb-balance > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.withdraw .cb-balance { max-width: 40%; }
+.withdraw .cb-panel { border: 2px solid var(--outline); box-shadow: var(--stamp); }
+.withdraw .msg { white-space: normal; height: auto; min-height: var(--msg-h); }
+.withdraw .section-row { gap: 4px 10px; }
 .wd-field, .wd-line, .wd-line > span { display: flex; align-items: center; gap: 8px; }
 .wd-field .token-field { flex: 1; min-width: 0; min-height: var(--h-lg); font-size: 22px; font-weight: 800; }
-.wd-line { justify-content: space-between; font-size: 14px; }
+.wd-line { justify-content: space-between; font-size: 14px; min-height: 24px; }
 .wd-line strong { text-align: end; font-variant-numeric: tabular-nums; }
-.wd-line.total { border-top: 2px solid; padding-top: 10px; font-size: 16px; }
+.wd-line.total { border-top: 2px solid; padding-top: 10px; font-size: 16px; min-height: 34px; font-weight: 800; }
+.withdraw.card > .btn-block:last-child { margin-top: 0; }
+.cashier-body .card:has(> .history) { gap: 0; padding-block-end: 6px; }
 .tx { min-height: 66px; padding-block: 12px; }
 .tx.in .tx-icon { color: var(--ok); }
 .tx.out .tx-icon { color: var(--warn); }
 .tx-side { flex-wrap: wrap; max-width: 48%; }
+.tx-side .pill { height: auto; min-height: 24px; white-space: normal; line-height: 1.3; text-align: center; }
+.tx-side .btn { max-width: 100%; }
 .tx-main small.field-error { color: var(--danger); }
+
+/* Placeholders follow the actual rails, controls and transaction rows. */
+.cashier-body .skeleton-panel { grid-template-columns: minmax(0, 1fr); }
+.cashier-body .sk:not(.sk-circle) { border-radius: var(--r-xs); }
+.cashier-body .chips .sk-pill { height: var(--h-sm); width: 84px; }
+.balances-loading .stat .sk.xl { height: clamp(34px, 4.86vw, 56px); }
+.balances-loading .bal-row { height: 64px; }
+.balances-loading .bal-amount { width: min(25%, 112px); justify-items: end; }
+.cashier-body :is(.bal-actions, .tx-side) .sk-square { width: var(--h-sm); }
+.cashier-body :is(.bal-name, .bal-amount, .tx-main) .sk-line:first-child { height: 16px; }
+.deposit-loading .sk-address { height: 52px; }
+.deposit-note-sk { display: grid; gap: 7px; padding-block: 16px 4px; }
+.deposit-loading .accept-row .sk { height: 32px; }
 .msg-sk { height: var(--msg-h); }
 
 /* Member pass and preference sheet. Keep names and account IDs selectable. */
@@ -401,7 +434,10 @@
 .profile-hands-dialog > footer { border-top: 2px solid; }
 .profile-hands-dialog > footer .btn { flex: 1; min-width: 0; padding-inline: 8px; }
 .deposit-dialog .cashier-body, .profile-hands-results { overflow: hidden auto; overscroll-behavior: contain; }
-.deposit-dialog .card { border: 0; box-shadow: none; }
+.deposit-dialog > header { background: var(--sun); color: var(--ink); border-color: var(--ink); }
+.deposit-dialog > header .btn { color: inherit; --btn-bg-hover: rgb(0 0 0 / 10%); --ring: var(--ink); }
+.deposit-dialog .card, .deposit-dialog .cashier-body > .empty { border: 0; border-radius: 0; box-shadow: none; }
+.deposit-dialog .cashier-body { min-height: 0; }
 .profile-hands-results { padding: var(--pad); outline-offset: -3px; }
 
 @media (min-width: 480px) {
@@ -410,15 +446,27 @@
 @media (min-width: 700px) {
   .th-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .deposit-main { grid-template-columns: 216px minmax(0, 1fr); }
+  .cashier .cashier-body > .card.withdraw { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .withdraw > :not(.wd-amount, .field) { grid-column: 1 / -1; }
+  .withdraw :is(.wd-amount, .field) { grid-template-rows: 1fr auto auto; }
 }
 @media (min-width: 900px) {
-  .cashier-body:has(> .bal-summary) { grid-template-columns: 22% minmax(0, 1fr); }
-  .cashier-body > .bal-summary { grid-area: 1 / 1 / 3; grid-template-columns: minmax(0, 1fr); align-self: start; }
-  .cashier-body > .bal-summary .stat { min-height: 126px; }
-  .cashier-body > :is(.bal-tools, .bal-list) { grid-column: 2; }
+  :is(.cashier-body, .balances-loading):has(> .bal-summary) {
+    grid-template: auto 1fr / 22% minmax(0, 1fr);
+    align-items: start;
+  }
+  .bal-summary { grid-area: 1 / 1 / 3; grid-template-columns: minmax(0, 1fr); }
+  .bal-summary .stat { min-height: 126px; }
+  .bal-tools, .bal-list { grid-column: 2; }
 }
 @media (max-width: 699px) {
   .cashier-tabs { flex-basis: 100%; max-width: none; }
+  .cashier-head { gap: 14px; }
+  .deposit .qr-frame, .deposit .sk-qr { width: min(100%, 52vw, 208px); }
+  .deposit .sk-address { height: 68px; }
+  .withdraw .cb-current .cb-name { display: grid; gap: 2px; }
+  .withdraw :is(.cb-option, .cb-field, .cb-current) { gap: 6px; }
+  .withdraw :is(.cb-option, .cb-field) { padding-inline: 8px; }
   .bal-tools .xsearch.is-open { width: 100%; grid-column: 1 / -1; }
   .bal-tools:has(.xsearch.is-open) > :is(.bt-nets, .bt-toggle) { display: none; }
   .cta-card { flex-wrap: wrap; }
@@ -427,14 +475,18 @@
   .th-title h1 { font-size: clamp(20px, 5vw, 28px); }
 }
 @media (max-width: 539px) {
+  .cashier-tabs .segmented { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cashier-tabs .segmented [role="tab"] { min-height: 40px; }
+  .cashier-body { gap: 14px; }
+  .withdraw .wd-field .btn { padding-inline: 12px; }
   .card.identity { grid-template-columns: auto minmax(0, 1fr); }
   .identity > .btn { grid-column: 1 / -1; }
   .agent-new { grid-template-columns: minmax(0, 1fr); }
   .player-row, .bal-row { padding-inline: 8px; gap: 6px; }
   .bal-amount { max-width: 35%; }
   .bal-amount small, .bal-name small { font-size: 11px; }
-  .tx { flex-wrap: wrap; }
-  .tx-side { flex-basis: 100%; max-width: 100%; }
+  .tx { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 6px 10px; }
+  .tx-side { grid-column: 2; max-width: 100%; justify-content: flex-start; }
   :is(.cashier-tabs, .tourney-tabs, .pref-row) .segmented [role="tab"] { padding-inline: 3px; gap: 3px; }
 }
 @media (max-width: 389px) {

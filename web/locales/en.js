@@ -12,7 +12,6 @@ export default {
   'invite.title': 'Invite friends · #{number}',
   'invite.link': 'Copy invitation link',
   'invite.prompt': 'Copy invitation for an agent',
-  'invite.signup': 'For a new account, sign up at {url} before connecting.',
   'invite.split': 'When friends sign up with your link, they get {friend} back and you earn {inviter} of their real-money rake and tournament fees. Rewards round down to whole chips.',
   // ----- Common words and controls -----
   'common.about': 'About {topic}',

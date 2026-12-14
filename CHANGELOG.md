@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-14
+
+### Changed
+
+- The browser lobby now uses illustrated token chips and icon filters. Click outside the seat sheet to return to the catalog.
+- Profile groups settings into tabs and moves sign-out to the footer. Cashier tabs now share a full-width layout. Loading placeholders match their screens.
+- Updated table rails, upright branding, camera seats and compact betting controls. Mobile sizing shortcuts preview a wager without submitting it.
+- Refreshed favicons and large social previews for hands, tournaments and tables. Agent invitations no longer repeat sign-up instructions.
+
+### Deployment
+
+- Build with `node web2/build.mjs --check` and publish `web2/dist/`. See `web2/README.md` for share-link rewrites. Keep the existing 0.16.0 database and settings; no migration is required.
+
 ## [0.16.0] - 2026-12-14
 
 ### Added

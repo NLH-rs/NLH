@@ -9,7 +9,8 @@ import { applyRoomDocument, loadRoom, roomChanged } from './js/core/room.js';
 import { isPrivate, parse, routeChanged } from './js/core/router.js';
 import { sessionChanged } from './js/core/session.js';
 import { account, loadAssets, startSync } from './js/core/store.js';
-import { fail, sk, skeleton, skRow } from './js/ui/components.js';
+import { fail } from './js/ui/components.js';
+import { bootSkeleton } from './js/ui/boot.js';
 import { paintDock } from './js/ui/dock.js';
 import { icon } from './js/ui/icons.js';
 import { mountAuthorize } from './js/screens/authorize.js';
@@ -17,7 +18,7 @@ import { mountCashier } from './js/screens/cashier.js';
 import { mountHand } from './js/screens/hand.js';
 import { mountNotFound } from './js/screens/notfound.js';
 import { mountPlayer } from './js/screens/player.js';
-import { mountLobby, tileSkeleton } from './js/screens/lobby.js';
+import { mountLobby } from './js/screens/lobby.js';
 import { mountProfile } from './js/screens/profile.js';
 import { mountTable } from './js/screens/table.js';
 import { mountTournament } from './js/screens/tournament.js';
@@ -80,24 +81,6 @@ function show(route, { navigation = false } = {}) {
   screenEl.scrollTop = 0;
   // A new page by link or back/forward: keyboard and screen-reader users start at its top.
   if (navigation) screenEl.focus({ preventScroll: true });
-}
-
-/** The first paint, while the room's assets load: the screen's shape, not a blank floor. */
-function bootSkeleton(route) {
-  if (route.name === 'lobby') {
-    return skeleton(t('boot.lobby'), [
-      h(
-        'div',
-        { class: 'lobby' },
-        h('div', { class: 'lobby-tools' }, sk('btn', 'tools-sk-search'), sk('btn', 'tools-sk-seg'), sk('btn', 'tools-sk-view'), h('div', { class: 'sk-row tools-sk-nets' }, sk('pill'), sk('pill'), sk('pill'))),
-        h('div', { class: 'lobby-main' }, h('div', { class: 'lobby-list' }, h('div', { class: 'lobby-grid' }, Array.from({ length: 6 }, () => tileSkeleton(route.section))))),
-      ),
-    ], 'boot-skeleton');
-  }
-  if (route.name === 'table' || route.name === 'tournament-table' || route.name === 'hand') {
-    return skeleton(t('boot.table'), [h('div', { class: 'stage-skeleton' }, sk('circle', 'sk-felt'))], 'boot-skeleton');
-  }
-  return skeleton(t('common.loading'), [h('div', { class: 'page' }, h('div', { class: 'sk-stack' }, sk('line', 'xl w-40'), sk('line', 'w-70')), sk('btn'), h('div', { class: 'card' }, Array.from({ length: 4 }, () => skRow())))], 'boot-skeleton');
 }
 
 function paintNetbar(status) {

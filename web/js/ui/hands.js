@@ -16,6 +16,19 @@ import { icon } from './icons.js';
 
 const PAGE = 20;
 
+export function handSkeletons() {
+  return Array.from({ length: 4 }, (_, i) =>
+    h(
+      'div',
+      { class: 'hand-row sk-history', 'aria-hidden': 'true' },
+      h('span', { class: 'hr-main' }, sk('line', i % 2 ? 'w-40' : 'w-50'), sk('line', 'w-80')),
+      h('span', { class: 'hr-board' }, Array.from({ length: 5 }, () => sk('box'))),
+      sk('line', 'hr-result'),
+      sk('box', 'sk-chevron'),
+    ),
+  );
+}
+
 export function handRow(hand, focus, role) {
   const asset = assetById(hand.asset);
   const winners = hand.winners ?? [];
@@ -67,7 +80,7 @@ export function handList({ table, tournament, player, focus = player, empty = t(
       cursor = null;
     } else if (first) {
       cursor = null;
-      render(list, skeleton());
+      render(list, document.documentElement.hasAttribute('data-club') ? handSkeletons() : skeleton());
       render(more);
     } else {
       render(more, button({ label: t('hands.showMore'), icon: 'down', variant: 'secondary', block: true, class: 'is-busy', disabled: true }));

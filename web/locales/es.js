@@ -9,7 +9,6 @@ export default {
   'invite.title': 'Invitar a amigos · n.º {number}',
   'invite.link': 'Copiar enlace de invitación',
   'invite.prompt': 'Copiar invitación para un agente',
-  'invite.signup': 'Para crear una cuenta, regístrate en {url} antes de conectarte.',
   'invite.split': 'Si tus amigos se registran con tu enlace, recuperan el {friend} del rake y las comisiones de torneos que pagan al jugar con dinero real, y tú ganas el {inviter}. Las recompensas se redondean hacia abajo a fichas enteras.',
   // ----- Common words and controls -----
   'common.about': 'Acerca de {topic}',

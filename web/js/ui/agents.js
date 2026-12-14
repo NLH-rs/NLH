@@ -174,6 +174,12 @@ export function agentsCard() {
   const activeToken = () => fallback?.token ?? PLACEHOLDER;
 
   function prompt() {
+    if (keys === null && document.documentElement.hasAttribute('data-club')) {
+      // Match the localized line breaks without putting any key in the placeholder.
+      const sample = agentPrompt('x'.repeat(48)).replace(/\S/g, 'x');
+      const quote = h('pre', { class: 'agent-quote', 'aria-hidden': 'true' }, h('span', { class: 'sk sk-copy' }, sample));
+      return skeleton(t('agents.loadingMessage'), [quote, sk('btn')], 'agent-prompt');
+    }
     if (keys === null) return skeleton(t('agents.loadingMessage'), [sk('line', 'w-40'), sk('box'), sk('btn')]);
     if (!fallback) return h('div', { class: 'agent-prompt' }, emptyState({ iconName: 'warning', title: t('agents.loadKeyFailed'), text: loadError, action: retryButton() }));
     const text = agentPrompt(activeToken());
@@ -200,6 +206,10 @@ export function agentsCard() {
   }
 
   function keyList() {
+    if (keys === null && document.documentElement.hasAttribute('data-club')) {
+      const name = h('span', { class: 'ak-main' }, sk('line', 'w-40'), sk('line', 'w-70'));
+      return skeleton(t('agents.loadingKeys'), h('ul', { class: 'agent-keys', 'aria-hidden': 'true' }, h('li', null, name, sk('btn', 'sk-reset'))));
+    }
     if (keys === null) return skeleton(t('agents.loadingKeys'), [sk('line', 'w-60'), sk('line', 'w-40')]);
     if (loadError) return emptyState({ iconName: 'warning', title: t('agents.loadKeysFailed'), text: loadError, action: retryButton() });
     if (!keys.length) return h('p', { class: 'muted small' }, t('agents.none'));

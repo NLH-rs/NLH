@@ -14,6 +14,30 @@ set the trusted API origin before building and follow the [server and CSP
 instructions](../web/README.md). Changing the **site** origin does not migrate
 account keys. No third-party scripts, fonts or image hosts are required.
 
+## Social cards
+
+Set `NLH_WEB_ORIGIN` to the public site origin when building for a host
+other than `https://nlhe.top`. The default entry includes the large social
+card before JavaScript runs. To give crawlers route-specific titles, use
+these rewrites in the static site handler before the SPA fallback (Caddy):
+
+```caddy
+@previewHand path /hand/*
+@previewTable path /table/* /cash/* /tournament/*/table/*
+@previewTournament path /tournament/*
+route {
+    rewrite @previewHand /hand.html
+    rewrite @previewTable /table.html
+    rewrite @previewTournament /tournament.html
+    try_files {path} /index.html
+    file_server
+}
+```
+
+Publish all four HTML files. Each uses the same app and large image; no
+account or private hand details are included. Regenerate the image after
+artwork changes with `rsvg-convert web2/share.svg > web2/art/share.png`.
+
 The build combines the shared browser runtime, base controls, tokens and
 13 language packs with the new shell, catalog, seat sheet, artwork, screen
 styles and seven more translations. `build.mjs` registers the extra languages

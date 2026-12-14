@@ -24,7 +24,7 @@ import { infoTip } from '../ui/tooltip.js';
 import { joinPanel } from '../ui/join.js';
 import { invitePanel } from '../ui/invite.js';
 import { openDeposit } from './cashier.js';
-import { handRow } from '../ui/hands.js';
+import { handRow, handSkeletons } from '../ui/hands.js';
 import { agentGuestCard, agentsCard } from '../ui/agents.js';
 
 /** The room's fair-play rules: an icon and the key of the rule (`fair.<rule>.title` and `.text`). */
@@ -37,7 +37,13 @@ const FAIR_PLAY = [
   ['users', 'network'],
 ];
 
+// The shell synchronously remounts the screen on a language change. Restore
+// the visible panel before it looks up the focused language chip.
+let resumePanel = 0;
+
 export function mountProfile(root) {
+  const club = document.documentElement.hasAttribute('data-club');
+  let panel = club ? resumePanel : 0;
   const page = h('div', { class: 'page profile' });
   render(root, page);
   let revealed = null;
@@ -48,19 +54,51 @@ export function mountProfile(root) {
 
   const columns = (...groups) => h('div', { class: 'profile-columns' }, groups.map((group) => h('div', { class: 'profile-stack' }, group)));
 
+  function clubPage(header, main) {
+    const [links, foot] = about();
+    const sections = [
+      ['profile', session.signedIn ? 'nav.profile' : 'nav.join', main],
+      ['palette', 'pref.title', preferences()],
+      ['shield', 'fair.title', links ? columns([fairPlay()], [links]) : fairPlay()],
+    ];
+    const tabs = h('div', { class: 'segmented profile-tabs', role: 'tablist', 'aria-label': t('title.profile') });
+    const panels = sections.map(([name, label, content], i) => {
+      const id = `profile-${name}`;
+      tabs.append(h('button', {
+        type: 'button', role: 'tab', id: `${id}-tab`, 'aria-controls': id,
+        onclick: () => select(i),
+      }, icon(name), h('span', null, t(label))));
+      return h('div', { role: 'tabpanel', id, 'aria-labelledby': `${id}-tab` }, content);
+    });
+    // Keep the live forms, including partially edited addresses and keys.
+    function select(index) {
+      panel = index;
+      panels.forEach((el, i) => {
+        el.hidden = i !== panel;
+        tabs.children[i].tabIndex = i === panel ? 0 : -1;
+        tabs.children[i].setAttribute('aria-selected', String(i === panel));
+      });
+    }
+    tabs.addEventListener('keydown', (event) => {
+      const step = document.documentElement.dir === 'rtl' ? -1 : 1;
+      const next = { ArrowRight: panel + step, ArrowLeft: panel - step, Home: 0, End: panels.length - 1 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      select((next + panels.length) % panels.length);
+      tabs.children[panel].focus();
+    });
+    select(panel);
+    render(page, header, tabs, panels, h('footer', { class: 'profile-foot' }, foot, session.signedIn ? signOutButton() : null));
+  }
+
   function paint() {
     updateAccount = null;
     if (handsDialog && handsDialog.player !== session.id) closeHands(false);
     if (!session.signedIn) {
       handsButton = null;
-      render(
-        page,
-        columns([
-          h('section', { class: 'welcome' }, brandMark(), h('h1', null, t('profile.welcome', { room: roomName() })), h('p', null, room.description || t('meta.default')), joinPanel({ autofocus: false })),
-          agentGuestCard(),
-        ], [preferences(), fairPlay()]),
-        about(),
-      );
+      const welcome = h('section', { class: 'welcome' }, brandMark(), h('h1', null, t('profile.welcome', { room: roomName() })), h('p', null, room.description || t('meta.default')), joinPanel({ autofocus: false }));
+      if (club) clubPage(null, columns([welcome], [agentGuestCard()]));
+      else render(page, columns([welcome, agentGuestCard()], [preferences(), fairPlay()]), about());
       return;
     }
     const me = account.value?.me;
@@ -68,8 +106,9 @@ export function mountProfile(root) {
     handsButton = button({ label: t('profile.hands'), icon: 'history', class: 'profile-hands-open', collapse: false, 'aria-haspopup': 'dialog', onclick: openHands });
     handsButton.append(icon('chevron'));
     agents ??= agentsCard();
-    const memberSince = me ? since(me) : sk('line', 'w-60');
+    const memberSince = me ? since(me) : sk('line', club ? 'profile-since-sk' : 'w-60');
     const payout = me ? payoutCard(me) : payoutSkeleton();
+    const invitation = me ? invitePanel() : null;
     // Only fill the placeholders once. Account polling must not reset a
     // pending sign-out, a payout edit or an invitation being copied.
     if (!me) updateAccount = (data) => {
@@ -77,17 +116,30 @@ export function mountProfile(root) {
       updateAccount = null;
       memberSince.replaceWith(since(data.me));
       const invitation = invitePanel();
-      if (invitation) payout.before(invitation);
+      if (invitation) {
+        if (club) payout.after(invitation);
+        else payout.before(invitation);
+      }
       payout.replaceWith(payoutCard(data.me));
     };
-    render(page, identity(memberSince), columns(
-      [handsButton, keyCard(), me ? invitePanel() : null, payout, notesCard()],
+    if (club) clubPage(identity(memberSince), columns(
+      [keyCard(), payout, invitation],
+      [agents, notesCard()],
+    ));
+    else render(page, identity(memberSince), columns(
+      [handsButton, keyCard(), invitation, payout, notesCard()],
       [preferences(), agents, fairPlay()],
     ), about());
     if (restoreHandsFocus) handsButton.focus({ preventScroll: true });
   }
 
   function payoutSkeleton() {
+    if (club) return h('section', { class: 'card' }, cardTitle('withdraw', t('profile.payout.title')),
+      skeleton(t('profile.payout.loading'), [
+        sk('line', 'w-40'), sk('btn'),
+        h('div', { class: 'sk-row' }, h('div', { class: 'sk-stack' }, sk('line', 'w-50'), sk('line', 'w-70')), sk('pill')),
+        sk('btn'),
+      ], 'profile-payout-sk'));
     return h('section', { class: 'card' }, cardTitle('withdraw', t('profile.payout.title')), skeleton(t('profile.payout.loading'), [sk('btn'), h('div', { class: 'msg-sk' }), sk('btn'), sk('btn', 'lg')]));
   }
 
@@ -96,12 +148,13 @@ export function mountProfile(root) {
   }
 
   function identity(memberSince) {
+    const deposit = allAssets().some(isOnchain) ? button({ label: t('cashier.tab.deposit'), icon: 'deposit', variant: 'primary', 'aria-haspopup': 'dialog', onclick: () => openDeposit() }) : null;
     return h(
       'section',
       { class: 'card identity' },
       avatar(session.name, session.id, 'xl'),
       h('div', null, h('h1', null, session.name), memberSince, h('code', { class: 'muted small' }, session.id)),
-      allAssets().some(isOnchain) ? button({ label: t('cashier.tab.deposit'), icon: 'deposit', variant: 'primary', 'aria-haspopup': 'dialog', onclick: () => openDeposit() }) : null,
+      club ? h('div', { class: 'profile-actions' }, handsButton, deposit) : deposit,
     );
   }
 
@@ -156,7 +209,7 @@ export function mountProfile(root) {
       newer.onclick = null;
       older.onclick = null;
       status.textContent = t('hands.loading');
-      render(content, h('div', { class: 'hand-list', 'aria-hidden': 'true' }, Array.from({ length: 3 }, () =>
+      render(content, h('div', { class: 'hand-list', 'aria-hidden': 'true' }, club ? handSkeletons() : Array.from({ length: 3 }, () =>
         h('div', { class: 'hand-row sk-hand' }, h('span', { class: 'hr-main' }, sk('line', 'w-50'), sk('line', 'w-70')), sk('box')),
       )));
       try {
@@ -203,12 +256,17 @@ export function mountProfile(root) {
     );
   }
 
+  function signOutButton() {
+    return confirmButton({ label: t('profile.key.signOut'), confirmLabel: t('profile.key.signOutConfirm'), icon: 'logout', variant: 'danger', collapse: false, block: !club, class: 'profile-signout', onConfirm: () => session.signOut() });
+  }
+
   function keyCard() {
     const rotate = confirmButton({
       label: t('profile.key.new'),
       confirmLabel: t('profile.key.newConfirm'),
       icon: 'refresh',
       variant: 'secondary',
+      collapse: !club,
       onConfirm: (b) =>
         busy(b, async () => {
           const previous = session.token;
@@ -219,14 +277,13 @@ export function mountProfile(root) {
           paint();
         }),
     });
-    const signOut = confirmButton({ label: t('profile.key.signOut'), confirmLabel: t('profile.key.signOutConfirm'), icon: 'logout', variant: 'danger', collapse: false, block: true, class: 'profile-signout', onConfirm: () => session.signOut() });
     return h(
       'section',
       { class: 'card' },
       cardTitle('key', t('profile.key.title'), t('profile.key.info')),
       revealed ? h('div', { class: 'key-reveal compact' }, h('code', { class: 'key-value' }, revealed), copyButton(revealed, t('profile.key.copyNew'), { variant: 'secondary', block: true })) : null,
-      h('div', { class: 'row-actions' }, copyButton(() => session.token, t('profile.key.copy'), { variant: 'secondary' }), rotate),
-      signOut,
+      h('div', { class: 'row-actions' }, copyButton(() => session.token, t('profile.key.copy'), { variant: 'secondary', collapse: !club }), rotate),
+      club ? null : signOutButton(),
     );
   }
 
@@ -261,21 +318,22 @@ export function mountProfile(root) {
       { class: 'swatches', role: 'radiogroup', 'aria-label': t('pref.felt.label') },
       felts().map((f) => h('button', { type: 'button', role: 'radio', class: `swatch felt-${f}`, 'aria-checked': String(prefs.felt === f), 'aria-label': f === 'room' ? t('pref.felt.room', { room: roomName() }) : t(`pref.felt.${f}`), vars: f === 'room' ? roomSwatch() : null, onclick: () => setPref('felt', f) })),
     );
-    return h(
-      'section',
-      { class: 'card prefs' },
-      cardTitle('palette', t('pref.title')),
+    const display = [
       hasPlay() ? toggle({ label: t('network.play'), hint: t('pref.playHint'), checked: playMoney(), onChange: setPlayMoney }) : null,
       prefRow(t('pref.language'), languagePicker()),
       prefRow(t('pref.theme'), segmented({ label: t('pref.theme'), value: prefs.theme, items: [{ key: 'system', label: t('pref.theme.system'), icon: 'monitor' }, { key: 'dark', label: t('pref.theme.dark'), icon: 'moon' }, { key: 'light', label: t('pref.theme.light'), icon: 'sun' }], onChange: (v) => setPref('theme', v) })),
       prefRow(t('pref.accent'), accentPicker()),
+    ];
+    const table = [
       prefRow(t('pref.deck'), h('div', { class: 'deck-pick' }, segmented({ label: t('pref.deck.label'), value: prefs.deck, items: [{ key: 'two', label: t('pref.deck.two') }, { key: 'four', label: t('pref.deck.four') }], onChange: (v) => setPref('deck', v) }), h('span', { class: 'deck-preview' }, card(12), card(25), card(38), card(51)))),
       prefRow(t('pref.felt'), feltSwatches),
       prefRow(t('pref.amounts'), segmented({ label: t('pref.amounts.label'), value: prefs.amounts, items: [{ key: 'chips', label: t('pref.amounts.chips') }, { key: 'coin', label: t('pref.amounts.coin') }, { key: 'bb', label: t('pref.amounts.bb') }], onChange: (v) => setPref('amounts', v) })),
       toggle({ label: t('pref.sound'), checked: prefs.sound, onChange: (v) => setPref('sound', v) }),
       toggle({ label: t('pref.haptics'), hint: t('pref.hapticsHint'), checked: prefs.haptics, onChange: (v) => setPref('haptics', v) }),
       toggle({ label: t('pref.handHints'), hint: t('pref.handHintsHint'), checked: prefs.handHints, onChange: (v) => setPref('handHints', v) }),
-    );
+    ];
+    if (club) return h('div', { class: 'profile-columns prefs' }, [display, table].map((rows) => h('div', { class: 'card' }, rows)));
+    return h('section', { class: 'card prefs' }, cardTitle('palette', t('pref.title')), display, table);
   }
 
   function roomSwatch() {
@@ -300,9 +358,17 @@ export function mountProfile(root) {
   }
 
   paint();
-  const releases = [notesChanged.on(() => !page.contains(document.activeElement) && paint()), sessionChanged.on(() => ((revealed = null), (agents = null), paint())), account.changed.on((data) => updateAccount?.(data)), prefsChanged.on((key) => key !== 'sound' && key !== 'haptics' && key !== 'accent' && paint())];
+  const releases = [notesChanged.on(() => !page.contains(document.activeElement) && paint()), sessionChanged.on(() => ((revealed = null), (agents = null), (panel = 0), paint())), account.changed.on((data) => updateAccount?.(data)), prefsChanged.on((key) => {
+    if (key === 'sound' || key === 'haptics' || key === 'accent') return;
+    if (club) page.querySelector('.prefs').replaceWith(preferences());
+    else paint();
+  })];
   return {
     destroy() {
+      if (club) {
+        resumePanel = panel;
+        queueMicrotask(() => { resumePanel = 0; });
+      }
       closeHands(false);
       for (const release of releases) release();
     },

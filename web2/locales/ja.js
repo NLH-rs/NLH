@@ -5,7 +5,6 @@ export default {
   'invite.title': '友達を招待 · #{number}',
   'invite.link': '招待リンクをコピー',
   'invite.prompt': 'エージェント用の招待文をコピー',
-  'invite.signup': '新規アカウントの場合は、接続前に {url} で登録してください。',
   'invite.split': '友達があなたのリンクから登録すると、友達がリアルマネーで支払ったレーキとトーナメント手数料のうち、{friend} が友達に還元され、{inviter} があなたに付与されます。報酬は1チップ未満切り捨てです。',
   // ----- Common words and controls -----
   'common.about': '{topic}について',

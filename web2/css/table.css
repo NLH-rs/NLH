@@ -77,25 +77,37 @@
 /* Stage and felt */
 .stage { grid-area: stage; position: relative; min-height: 0; overflow: hidden; margin: 0 4px; --sw: 90px; --cw: 40px; }
 .felt-layer, .felt-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-/* Reuse stage.js's concentric paths as track markings. Widths of the
-   structural strokes stay proportional to the computed rail. */
-.felt-svg .rail-shadow { fill: var(--ink); transform: translateY(7px); }
-.felt-svg .rail-rim { fill: var(--ink); stroke: var(--ink); transform: translateY(4px); }
-.felt-svg .rail { fill: var(--ink); stroke: #fff4d7; }
-.felt-svg .grain { fill: none; stroke: none; }
-/* Fourth and fifth offsets from stage.js's six grain paths. */
-.felt-svg .grain-l:nth-child(4 of .grain) { stroke: var(--ink); stroke-width: 6; stroke-dasharray: none; }
-.felt-svg .grain-d:nth-child(5 of .grain) { stroke: var(--sun); stroke-width: 3; stroke-dasharray: 18 5 4 5 4 54; }
-.felt-svg .rail-shine { fill: none; stroke: var(--ink); stroke-width: 3; }
-.felt-svg .rail-lip { fill: none; stroke: var(--ink); stroke-width: 5; }
-.felt-svg .felt { fill: var(--felt-mid, #087961); stroke: var(--ink); stroke-width: 2; }
-[data-felt="emerald"] .felt-svg .felt { fill: #087961; }
-[data-felt="room"] .felt-svg .felt { fill: url(#felt-grad); }
-.felt-stop-hi { stop-color: var(--felt-hi); }
-.felt-stop-mid { stop-color: var(--felt-mid); }
-.felt-stop-lo { stop-color: var(--felt-lo); }
-.felt-svg .felt-nap { fill: url(#felt-nap); stroke: none; opacity: .09; pointer-events: none; }
-.felt-svg .felt-line { fill: none; stroke: #fff7dc; stroke-opacity: .4; stroke-width: 1.5; }
+/* Match stage.js's rail unit against the actual SVG viewport, including in
+   replay. Only the decorative layer is contained, never the measured stage. */
+.felt-layer { container-type: size; }
+.felt-svg { --rail: clamp(12px, 4.4cqmin, 26px); }
+.wood-stop-hi { stop-color: #414757; }
+.wood-stop-mid { stop-color: #262b39; }
+.wood-stop-lo { stop-color: #191c27; }
+.shine-stop { stop-color: #fff2d9; }
+.lip-stop-dark { stop-color: #090b10; }
+.lip-stop-light { stop-color: #fff1ca; }
+.felt-svg .rail-shadow { fill: #10101b; stroke: #10101b; stroke-width: calc(var(--rail) * 1.24); opacity: .26; transform: translateY(6px); }
+.felt-svg .rail-rim { fill: var(--ink); stroke: #100f15; transform: translateY(3px); }
+.felt-svg .rail { fill: #10121b; stroke: url(#wood-grad); }
+/* From inside out: rolled edge, broad crown light, embossed grain, saddle
+   stitch and dark welt. Reuse the six concentric paths and static nap tile. */
+.felt-svg .grain { fill: none; stroke-dasharray: none; }
+.felt-svg :nth-child(1 of .grain) { stroke: url(#lip-grad); stroke-width: calc(var(--rail) * .42); opacity: .54; }
+.felt-svg :nth-child(2 of .grain) { stroke: #8993a5; stroke-width: calc(var(--rail) * .64); opacity: .13; }
+.felt-svg :nth-child(3 of .grain) { stroke: url(#wood-shine); stroke-width: calc(var(--rail) * .68); opacity: .15; }
+.felt-svg :nth-child(4 of .grain) { stroke: url(#felt-nap); stroke-width: var(--rail); opacity: .14; }
+.felt-svg :nth-child(5 of .grain) { stroke: #f7d8a1; stroke-width: 1.1; stroke-dasharray: 3 4; stroke-linecap: round; opacity: .75; }
+.felt-svg :nth-child(6 of .grain) { stroke: #0b0d15; stroke-width: calc(var(--rail) * .16); }
+.felt-svg .rail-shine { fill: none; stroke: url(#wood-shine); stroke-width: 1; }
+.felt-svg .rail-lip { fill: none; stroke: #e8bc72; stroke-width: 3; }
+.felt-svg .felt { fill: url(#felt-grad); stroke: #0b1018; stroke-width: 1.5; }
+.felt-stop-hi { stop-color: var(--felt-hi, #138c70); }
+.felt-stop-mid { stop-color: var(--felt-mid, #076c59); }
+.felt-stop-lo { stop-color: var(--felt-lo, #043f39); }
+[data-felt="emerald"] .felt-svg { --felt-hi: #138c70; --felt-mid: #076c59; --felt-lo: #043f39; }
+.felt-svg .felt-nap { fill: url(#felt-nap); stroke: url(#lip-grad); stroke-width: 4; fill-opacity: .14; pointer-events: none; }
+.felt-svg .felt-line { fill: none; stroke: #fff7dc; stroke-opacity: .33; stroke-width: 1.25; }
 .felt-center, .seats-layer, .chips-layer { position: absolute; inset: 0; }
 .chips-layer { pointer-events: none; }
 
@@ -104,12 +116,13 @@
    fitted in JS to the free area between the seats, so it never runs past the
    rail on short or narrow screens. */
 .felt-brand { --u: 10px; position: absolute; left: var(--x); top: var(--y); translate: -50% -50%; display: grid; justify-items: center; gap: calc(var(--u) * .45); pointer-events: none; opacity: .1; color: #fff; text-align: center; white-space: nowrap; transition: opacity .3s; }
+.stage:not(.hand-on) .felt-brand { opacity: .34; }
 .felt-brand.measuring { visibility: hidden; }
 .felt-brand .brand-mark { width: calc(var(--u) * 6.4); height: calc(var(--u) * 6.4); object-fit: contain; }
 .felt-brand .bm-frame { fill: none; stroke: rgba(255, 255, 255, .85); }
 .felt-brand .bm-inner { stroke: rgba(255, 255, 255, .6); }
 .felt-brand .bm-spade { fill: rgba(255, 255, 255, .9); }
-.fb-name { font-family: var(--headline); font-size: calc(var(--u) * 3.2); font-style: italic; font-weight: 950; line-height: 1; letter-spacing: -.035em; padding-inline: .1em; text-transform: uppercase; }
+.fb-name { font-family: var(--headline); font-size: calc(var(--u) * 3.2); font-style: normal; font-weight: 950; line-height: 1; text-align: center; text-transform: uppercase; }
 .fb-site { font-size: calc(var(--u) * 1.35); font-weight: 700; line-height: 1; letter-spacing: .14em; padding-left: .14em; text-transform: uppercase; }
 .fb-tag { font-size: var(--u); font-weight: 600; line-height: 1; letter-spacing: .3em; padding-left: .3em; text-transform: uppercase; }
 /* The table's line: legible, tabular, never wider than the free area (the fit measures it). */
@@ -121,7 +134,7 @@
 .board { display: flex; gap: calc(var(--cw) * .12); }
 .pot-line { position: absolute; bottom: calc(100% + 4px); display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .pot { display: inline-flex; align-items: center; gap: 6px; padding-block: 3px; padding-inline: 4px 12px; border-radius: 6px; background: var(--sun); color: var(--ink); box-shadow: 0 0 0 1.5px var(--ink), 1px 3px var(--ink); font: 900 14px/1.2 var(--headline); font-variant-numeric: tabular-nums; }
-.pot-line small { color: rgba(255, 255, 255, .75); font-size: 11px; font-weight: 600; }
+.pot-line small { color: inherit; font-size: 11px; font-weight: 750; }
 .waiting { position: absolute; top: calc(100% + 8px); white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; padding: 6px 14px; border-radius: var(--r-pill); font-size: 13px; font-weight: 650; }
 .waiting { color: #fff4d7; background: var(--ink); font-weight: 750; }
 .board-wrap:not(:has(.board)) .waiting { position: static; }
@@ -142,9 +155,16 @@
 .pcard.suit-d { color: var(--suit-d); }
 .pcard.suit-c { color: var(--suit-c); }
 .pcard-index { position: absolute; left: 9%; top: 5%; display: grid; justify-items: center; line-height: .95; }
-.pcard-index b { font-size: calc(var(--cw) * .44); font-family: var(--headline); font-weight: 900; line-height: 1; letter-spacing: -.04em; }
+.pcard-index b { font-size: calc(var(--cw) * .49); font-family: var(--headline); font-weight: 900; line-height: 1; letter-spacing: -.04em; }
 .pcard-index i { font-style: normal; font-size: calc(var(--cw) * .3); }
 .pcard-pip { position: absolute; right: 7%; bottom: 2%; font-size: calc(var(--cw) * .58); line-height: 1; }
+/* At phone scale a single large suit reads better than two tiny ones. */
+@media (max-width: 559px), (max-height: 560px) {
+  .stage :is(.board, .hero-cards) .pcard-index { inset: 6% 0 auto; }
+  .stage :is(.board, .hero-cards) .pcard-index b { font-size: calc(var(--cw) * .6); }
+  .stage :is(.board, .hero-cards) .pcard-index i { display: none; }
+  .stage :is(.board, .hero-cards) .pcard-pip { inset: auto 0 6%; text-align: center; font-size: calc(var(--cw) * .64); }
+}
 .pcard-back, .pcard-cover {
   display: grid; place-items: center;
   background: repeating-linear-gradient(-45deg, #ffffff38 0 1px, transparent 1px 4px), #d93839;
@@ -188,11 +208,11 @@
 .seat-plate {
   position: relative; z-index: 2; width: 100%; height: var(--ph);
   /* Room the avatar slot and padding take; the stack's text is sized to the rest (.seat-info). */
-  --pad: calc(3px + var(--ph) * .3);
-  --slot: calc(var(--ph) - 8px + var(--ph) * .16);
-  display: flex; align-items: center; gap: calc(var(--ph) * .16);
+  --pad: 10px;
+  --slot: calc(var(--ph) - 4px);
+  display: flex; align-items: center; gap: 4px;
   --plate-r: min(9px, calc(var(--ph) * .22));
-  padding-block: 3px; padding-inline: 3px calc(var(--ph) * .3); border-radius: var(--plate-r);
+  padding-block: 3px; padding-inline: 3px 7px; border-radius: var(--plate-r);
   background: #fff8e7; color: var(--ink);
   border: 1px solid var(--ink);
   box-shadow: 0 0 0 1px var(--ink), 2px 3px var(--ink);
@@ -204,32 +224,40 @@
    that fits the room left (about .66em per character, the unit at .6 size),
    so "1,965", "12.4K" and "0.000196 ETH" are always shown whole. */
 .seat-info {
-  flex: 1; min-width: 0; display: grid; line-height: 1.12;
+  flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); line-height: 1.12;
   --avail: calc(100cqw - 2px - var(--pad) - var(--slot) - var(--voice, 0px));
   --fs: clamp(11px, calc(var(--ph) * .33), 15px);
 }
-.seat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(10px, calc(var(--ph) * .29), 13px); font-weight: 600; opacity: .85; }
+.seat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(10px, calc(var(--ph) * .3), 13px); font-weight: 750; }
 .seat-stack { --chars: calc(var(--vc, 5) + var(--uc, 0)); white-space: nowrap; font: 850 max(8px, min(var(--fs), calc(var(--avail) / (var(--chars) * .66))))/1.15 var(--font); font-variant-numeric: tabular-nums; }
 .seat-unit { font-size: .6em; font-weight: 700; opacity: .75; }
-.seat.voiced .seat-plate { --voice: calc(12px + var(--ph) * .16); }
+.seat.voiced .seat-plate { --voice: 16px; }
 @container (max-width: 100px) {
   .seat-avatar { display: none; }
-  .seat-plate { --pad: 18px; --slot: 0px; padding: 2px 8px; justify-content: center; border-radius: var(--plate-r); }
+  .seat-plate { --pad: 8px; --slot: 0px; padding: 2px 4px; justify-content: center; }
   .seat-info { text-align: center; }
   .seat-stack { --chars: var(--vc, 5); }
   .seat-unit { display: none; }
   /* The microphone glyph becomes a badge on the plate's corner, taking no room from the stack. */
   .seat.voiced .seat-plate { --voice: 0px; }
+  .seat.voiced .seat-name { margin-inline-end: 12px; }
   .seat .seat-voice { position: absolute; top: 1px; right: 5px; width: 10px; height: 10px; margin: 0; }
   .seat .seat-voice svg { width: 10px; height: 10px; }
 }
 .seat-cards { position: absolute; z-index: 0; top: 0; right: 4%; display: flex; --cw: calc(var(--w) * .27); }
 .seat-cards .pcard:first-child { rotate: -7deg; }
 .seat-cards .pcard:last-child { rotate: 7deg; margin-left: calc(var(--cw) * -.45); }
-.seat.showdown .seat-cards { --cw: calc(var(--w) * .32); top: -6%; right: auto; z-index: 3; }
+.seat.showdown .seat-cards { top: 0; right: auto; z-index: 3; }
 .seat.showdown .seat-cards .pcard { rotate: 0deg; margin-left: 2px; }
+/* Read both values above the plate even when the lower card is tucked
+   behind a result. Leave the hero's full-size faces and fan intact. */
+.stage .seat.showdown:not(.hero) .seat-cards { --cw: calc(var(--w) * .39); pointer-events: none; }
+.seat.showdown:not(.hero) .pcard { height: max(13px, calc(var(--h) - var(--strip, var(--ph)) - 2px)); }
+.seat.showdown:not(.hero) .pcard-index { inset: 0; display: flex; align-items: center; justify-content: center; }
+.seat.showdown:not(.hero) .pcard-index :is(b, i) { font-size: calc(var(--cw) * .43); }
+.seat.showdown:not(.hero) .pcard-pip { display: none; }
 /* Tags sit on the plate's top edge, the shown hand under it. */
-.seat-tag { position: absolute; z-index: 3; bottom: calc(var(--ph) - 4px); left: 50%; translate: -50% 0; padding: 2px 8px; border-radius: var(--r-pill); font-size: 10px; font-weight: 800; line-height: 1.3; letter-spacing: .05em; text-transform: uppercase; background: var(--surface-solid); color: var(--text); border: 1px solid var(--line-strong); white-space: nowrap; animation: pop .25s var(--ease); }
+.seat-tag { position: absolute; z-index: 3; bottom: calc(var(--ph) - 2px); left: 50%; translate: -50% 0; padding: 1px 6px; border-radius: var(--r-pill); font-size: 10px; font-weight: 800; line-height: 1.3; letter-spacing: .03em; text-transform: uppercase; background: var(--surface-solid); color: var(--text); border: 1px solid var(--ink); box-shadow: 0 1px var(--ink); white-space: nowrap; animation: pop .25s var(--ease); }
 .tag-fold { color: var(--muted); }
 .tag-raise, .tag-bet, .tag-allin { background: var(--fill); color: var(--on-accent); }
 .tag-call, .tag-check { color: var(--info); }
@@ -243,13 +271,13 @@
    keeps its size, so nothing on the felt moves. The covered text stays in
    place (and for screen readers: the seat's label and the live region say it). */
 .seat-info { position: relative; }
-.seat-result { position: absolute; inset: 0 0 auto; display: grid; align-content: center; line-height: 1.12; animation: pop .3s var(--ease); }
+.seat-result { position: absolute; inset: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; line-height: 1.12; animation: pop .3s var(--ease); }
 .seat-result.is-now, .seat-result.is-won { inset-block: 0; }
 .seat.has-result .seat-plate { z-index: 4; }
 .seat.has-result .seat-name, .seat.result-now .seat-stack, .seat.result-won .seat-stack { visibility: hidden; }
 .rs-hand { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(10px, calc(var(--ph) * .29), 13px); font-weight: 700; }
 .rs-short { display: none; }
-.seat-result.is-shown .rs-hand { font-weight: 600; opacity: .62; }
+.seat-result.is-shown .rs-hand { font-weight: 650; opacity: .82; }
 .rs-amount { white-space: nowrap; font: 800 max(8px, min(var(--fs), calc(var(--avail) / (var(--vc, 5) * .66))))/1.15 var(--font); font-variant-numeric: tabular-nums; }
 .seat-result.is-won .rs-amount { opacity: .85; }
 /* A plate under about 130px has room for a short name ("Trips") only; on the narrowest it is centred. */
@@ -261,8 +289,8 @@
   .seat-result { text-align: center; }
 }
 .seat-hand.is-compact { max-width: 64px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.seat.folded { opacity: .48; }
-.seat.sitting-out { opacity: .62; }
+.seat.folded, .seat.sitting-out { opacity: .76; }
+.seat.folded .seat-cards { opacity: .55; }
 .seat.hero .seat-plate { background: var(--ink); color: #fff8e7; border-color: #fff8e7; }
 .seat.hero .seat-name { font-weight: 800; opacity: 1; }
 .seat.acting .seat-plate { background: var(--sun); color: var(--ink); box-shadow: 0 0 0 2px var(--ink), 3px 4px var(--ink); }
@@ -278,7 +306,7 @@
 .seat.hero .seat-cards .pcard:first-child { rotate: -4deg; }
 .seat.hero .seat-cards .pcard:last-child { rotate: 4deg; margin-left: 0; }
 .seat.hero .seat-hand { top: auto; bottom: calc(100% + 2px); }
-.seat.hero.folded { opacity: .6; }
+.seat.hero.folded .seat-cards { opacity: .85; }
 
 /* Voice and video chat. A camera never grows past the box the layout gave
    the seat (geometry.js keeps seat boxes apart, so a camera can neither
@@ -288,24 +316,46 @@
    corner, and the turn, a win and speech light its frame, so the picture
    itself stays in view. The hero's own camera takes the avatar's circle in
    the plate. The microphone state is a glyph in the plate or strip. */
-.seat-video { position: absolute; z-index: 0; inset: 0; padding: 0; cursor: zoom-in; border-radius: 12px; overflow: hidden; background: #05070c; border: 1px solid rgba(255, 255, 255, .16); box-shadow: 0 8px 20px rgba(0, 0, 0, .45); transition: border-color .15s, box-shadow .15s; animation: cam-in .2s var(--ease); }
-.seat.has-video:not(.hero) { --strip: clamp(18px, calc(var(--h) * .3), 24px); }
+.seat-video { position: absolute; z-index: 0; inset: 0; padding: 0 0 var(--strip); cursor: zoom-in; border-radius: 12px; overflow: hidden; background: var(--ink); border: 1px solid #fff4d7; box-shadow: 0 0 0 1px var(--ink), 2px 3px var(--ink); transition: border-color .15s, box-shadow .15s; animation: cam-in .2s var(--ease); }
+.seat-video .seat-video-el { object-position: center 35%; }
+.seat.has-video:not(.hero) { --strip: clamp(20px, calc(var(--h) * .3), 24px); }
+.seat.has-video:not(.hero):is(.folded, .sitting-out) { opacity: 1; }
+.seat.has-video:not(.hero):is(.folded, .sitting-out) .seat-video-el { opacity: .72; }
 .seat.has-video:not(.hero) .seat-avatar { display: none; }
 .seat.has-video:not(.hero) .seat-plate {
   position: absolute; left: 1px; right: 1px; bottom: 1px; width: auto; height: var(--strip);
-  padding: 0 6px; gap: 4px; justify-content: flex-start;
+  --pad: 10px; --slot: 0px;
+  padding: 0 5px; gap: 4px; justify-content: flex-start;
   border: 0; border-radius: 0 0 11px 11px; outline: 0; box-shadow: none;
   background: var(--ink); color: #fff8e7;
 }
-.seat.has-video:not(.hero) .seat-info { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; line-height: 1; }
-.seat.has-video:not(.hero) .seat-name { font-size: calc(var(--strip) * .5); }
-.seat.has-video:not(.hero) .seat-stack { flex: none; font-size: calc(var(--strip) * .58); }
+.seat.has-video:not(.hero) .seat-info { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 3px; line-height: 1; }
+.seat.has-video:not(.hero) .seat-name { font-size: 11px; margin: 0; }
+.seat.has-video:not(.hero) .seat-stack { --chars: var(--vc, 5); --fs: 12px; --avail: 46cqw; color: var(--sun); }
 .seat.has-video:not(.hero) .seat-unit { display: none; }
 .seat.has-video:not(.hero) .seat-voice { position: static; width: 12px; height: 12px; margin: 0; }
 .seat.has-video:not(.hero) .seat-voice svg { width: 11px; height: 11px; }
-@container (max-width: 100px) { .seat.has-video:not(.hero) .seat-voice { display: none; } }
-.seat.has-video:not(.hero) .seat-cards { --cw: calc(var(--w) * .16); top: 4px; right: 4px; z-index: 3; }
-.seat.has-video.showdown:not(.hero) .seat-cards { --cw: calc(var(--w) * .26); right: 50%; translate: 50% 0; }
+/* A narrow tile or a result needs two lines, not a name squeezed to
+   nothing beside the stack. Reserve that strip before cropping the stream. */
+.seat.has-video.has-result:not(.hero) { --strip: 28px; }
+.seat.has-video.has-result:not(.hero) .seat-info { grid-template-columns: minmax(0, 1fr); text-align: center; --fs: 12px; }
+.seat.has-video.has-result:not(.hero) .rs-hand { font-size: 11px; }
+.seat.has-video.has-result:not(.hero) .rs-amount { color: #80efb7; opacity: 1; }
+@container (max-width: 135px) {
+  .seat.has-video:not(.hero) > * { --strip: 25px; }
+  .seat.has-video:not(.hero) .seat-plate { padding-inline: 3px; }
+  .seat.has-video:not(.hero) .seat-info { grid-template-columns: minmax(0, 1fr); text-align: center; }
+  .seat.has-video:not(.hero) :is(.seat-name, .rs-hand, .rs-amount) { font-size: 10px; }
+  .seat.has-video:not(.hero) .seat-stack { --avail: calc(100cqw - 8px); --fs: 11px; }
+  .seat.has-video:not(.hero) .seat-voice { position: absolute; inset-inline-end: 3px; top: 4px; }
+  .seat.has-video.voiced:not(.hero) .seat-name { padding-inline: 12px; }
+}
+@container (max-width: 92px) {
+  .seat.has-video:not(.hero) .seat-voice { display: none; }
+  .seat.has-video.voiced:not(.hero) .seat-name { padding-inline: 0; }
+}
+.seat.has-video:not(.hero) .seat-cards { --cw: calc(var(--w) * .16); top: 4px; right: 4px; z-index: 3; pointer-events: none; }
+.seat.has-video.showdown:not(.hero) .seat-cards { top: 0; right: 50%; translate: 50% 0; }
 .seat.has-video:not(.hero) .seat-tag { bottom: auto; top: -9px; }
 .seat.acting.has-video:not(.hero) .seat-video { border-color: var(--sun); box-shadow: 0 0 0 2px var(--sun); }
 .seat.winner-now.has-video:not(.hero) .seat-video { border-color: #80efb7; box-shadow: 0 0 0 2px #80efb7; }
@@ -313,7 +363,7 @@
 .seat-cam { display: block; width: 100%; height: 100%; border-radius: 50%; overflow: hidden; pointer-events: none; background: #05070c; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .22); animation: cam-in .2s var(--ease); }
 @container (max-width: 100px) {
   .seat.hero.has-video .seat-avatar { display: block; }
-  .seat.hero.has-video .seat-plate { --slot: calc(var(--ph) - 8px + var(--ph) * .16); justify-content: flex-start; padding-block: 3px; padding-inline: 3px calc(var(--ph) * .3); }
+  .seat.hero.has-video .seat-plate { --slot: calc(var(--ph) - 4px); justify-content: flex-start; padding-block: 3px; padding-inline: 3px 5px; }
   .seat.hero.has-video .seat-info { text-align: start; }
 }
 @keyframes cam-in { from { opacity: 0; } }
@@ -329,6 +379,7 @@
 .seat-voice { flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-inline-start: -4px; }
 .seat-voice svg { width: 14px; height: 14px; }
 .seat-voice.is-mic { color: var(--ok); }
+.seat:is(.hero, .has-video):not(.acting, .winner, .winner-now) .seat-voice.is-mic { color: #80efb7; }
 .seat-plate { transition: outline-color .15s; outline: 2px solid transparent; outline-offset: 2px; }
 .seat.speaking .seat-plate { outline-color: var(--ok); }
 .seat.speaking .seat-video { border-color: var(--ok); box-shadow: 0 0 0 2px var(--ok); }
@@ -350,6 +401,7 @@
 /* Chips on the felt */
 .bet { position: absolute; left: var(--x); top: var(--y); translate: -50% -50%; display: inline-flex; align-items: center; gap: 5px; padding-block: 2px; padding-inline: 3px 9px; border-radius: var(--r-pill); background: var(--ink); color: #fff; font: 800 12px/1.3 var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bet-won { background: #80efb7; color: var(--ink); }
+.bet { box-shadow: 0 0 0 1px #fff4d740, 0 2px 2px #10121b52; }
 /* A payout at a showdown is the chips alone: the winner's plate says how much. */
 .bet span:empty { display: none; }
 .bet:has(> span:empty) { padding-inline-end: 4px; }
@@ -360,6 +412,7 @@
 .chipstack i:nth-child(4) { translate: 0 -9px; }
 .pot .chipstack i { --chip: #245aca; }
 .dealer { position: absolute; left: var(--x); top: var(--y); translate: -50% -50%; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: #fff8e7; color: var(--ink); font: 900 12px/1 var(--headline); box-shadow: 0 0 0 1.5px var(--ink), 1px 2px var(--ink); transition: left .4s var(--ease), top .4s var(--ease); }
+.dealer::before { content: ""; position: absolute; inset: 2px; border: 1px solid #ad7338; border-radius: inherit; }
 
 /* Action island. A card floating above the bottom edge (it never touches the
    screen's edges), one height in every state (status line + one row of

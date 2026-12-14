@@ -15,11 +15,24 @@ for (const file of ['app.js', 'config.js', 'js', 'locales', 'css/base.css', 'css
 }
 // Share the seat / buy-in transaction and active-game strip, not the old lobby.
 renameSync(`${out}/js/screens/lobby.js`, `${out}/js/screens/seat-flow.js`);
-for (const file of ['js', 'locales', 'css', 'art', 'favicon.svg']) copy(file, `${out}/${file}`);
+for (const file of ['js', 'locales', 'css', 'art', 'favicon.svg', 'favicon.ico']) copy(file, `${out}/${file}`);
 copy('../web/robots.txt', 'dist/robots.txt');
 copy('favicon.svg', 'dist/favicon.svg');
+copy('favicon.ico', 'dist/favicon.ico');
 const text = (file) => readFileSync(file, 'utf8');
-writeFileSync('dist/index.html', text('index.html').replaceAll('%BASE%', base));
+// Most unfurlers don't run JavaScript. Serve the matching static entry
+// point for deep links; never embed player details or private cards.
+const origin = new URL(process.env.NLH_WEB_ORIGIN ?? 'https://nlhe.top');
+if (!['http:', 'https:'].includes(origin.protocol)) throw new Error('Expected an HTTP(S) web origin');
+const template = text('index.html').replaceAll('%BASE%', base).replaceAll('%ORIGIN%', origin.origin);
+for (const [file, title, description] of [
+  ['index', "NLH | No-Limit Hold'em", 'Play cash games and tournaments or replay a hand, street by street.'],
+  ['hand', 'Hand replay | NLH', "Watch this No-Limit Hold'em hand and step through the action from deal to showdown."],
+  ['tournament', 'Tournament | NLH', 'See the tournament field, buy-in, blind levels and prizes on NLH.'],
+  ['table', 'Poker table | NLH', "Watch the action or take a seat at this No-Limit Hold'em table."],
+]) {
+  writeFileSync(`dist/${file}.html`, template.replaceAll('%TITLE%', title).replaceAll('%DESCRIPTION%', description));
+}
 
 // Extend the shared formatter and early, pre-paint locale negotiation together.
 const extra = { de: 'Deutsch', fr: 'Français', it: 'Italiano', ja: '日本語', ko: '한국어', nl: 'Nederlands', tr: 'Türkçe' };

@@ -21,6 +21,10 @@ function paint() {
   const { title, description, path, noindex } = current;
   document.title = title ? `${title} | ${room.name}` : room.tagline ? `${room.name} | ${room.tagline}` : room.name;
   tag('meta[name="description"]', () => Object.assign(document.createElement('meta'), { name: 'description' })).setAttribute('content', description || room.description || t('meta.default'));
+  for (const field of ['title', 'description']) {
+    const value = field === 'title' ? document.title : document.querySelector('meta[name="description"]').content;
+    for (const meta of document.querySelectorAll(`meta[property="og:${field}"],meta[name="twitter:${field}"]`)) meta.content = value;
+  }
   const canonical = tag('link[rel="canonical"]', () => Object.assign(document.createElement('link'), { rel: 'canonical' }));
   if (path) canonical.setAttribute('href', absolute(path));
   else canonical.removeAttribute('href');

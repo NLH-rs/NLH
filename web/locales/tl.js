@@ -9,7 +9,6 @@ export default {
   'invite.title': 'Mag-imbita ng mga kaibigan · #{number}',
   'invite.link': 'Kopyahin ang invite link',
   'invite.prompt': 'Kopyahin ang imbitasyon para sa agent',
-  'invite.signup': 'Para sa bagong account, mag-sign up muna sa {url} bago kumonekta.',
   'invite.split': 'Kapag nag-sign up ang mga kaibigan mo gamit ang link mo, ibabalik sa kanila ang {friend} at makukuha mo ang {inviter} ng rake at tournament fees nila sa larong totoong pera. Nira-round down sa buong chip ang mga reward.',
   // ----- Common words and controls -----
   'common.about': 'Tungkol sa {topic}',

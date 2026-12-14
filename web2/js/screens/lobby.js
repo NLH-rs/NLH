@@ -9,7 +9,7 @@ import { account, allAssets, assetById, lobbyFeed } from '../core/store.js';
 import { roomTagline } from '../ui/brand.js';
 import { button, iconButton } from '../ui/button.js';
 import { chainOfNetwork } from '../ui/chains.js';
-import { chips, emptyState, phasePill, searchField, sk, tokenMark } from '../ui/components.js';
+import { chips, emptyState, phasePill, searchField, sk, skeleton, tokenMark } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { gameDetail, mineStrip } from './seat-flow.js';
 
@@ -28,11 +28,17 @@ function group(item, cash) {
   return item.phase === 'registering' ? 1 : item.phase === 'running' ? 2 : 3;
 }
 
-function select(label, options, value, onChange) {
-  const field = h('select', { 'aria-label': label, onchange: () => onChange(field.value) },
-    options.map(([key, text]) => h('option', { value: key }, text)));
-  field.value = value;
-  return field;
+function formatPicker(section, filter, paint) {
+  const cash = section === 'cash';
+  const icons = cash ? ['size_any', 'size_hu', 'size_36', 'size_full'] : ['layers', 'user_plus', 'play', 'trophy'];
+  const labels = cash ? ['', '2', '3–6', '7+'] : [];
+  return h('div', { class: 'format-picker', role: 'radiogroup', 'aria-label': t(cash ? 'lobby.tableSize' : 'lobby.status') },
+    sections[section].map((name, index) => h('label', null,
+      h('input', {
+        type: 'radio', name: 'catalog-format', value: index, 'data-tip': t(name), 'aria-label': t(name), checked: filter.type === index,
+        onchange() { filter.type = index; paint(); },
+      }),
+      icon(icons[index]), labels[index] ? h('b', { 'aria-hidden': 'true', dir: 'ltr' }, labels[index]) : null)));
 }
 
 const stat = (name, value) => h('span', { class: 'metric' }, h('small', null, t(name)), h('b', null, value));
@@ -64,8 +70,22 @@ function ticket(item, cash) {
 }
 
 export function tileSkeleton() {
+  const value = () => h('span', { class: 'metric' }, sk('line', 'w-50'), sk('line', 'lg w-80'));
   return h('div', { class: 'ticket placeholder', 'aria-hidden': 'true' },
-    sk('circle'), sk('pill'), sk('line', 'lg'), sk('line'), sk('line', 'w-50'));
+    h('span', { class: 'ticket-head' }, sk('circle'), h('span', { class: 'sk-stack' }, sk('line', 'w-60'), sk('line', 'w-80'))),
+    sk('pill'), value(), value(),
+    h('span', { class: 'ticket-foot' }, sk('line', 'w-20'), sk('line', 'w-40'), sk('circle')));
+}
+
+function seatSkeleton(back) {
+  return h('div', { class: 'detail' },
+    h('header', { class: 'detail-head' }, iconButton({ label: t('lobby.backToGames'), icon: 'back', onclick: back }),
+      sk('circle', 'lg'), h('div', { class: 'sk-stack' }, sk('line', 'lg'), sk('line', 'w-70')), sk('circle')),
+    skeleton(t('common.loading'), [
+      h('div', { class: 'facts' }, Array.from({ length: 4 }, () =>
+        h('div', { class: 'fact sk-stack' }, sk('line', 'w-50'), sk('line', 'lg w-70')))),
+      sk('line', 'lg w-40'), sk('btn'), sk('btn', 'lg'), sk('btn'),
+    ]));
 }
 
 // Keep the catalog mounted under a deep-linked seat sheet. A slow lookup
@@ -79,6 +99,19 @@ function seatSheet(root) {
   let selected, detail, requested, opener;
   const back = () => go('/cash');
   sheet.addEventListener('cancel', event => { event.preventDefault(); back(); });
+  // Native dialogs retarget backdrop events to the dialog itself. Exclude
+  // padding, scrollbars, and drags that started inside a form or slider.
+  function outside(event) {
+    if (event.target !== sheet) return false;
+    const { left, right, top, bottom } = sheet.getBoundingClientRect();
+    return event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom;
+  }
+  let pressedOutside = false;
+  sheet.addEventListener('pointerdown', event => { pressedOutside = event.button === 0 && outside(event); });
+  sheet.addEventListener('click', event => {
+    if (pressedOutside && outside(event)) back();
+    pressedOutside = false;
+  });
   function reset() {
     detail?.destroy();
     detail = requested = selected = null;
@@ -120,7 +153,7 @@ function seatSheet(root) {
         }
         selected = id;
         opener = [...root.querySelectorAll('.ticket')].find(a => a.getAttribute('href') === href('cash', id));
-        render(body, button({ label: t('lobby.backToGames'), icon: 'back', onclick: back }), t('common.loading'));
+        render(body, seatSkeleton(back));
         sheet.append(toasts);
         sheet.showModal();
       }
@@ -156,12 +189,13 @@ export function mountLobby(root, route) {
       label: t(cash ? 'lobby.searchCash' : 'lobby.searchTourneys'), value: filter.query,
       onInput(q) { filter.query = q; paint(); },
     });
-    const sort = select(t('tournament.players') + ' / ' + t('tournament.buyIn'),
-      [['players', t('tournament.players') + ' ↓'], ['price', t('tournament.buyIn') + ' ↑']],
-      filter.sort, value => { filter.sort = value; paint(); });
-    const type = select(t(cash ? 'lobby.tableSize' : 'lobby.status'),
-      sections[section].map((name, index) => [index, t(name)]),
-      filter.type, value => { filter.type = Number(value); paint(); });
+    const sort = h('select', {
+      'aria-label': `${t('tournament.players')} / ${t('tournament.buyIn')}`,
+      onchange() { filter.sort = sort.value; paint(); },
+    }, h('option', { value: 'players' }, `${t('tournament.players')} ↓`),
+    h('option', { value: 'price' }, `${t('tournament.buyIn')} ↑`));
+    sort.value = filter.sort;
+    const type = formatPicker(section, filter, paint);
     const mode = hasPlay() ? h('button', {
       type: 'button', class: 'practice', 'aria-pressed': String(playMoney()),
       onclick() {
@@ -190,7 +224,10 @@ export function mountLobby(root, route) {
   }
   function paint() {
     grid.classList.toggle('compact', compact);
+    grid.setAttribute('aria-busy', String(!data));
     if (!data) {
+      render(stats, sk('line', 'w-60'));
+      render(networks, h('div', { class: 'sk-row' }, Array.from({ length: 5 }, () => sk('pill'))));
       render(grid, Array.from({ length: 8 }, tileSkeleton));
       return;
     }

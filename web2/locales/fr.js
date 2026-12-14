@@ -5,7 +5,6 @@ export default {
   'invite.title': 'Inviter des amis · n° {number}',
   'invite.link': 'Copier le lien d’invitation',
   'invite.prompt': 'Copier l’invitation pour un agent',
-  'invite.signup': 'Pour créer un compte, inscrivez-vous sur {url} avant de vous connecter.',
   'invite.split': 'Lorsque vos amis s’inscrivent via votre lien, ils récupèrent {friend} de leurs commissions et frais de tournoi en argent réel et vous en recevez {inviter}. Les récompenses sont arrondies au jeton inférieur.',
   'common.about': 'À propos de {topic}',
   'common.moreInfo': 'Plus d’informations',

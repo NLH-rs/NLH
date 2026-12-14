@@ -11,6 +11,34 @@ const base = html.match(/src="\/(club-[\d.]+)\/app.js"/)[1];
 const root = join(dist, base);
 const read = name => readFileSync(join(root, name), 'utf8');
 
+test('social previews work without JavaScript and reference a large, local PNG', () => {
+  const titles = new Set();
+  for (const file of ['index', 'hand', 'table', 'tournament']) {
+    const page = readFileSync(join(dist, `${file}.html`), 'utf8');
+    assert.doesNotMatch(page, /%[A-Z]+%/);
+    const meta = key => page.match(new RegExp(`<meta (?:name|property)="${key}" content="([^"]+)"`))?.[1];
+    assert.ok(meta('og:title') && meta('og:description'));
+    titles.add(meta('og:title'));
+    const image = new URL(meta('og:image'));
+    assert.equal(image.pathname, `/${base}/art/share.png`);
+    assert.equal(meta('twitter:card'), 'summary_large_image');
+    assert.equal(meta('twitter:image'), image.href);
+    const png = readFileSync(join(dist, image.pathname));
+    assert.equal(png.toString('ascii', 1, 4), 'PNG');
+    assert.equal(png.readUInt32BE(16), 1200);
+    assert.equal(png.readUInt32BE(20), 630);
+  }
+  assert.equal(titles.size, 4);
+});
+
+test('favicon includes small, native icons and is also available at the site root', () => {
+  const ico = readFileSync(join(dist, 'favicon.ico'));
+  assert.deepEqual(ico, readFileSync(join(root, 'favicon.ico')));
+  assert.equal(ico.readUInt16LE(2), 1);
+  const sizes = Array.from({ length: ico.readUInt16LE(4) }, (_, i) => ico[6 + 16 * i]);
+  for (const size of [16, 32, 48, 64]) assert.ok(sizes.includes(size));
+});
+
 test('release is self-contained, with versioned entry points and no test tools', () => {
   for (const [, path] of html.matchAll(/(?:href|src)="\/([^"]+)"/g)) {
     assert.ok(path.startsWith(`${base}/`) && existsSync(join(dist, path)), path);

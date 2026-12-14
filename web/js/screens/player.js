@@ -10,7 +10,7 @@ import { href } from '../core/router.js';
 import { session } from '../core/session.js';
 import { button } from '../ui/button.js';
 import { avatar, cardTitle, emptyState, errorText, sk, skeleton } from '../ui/components.js';
-import { handList } from '../ui/hands.js';
+import { handList, handSkeletons } from '../ui/hands.js';
 import { noteEditor } from '../ui/notes.js';
 
 function playerStats(stats) {
@@ -37,6 +37,23 @@ function playerStats(stats) {
   );
 }
 
+export function loadingPlayer(own) {
+  const section = (content) => h('section', { class: 'card' }, h('div', { class: 'sk-row sk-heading' }, sk('box'), sk('line', 'lg w-40')), content);
+  const metrics = Array.from({ length: 3 }, () =>
+    h('div', { class: 'player-metric' },
+      sk('line', 'w-60'),
+      h('div', { class: 'player-rate' }, sk('line', 'xl w-50'), sk('line', 'w-30')),
+      h('div', { class: 'sk-stack' }, sk('line'), sk('line', 'w-70')),
+    ),
+  );
+  return skeleton(t('player.page.loading'), [
+    h('section', { class: 'card identity' }, sk('circle', 'xl'), h('div', { class: 'sk-stack' }, sk('line', 'xl w-40'), sk('line', 'w-70'), sk('line', 'w-30')), own ? sk('btn') : null),
+    section(h('div', { class: 'player-metrics' }, metrics)),
+    own ? null : section(h('div', { class: 'note-sk' }, sk('box', 'note-sk-text'), sk('btn', 'note-sk-row'))),
+    section(h('div', { class: 'hand-list' }, handSkeletons())),
+  ], 'sk-player');
+}
+
 export function mountPlayer(root, route) {
   const page = h('div', { class: 'page player-page' });
   render(root, page);
@@ -48,7 +65,8 @@ export function mountPlayer(root, route) {
   const open = () => {
     render(
       page,
-      skeleton(t('player.page.loading'), [h('section', { class: 'card identity' }, sk('circle', 'xl'), h('div', { class: 'sk-stack' }, sk('line', 'xl w-50'), sk('line', 'w-60'))), h('section', { class: 'card' }, sk('line', 'lg w-30'), sk('box'), sk('btn'))]),
+      document.documentElement.hasAttribute('data-club') ? loadingPlayer(route.id === session.id) :
+        skeleton(t('player.page.loading'), [h('section', { class: 'card identity' }, sk('circle', 'xl'), h('div', { class: 'sk-stack' }, sk('line', 'xl w-50'), sk('line', 'w-60'))), h('section', { class: 'card' }, sk('line', 'lg w-30'), sk('box'), sk('btn'))]),
     );
 
     loadPlayer(route.id).then(

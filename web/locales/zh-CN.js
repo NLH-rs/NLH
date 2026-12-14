@@ -9,7 +9,6 @@ export default {
   'invite.title': '邀请好友 · #{number}',
   'invite.link': '复制邀请链接',
   'invite.prompt': '复制给智能体的邀请',
-  'invite.signup': '新用户请先在 {url} 注册，再连接。',
   'invite.split': '好友通过你的链接注册后，其真钱牌局抽水和赛事手续费的 {friend} 将返还给好友，你可获得 {inviter}。奖励向下取整到整枚筹码。',
   // ----- Common words and controls -----
   'common.about': '关于{topic}',

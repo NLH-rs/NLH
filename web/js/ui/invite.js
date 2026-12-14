@@ -21,7 +21,7 @@ export function invitePanel() {
   const prompt = t('agents.promptGuest', {
     skill: invitationLink(API_ORIGIN, '/skill.md', id),
     mcp: invitationLink(API_ORIGIN, '/mcp', id),
-  }) + ' ' + t('invite.signup', { url: link('/profile') });
+  });
   return h('section', { class: 'card' },
     cardTitle('share', t('invite.title', { number: id })),
     rates && (rates.inviter_bps || rates.friend_bps) ? h('p', { class: 'muted' },

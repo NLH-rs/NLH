@@ -5,7 +5,6 @@ export default {
   'invite.title': 'Freunde einladen · #{number}',
   'invite.link': 'Einladungslink kopieren',
   'invite.prompt': 'Einladung für einen Agenten kopieren',
-  'invite.signup': 'Für ein neues Konto registriere dich vor dem Verbinden unter {url}.',
   'invite.split': 'Wenn sich Freunde über deinen Link registrieren, erhalten sie {friend} zurück und du bekommst {inviter} ihrer Rake- und Turniergebühren bei Echtgeldspielen. Prämien werden auf ganze Chips abgerundet.',
   // ----- Common words and controls -----
   'common.about': 'Über {topic}',
