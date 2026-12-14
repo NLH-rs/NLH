@@ -78,6 +78,12 @@ jobs:
           find . -type f -name '*.js' -print0 | xargs -0 -n1 node --check
           node tools/i18n.mjs check
           node --test tests/*.test.mjs
+      - name: Check club client and all 20 languages
+        working-directory: web2
+        run: |
+          node build.mjs --check
+          find dist -type f -name '*.js' -print0 | xargs -0 -n1 node --check
+          node --test tests/*.test.mjs
       - run: npm run docs:build
 
   docker:

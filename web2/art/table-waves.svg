@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32" viewBox="0 0 64 32">
+  <defs>
+    <clipPath id="crest">
+      <path d="M-32-34H32V-16A32 32 0 0 0 0 16A32 32 0 0 0-32-16Z"/>
+    </clipPath>
+    <g id="wave" clip-path="url(#crest)" fill="none" stroke="black" stroke-width="1.5">
+      <path d="M-32 0a32 32 0 0 1 64 0M-26 0a26 26 0 0 1 52 0M-20 0a20 20 0 0 1 40 0M-14 0a14 14 0 0 1 28 0M-8 0a8 8 0 0 1 16 0"/>
+    </g>
+  </defs>
+  <use href="#wave" x="32" y="32"/>
+  <use href="#wave" x="32" y="64"/>
+  <use href="#wave" y="48"/>
+  <use href="#wave" x="64" y="48"/>
+  <use href="#wave" y="16"/>
+  <use href="#wave" x="64" y="16"/>
+</svg>

@@ -174,7 +174,7 @@ export function tileSkeleton(section) {
 
 // ----- my games strip ------------------------------------------------------------------
 
-function mineStrip() {
+export function mineStrip() {
   const games = account.value?.me?.games;
   const tables = (games?.tables ?? []).filter((g) => inMode(g.asset));
   const tourneys = (games?.tournaments ?? []).filter((g) => inMode(g.asset));
@@ -205,7 +205,7 @@ function mineStrip() {
 // ----- game detail ------------------------------------------------------------------------
 // Keep the facts, buy-in (or sign-up) and actions in one scrollable pane.
 
-function gameDetail(g, { onClose }) {
+export function gameDetail(g, { onClose }) {
   const asset = assetById(g.asset);
   const pane = h('div', { class: 'detail' });
   const body = h('div', { class: 'detail-body' });

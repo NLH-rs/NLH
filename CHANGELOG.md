@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-14
+
+### Added
+
+- New browser client in `web2/`: illustrated lobby, live totals, search and sorting, a play-money switch, and a seat sheet that keeps the catalog in place.
+- New table, replay, tournament, cashier and player layouts with light and dark themes. Change language or theme from the masthead.
+- German, French, Italian, Japanese, Korean, Dutch and Turkish bring the browser client to 20 languages.
+
+### Deployment
+
+- Run `node web2/build.mjs --check` and serve `web2/dist/` on the existing site origin. Keep the 0.15.1 ledger and configuration. No database migration or account reset is required from 0.15.1.
+
 ## [0.15.1] - 2026-12-14
 
 **Breaking change:** Start with a fresh database. Back up and reconcile previous ledgers before switching. Deploy the server before the web client.

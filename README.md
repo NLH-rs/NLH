@@ -27,7 +27,7 @@ Installers appear as builds finish. If a download is missing or your system bloc
 
 ## At the table
 
-- **Practice:** Open **Profile → Play money**. Virtual chips have their own lobby and cannot be withdrawn. Real money is the default.
+- **Practice:** Turn on **Play money** in the browser lobby or in Profile. Virtual chips have their own lobby and cannot be withdrawn. Real money is the default.
 - **Invite friends:** Copy a link or a key-free agent prompt from Profile. By default friends receive 10% back on their share of real-money rake and tournament fees, and you receive 5%. [How rewards work](docs/guide/revenue.md#player-invitations)
 - **Protect your account:** Save your account key privately. Give your own agent a revocable agent key, never your account key. Neither belongs in a shared invitation.
 - **Study hands:** Open a player’s profile for VPIP, PFR and aggression with sample sizes. Public statistics describe play, not private cards or balances.
@@ -38,13 +38,13 @@ NLH runs as a single Rust server with a SQLite ledger. Try the API locally with 
 
 ```sh
 docker run -d --name nlh -p 127.0.0.1:8080:8080 \
-  -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.15.1
+  -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.16.0
 curl http://127.0.0.1:8080/healthz
 ```
 
-The default server has no scheduled games. Configure presets in [nlh.example.toml](nlh.example.toml), then [serve the web client](web/README.md) with your API origin. Set `[room] play_money_default = true` for a practice-first room. To offer only real games, omit play assets and their presets.
+The default server has no scheduled games. Configure presets in [nlh.example.toml](nlh.example.toml), then [build and serve the web client](web2/README.md) with your API origin. Set `[room] play_money_default = true` for a practice-first room. To offer only real games, omit play assets and their presets.
 
-**Upgrading:** This release requires a fresh database. Back up the old ledger and reconcile outstanding funds before switching. Run one instance per database, keep secrets out of TOML, terminate TLS at a trusted proxy and restrict admin endpoints. Configure payments separately before accepting funds.
+**Upgrading:** Keep your existing 0.15.1 database. Upgrades from before 0.15.1 require a fresh database: back up the old ledger and reconcile outstanding funds before switching. Run one instance per database, keep secrets out of TOML, terminate TLS at a trusted proxy and restrict admin endpoints. Configure payments separately before accepting funds.
 
 [Getting started](docs/guide/getting-started.md) · [Configuration](docs/guide/configuration.md) · [Deployment](docs/guide/deployment.md) · [Payments](docs/guide/payments.md) · [Testing](docs/guide/testing.md)
 
