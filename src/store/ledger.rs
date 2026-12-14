@@ -88,6 +88,19 @@ impl Tx<'_> {
         chips: u64,
         now: u64,
     ) -> Result<()> {
+        self.escrow_credit(account, asset, game, chips, "game_credit", now)
+    }
+
+    /// Credits from escrow, including referral shares, have the same limits.
+    pub(super) fn escrow_credit(
+        &self,
+        account: &str,
+        asset: &str,
+        game: &str,
+        chips: u64,
+        kind: &str,
+        now: u64,
+    ) -> Result<()> {
         if chips == 0 {
             return Ok(());
         }
@@ -100,7 +113,7 @@ impl Tx<'_> {
             .checked_add(chips)
             .filter(|t| *t <= MAX_CHIPS)
             .ok_or(StoreError::AmountTooLarge)?;
-        self.journal(account, asset, "game_credit", delta, game, now)
+        self.journal(account, asset, kind, delta, game, now)
     }
 
     /// [`Tx::game_credit`] for chips the player earned or keeps (cash-out,

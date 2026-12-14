@@ -38,7 +38,7 @@ use crate::{
         CompletedHand,
         engine::{HandCategory, HandRecord, LoggedKind, RecordedSeat, Street},
     },
-    store::HandRow,
+    store::{HandPlayer, HandRow},
 };
 
 /// Where a finished hand was played.
@@ -135,7 +135,18 @@ impl StoredHand {
             asset: self.asset.clone(),
             started_at: self.started_at,
             ended_at: self.ended_at,
-            players: self.players.iter().map(|p| p.player.to_string()).collect(),
+            players: self
+                .players
+                .iter()
+                .map(|p| {
+                    HandPlayer::new(
+                        p.player.to_string(),
+                        p.seat,
+                        self.record.big_blind,
+                        &self.record.actions,
+                    )
+                })
+                .collect(),
             detail: serde_json::to_string(self)?,
         })
     }

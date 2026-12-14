@@ -17,6 +17,7 @@ import * as api from '../core/api.js';
 import { h, render } from '../core/dom.js';
 import { fmtDateTime } from '../core/format.js';
 import { t } from '../core/i18n.js';
+import { invitedBy } from '../core/invitations.js';
 import { button } from './button.js';
 import { busy, cardTitle, confirmButton, copyButton, emptyState, errorText, field, sk, skeleton, toast } from './components.js';
 import { icon } from './icons.js';
@@ -39,7 +40,10 @@ const apiAddress = () => API_ORIGIN.replace(/^https:\/\//, '');
 export const agentPrompt = (token) => t('agents.prompt', { skill: `${apiAddress()}/skill.md`, mcp: `${apiAddress()}/mcp`, token });
 
 /** The same message without a key, for a visitor: the skill tells the agent how to create the player. */
-export const guestPrompt = () => t('agents.promptGuest', { skill: `${apiAddress()}/skill.md`, mcp: `${apiAddress()}/mcp` });
+export const guestPrompt = () => {
+  const suffix = invitedBy ? `?${invitedBy}` : '';
+  return t('agents.promptGuest', { skill: `${apiAddress()}/skill.md${suffix}`, mcp: `${apiAddress()}/mcp${suffix}` });
+};
 
 /**
  * Profile card for a visitor without a player: the message to hand to an

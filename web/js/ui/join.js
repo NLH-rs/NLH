@@ -5,6 +5,7 @@
 import { Proof } from '../core/altcha.js';
 import { h, render } from '../core/dom.js';
 import { t } from '../core/i18n.js';
+import { clearInvitation, invitedBy } from '../core/invitations.js';
 import { session } from '../core/session.js';
 import { button, setButton } from './button.js';
 import { copyButton, errorText, messageSlot } from './components.js';
@@ -24,12 +25,12 @@ let registration = null;
  * around it names the step); without it the panel fills the card, tray or
  * welcome it is placed in.
  */
-export function joinPanel({ title = null, intro = t('join.intro'), onReady = () => {} } = {}) {
+export function joinPanel({ title = null, intro = t('join.intro'), onReady = () => {}, autofocus = true } = {}) {
   const root = h('div', { class: `join${title ? ' join-card' : ''}` });
   let mode = 'new';
   const canRestoreFocus = () => root.isConnected && (root.contains(document.activeElement) || document.activeElement === document.body);
 
-  function paintForm() {
+  function paintForm(focus = true) {
     const isNew = mode === 'new';
     const field = h('input', {
       type: isNew ? 'text' : 'password',
@@ -93,6 +94,16 @@ export function joinPanel({ title = null, intro = t('join.intro'), onReady = () 
       'form',
       { class: 'join-form', novalidate: true },
       head,
+      isNew && invitedBy ? button({
+        label: t('invite.dismiss', { number: invitedBy }), icon: 'close', size: 'sm', variant: 'ghost', collapse: false,
+        onclick: (event) => {
+          if (submitting) return;
+          clearInvitation();
+          event.currentTarget.remove();
+          showProblem(null);
+          field.focus();
+        },
+      }) : null,
       h('div', { class: 'field' }, h('div', { class: 'join-input' }, field, title ? null : info), msg.el),
       submit,
       status,
@@ -148,7 +159,7 @@ export function joinPanel({ title = null, intro = t('join.intro'), onReady = () 
     else {
       // Prewarm in the background without showing progress until submission.
       if (isNew) signupProof.start();
-      queueMicrotask(() => field.focus({ preventScroll: true }));
+      if (focus) queueMicrotask(() => field.focus({ preventScroll: true }));
     }
   }
 
@@ -180,6 +191,6 @@ export function joinPanel({ title = null, intro = t('join.intro'), onReady = () 
   // A repaint of the screen (or leaving and coming back) must not lose the
   // key of an account that was created but not acknowledged yet.
   if (session.pendingKey) paintKey(session.pendingKey);
-  else paintForm();
+  else paintForm(autofocus);
   return root;
 }

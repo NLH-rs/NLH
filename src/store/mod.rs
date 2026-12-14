@@ -55,7 +55,7 @@ pub use deposits::{
     DepositAddress, DepositInput, DepositOutcome, DepositReceipt, ReceiptStatus,
     account_id_from_reference, reference_for_account,
 };
-pub use hands::{HandFilter, HandRow};
+pub use hands::{HandFilter, HandPlayer, HandRow, PlayerStats};
 pub use ledger::Snapshot;
 pub use notes::{Note, NoteLabel};
 pub use oauth::{
@@ -305,6 +305,17 @@ fn migrate(conn: &mut Connection) -> Result<()> {
             "database schema version {applied} is newer than this build ({})",
             MIGRATIONS.len()
         )));
+    }
+    if applied > 0
+        && !tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('accounts') WHERE name='invite_number')",
+            [],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
+        return Err(StoreError::Setup(
+            "legacy ledger: back it up and configure a fresh database for this release".into(),
+        ));
     }
     for (name, sql) in &MIGRATIONS[applied..] {
         tx.execute_batch(sql)

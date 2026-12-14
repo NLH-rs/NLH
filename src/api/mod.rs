@@ -75,6 +75,7 @@ mod state;
 mod tables;
 mod tournaments;
 mod turns;
+pub(crate) use turns::MAX_WAIT_SECS;
 mod voice;
 pub mod ws;
 

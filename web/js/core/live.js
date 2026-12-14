@@ -135,8 +135,10 @@ class Live {
     if (this.#pollTimer) return;
     this.#pollTimer = setInterval(() => {
       if (document.visibilityState === 'hidden') return;
-      for (const topic of this.#topics.keys()) this.#poll(topic);
-    }, POLL_MS);
+      for (const [topic, entry] of this.#topics) {
+        if (!entry.pending) this.#poll(topic);
+      }
+    }, POLL_MS * (1 + Math.random() * 0.2));
   }
 
   #stopPolling() {
@@ -148,13 +150,17 @@ class Live {
     const entry = this.#topics.get(topic);
     if (!entry) return;
     const generation = this.#generation;
+    const request = Symbol();
+    entry.pending = request;
     try {
       const data = await entry.poll();
-      if (generation === this.#generation && this.#topics.get(topic) === entry) entry.deliver(data, null);
+      if (generation === this.#generation && this.#topics.get(topic) === entry && entry.pending === request) entry.deliver(data, null);
     } catch (error) {
       // A path the server rejects (no such game, or an id it cannot parse) never
       // starts to exist: say so. Anything else (offline, 5xx) is retried by polling.
-      if ((error.status === 404 || error.status === 400) && this.#topics.get(topic) === entry) entry.gone?.();
+      if ((error.status === 404 || error.status === 400) && generation === this.#generation && entry.pending === request && this.#topics.get(topic) === entry) entry.gone?.();
+    } finally {
+      if (entry.pending === request) entry.pending = null;
     }
   }
 }

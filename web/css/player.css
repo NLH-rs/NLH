@@ -1,0 +1,7 @@
+/* Public action frequencies. Keep the sample beside its rate when space permits. */
+.player-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 8px; }
+.player-metric { display: grid; align-content: start; gap: 6px; padding: 12px; border-radius: var(--r); background: var(--surface-2); border: 1px solid var(--line-2); overflow-wrap: anywhere; }
+.player-metric p { font-size: 13px; line-height: 1.4; }
+.player-rate { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-variant-numeric: tabular-nums; }
+.player-rate strong { font: 800 20px/1.2 var(--font-display); }
+.player-rate bdi { font-size: 13px; color: var(--text-2); }

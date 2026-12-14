@@ -10,7 +10,10 @@
 -- case-insensitively and the unique index is the source of truth, so two
 -- sign-ups racing for one name cannot both succeed.
 CREATE TABLE accounts (
-    id             TEXT PRIMARY KEY NOT NULL,
+    -- Never reuse a public invite number; UUIDs still identify players everywhere.
+    invite_number  INTEGER PRIMARY KEY AUTOINCREMENT CHECK (invite_number > 0),
+    invited_by     INTEGER REFERENCES accounts(invite_number) CHECK (invited_by < invite_number),
+    id             TEXT NOT NULL UNIQUE,
     name           TEXT NOT NULL,
     token_hash     BLOB NOT NULL UNIQUE CHECK (length(token_hash) = 32),
     payout_address TEXT,
@@ -21,6 +24,11 @@ CREATE TABLE accounts (
 ) STRICT;
 
 CREATE UNIQUE INDEX accounts_name_key ON accounts(name_key) WHERE name_key <> '';
+CREATE INDEX accounts_invited_by ON accounts(invited_by) WHERE invited_by IS NOT NULL;
+
+CREATE TRIGGER accounts_invite_kept BEFORE UPDATE ON accounts
+WHEN NEW.invite_number <> OLD.invite_number OR NEW.invited_by IS NOT OLD.invited_by
+BEGIN SELECT RAISE(ABORT, 'account invitation is immutable'); END;
 
 CREATE TRIGGER accounts_name_key_required BEFORE INSERT ON accounts
 WHEN NEW.name_key = ''
@@ -53,11 +61,12 @@ CREATE TABLE journal (
     asset      TEXT NOT NULL,
     kind       TEXT NOT NULL CHECK (kind IN (
                    'deposit', 'play_grant', 'game_debit', 'game_credit',
-                   'withdrawal_hold', 'withdrawal_refund')),
+                   'referral_inviter', 'referral_friend', 'withdrawal_hold', 'withdrawal_refund')),
     delta      INTEGER NOT NULL,
     ref        TEXT NOT NULL,
     created_at INTEGER NOT NULL,
-    CHECK ((kind IN ('deposit', 'play_grant', 'game_credit', 'withdrawal_refund') AND delta > 0)
+    CHECK ((kind IN ('deposit', 'play_grant', 'game_credit', 'referral_inviter',
+                     'referral_friend', 'withdrawal_refund') AND delta > 0)
         OR (kind IN ('game_debit', 'withdrawal_hold') AND delta < 0))
 ) STRICT;
 
@@ -75,7 +84,7 @@ BEGIN SELECT RAISE(ABORT, 'journal is append-only'); END;
 
 -- A game escrow holds exactly one asset.
 CREATE TRIGGER journal_escrow_asset BEFORE INSERT ON journal
-WHEN NEW.kind IN ('game_debit', 'game_credit')
+WHEN NEW.kind IN ('game_debit', 'game_credit', 'referral_inviter', 'referral_friend')
  AND EXISTS (SELECT 1 FROM escrow WHERE game = NEW.ref AND asset <> NEW.asset)
 BEGIN SELECT RAISE(ABORT, 'escrow asset mismatch'); END;
 
@@ -91,10 +100,10 @@ BEGIN
         WHERE account = NEW.account AND asset = NEW.asset;
     -- Game entries move the opposite amount into / out of the game's escrow.
     INSERT INTO escrow (game, asset, chips)
-        SELECT NEW.ref, NEW.asset, 0 WHERE NEW.kind IN ('game_debit', 'game_credit')
+        SELECT NEW.ref, NEW.asset, 0 WHERE NEW.kind IN ('game_debit', 'game_credit', 'referral_inviter', 'referral_friend')
         ON CONFLICT (game) DO NOTHING;
     UPDATE escrow SET chips = chips - NEW.delta
-        WHERE game = NEW.ref AND NEW.kind IN ('game_debit', 'game_credit');
+        WHERE game = NEW.ref AND NEW.kind IN ('game_debit', 'game_credit', 'referral_inviter', 'referral_friend');
 END;
 
 -- House revenue, one append-only row per booking. Rake and tournament fees are
@@ -106,7 +115,8 @@ CREATE TABLE revenue (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     asset      TEXT NOT NULL,
     kind       TEXT NOT NULL CHECK (kind IN ('rake', 'tournament_fee', 'withdrawal_fee')),
-    chips      INTEGER NOT NULL CHECK (chips > 0),
+    -- Keep the once-only tournament start even if referrals consume the full fee.
+    chips      INTEGER NOT NULL CHECK (chips > 0 OR (chips = 0 AND kind = 'tournament_fee')),
     ref        TEXT NOT NULL,
     created_at INTEGER NOT NULL
 ) STRICT;

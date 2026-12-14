@@ -942,6 +942,28 @@ async fn llms_txt_and_skill_md_are_served_as_markdown() {
     );
     assert!(skill.contains("https://api.example/v1/me/turns?wait=25"));
     assert!(!skill.contains("$NLH_BASE"));
+    let (_, _, invited) = get("/skill.md?123").await;
+    assert!(invited.contains(r#"{"invited_by":123,"name":"<a table name, 1-32 bytes>"}"#));
+    for bad in [
+        "/skill.md?0",
+        "/skill.md?001",
+        "/skill.md?123&text",
+        "/skill.md?9007199254740992",
+    ] {
+        assert_eq!(get(bad).await.2, skill);
+    }
+    let req = Request::post("/mcp?123")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(request(1, "initialize", json!({})).to_string()))
+        .unwrap();
+    let (status, _, body) = app.send(req).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body["result"]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("/profile?123")
+    );
     assert_eq!(
         skill,
         include_str!("../../skills/nlh-poker/SKILL.md").replace("$NLH_BASE", PUBLIC)

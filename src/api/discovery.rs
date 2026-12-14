@@ -13,7 +13,7 @@
 
 use axum::{
     body::Body,
-    extract::State,
+    extract::{RawQuery, State},
     http::{HeaderValue, header},
     response::{IntoResponse, Response},
 };
@@ -61,9 +61,26 @@ pub async fn llms(State(state): State<AppState>) -> Response {
     markdown(state.documents().llms.clone())
 }
 
-/// `GET /skill.md`. Public. Rendered once at startup.
-pub async fn skill(State(state): State<AppState>) -> Response {
-    markdown(state.documents().skill.clone())
+/// A single canonical, JavaScript-safe player number, never arbitrary prompt text.
+pub(super) fn invitation(query: Option<&str>) -> Option<u64> {
+    let digits = query?;
+    if !matches!(digits.as_bytes().first(), Some(b'1'..=b'9')) {
+        return None;
+    }
+    digits.parse().ok().filter(|n| *n <= 9_007_199_254_740_991)
+}
+
+/// `GET /skill.md?123`. Keep the regular skill on its zero-copy path.
+pub async fn skill(State(state): State<AppState>, RawQuery(query): RawQuery) -> Response {
+    let Some(number) = invitation(query.as_deref()) else {
+        return markdown(state.documents().skill.clone());
+    };
+    let skill = std::str::from_utf8(&state.documents().skill).expect("rendered Markdown");
+    markdown(skill.replacen(
+        r#"{"name":"#,
+        &format!(r#"{{"invited_by":{number},"name":"#),
+        1,
+    ))
 }
 
 #[cfg(test)]

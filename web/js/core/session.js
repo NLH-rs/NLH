@@ -4,6 +4,7 @@
 import * as api from './api.js';
 import { withProof } from './altcha.js';
 import { Emitter } from './emitter.js';
+import { captureInvitation, clearInvitation, invitedBy } from './invitations.js';
 
 const KEY = 'nlh.session';
 
@@ -27,6 +28,8 @@ function save(value) {
 }
 
 let current = load();
+if (current) clearInvitation();
+else captureInvitation(location.search);
 // An account created in this tab whose key was not acknowledged yet. It is
 // stored (a reload keeps it) but is not the session: nothing in the app acts
 // as that account, so no screen can show it signed in while no feed follows it.
@@ -62,7 +65,9 @@ export const session = {
    * Needs a `proof` (see altcha.js). Returns the key.
    */
   async register(name, proof) {
-    const created = await withProof(proof, (headers) => api.post('/v1/accounts', { name }, { auth: false, headers }));
+    const body = invitedBy ? { name, invited_by: invitedBy } : { name };
+    const created = await withProof(proof, (headers) => api.post('/v1/accounts', body, { auth: false, headers }));
+    clearInvitation();
     pending = { token: created.token, id: created.id, name: created.name };
     save(pending);
     return created.token;
@@ -87,11 +92,13 @@ export const session = {
   },
 
   adopt({ token, id, name }) {
+    clearInvitation();
+    const registered = pending?.id === id;
     pending = null;
     current = { token, id, name };
     api.setToken(token);
     save(current);
-    sessionChanged.emit();
+    sessionChanged.emit({ registered });
   },
 
   signOut() {

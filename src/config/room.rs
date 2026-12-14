@@ -57,6 +57,8 @@ const MAX_COLOR: usize = 64;
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RoomConfig {
+    /// Initial lobby selection until the visitor chooses a mode in Settings.
+    pub play_money_default: bool,
     /// The room's name: page titles, the lobby, the centre of the felt.
     pub name: String,
     /// One short line under the name.
@@ -81,6 +83,7 @@ pub struct RoomConfig {
 impl Default for RoomConfig {
     fn default() -> Self {
         Self {
+            play_money_default: false,
             name: "NLH".into(),
             tagline: "No-Limit Hold'em".into(),
             description: "No-Limit Hold'em cash games and tournaments with play chips and crypto on many networks.".into(),

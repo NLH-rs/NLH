@@ -29,6 +29,8 @@ import { button, iconButton, setButton } from '../ui/button.js';
 import { amountControl, busy, confirmButton, emptyState, fail, sk, toast } from '../ui/components.js';
 import { hurry, yourTurn } from '../ui/feedback.js';
 import { icon } from '../ui/icons.js';
+import { inviteButton } from '../ui/invite.js';
+import { openDeposit } from './cashier.js';
 import { joinPanel } from '../ui/join.js';
 import { handList } from '../ui/hands.js';
 import { playerPanel } from '../ui/playerpanel.js';
@@ -376,6 +378,7 @@ export function mountTable(root, route) {
     const elsewhere = [...others.values()];
     render(
       menu,
+      h('div', { class: 'tmenu-title' }, h('strong', null, m?.name ?? roomName()), inviteButton(location.pathname)),
       elsewhere.length
         ? [
             h(
@@ -757,8 +760,19 @@ export function mountTable(root, route) {
 
   const toggleTray = (def) => (trayWanted === def.id && trayEl ? closeTray() : openTray(def));
 
-  /** A table action: its icon, the verb and, under it (beside it on wide screens), the amount. */
-  const action = ({ label, detail = null, icon: name, variant = 'secondary', ...attrs }, ...extra) => button({ label, detail, icon: name, variant, size: 'lg', collapse: false, ...attrs }, ...extra);
+  // Wagers can include a token symbol and fractional units. Give the amount
+  // priority over the icon and keyboard hint, including after a slider change.
+  function fitWager(el, detail) {
+    if (!detail || !el.matches('.act-call, .act-raise')) return;
+    el.classList.toggle('long-wager', detail.length > 7);
+    vars(el, { digits: detail.length });
+  }
+
+  function action({ label, detail = null, icon: name, variant = 'secondary', ...attrs }, ...extra) {
+    const el = button({ label, detail, icon: name, variant, size: 'lg', collapse: false, ...attrs }, ...extra);
+    fitWager(el, detail);
+    return el;
+  }
 
   /**
    * The main action with its amount, and beside it (narrow screens) a caret
@@ -767,7 +781,11 @@ export function mountTable(root, route) {
    * `label(value)` gives the main button's `{ label, detail, icon }` for an amount.
    */
   function splitAction({ main, tray, label, value, wide }) {
-    const set = (v) => setButton(main, label(v));
+    const set = (v) => {
+      const next = label(v);
+      setButton(main, next);
+      fitWager(main, next.detail);
+    };
     set(value);
     if (wide) return { el: main, set };
     const caret = iconButton({ icon: 'down', label: tray.title, variant: main.classList.contains('btn-primary') ? 'primary' : 'secondary', size: 'lg', class: 'act-caret', 'aria-expanded': String(trayWanted === tray.id), onclick: () => toggleTray(tray) });
@@ -831,7 +849,7 @@ export function mountTable(root, route) {
       return dock({
         status: status('info', t('table.buyInStarts', { amount: money(range.min, m.asset, { mode: 'coin' }) })),
         meta: t('table.balance', { amount: money(balance, m.asset, { mode: 'coin' }) }),
-        row: [lobby(), m.asset?.unit ? action({ href: `${href('cashier', 'deposit')}?asset=${encodeURIComponent(m.asset.id)}`, label: t('table.deposit', { symbol: m.asset.symbol }), icon: 'deposit', variant: 'primary', class: 'grow' }) : null],
+        row: [lobby(), m.asset?.unit ? action({ 'aria-haspopup': 'dialog', onclick: () => openDeposit(m.asset.id, range.min - balance), label: t('table.deposit', { symbol: m.asset.symbol }), icon: 'deposit', variant: 'primary', class: 'grow' }) : null],
       });
     }
     const wide = WIDE.matches;
@@ -888,7 +906,12 @@ export function mountTable(root, route) {
     const cancel = action({ label: t('common.cancel'), icon: 'close', variant: 'ghost', collapse: true, onclick: () => ((dockMode = null), paintActions(true)) });
     const meta = t('table.stackBalance', { stack: fmtInt(s.stack), balance: money(balance, m.asset, { mode: 'coin' }) });
     if (maxAdd < minAdd) {
-      return dock({ status: status('info', s.stack >= m.config.max_buy_in ? t('table.stackMax') : t('table.noBalance')), meta, row: [cancel] });
+      const full = s.stack >= m.config.max_buy_in;
+      const deposit = !full && m.asset?.unit ? action({
+        label: t('table.deposit', { symbol: m.asset.symbol }), icon: 'deposit', variant: 'primary', class: 'grow',
+        'aria-haspopup': 'dialog', onclick: () => openDeposit(m.asset.id, minAdd - balance),
+      }) : null;
+      return dock({ status: status('info', full ? t('table.stackMax') : t('table.noBalance')), meta, row: [cancel, deposit] });
     }
     const wide = WIDE.matches;
     const def = { id: 'amount', title: t('table.topUp'), content: null };
@@ -955,13 +978,14 @@ export function mountTable(root, route) {
     }
     dock({
       // The pot is on the felt, the street on the board and the call on its button.
-      status: [h('span', null, h('strong', null, t('table.yourTurn')))],
+      status: [icon('clock'), h('span', null, h('strong', null, t('table.yourTurn')))],
+      meta: m.deadline ? h('bdi', { class: 'turn-time', role: 'timer', dir: 'ltr' }) : null,
       side,
       row: [fold, passive, raise],
       tray: wide ? null : tray,
     });
     actions.classList.add('turn');
-    actions.prepend(h('div', { class: 'turn-clock', 'aria-hidden': 'true' }, h('span', { class: 'turn-bar' })));
+    if (m.deadline) actions.querySelector('.act-status').after(h('div', { class: 'turn-clock', 'aria-hidden': 'true' }, h('span', { class: 'turn-bar' })));
     // Focus Check or Call, not Fold, when the player uses a keyboard.
     if (FINE_POINTER.matches && document.activeElement === document.body) actions.querySelector('.act-call')?.focus({ preventScroll: true });
   }
@@ -1088,8 +1112,12 @@ export function mountTable(root, route) {
     if (bar2 && model?.deadline) {
       const left = Math.max(0, model.deadline - now);
       const total = Math.max(1, model.deadline - (model.turnStartedAt ?? model.deadline - 30000));
-      vars(bar2, { left: (left / total).toFixed(4) });
+      vars(bar2, { left: Math.min(1, left / total).toFixed(4) });
       bar2.classList.toggle('low', left < 8000);
+      const timer = actions.querySelector('.turn-time');
+      const seconds = Math.ceil(left / 1000);
+      const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+      if (timer.textContent !== time) timer.textContent = time;
       const key = `${model.revision}`;
       if (left < 8000 && alertedFor !== `hurry:${key}`) {
         alertedFor = `hurry:${key}`;

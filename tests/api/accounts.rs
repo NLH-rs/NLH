@@ -37,6 +37,37 @@ async fn assets_are_listed_publicly() {
 }
 
 #[tokio::test]
+async fn invitation_numbers_belong_to_accounts_not_games() {
+    let app = App::play("");
+    let alice = app.signup("alice").await;
+    let (_, me) = app.get("/v1/me", Some(&alice.token)).await;
+    assert_eq!(me["invite_number"], 1);
+    assert!(me["invited_by"].is_null());
+    let (status, _) = app
+        .call(
+            "POST",
+            "/v1/accounts",
+            None,
+            Some(json!({"name":"bob","invited_by":2})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, bob) = app
+        .call(
+            "POST",
+            "/v1/accounts",
+            None,
+            Some(json!({"name":"bob","invited_by":1})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(bob["invite_number"], 2);
+    let (_, me) = app.get("/v1/me", bob["token"].as_str()).await;
+    assert_eq!(me["invited_by"], 1);
+    assert_eq!(me["balances"]["play"], 10000);
+}
+
+#[tokio::test]
 async fn account_lifecycle() {
     let app = App::play("");
     let alice = app.signup("alice").await;
@@ -159,12 +190,18 @@ async fn room_defaults_and_configured_branding() {
     let (status, room) = app.get("/v1/room", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(room["name"], "NLH");
+    assert_eq!(room["play_money_default"], false);
+    assert_eq!(
+        room["invitations"],
+        json!({"inviter_bps":500,"friend_bps":1000})
+    );
     assert!(room["logo"].is_null());
     assert_eq!(room["theme"]["dark"], json!({}));
 
     let app = App::play(
         r##"
 [room]
+play_money_default = true
 name = "Royal Flush"
 tagline = "Poker on every chain"
 logo = "/royal.svg"
@@ -189,6 +226,7 @@ accent = "rgb(160 40 30)"
     let (status, room) = app.get("/v1/room", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(room["name"], "Royal Flush");
+    assert_eq!(room["play_money_default"], true);
     assert_eq!(room["logo"], "/royal.svg");
     assert_eq!(room["website"], "royal.example");
     assert_eq!(room["links"][0]["label"], "Rules");

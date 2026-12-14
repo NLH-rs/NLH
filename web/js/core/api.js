@@ -72,12 +72,11 @@ export const del = (path, options) => request('DELETE', path, options);
 export const LOBBY_LIMIT = 200;
 
 export async function fetchLobby() {
-  const [games, tables, tournaments] = await Promise.all([
+  const [games, tournaments] = await Promise.all([
     get(`/v1/games?limit=${LOBBY_LIMIT}`),
-    get('/v1/tables?limit=50'),
     get('/v1/tournaments?limit=50'),
   ]);
-  return { games, tables, tournaments };
+  return { games, tournaments };
 }
 
 export async function fetchAccount() {

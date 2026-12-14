@@ -9,8 +9,23 @@
 //!   with the chips instead.
 
 use serde::Serialize;
+use uuid::Uuid;
 
 use super::{CachedSql, Result, StoreError, Tx, deposits::ser_u128, to_i64};
+use crate::{
+    config::{AssetConfig, AssetKind, ReferralsConfig},
+    poker::engine::BASIS_POINTS,
+};
+
+/// Floor once, after weighting and applying the rate. Divide the product of
+/// two u64s first, retaining the remainder so a third factor cannot overflow.
+fn share(gross: u64, weight: u64, total: u64, bps: u16) -> Result<u64> {
+    let weighted = u128::from(gross) * u128::from(weight);
+    let total = u128::from(total);
+    let rate = u128::from(bps);
+    let scaled = weighted / total * rate + weighted % total * rate / total;
+    u64::try_from(scaled / u128::from(BASIS_POINTS)).map_err(|_| StoreError::AmountTooLarge)
+}
 
 /// Why chips became house revenue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -83,6 +98,74 @@ impl Tx<'_> {
         if chips == 0 {
             return Ok(());
         }
+        self.book_net(game, asset, kind, chips, now)
+    }
+
+    /// Pay both sides of each invitation from escrow, then book only the
+    /// remainder. Unreferred players still contribute to the denominator.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn share_game_revenue(
+        &self,
+        game: &str,
+        asset: &AssetConfig,
+        kind: RevenueKind,
+        gross: u64,
+        weights: &[(Uuid, u64)],
+        rates: &ReferralsConfig,
+        now: u64,
+    ) -> Result<()> {
+        if kind == RevenueKind::WithdrawalFee
+            || gross == 0
+            || asset.kind == AssetKind::Play
+            || (rates.inviter_bps == 0 && rates.friend_bps == 0)
+        {
+            return self.game_revenue(game, &asset.id, kind, gross, now);
+        }
+        let total = weights
+            .iter()
+            .try_fold(0u64, |sum, (_, w)| sum.checked_add(*w))
+            .filter(|sum| *sum > 0)
+            .ok_or_else(|| StoreError::Invariant("invalid revenue weights".into()))?;
+        let mut net = gross;
+        for &(player, weight) in weights {
+            let inviter_share = share(gross, weight, total, rates.inviter_bps)?;
+            let friend_share = share(gross, weight, total, rates.friend_bps)?;
+            if inviter_share == 0 && friend_share == 0 {
+                continue;
+            }
+            let friend = player.to_string();
+            let inviter: Option<String> = self.conn().query_row_cached(
+                "SELECT i.id FROM accounts f LEFT JOIN accounts i ON i.invite_number = f.invited_by
+                 WHERE f.id = ?1",
+                [&friend],
+                |r| r.get(0),
+            )?;
+            if let Some(inviter) = inviter {
+                for (account, amount, reason) in [
+                    (&inviter, inviter_share, "referral_inviter"),
+                    (&friend, friend_share, "referral_friend"),
+                ] {
+                    net = net.checked_sub(amount).ok_or_else(|| {
+                        StoreError::Invariant("referrals exceed game revenue".into())
+                    })?;
+                    self.escrow_credit(account, &asset.id, game, amount, reason, now)?;
+                }
+            }
+        }
+        if net == 0 && kind == RevenueKind::Rake {
+            return Ok(());
+        }
+        self.book_net(game, &asset.id, kind, net, now)
+    }
+
+    fn book_net(
+        &self,
+        game: &str,
+        asset: &str,
+        kind: RevenueKind,
+        chips: u64,
+        now: u64,
+    ) -> Result<()> {
         let amount = to_i64(chips)?;
         if self.escrow(game)? < chips {
             return Err(StoreError::InsufficientEscrow);
@@ -158,6 +241,82 @@ mod tests {
     use crate::store::fixtures::*;
 
     const DEST: &str = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+
+    #[test]
+    fn shares_floor_once_without_overflow() {
+        assert_eq!(share(7, 1, 2, 3000).unwrap(), 1);
+        assert_eq!(
+            share(u64::MAX, u64::MAX, u64::MAX, 10000).unwrap(),
+            u64::MAX
+        );
+    }
+
+    #[test]
+    fn referrals_reduce_only_real_game_revenue_and_roll_back_on_replay() {
+        let s = store();
+        let cfg = cfg();
+        let inviter = account(&s, "alice");
+        let friend = s
+            .with_tx(|tx| {
+                tx.create_account_with_invite(
+                    "bob",
+                    &cfg.accounts,
+                    &cfg.assets,
+                    1,
+                    Some(inviter.invite_number),
+                )
+            })
+            .unwrap()
+            .account;
+        let alice = inviter.id.parse::<Uuid>().unwrap();
+        let bob = friend.id.parse::<Uuid>().unwrap();
+        let real = asset("eth");
+        let play = asset("play");
+        fund(&s, &friend.id, "eth", 1000, "fund");
+        let fees = |tx: &Tx<'_>| {
+            tx.share_game_revenue(
+                "t",
+                &real,
+                RevenueKind::TournamentFee,
+                200,
+                &[(alice, 100), (bob, 100)],
+                &cfg.referrals,
+                3,
+            )
+        };
+        s.with_tx(|tx| {
+            tx.game_debit(&friend.id, "eth", "t", 600, 1)?;
+            tx.game_debit(&friend.id, "eth", "c", 400, 1)?;
+            tx.game_debit(&friend.id, "play", "p", 400, 1)?;
+            for (game, asset) in [("c", &real), ("p", &play)] {
+                tx.share_game_revenue(
+                    game,
+                    asset,
+                    RevenueKind::Rake,
+                    400,
+                    &[(alice, 3000), (bob, 1000)],
+                    &cfg.referrals,
+                    2,
+                )?;
+                tx.check_escrow(game, 0)?;
+            }
+            fees(tx)
+        })
+        .unwrap();
+        // The second booking fails after both journal credits. Neither survives.
+        assert!(s.with_tx(fees).is_err());
+        s.with_read(|tx| {
+            tx.check_escrow("t", 400)?;
+            assert_eq!(tx.balance(&inviter.id, "eth")?, 10);
+            assert_eq!(tx.balance(&friend.id, "eth")?, 20);
+            let totals = tx.revenue_totals("eth", None)?;
+            assert_eq!((totals.rake, totals.tournament_fee), (385, 185));
+            assert_eq!(tx.revenue_totals("play", None)?.rake, 400);
+            tx.check_treasury(&[])?;
+            Ok(())
+        })
+        .unwrap();
+    }
 
     #[test]
     fn game_revenue_leaves_escrow_and_keeps_the_invariant() {

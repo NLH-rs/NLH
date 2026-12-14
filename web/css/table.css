@@ -37,6 +37,8 @@
   box-shadow: 0 0 0 1px var(--line-strong), var(--shadow-2); animation: drop .2s var(--ease);
 }
 .tmenu[hidden] { display: none; }
+.tmenu-title { display: flex; align-items: center; gap: 8px; padding-inline-start: 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; padding-bottom: 6px; }
+.tmenu-title strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tmenu hr { margin: 4px 6px; }
 .tmenu-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 42px; padding: 0 10px; border-radius: var(--r-sm); text-align: left; font-weight: 600; font-size: 14px; }
 .tmenu-item:hover, .tmenu-item:focus-visible { background: var(--surface-2); }
@@ -67,13 +69,23 @@
 [data-theme="light"] .felt-svg .rail-shadow { fill: rgba(60, 40, 10, .3); }
 /* The rail: a dark rim, the body lit from above, grain streaks along it, a
    highlight on its outer edge and a soft lip where it meets the cushion. */
-.felt-svg .rail-rim { fill: var(--wood-lo); stroke: var(--wood-lo); }
+.felt-svg .rail-rim { fill: var(--wood-lo); stroke: color-mix(in srgb, var(--wood-lo) 68%, black); transform: translateY(3px); }
 .felt-svg .rail { fill: url(#wood-grad); stroke: url(#wood-grad); }
 .felt-svg .grain { fill: none; stroke-linecap: round; }
-.felt-svg .grain-d { stroke: var(--wood-grain); opacity: .5; }
-.felt-svg .grain-l { stroke: var(--wood-light-grain); opacity: .3; }
-.felt-svg .rail-shine { fill: none; stroke: url(#wood-shine); }
-.felt-svg .rail-lip { fill: none; stroke: url(#lip-grad); }
+.felt-svg .grain-d { stroke: var(--wood-grain); opacity: .34; }
+.felt-svg .grain-l { stroke: var(--wood-light-grain); opacity: .22; }
+/* Broad bands beneath the finer streaks. The outermost grain path covers
+   the wood with the same static flecks as the cloth, before the felt is
+   painted. Broken pale highlights pick out wear on the rounded edge. */
+.felt-svg .rail + .grain { stroke-width: 5; opacity: .18; }
+.felt-svg .grain-l:has(+ .grain-d) { stroke-width: 3; opacity: .14; }
+.felt-svg .grain:has(+ .rail-shine) {
+  fill: url(#felt-nap); fill-opacity: .07; opacity: 1;
+  stroke: var(--wood-hi); stroke-opacity: .6; stroke-width: 1.5;
+  stroke-dasharray: 1 6 7 3 2 47 31 5 3 104 2 1 5 26 58 4 1 73;
+}
+.felt-svg .rail-shine { fill: none; stroke: url(#wood-shine); stroke-width: 3; }
+.felt-svg .rail-lip { fill: none; stroke: url(#lip-grad); stroke-width: 5; }
 .wood-stop-hi { stop-color: var(--wood-hi); }
 .wood-stop-mid { stop-color: var(--wood-mid); }
 .wood-stop-lo { stop-color: var(--wood-lo); }
@@ -355,7 +367,7 @@
    screen's edges), one height in every state (status line + one row of
    controls), so the felt never jumps when the player's situation changes.
    Bet sizing, buy-in amounts and sign-up open in a tray that rises over the
-   felt from the island. Wide and landscape layouts place sizing inline. */
+   felt from the island. Wide layouts place sizing inline. */
 .actions {
   --act-h: 100px; --act-btn: 52px; --island: 8px;
   /* Above everything on the felt (camera spotlight, side pane), so the tray it opens is always on top. */
@@ -363,11 +375,11 @@
   width: min(760px, calc(100% - var(--island) * 2)); justify-self: center;
   height: var(--act-h);
   margin: 4px 0 max(var(--island), var(--safe-b));
-  display: grid; grid-template-rows: 18px minmax(0, 1fr); gap: 8px;
+  display: grid; grid-template: 18px minmax(0, 1fr) / minmax(0, 1fr); gap: 8px;
   padding: 9px 10px 10px;
   border-radius: var(--r-lg);
   background: color-mix(in srgb, var(--surface-solid) 92%, transparent);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
   box-shadow: var(--shadow-2);
 }
@@ -378,7 +390,7 @@
 .act-status > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .act-status strong { color: var(--text); }
 .act-status svg { width: 16px; height: 16px; flex: none; color: var(--accent); }
-.act-meta { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.act-meta { flex: none; max-width: 58%; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .act-meta strong { color: var(--text); }
 .act-body { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; min-height: 0; }
 .act-side { display: none; }
@@ -386,6 +398,9 @@
 .act-row > * { flex: 1 1 0; min-width: 0; }
 /* The buttons of the row are the standard button at the island's height. */
 .act-row .btn { --btn-h: var(--act-btn); --btn-r: var(--r-btn-lg); --btn-px: 8px; padding-block: 0; }
+.act-row .btn-detail { opacity: 1; font-weight: 800; }
+.act-row .btn:has(> .btn-detail) .btn-label { font-size: .87em; font-weight: 600; }
+.act-row .btn:has(> .btn-detail) .btn-detail { font-size: 1em; }
 /* The main choice gets the room: sit, join, top up, and raise with its amount. */
 .act-row > .grow { flex-grow: 2; }
 .act-row > .act-split, .act-row > .act-raise { flex-grow: 1.5; }
@@ -399,16 +414,20 @@
 .act-split { display: flex; min-width: 0; }
 .act-split > .act-main, .act-split > .act-raise { flex: 1 1 0; min-width: 0; border-start-end-radius: 0; border-end-end-radius: 0; }
 .act-row .act-split > .act-caret { flex: none; width: 44px; padding: 0; border-start-start-radius: 0; border-end-start-radius: 0; }
-.act-split > .btn-primary.act-caret { box-shadow: inset 1px 0 0 color-mix(in srgb, var(--on-accent) 28%, transparent); }
+.act-split > .btn-primary.act-caret { border-inline-start-color: color-mix(in srgb, var(--on-accent) 36%, transparent); }
+.act-split > .act-caret[aria-expanded="true"] { box-shadow: inset 0 2px 6px rgba(0, 0, 0, .32); }
 /* The caret points up to the tray it opens, down while it is open. */
 .act-caret svg { rotate: 180deg; transition: rotate .2s var(--ease); }
 .act-caret[aria-expanded="true"] svg { rotate: 0deg; }
 .act-row > .sk { height: var(--act-btn); border-radius: var(--r-btn-lg); }
-.turn-clock { position: absolute; top: 0; inset-inline: 16px; height: 3px; overflow: hidden; border-radius: 0 0 3px 3px; }
-.turn-bar { display: block; height: 100%; width: calc(var(--left, 1) * 100%); background: var(--ok); transition: width .25s linear; }
+.actions.turn { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.turn-clock { flex: 1; height: 6px; overflow: hidden; border-radius: var(--r-pill); background: var(--surface-3); }
+.turn-bar { display: block; height: 100%; width: calc(var(--left, 1) * 100%); border-radius: inherit; background: var(--ok); }
 .turn-bar.low { background: var(--danger); }
+.turn-time { color: var(--text); font-weight: 750; }
+.act-head:has(.turn-bar.low) :is(svg, .turn-time) { color: var(--danger); }
 .pre-btn { --btn-fs: 14px; white-space: normal; line-height: 1.15; }
-.pre-btn[aria-pressed="true"] { --btn-border: var(--accent); --btn-bg: var(--sel-bg); --btn-bg-hover: var(--sel-bg); color: var(--accent-text); }
+.pre-btn[aria-pressed="true"] { --btn-border: var(--accent); --btn-bg: var(--sel-bg); --btn-bg-hover: var(--sel-bg); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent); }
 
 /* The tray: sizing and forms above the island, over the felt, never in the
    layout. It is as tall as its content, and only a screen too short for that
@@ -438,13 +457,19 @@
 .act-tray .ac-presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(54px, 1fr)); gap: 6px; }
 .act-tray .ac-preset { min-width: 0; }
 .actions .amount-control .btn, .actions .tray-head .btn-icon { --btn-h: 44px; }
-.actions .ac-range { height: 44px; }
+.actions .ac-range { height: 44px; margin: 0; }
 .actions .ac-field { min-height: 44px; }
+.actions .ac-preset { --btn-px: 4px; white-space: normal; overflow-wrap: anywhere; }
+.actions .ac-preset[aria-pressed="true"] { background: var(--sel-bg); color: var(--accent-text); font-weight: 750; }
 
 /* Wide screens: sizing beside the buttons, in the same fixed height. */
 @media (min-width: 1000px) and (min-height: 640px) {
-  .actions { --act-h: 140px; --act-btn: 60px; --island: 16px; width: min(1080px, calc(100% - var(--island) * 2)); padding: 8px 16px 10px; }
-  .act-body.has-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 20px; }
+  .actions { --act-h: 144px; --act-btn: 64px; --island: 16px; width: min(1180px, calc(100% - var(--island) * 2)); padding: 10px 16px 12px; }
+  .act-head { font-size: 14px; }
+  .act-body.has-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: 28px; }
+  .act-body.has-side .act-row { position: relative; }
+  .act-body.has-side .act-row::before { content: ""; position: absolute; inset-inline-start: -15px; inset-block: 0; width: 1px; background: var(--line-strong); }
+  .act-body:not(.has-side) .act-row { width: min(100%, 760px); justify-self: center; }
   .act-side { display: block; min-width: 0; }
   .act-side .amount-control { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "presets readout" "slider slider"; gap: 6px 10px; align-items: center; }
   .act-side .ac-presets { grid-area: presets; flex-wrap: nowrap; }
@@ -452,7 +477,7 @@
   .act-side .ac-row { grid-area: slider; }
   .act-side .ac-readout { grid-area: readout; }
   .act-side .ac-token { display: none; }
-  .act-row kbd { display: inline; }
+  .act-row kbd { display: inline; opacity: .68; }
   /* Keep the full wager on its own line beside the shortcut. */
   .act-row .btn:has(> .btn-detail) { grid-template-columns: auto minmax(0, auto) auto; grid-template-areas: "i l k" "i d k"; }
   .act-row .btn > kbd { grid-area: k; }
@@ -475,18 +500,20 @@
    chosen in the tray from the split button, as on phones held upright. */
 @media (orientation: landscape) and (min-width: 560px) and (max-height: 560px) {
   .table-screen { grid-template: "stage actions" minmax(0, 1fr) / minmax(0, 1fr) minmax(250px, 34%); }
-  .actions { --act-btn: 44px; width: auto; height: auto; min-height: 0; justify-self: stretch; margin: 8px max(8px, var(--safe-r)) max(8px, var(--safe-b)) 0; grid-template-rows: auto minmax(0, 1fr); align-content: end; padding: 10px; }
-  .act-head { flex-wrap: wrap; line-height: 1.3; }
-  .act-body { align-content: end; }
+  .actions { --act-btn: clamp(44px, 15cqh, 64px); width: auto; height: auto; min-height: 0; justify-self: stretch; align-self: center; margin: max(8px, var(--safe-b)) 8px; grid-template-rows: auto auto; gap: 12px; padding: 10px; }
+  .act-head { flex-wrap: wrap; line-height: 1.3; gap: 6px; }
+  .actions.turn .act-head { flex-wrap: nowrap; }
+  .actions:not(.turn) .act-meta { max-width: 100%; }
   .act-row { flex-direction: column; }
-  .act-row > * { flex: none; }
-  .act-row .btn-collapse { flex: none; }
+  .actions .act-row > * { flex: none; }
+  .act-row .btn-collapse:not(.armed, .btn-block) { width: auto; }
+  .act-row .btn-collapse:not(.armed, .btn-block) > .btn-label { position: static; width: auto; height: auto; clip-path: none; }
   .act-row .btn:has(> .btn-detail) { grid-template-columns: auto minmax(0, auto) minmax(0, auto); grid-template-areas: "i l d"; }
   .act-row .btn:has(> .btn-detail):not(:has(> svg)) { grid-template-columns: minmax(0, auto) minmax(0, auto); grid-template-areas: "l d"; }
   .act-tray {
-    --tray-room: calc(100cqh - 8px - max(8px, var(--safe-b)));
-    inset-inline: auto calc(100% + 8px); bottom: 0;
-    width: min(380px, calc(100cqw - max(250px, 34cqw) - 24px - var(--safe-l) - var(--safe-r))); animation: none;
+    --tray-room: calc(100cqh - 2 * max(8px, var(--safe-b)));
+    inset-inline: auto calc(100% + 8px); bottom: 50%; translate: 0 50%;
+    width: min(380px, calc(100cqw - max(250px, 34cqw) - 12px)); animation: none;
   }
   .tbar-float { padding: 6px 6px 0; }
   .tbar .btn { --btn-h: 36px; }
@@ -506,14 +533,27 @@
 
 /* Reserve the sizing target before dividing space between the three verbs. */
 @media (max-width: 559px) {
-  .actions.turn .act-row { gap: 5px; }
-  .actions.turn .act-row > .act-split { flex: 1.25 1 44px; }
+  .actions { --island: 6px; padding-inline: 7px; }
+  .act-head { gap: 8px; }
+  .actions.turn .act-row { gap: 6px; }
+  .actions.turn .act-row > .act-split { flex: 1.2 1 44px; }
+  .actions.turn .act-row > .act-fold { flex-grow: .84; }
   .actions.turn .act-row .btn:not(.act-caret), .act-row .pre-btn { --btn-px: 4px; --btn-fs: 14px; }
-  .actions.turn .act-row .btn:not(.act-caret) > svg, .act-row .pre-btn > svg { display: none; }
+  .actions.turn .act-row .btn:not(.act-caret) > svg, .act-row .pre-btn:not([aria-pressed="true"]) > svg { display: none; }
+  .act-row .pre-btn[aria-pressed="true"] { --btn-icon: 14px; gap: 2px; }
   .actions.turn .act-row .btn:has(> .btn-detail) { grid-template-columns: minmax(0, auto); grid-template-areas: "l" "d"; justify-items: center; text-align: center; }
 }
 @media (max-width: 359px) {
   .act-row .btn { --btn-fs: 13px; --btn-px: 6px; --btn-icon: 16px; column-gap: 5px; }
-  .actions:not(.turn) .act-row > * { flex: 1 1 auto; }
+  .act-tray .ac-presets { grid-template-columns: repeat(auto-fit, minmax(48px, 1fr)); gap: 4px; }
   .act-tray { padding: 8px 10px 10px; }
 }
+
+/* Size the full wager against the space inside its own button. */
+.actions.turn .act-row .btn.long-wager {
+  container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr); grid-template-areas: "l" "d";
+  text-align: center; --btn-px: 4px;
+}
+.actions.turn .long-wager > :is(svg, kbd) { display: none; }
+.actions.turn .long-wager > .btn-detail { font-size: clamp(9px, calc(100cqw / (var(--digits) * .67)), 1em); }

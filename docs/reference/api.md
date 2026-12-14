@@ -1,5 +1,22 @@
 # HTTP API
 
+### Invitations and lobby selection
+
+`GET /v1/room` includes `play_money_default` (false unless configured under
+`[room]`), `web_url` and `invitations` (`friend_bps`, `inviter_bps`).
+The web client remembers the selected lobby per account on this device.
+This is a display choice, not a prohibition on joining by ID. API clients
+should separate assets whose `kind` is `play` from on-chain assets.
+
+`POST /v1/accounts` accepts `{"name":"Alice","invited_by":123}`. Omit
+`invited_by` for an ordinary signup. An unknown number returns 422. The
+response and `GET /v1/me` include the new player's `invite_number`;
+`/v1/me` also returns `invited_by` or null. The public number is not a key.
+Append `?123` to the web profile, tournament, cash or table URL to invite
+someone. `/skill.md?123` fills the signup example; `/mcp?123` provides
+signup instructions, not an authentication bypass. For OAuth, register via
+the web invitation before connecting. See [rewards](../guide/revenue).
+
 JSON in, JSON out. Examples assume `BASE=http://localhost:8080` and `TOKEN=nlh_…`. Every response carries `cache-control: no-store`. Timestamps are Unix milliseconds. Ids of accounts, tables and tournaments are UUIDs, except tournament tables, which are small integers.
 
 ## Money in JSON
@@ -189,10 +206,25 @@ The account id (a UUID) is the stable public identity of a player: seats, `names
 `GET /v1/players/{id}` is public. `{id}` is an account id, or else a name (matched like names are made unique: case-insensitively, percent-encode spaces):
 
 ```json
-{ "id": "6f1c0f0e-5d0e-4b43-9d6a-2c1d5a4b7e10", "name": "alice", "created_at": 1767225600000, "hands_played": 412 }
+{
+  "id": "6f1c0f0e-5d0e-4b43-9d6a-2c1d5a4b7e10", "name": "alice", "created_at": 1767225600000, "hands_played": 400,
+  "stats": {
+    "vpip": { "count": 120, "sample_size": 400, "rate": 0.3 },
+    "pfr": { "count": 80, "sample_size": 400, "rate": 0.2 },
+    "aggression": { "count": 60, "sample_size": 150, "rate": 0.4 }
+  }
+}
 ```
 
 `created_at` is the sign-up time in Unix ms. `hands_played` counts the hands the player was dealt into since the hand history began. `404 player_not_found` for an unknown player.
+
+`stats` covers all finished cash and tournament hands. `rate` is `count / sample_size` (a fraction, or `null` for an empty sample).
+
+- **VPIP**: dealt hands with a voluntary preflop call or raise. Forced blinds and antes do not qualify.
+- **PFR**: dealt hands with a preflop raise. Both preflop statistics count each hand at most once, with all dealt hands (including walks) as the sample.
+- **Aggression frequency**: postflop bets and raises divided by postflop bets, raises, calls and folds. Checks are excluded. This sample counts actions, not hands.
+
+An all-in that increases the wager counts as a bet or raise, otherwise as a call.
 
 ### Player notes
 

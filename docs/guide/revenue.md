@@ -10,6 +10,21 @@ nlh earns for the house in three ways. Every chip the house takes is recorded in
 
 Everything is in chips of the asset concerned. Tournament prize pools never carry a house cut: the entry fee goes entirely into the pool and the fee is paid on top.
 
+## Player invitations
+
+`[referrals]` sets `inviter_bps = 500` (5%) and `friend_bps = 1000`
+(10%). Set both to zero to stop rewards. Their sum cannot exceed 10000.
+The room pays from **real-money game revenue only**, never from deposits,
+withdrawals, virtual chips or prizes. The account created with an invitation
+keeps that inviter permanently. Rates in effect at settlement apply.
+
+Each player's share of rake is weighted by chips committed, including
+folded bets and excluding uncalled returns. Each tournament entrant accounts
+for their own house fee at start. Each reward rounds down to whole chips
+per settlement. For a fee of 100 chips, the friend receives 10, their inviter
+receives 5 and the house books 85. For small fees a reward can be zero.
+Credits and **net** revenue commit in the same transaction as the game.
+
 ## Cash-game rake
 
 ```toml

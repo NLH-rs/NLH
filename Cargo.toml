@@ -1,12 +1,11 @@
 [package]
 name = "nlh"
-version = "0.14.0"
+version = "0.15.0"
 edition = "2024"
 rust-version = "1.95"
 description = "A compact no-limit Texas Hold'em server with crypto bankrolls: cash tables, multi-table tournaments, native-coin and ERC-20 deposits and payouts on EVM chains (Ethereum, Base, Polygon, Arbitrum, BNB Smart Chain)"
 license = "MIT"
 repository = "https://github.com/NLH-rs/NLH"
-homepage = "https://nlh-rs.github.io/NLH/"
 documentation = "https://nlh-rs.github.io/NLH/"
 readme = "README.md"
 keywords = ["poker", "holdem", "server", "crypto", "evm"]

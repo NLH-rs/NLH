@@ -1,0 +1,140 @@
+name: Native clients
+
+on:
+  # The release is created with GITHUB_TOKEN, so release: published won't fire.
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-24.04
+          - platform: windows
+            runner: windows-2025
+          - platform: macos
+            runner: macos-15
+          - platform: android
+            runner: ubuntu-24.04
+          - platform: ios
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: src-tauri
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Prepare client and use the server release version
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup default 1.100.0
+          npm ci --ignore-scripts
+          npm run icons
+          cargo metadata --manifest-path ../Cargo.toml --locked --no-deps --format-version 1 |
+            node -e 'const root = JSON.parse(require("fs").readFileSync(0)); console.log(JSON.stringify({version: root.packages.find(p => p.name === "nlh").version}))' > release-version.json
+          mkdir assets
+      - name: Debian package
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+          npm run tauri -- build --ci --config release-version.json --bundles deb
+          cp target/release/bundle/deb/*.deb assets/nlh-linux-x64.deb
+      - name: Windows installer
+        if: matrix.platform == 'windows'
+        run: |
+          npm run tauri -- build --ci --config release-version.json --bundles nsis
+          cp target/release/bundle/nsis/*.exe assets/nlh-windows-x64.exe
+      - name: Universal macOS disk image
+        if: matrix.platform == 'macos'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          npm run tauri -- build --ci --config release-version.json --target universal-apple-darwin --bundles dmg
+          cp target/universal-apple-darwin/release/bundle/dmg/*.dmg assets/nlh-macos-universal.dmg
+      - name: Android release APK
+        if: matrix.platform == 'android'
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sdkmanager 'platforms;android-37' 'build-tools;37.0.0' 'ndk;28.2.13676358'
+          export NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          npm run init:android
+          npm run tauri -- android build --ci --config release-version.json --apk --target aarch64
+          cp gen/android/app/build/outputs/apk/*/release/*-unsigned.apk assets/nlh-android-arm64-unsigned.apk
+      - name: Sign APK when the release key is configured
+        if: matrix.platform == 'android' && github.event_name == 'workflow_run'
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -z "$KEYSTORE" ]]; then
+            echo "::notice::No Android keystore; publishing the unsigned APK only"
+            exit 0
+          fi
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$key"
+          signer="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          "$signer" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASS --key-pass env:KEY_PASS \
+            --out nlh-android-arm64.apk assets/nlh-android-arm64-unsigned.apk
+          "$signer" verify nlh-android-arm64.apk
+          mv nlh-android-arm64.apk assets/
+      - name: Unsigned iOS device archive
+        if: matrix.platform == 'ios'
+        run: |
+          brew install xcodegen libimobiledevice
+          command -v pod || brew install cocoapods
+          npm run init:ios
+          npm run tauri -- ios build --ci --config release-version.json --no-sign --target aarch64
+          cp gen/apple/build/*/*.ipa assets/nlh-ios-arm64-unsigned.ipa
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-${{ matrix.platform }}
+          path: src-tauri/assets/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name == 'workflow_run' && !cancelled() && needs.build.result != 'skipped'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-*
+          merge-multiple: true
+          path: assets
+      - name: Attach successful builds only to the matching existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          tag=$(gh api "repos/$GH_REPO/contents/Cargo.toml?ref=$SHA" --jq .content |
+            base64 -d | python3 -c 'import sys,tomllib; print("v"+tomllib.load(sys.stdin.buffer)["package"]["version"])')
+          test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$SHA"
+          gh release upload "$tag" assets/nlh-* --clobber

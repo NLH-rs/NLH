@@ -44,6 +44,17 @@ CREATE TABLE hand_players (
 
 CREATE INDEX hand_players_hand ON hand_players(hand);
 
+-- Lifetime public action counts, updated in the hand's commit. Profile
+-- reads need only one primary-key lookup, not a scan of the hand history.
+CREATE TABLE player_stats (
+    player      TEXT PRIMARY KEY NOT NULL,
+    hands       INTEGER NOT NULL CHECK (hands > 0),
+    vpip        INTEGER NOT NULL CHECK (vpip BETWEEN 0 AND hands),
+    pfr         INTEGER NOT NULL CHECK (pfr BETWEEN 0 AND vpip),
+    aggressive  INTEGER NOT NULL CHECK (aggressive >= 0),
+    decisions   INTEGER NOT NULL CHECK (decisions >= aggressive)
+) STRICT, WITHOUT ROWID;
+
 -- When a tournament finished: its hands' cards become public a while later.
 CREATE TABLE tournament_results (
     tournament  TEXT PRIMARY KEY NOT NULL,

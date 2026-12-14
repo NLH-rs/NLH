@@ -100,6 +100,14 @@ pub struct RoomInfo {
     #[serde(flatten)]
     room: RoomConfig,
     voice: VoiceInfo,
+    web_url: Option<String>,
+    invitations: InvitationRates,
+}
+
+#[derive(Debug, Serialize)]
+struct InvitationRates {
+    inviter_bps: u16,
+    friend_bps: u16,
 }
 
 /// `voice` of `GET /v1/room`.
@@ -122,6 +130,11 @@ pub async fn room(State(state): State<AppState>) -> Response {
 pub(super) fn room_document(cfg: &Config, voice: bool) -> Bytes {
     serialize(&RoomInfo {
         room: cfg.room.clone(),
+        web_url: cfg.server.web_url.clone(),
+        invitations: InvitationRates {
+            inviter_bps: cfg.referrals.inviter_bps,
+            friend_bps: cfg.referrals.friend_bps,
+        },
         voice: VoiceInfo {
             enabled: voice,
             real_money: cfg.voice.real_money,
@@ -135,11 +148,15 @@ pub(super) fn room_document(cfg: &Config, voice: bool) -> Bytes {
 pub struct CreateAccount {
     /// Display name (1 to `accounts.max_name_bytes` bytes).
     pub name: String,
+    /// Public number of the inviting player. Only accepted at sign-up.
+    pub invited_by: Option<u64>,
 }
 
 /// Response of `POST /v1/accounts`.
 #[derive(Debug, Serialize)]
 pub struct CreatedAccount {
+    /// Public number for sharing invitations, not a credential.
+    pub invite_number: u64,
     /// Account id.
     pub id: String,
     /// Display name.
@@ -165,7 +182,13 @@ pub async fn create_account(
             let cfg = s.config();
             s.store()
                 .with_tx(|tx| {
-                    tx.create_account(&body.name, &cfg.accounts, &cfg.assets, s.clock().now())
+                    tx.create_account_with_invite(
+                        &body.name,
+                        &cfg.accounts,
+                        &cfg.assets,
+                        s.clock().now(),
+                        body.invited_by,
+                    )
                 })
                 .map_err(ApiError::from)
         })
@@ -173,6 +196,7 @@ pub async fn create_account(
     Ok((
         StatusCode::CREATED,
         Json(CreatedAccount {
+            invite_number: created.account.invite_number,
             id: created.account.id,
             name: created.account.name,
             token: created.token,
@@ -183,6 +207,10 @@ pub async fn create_account(
 /// Response of `GET /v1/me`.
 #[derive(Debug, Serialize)]
 pub struct Me {
+    /// Public number for sharing invitations.
+    pub invite_number: u64,
+    /// Inviting player's number, if supplied at sign-up.
+    pub invited_by: Option<u64>,
     /// Account id.
     pub id: String,
     /// Display name.
@@ -213,6 +241,8 @@ impl Me {
             balances.entry(a.id.clone()).or_insert(0);
         }
         Self {
+            invite_number: account.invite_number,
+            invited_by: account.invited_by,
             id: account.id,
             name: account.name,
             balances,

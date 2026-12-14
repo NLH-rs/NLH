@@ -26,7 +26,7 @@ use super::{
     seats::{Kind, SeatIndex},
 };
 use crate::{
-    config::{AssetConfig, CashPreset, Config, MAX_ENTRANTS_LIMIT},
+    config::{AssetConfig, CashPreset, Config, MAX_ENTRANTS_LIMIT, ReferralsConfig},
     history::StoredHand,
     notify::Topic,
     poker::{
@@ -65,7 +65,7 @@ pub(super) enum Move {
     /// Escrow to balance, queueing an auto-withdrawal if enabled (cash-out, prize).
     CashOut(Uuid, u64),
     /// Escrow to house revenue (rake, tournament fees).
-    Revenue(RevenueKind, u64),
+    Revenue(u64),
 }
 
 impl Move {
@@ -80,14 +80,14 @@ impl Move {
     /// rake counter since `before`.
     pub(super) fn rake(before: u64, table: &CashTable) -> Option<Move> {
         let taken = table.rake_taken().saturating_sub(before);
-        (taken > 0).then_some(Move::Revenue(RevenueKind::Rake, taken))
+        (taken > 0).then_some(Move::Revenue(taken))
     }
 
     /// The house's share of what a tournament just did: the fees moved out of
     /// escrow since `before` (at the start).
     pub(super) fn fees(before: u64, tournament: &Tournament) -> Option<Move> {
         let taken = tournament.fees_collected().saturating_sub(before);
-        (taken > 0).then_some(Move::Revenue(RevenueKind::TournamentFee, taken))
+        (taken > 0).then_some(Move::Revenue(taken))
     }
 
     pub(super) fn cash_outs(outs: Vec<CashOut>) -> impl Iterator<Item = Move> {
@@ -317,7 +317,8 @@ impl Games {
                     (Staged::Cash(e, moves), Some(asset)) => write_game(
                         tx,
                         &e.id.to_string(),
-                        KIND_TABLE,
+                        RevenueSource::Cash(&e.pending_hands),
+                        &self.cfg.referrals,
                         &p.json,
                         e.revision,
                         asset,
@@ -329,7 +330,8 @@ impl Games {
                         write_game(
                             tx,
                             &e.id.to_string(),
-                            KIND_TOURNAMENT,
+                            RevenueSource::Tournament(&e.tournament),
+                            &self.cfg.referrals,
                             &p.json,
                             e.revision,
                             asset,
@@ -1484,11 +1486,39 @@ pub(super) fn timing_of(cfg: &Config) -> Result<TableTiming, GameError> {
     Ok(timing)
 }
 
+enum RevenueSource<'a> {
+    Cash(&'a [StoredHand]),
+    Tournament(&'a Tournament),
+}
+
+/// Blinds and folded wagers count; chips handed back uncalled do not.
+fn cash_weights(hand: &StoredHand) -> Result<Vec<(Uuid, u64)>, StoreError> {
+    let mut chips = BTreeMap::<usize, u64>::new();
+    for action in &hand.record.actions {
+        let amount = chips.entry(action.seat).or_default();
+        *amount = amount
+            .checked_add(action.amount)
+            .ok_or(StoreError::AmountTooLarge)?;
+    }
+    for returned in &hand.record.returns {
+        let amount = chips.entry(returned.seat).or_default();
+        *amount = amount
+            .checked_sub(returned.amount)
+            .ok_or_else(|| StoreError::Invariant("uncalled return exceeds contribution".into()))?;
+    }
+    Ok(hand
+        .players
+        .iter()
+        .map(|p| (p.player, chips.get(&p.seat).copied().unwrap_or_default()))
+        .collect())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn write_game(
     tx: &crate::store::Tx<'_>,
     game: &str,
-    kind: &str,
+    source: RevenueSource<'_>,
+    rates: &ReferralsConfig,
     json: &str,
     revision: u64,
     asset: &AssetConfig,
@@ -1507,9 +1537,47 @@ fn write_game(
                     tracing::info!(withdrawal = %w.id, asset = %asset.id, chips = w.chips, "auto-withdrawal queued");
                 }
             }
-            Move::Revenue(kind, n) => tx.game_revenue(game, &asset.id, kind, n, now)?,
+            Move::Revenue(n) => match source {
+                RevenueSource::Cash(hands) => {
+                    let mut remaining = n;
+                    for hand in hands.iter().filter(|h| h.record.rake > 0) {
+                        let rake = hand.record.rake;
+                        remaining = remaining.checked_sub(rake).ok_or_else(|| {
+                            StoreError::Invariant("hand rake exceeds table rake".into())
+                        })?;
+                        tx.share_game_revenue(
+                            game,
+                            asset,
+                            RevenueKind::Rake,
+                            rake,
+                            &cash_weights(hand)?,
+                            rates,
+                            now,
+                        )?;
+                    }
+                    if remaining != 0 {
+                        return Err(StoreError::Invariant("missing raked hand".into()));
+                    }
+                }
+                RevenueSource::Tournament(t) => {
+                    let weights: Vec<_> = t.entrants().map(|p| (p, t.fee())).collect();
+                    tx.share_game_revenue(
+                        game,
+                        asset,
+                        RevenueKind::TournamentFee,
+                        n,
+                        &weights,
+                        rates,
+                        now,
+                    )?;
+                }
+            },
         }
     }
+    let kind = match source {
+        RevenueSource::Cash(_) => KIND_TABLE,
+        RevenueSource::Tournament(_) => KIND_TOURNAMENT,
+    };
     tx.upsert_snapshot(game, kind, json, revision, now)?;
     tx.check_escrow(game, escrow)
 }
@@ -1639,5 +1707,47 @@ pub(super) fn tournament_detail(
         revision: e.revision,
         names: e.meta.names.clone(),
         tournament: e.tournament.view(viewer, now),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        history::HandOrigin,
+        poker::{
+            CompletedHand,
+            engine::{Action, Hand},
+        },
+    };
+
+    #[test]
+    fn rake_weights_include_folded_blinds_but_not_uncalled_raises() {
+        let mut hand = Hand::new(&[1000; 3], 0, 5, 10).unwrap();
+        hand.act(0, Action::Raise { to: 300 }).unwrap();
+        hand.act(1, Action::Fold).unwrap();
+        hand.act(2, Action::Fold).unwrap();
+        let players = [Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()];
+        let stored = StoredHand::new(
+            HandOrigin {
+                table: Some(Uuid::new_v4()),
+                tournament: None,
+                asset: "eth",
+            },
+            CompletedHand {
+                id: Uuid::new_v4(),
+                number: 1,
+                table: None,
+                started_at: 1,
+                ended_at: 2,
+                players: players.into_iter().map(Some).collect(),
+                record: hand.record().unwrap(),
+            },
+            &BTreeMap::new(),
+        );
+        assert_eq!(
+            cash_weights(&stored).unwrap(),
+            [(players[0], 10), (players[1], 5), (players[2], 10)]
+        );
     }
 }

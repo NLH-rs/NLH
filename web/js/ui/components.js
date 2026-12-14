@@ -274,16 +274,19 @@ export function expandableSearch({ placeholder, value = '', onInput, label = pla
   return { el, input, open, close };
 }
 
-/** A switch (checkbox with role=switch). A `hint` is an info tooltip beside the label. */
+let switchCount = 0;
+
+/** Keep the info button outside both labels so clicks activate the switch. */
 export function toggle({ label, checked, onChange, hint }) {
-  const input = h('input', { type: 'checkbox', role: 'switch', checked });
+  const id = `switch-${++switchCount}`;
+  const input = h('input', { id, type: 'checkbox', role: 'switch', checked });
   input.addEventListener('change', () => onChange(input.checked));
   return h(
-    'label',
+    'div',
     { class: 'toggle' },
-    h('span', { class: 'toggle-text' }, h('span', null, label), hint ? infoTip({ text: hint, label: t('common.about', { topic: label }) }) : null),
+    h('span', { class: 'toggle-text' }, h('label', { for: id }, label), hint ? infoTip({ text: hint, label: t('common.about', { topic: label }) }) : null),
     input,
-    h('span', { class: 'toggle-track', 'aria-hidden': 'true' }, h('span', { class: 'toggle-thumb' })),
+    h('label', { for: id, class: 'toggle-track', 'aria-hidden': 'true' }, h('span', { class: 'toggle-thumb' })),
   );
 }
 

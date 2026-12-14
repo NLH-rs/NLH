@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-14
+
+**Breaking change:** Start with a fresh database. Back up and reconcile previous ledgers before switching. Deploy the server before the web client.
+
+### Added
+
+- Profile → Play money switches the cash and tournament lobbies and balances. Real money is the default; operators can set `[room] play_money_default`.
+- Share invitations by public player number, including game links and key-free skill/MCP prompts. Default rewards are 10% for friends and 5% for inviters, funded from attributable real-money rake and tournament fees. Configure `[referrals]` before launch.
+- Profiles show lifetime VPIP, PFR and postflop aggression with sample sizes from indexed counters.
+- Tauri 3 alpha desktop and mobile client build pipeline. Mobile distribution requires signing.
+
+### Changed
+
+- Redesigned lobby details, tournament payouts and player links, table controls, wooden rails and Profile. Deposit directly from a game without leaving the page.
+- Added `server.max_tcp_connections`, idle socket deadlines and lighter browser polling. Native clients need `tauri://localhost` and `https://tauri.localhost` in `server.cors_origins`.
+
 ## [0.14.0] - 2026-12-13
 
 ### Fixed

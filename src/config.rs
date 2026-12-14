@@ -161,6 +161,8 @@ pub struct ServerConfig {
     pub max_body_bytes: usize,
     /// Maximum concurrently handled requests.
     pub max_inflight: usize,
+    /// Open TCP sockets, including idle keep-alive, WebSocket and waiting clients.
+    pub max_tcp_connections: usize,
     /// Maximum clients waiting for a turn at once (`GET /v1/me/turns?wait=`
     /// and MCP `wait_for_turn`). They do not count against `max_inflight`
     /// while they sleep; beyond this number a wait is answered `503 capacity`.
@@ -198,6 +200,7 @@ impl Default for ServerConfig {
             request_timeout_secs: 15,
             max_body_bytes: 65536,
             max_inflight: 512,
+            max_tcp_connections: 4096,
             max_turn_waiters: 2048,
             requests_per_minute: 6000,
             signups_per_minute: 60,
@@ -374,6 +377,25 @@ impl Default for FairPlayConfig {
             max_cash_tables: 4,
             rathole_secs: 3600,
             one_address_per_table: false,
+        }
+    }
+}
+
+/// `[referrals]`: shares of real-money game revenue, in basis points.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ReferralsConfig {
+    /// Paid to the account that invited the player.
+    pub inviter_bps: u16,
+    /// Returned to the referred player.
+    pub friend_bps: u16,
+}
+
+impl Default for ReferralsConfig {
+    fn default() -> Self {
+        Self {
+            inviter_bps: 500,
+            friend_bps: 1000,
         }
     }
 }
@@ -987,6 +1009,8 @@ pub struct Config {
     pub database: DatabaseConfig,
     /// `[accounts]`.
     pub accounts: AccountsConfig,
+    /// `[referrals]`.
+    pub referrals: ReferralsConfig,
     /// `[games]`.
     pub games: GamesConfig,
     /// `[fair_play]`.
@@ -1026,6 +1050,7 @@ impl Default for Config {
             server: ServerConfig::default(),
             database: DatabaseConfig::default(),
             accounts: AccountsConfig::default(),
+            referrals: ReferralsConfig::default(),
             games: GamesConfig::default(),
             fair_play: FairPlayConfig::default(),
             rake: RakeConfig::default(),
@@ -1192,6 +1217,9 @@ impl Config {
         e.positive("server.request_timeout_secs", s.request_timeout_secs);
         e.positive("server.max_body_bytes", s.max_body_bytes as u64);
         e.positive("server.max_inflight", s.max_inflight as u64);
+        if !(1..=tokio::sync::Semaphore::MAX_PERMITS).contains(&s.max_tcp_connections) {
+            e.push("server.max_tcp_connections", "outside semaphore capacity");
+        }
         e.positive("server.max_turn_waiters", s.max_turn_waiters as u64);
         e.positive("server.requests_per_minute", s.requests_per_minute.into());
         e.positive("server.signups_per_minute", s.signups_per_minute.into());
@@ -1251,6 +1279,14 @@ impl Config {
             self.fair_play.max_cash_tables.into(),
         );
 
+        if u64::from(self.referrals.inviter_bps) + u64::from(self.referrals.friend_bps)
+            > BASIS_POINTS
+        {
+            e.push(
+                "referrals",
+                "inviter_bps + friend_bps must be at most 10000",
+            );
+        }
         if u64::from(self.rake.bps) > BASIS_POINTS {
             e.push("rake.bps", "must be at most 10000");
         }
@@ -1827,7 +1863,9 @@ fn validate_cors_origins(origins: &[String], e: &mut Errs) {
     }
     for (i, origin) in origins.iter().enumerate() {
         let key = format!("server.cors_origins[{i}]");
-        let valid = is_origin(origin);
+        // Apple and Linux system webviews serialize Tauri's bundled origin
+        // with its own scheme. Do not relax OAuth or public URL validation.
+        let valid = is_origin(origin) || origin == "tauri://localhost";
         if !valid {
             e.push(
                 &key,
@@ -2050,6 +2088,8 @@ mod tests {
             "path",
             "busy_timeout_ms",
             "max_accounts",
+            "inviter_bps",
+            "friend_bps",
             "max_name_bytes",
             "max_tables",
             "max_tournaments",
@@ -2144,10 +2184,15 @@ mod tests {
     fn revenue_and_websocket_sections_are_validated() {
         let cfg = example();
         assert_eq!(cfg.rake, RakeConfig::default());
+        assert_eq!(cfg.referrals, ReferralsConfig::default());
         assert_eq!(cfg.tournaments, TournamentsConfig::default());
         assert_eq!(cfg.websocket, WebsocketConfig::default());
 
         let mut cfg = example();
+        cfg.referrals.friend_bps = 9500;
+        assert!(!has(&cfg, "referrals"));
+        cfg.referrals.friend_bps += 1;
+        assert!(has(&cfg, "referrals"));
         cfg.rake.bps = 10_001;
         cfg.tournaments.fee_bps = 10_001;
         cfg.lobby.cash[0].rake_bps = Some(10_001);

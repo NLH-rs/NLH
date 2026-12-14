@@ -79,7 +79,10 @@ function safeDecode(part) {
 export const href = (...parts) => `/${parts.filter((p) => p !== null && p !== undefined).map((p) => encodeURIComponent(p)).join('/')}`;
 
 /** The absolute URL of a path on this site. */
-export const absolute = (path) => new URL(path, location.origin).href;
+export const absolute = (path) => new URL(path, location.href).href;
+
+// Custom-scheme WebViews can report an opaque ("null") origin.
+const sameSite = (url) => url.protocol === location.protocol && url.host === location.host;
 
 let navigated = false;
 
@@ -89,7 +92,7 @@ export const hasNavigated = () => navigated;
 /** Moves to `path` (with an optional query) without reloading the page. */
 export function go(path, { replace = false } = {}) {
   const target = new URL(path, location.href);
-  if (target.origin !== location.origin) {
+  if (!sameSite(target)) {
     location.assign(target.href);
     return;
   }
@@ -108,7 +111,7 @@ function ownsClick(event, link) {
   if (link.target && link.target !== '_self') return false;
   if (link.hasAttribute('download') || link.getAttribute('rel')?.split(/\s+/).includes('external')) return false;
   const url = new URL(link.href, location.href);
-  if (url.origin !== location.origin) return false;
+  if (!sameSite(url)) return false;
   // Other files of this site (a room's own pages) are the server's to serve.
   if (parse(url).name === 'notfound') return false;
   // A fragment on the current page (the skip link) is the browser's job.

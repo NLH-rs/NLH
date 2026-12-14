@@ -23,6 +23,41 @@ pub struct Profile {
     pub created_at: u64,
     /// Hands the player was dealt into since the hand history began.
     pub hands_played: u64,
+    /// Lifetime public action frequencies for completed hands.
+    pub stats: Stats,
+}
+
+/// Each preflop metric counts a hand at most once, including walks in the sample.
+#[derive(Debug, Serialize)]
+pub struct Stats {
+    /// Voluntary preflop calls or raises, excluding forced posts.
+    pub vpip: Frequency,
+    /// Preflop raises, including re-raises.
+    pub pfr: Frequency,
+    /// Postflop bets and raises among bets, raises, calls and folds.
+    pub aggression: Frequency,
+}
+
+/// Exact counts and their ratio. All-ins over the price are bets or raises;
+/// other all-ins are calls.
+#[derive(Debug, Serialize)]
+pub struct Frequency {
+    /// Qualifying hands or actions.
+    pub count: u64,
+    /// Total dealt hands (VPIP, PFR) or eligible actions (aggression).
+    pub sample_size: u64,
+    /// Fraction from zero to one, absent evidence represented by JSON null.
+    pub rate: Option<f64>,
+}
+
+impl Frequency {
+    fn new(count: u64, sample_size: u64) -> Self {
+        Self {
+            count,
+            sample_size,
+            rate: (sample_size != 0).then(|| count as f64 / sample_size as f64),
+        }
+    }
 }
 
 /// `GET /v1/players/{id}`: a player by account id, or by name (compared
@@ -46,8 +81,14 @@ pub async fn get(
                             .account_by_name(&key)?
                             .ok_or(crate::store::StoreError::UnknownPlayer)?,
                     };
+                    let stats = tx.player_stats(&account.id)?;
                     Ok(Profile {
-                        hands_played: tx.hands_played(&account.id)?,
+                        hands_played: stats.hands,
+                        stats: Stats {
+                            vpip: Frequency::new(stats.vpip, stats.hands),
+                            pfr: Frequency::new(stats.pfr, stats.hands),
+                            aggression: Frequency::new(stats.aggressive, stats.decisions),
+                        },
                         id: account.id,
                         name: account.name,
                         created_at: account.created_at,

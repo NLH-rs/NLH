@@ -4,6 +4,75 @@
 use rusqlite::{OptionalExtension, params, types::Value};
 
 use super::{CachedSql, Result, Tx, to_i64, to_u64};
+use crate::poker::engine::{LoggedAction, LoggedKind, Street};
+
+/// One dealt-in player's public contribution to the lifetime counters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HandPlayer {
+    player: String,
+    vpip: bool,
+    pfr: bool,
+    aggressive: u64,
+    decisions: u64,
+}
+
+impl HandPlayer {
+    /// Classify all-ins by the street price *before* the action. Even a
+    /// short raise increases the price; matching or falling short is a call.
+    pub fn new(player: String, seat: usize, big_blind: u64, actions: &[LoggedAction]) -> Self {
+        let mut result = Self {
+            player,
+            vpip: false,
+            pfr: false,
+            aggressive: 0,
+            decisions: 0,
+        };
+        let mut street = Street::Preflop;
+        let mut price = big_blind;
+        for action in actions {
+            if street != action.street {
+                street = action.street;
+                price = 0;
+            }
+            let aggressive = match action.kind {
+                LoggedKind::Bet | LoggedKind::Raise => true,
+                LoggedKind::AllIn => action.to > price,
+                LoggedKind::Call | LoggedKind::Fold => false,
+                LoggedKind::SmallBlind
+                | LoggedKind::BigBlind
+                | LoggedKind::Ante
+                | LoggedKind::Check => continue,
+            };
+            price = price.max(action.to);
+            if action.seat != seat {
+                continue;
+            }
+            if street == Street::Preflop {
+                result.vpip |= action.amount > 0 && action.kind != LoggedKind::Fold;
+                result.pfr |= aggressive;
+            } else {
+                result.aggressive += u64::from(aggressive);
+                result.decisions += 1;
+            }
+        }
+        result
+    }
+}
+
+/// Public lifetime counters over finished cash and tournament hands.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PlayerStats {
+    /// Dealt hands, including walks.
+    pub hands: u64,
+    /// Hands with a voluntary preflop contribution.
+    pub vpip: u64,
+    /// Hands with a preflop raise.
+    pub pfr: u64,
+    /// Postflop bets and raises.
+    pub aggressive: u64,
+    /// Postflop bets, raises, calls and folds.
+    pub decisions: u64,
+}
 
 /// A finished hand ready to store. `detail` is the JSON of
 /// `history::StoredHand`; the other fields are what queries filter and order
@@ -26,8 +95,8 @@ pub struct HandRow {
     pub started_at: u64,
     /// When the hand ended (Unix ms).
     pub ended_at: u64,
-    /// Account ids dealt in.
-    pub players: Vec<String>,
+    /// Accounts dealt in and their public action counts.
+    pub players: Vec<HandPlayer>,
     /// The JSON document.
     pub detail: String,
 }
@@ -65,9 +134,27 @@ impl Tx<'_> {
             ],
         )?;
         for player in &hand.players {
-            self.conn().execute_cached(
+            let inserted = self.conn().execute_cached(
                 "INSERT OR IGNORE INTO hand_players (hand, player, ended_at) VALUES (?1, ?2, ?3)",
-                params![hand.id, player, to_i64(hand.ended_at)?],
+                params![hand.id, player.player, to_i64(hand.ended_at)?],
+            )?;
+            if inserted == 0 {
+                continue;
+            }
+            self.conn().execute_cached(
+                "INSERT INTO player_stats (player, hands, vpip, pfr, aggressive, decisions)
+                 VALUES (?1, 1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(player) DO UPDATE SET
+                     hands = hands + 1, vpip = vpip + excluded.vpip, pfr = pfr + excluded.pfr,
+                     aggressive = aggressive + excluded.aggressive,
+                     decisions = decisions + excluded.decisions",
+                params![
+                    player.player,
+                    player.vpip,
+                    player.pfr,
+                    to_i64(player.aggressive)?,
+                    to_i64(player.decisions)?,
+                ],
             )?;
         }
         Ok(())
@@ -146,12 +233,27 @@ impl Tx<'_> {
 
     /// Hands `account` was dealt into since the history began.
     pub fn hands_played(&self, account: &str) -> Result<u64> {
-        let n: i64 = self.conn().query_row_cached(
-            "SELECT COUNT(*) FROM hand_players WHERE player = ?1",
-            [account],
-            |r| r.get(0),
-        )?;
-        to_u64(n)
+        Ok(self.player_stats(account)?.hands)
+    }
+
+    /// Lifetime statistics, all zero for an account with no finished hands.
+    pub fn player_stats(&self, account: &str) -> Result<PlayerStats> {
+        let (hands, vpip, pfr, aggressive, decisions): (i64, i64, i64, i64, i64) = self
+            .conn()
+            .query_row_cached(
+                "SELECT hands, vpip, pfr, aggressive, decisions FROM player_stats WHERE player = ?1",
+                [account],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .optional()?
+            .unwrap_or_default();
+        Ok(PlayerStats {
+            hands: to_u64(hands)?,
+            vpip: to_u64(vpip)?,
+            pfr: to_u64(pfr)?,
+            aggressive: to_u64(aggressive)?,
+            decisions: to_u64(decisions)?,
+        })
     }
 
     /// Records when a tournament finished (once; later calls keep the first
@@ -199,8 +301,111 @@ mod tests {
             asset: "play".into(),
             started_at: ended - 1,
             ended_at: ended,
-            players: who.iter().map(|w| (*w).into()).collect(),
+            players: who
+                .iter()
+                .map(|w| HandPlayer::new((*w).into(), 0, 2, &[]))
+                .collect(),
             detail: format!("{{\"id\":\"{id}\"}}"),
+        }
+    }
+
+    #[test]
+    fn public_stats_count_preflop_hands_and_postflop_actions_atomically() {
+        use LoggedKind::*;
+        use Street::*;
+
+        let action = |street, seat, kind, amount, to| LoggedAction {
+            street,
+            seat,
+            kind,
+            amount,
+            to,
+            pot: 0,
+            at: 0,
+        };
+        let actions = [
+            action(Preflop, 3, SmallBlind, 1, 1),
+            action(Preflop, 7, BigBlind, 2, 2),
+            action(Preflop, 3, Call, 1, 2),
+            action(Preflop, 7, Raise, 4, 6),
+            action(Preflop, 3, Raise, 10, 12),
+            action(Preflop, 7, Raise, 20, 26),
+            action(Preflop, 3, Call, 14, 26),
+            action(Flop, 7, Check, 0, 0),
+            action(Flop, 3, Bet, 6, 6),
+            action(Flop, 7, Raise, 15, 15),
+            action(Flop, 3, Call, 9, 15),
+            action(Turn, 7, AllIn, 10, 10),
+            action(Turn, 3, AllIn, 9, 9),
+        ];
+        let mut cash = row("cash", Some("t1"), None, 10, &[]);
+        cash.players = vec![
+            HandPlayer::new("a".into(), 3, 2, &actions),
+            HandPlayer::new("b".into(), 7, 2, &actions),
+        ];
+        let second = [
+            action(Preflop, 3, SmallBlind, 1, 1),
+            action(Preflop, 7, BigBlind, 2, 2),
+            action(Preflop, 3, Call, 1, 2),
+            action(Preflop, 7, Check, 0, 2),
+            action(Flop, 7, Bet, 4, 4),
+            action(Flop, 3, Fold, 0, 0),
+        ];
+        let mut tournament = row("m", None, Some("tour"), 20, &[]);
+        tournament.players = vec![
+            HandPlayer::new("a".into(), 3, 2, &second),
+            HandPlayer::new("b".into(), 7, 2, &second),
+        ];
+        let s = store();
+        s.with_tx(|tx| tx.insert_hand(&cash)).unwrap();
+        // Duplicate hand aborts the whole commit, including the first update.
+        let failed = s.with_tx(|tx| {
+            tx.insert_hand(&tournament)?;
+            tx.insert_hand(&cash)
+        });
+        assert!(failed.is_err());
+        s.with_tx(|tx| tx.insert_hand(&tournament)).unwrap();
+        let stats = |id| s.with_read(|tx| tx.player_stats(id)).unwrap();
+        assert_eq!(
+            stats("a"),
+            PlayerStats {
+                hands: 2,
+                vpip: 2,
+                pfr: 1,
+                aggressive: 1,
+                decisions: 4,
+            }
+        );
+        assert_eq!(
+            stats("b"),
+            PlayerStats {
+                hands: 2,
+                vpip: 1,
+                pfr: 1,
+                aggressive: 3,
+                decisions: 3,
+            }
+        );
+        assert_eq!(stats("c"), PlayerStats::default());
+    }
+
+    #[test]
+    fn preflop_all_ins_only_raise_when_the_price_increases() {
+        let shove = |seat, to| LoggedAction {
+            street: Street::Preflop,
+            seat,
+            kind: LoggedKind::AllIn,
+            amount: to,
+            to,
+            pot: 0,
+            at: 0,
+        };
+        let actions = [shove(0, 3), shove(1, 3), shove(2, 2)];
+        for seat in 0..3 {
+            let player = HandPlayer::new(seat.to_string(), seat, 2, &actions);
+            assert!(player.vpip);
+            assert_eq!(player.pfr, seat == 0);
+            assert_eq!(player.decisions, 0);
         }
     }
 

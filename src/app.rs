@@ -24,6 +24,8 @@ use std::{future::Future, net::SocketAddr, sync::Arc, time::Duration};
 use axum::serve::ListenerExt as _;
 use tokio::{net::TcpListener, sync::watch};
 
+mod listener;
+
 use crate::{
     api::{self, AppState, StartupError},
     chain::{HttpRpc, tx::parse_private_key},
@@ -195,8 +197,8 @@ pub async fn serve_on(
     );
     // Small frames (WebSocket pushes, JSON replies) go out at once instead of
     // waiting for Nagle's algorithm to meet a delayed ACK.
-    let listener = listener.tap_io(|tcp| {
-        if let Err(e) = tcp.set_nodelay(true) {
+    let listener = listener::Limited::new(listener, state.config()).tap_io(|tcp| {
+        if let Err(e) = tcp.stream.set_nodelay(true) {
             tracing::debug!(error = %e, "cannot set TCP_NODELAY");
         }
     });

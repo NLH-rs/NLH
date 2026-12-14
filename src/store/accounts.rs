@@ -22,6 +22,10 @@ const TOKEN_BODY_LEN: usize = 43;
 pub struct Account {
     /// UUID.
     pub id: String,
+    /// Stable public invite number, starting at one.
+    pub invite_number: u64,
+    /// The invite number used when this account registered, if any.
+    pub invited_by: Option<u64>,
     /// Display name.
     pub name: String,
     /// Saved payout address (lowercase `0x`).
@@ -84,21 +88,31 @@ pub fn validate_name<'a>(name: &'a str, limits: &AccountsConfig) -> Result<&'a s
     Ok(name)
 }
 
-const COLS: &str = "id, name, payout_address, auto_withdraw, created_at";
+const COLS: &str = "id, name, payout_address, auto_withdraw, created_at, invite_number, invited_by";
 
-fn read_account(
-    r: &rusqlite::Row<'_>,
-) -> rusqlite::Result<(String, String, Option<String>, i64, i64)> {
-    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+type AccountRow = (String, String, Option<String>, bool, i64, i64, Option<i64>);
+
+fn read_account(r: &rusqlite::Row<'_>) -> rusqlite::Result<AccountRow> {
+    Ok((
+        r.get(0)?,
+        r.get(1)?,
+        r.get(2)?,
+        r.get(3)?,
+        r.get(4)?,
+        r.get(5)?,
+        r.get(6)?,
+    ))
 }
 
-fn build(row: (String, String, Option<String>, i64, i64)) -> Result<Account> {
+fn build(row: AccountRow) -> Result<Account> {
     Ok(Account {
         id: row.0,
         name: row.1,
         payout_address: row.2,
-        auto_withdraw: row.3 != 0,
+        auto_withdraw: row.3,
         created_at: to_u64(row.4)?,
+        invite_number: to_u64(row.5)?,
+        invited_by: row.6.map(to_u64).transpose()?,
     })
 }
 
@@ -112,7 +126,32 @@ impl Tx<'_> {
         assets: &[AssetConfig],
         now: u64,
     ) -> Result<NewAccount> {
+        self.create_account_with_invite(name, limits, assets, now, None)
+    }
+
+    /// Registers with an optional existing account's public invite number.
+    pub fn create_account_with_invite(
+        &self,
+        name: &str,
+        limits: &AccountsConfig,
+        assets: &[AssetConfig],
+        now: u64,
+        invited_by: Option<u64>,
+    ) -> Result<NewAccount> {
         let name = validate_name(name, limits)?;
+        let invited_by = invited_by
+            .map(to_i64)
+            .transpose()
+            .map_err(|_| StoreError::Invalid("unknown invite number".into()))?;
+        if let Some(number) = invited_by
+            && !self.conn().query_row_cached(
+                "SELECT EXISTS(SELECT 1 FROM accounts WHERE invite_number = ?1)",
+                [number],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            return Err(StoreError::Invalid("unknown invite number".into()));
+        }
         if self.account_count()? >= limits.max_accounts {
             return Err(StoreError::LimitReached("accounts"));
         }
@@ -122,8 +161,16 @@ impl Tx<'_> {
         // both take a name.
         self.conn()
             .execute_cached(
-                "INSERT INTO accounts (id, name, name_key, token_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![id, name, name_key(name), hash_token(&token).as_slice(), to_i64(now)?],
+                "INSERT INTO accounts (id, name, name_key, token_hash, created_at, invited_by)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    id,
+                    name,
+                    name_key(name),
+                    hash_token(&token).as_slice(),
+                    to_i64(now)?,
+                    invited_by
+                ],
             )
             .map_err(|e| match e {
                 rusqlite::Error::SqliteFailure(f, Some(msg))
@@ -271,7 +318,42 @@ impl Tx<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::fixtures::*;
+    use crate::store::{Store, fixtures::*};
+
+    #[test]
+    fn invites_are_sequential_durable_and_immutable() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = cfg();
+        cfg.database.path = dir.path().join("invites.db").to_string_lossy().into();
+        let s = Store::open(&cfg.database).unwrap();
+        let first = account(&s, "first");
+        assert_eq!((first.invite_number, first.invited_by), (1, None));
+        drop(s);
+        let s = Store::open(&cfg.database).unwrap();
+        let register = |number| {
+            s.with_tx(|tx| {
+                tx.create_account_with_invite("friend", &cfg.accounts, &[], 1, Some(number))
+            })
+        };
+        for invalid in [0, 2, u64::MAX] {
+            assert!(matches!(register(invalid), Err(StoreError::Invalid(_))));
+        }
+        let friend = register(1).unwrap().account;
+        assert_eq!((friend.invite_number, friend.invited_by), (2, Some(1)));
+        for sql in [
+            "UPDATE accounts SET invited_by = NULL WHERE invite_number = 2",
+            "UPDATE accounts SET invite_number = 3 WHERE invite_number = 2",
+        ] {
+            assert!(
+                s.with_tx(|tx| Ok(tx.conn().execute_cached(sql, [])?))
+                    .is_err()
+            );
+        }
+        assert_eq!(
+            s.with_read(|tx| tx.account(&friend.id)).unwrap(),
+            Some(friend)
+        );
+    }
 
     #[test]
     fn token_format() {

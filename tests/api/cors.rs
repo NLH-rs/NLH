@@ -40,6 +40,17 @@ fn get_tables(origin: &str) -> Request<Body> {
 }
 
 #[tokio::test]
+async fn native_origins_require_explicit_allowlisting() {
+    let app = app_with_origins(r#"["tauri://localhost","https://tauri.localhost"]"#);
+    for origin in ["tauri://localhost", "https://tauri.localhost"] {
+        let (_, headers, _) = app.send(preflight(origin)).await;
+        assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_ORIGIN], origin);
+    }
+    let (_, headers, _) = app.send(preflight("tauri://elsewhere")).await;
+    assert!(!headers.contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
+}
+
+#[tokio::test]
 async fn listed_origin_passes_preflight_and_reads() {
     let app = app_with_origins(r#"["https://play.example.com"]"#);
     let (status, headers, _) = app.send(preflight("https://play.example.com")).await;

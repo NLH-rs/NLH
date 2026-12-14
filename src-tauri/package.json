@@ -1,0 +1,13 @@
+{
+  "name": "nlh-native",
+  "private": true,
+  "scripts": {
+    "tauri": "tauri",
+    "init:android": "tauri android init --ci && node android-permissions.mjs && npm run icons",
+    "init:ios": "tauri ios init --ci && npm run icons",
+    "icons": "tauri icon ../web/favicon.svg --ios-color \"#0f1524\""
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "3.0.0-alpha.7"
+  }
+}

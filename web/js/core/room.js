@@ -13,6 +13,9 @@ import { Emitter } from './emitter.js';
 const KEY = 'nlh.room';
 
 export const DEFAULT_ROOM = Object.freeze({
+  play_money_default: false,
+  web_url: null,
+  invitations: null,
   name: 'NLH',
   tagline: 'No-Limit Hold\'em',
   // The room's own words. Empty until the host writes some: the client then uses its translated default (`meta.default`).

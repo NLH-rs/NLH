@@ -14,16 +14,53 @@ import { setMeta } from '../core/meta.js';
 import { button } from '../ui/button.js';
 import { avatar, busy, confirmButton, emptyState, everySecond, phasePill, segmented, sk, skeleton, tokenMark, VirtualList } from '../ui/components.js';
 import { icon, tableIcon } from '../ui/icons.js';
+import { inviteButton } from '../ui/invite.js';
+import { openDeposit } from './cashier.js';
 import { joinPanel } from '../ui/join.js';
 import { infoTip } from '../ui/tooltip.js';
 
 /** Back to the tournament lobby: an icon button, the same on every tournament page. */
 const backLink = () => button({ label: t('tournament.all'), icon: 'back', iconOnly: true, variant: 'ghost', href: '/tournaments', class: 'page-back' });
 
+// Only settled standings include prizes (including ties on inactivity).
+// Until then mirror split_prizes: renormalize the available places and
+// award any chips left over after integer division to first place.
+function payoutPlan(data) {
+  const tn = data.tournament;
+  const c = tn.config;
+  if (tn.phase === 'cancelled') return { pool: 0, rows: [], note: t('tournament.refunded') };
+  if (tn.phase === 'finished') {
+    return {
+      pool: tn.prize_pool,
+      rows: tn.standings.filter((s) => s.prize > 0),
+      note: t(tn.finished_inactive ? 'tournament.inactiveEnded' : 'tournament.actualPayouts'),
+    };
+  }
+  const registering = tn.phase === 'registering';
+  const count = registering ? Math.max(tn.entrants.length, data.lobby ? c.max_entrants : c.min_entrants) : tn.entrants.length;
+  const pool = registering ? BigInt(c.entry_fee) * BigInt(count) : BigInt(tn.prize_pool);
+  const shares = c.payouts_bps.slice(0, count);
+  const total = shares.reduce((sum, n) => sum + n, 0);
+  const placed = new Map(tn.standings.map((s) => [s.place, s.player]));
+  const rows = shares.map((bps, i) => ({
+    place: i + 1,
+    player: placed.get(i + 1),
+    prize: pool * BigInt(bps) / BigInt(total),
+    share: bps / total,
+  }));
+  if (rows.length) rows[0].prize += pool - rows.reduce((sum, row) => sum + row.prize, 0n);
+  return {
+    pool,
+    rows: rows.filter((row) => row.prize > 0n),
+    note: registering ? t('tournament.projectedPayouts', { entrants: fmtInt(count) }) : t('tournament.payoutRule'),
+  };
+}
+
 export function mountTournament(root, route) {
   const id = route.id;
   const feed = tournamentFeed(id);
   let data = null;
+  let payouts = null;
   let tab = 'overview';
   let wasRunning = null;
   let hands = null;
@@ -46,7 +83,7 @@ export function mountTournament(root, route) {
         { class: `player-row${row.player === session.id ? ' me' : ''}${row.place ? ' out' : ''}` },
         h('span', { class: 'rank' }, row.place ? `#${row.place}` : `${row.rank}`),
         avatar(row.name, row.player),
-        h('span', { class: 'pr-name' }, h('strong', null, row.name), h('small', null, row.place ? (row.prize ? t('tournament.won', { amount: money(row.prize, row.asset, { mode: 'coin' }) }) : t('tournament.eliminated')) : row.table !== null ? t('tournament.tableNumber', { table: row.table + 1 }) : t('tournament.registered'))),
+        h('a', { class: 'pr-name', href: href('player', row.player) }, h('strong', null, row.name), h('small', null, row.place ? (row.prize ? t('tournament.won', { amount: money(row.prize, row.asset, { mode: 'coin' }) }) : t('tournament.eliminated')) : row.table !== null ? t('tournament.tableNumber', { table: row.table + 1 }) : t('tournament.registered'))),
         row.place ? null : h('span', { class: 'pr-stack' }, fmtInt(row.stack)),
       ),
     empty: () => h('div', { class: 'cb-empty' }, t('tournament.nobody')),
@@ -62,7 +99,7 @@ export function mountTournament(root, route) {
     const c = tn.config;
     const level = tn.blind_level;
     const fill = c.max_entrants ? tn.entrants.length / c.max_entrants : 0;
-    const pool = tn.prize_pool || c.entry_fee * tn.entrants.length;
+    const pool = tn.phase === 'registering' ? tn.prize_pool : payouts.pool;
     const running = tn.phase === 'running';
     render(
       hero,
@@ -73,12 +110,13 @@ export function mountTournament(root, route) {
         tokenMark(asset),
         h('div', { class: 'th-title' }, h('h1', null, data.name), h('div', { class: 'th-sub' }, phasePill(tn.phase), h('span', null, assetLabel(asset)))),
         inactivityTip(tn),
+        inviteButton(href('tournament', data.id)),
       ),
       h(
         'div',
         { class: 'th-stats' },
-        stat(t('tournament.prizePool'), money(pool, asset, { mode: 'coin' }), tn.phase === 'registering' ? t('tournament.prizeGrows') : t('tournament.placesPaid', { count: c.payouts_bps.length })),
-        stat(t('tournament.buyIn'), c.fee ? `${fmtInt(c.entry_fee)} + ${fmtInt(c.fee)}` : fmtInt(c.entry_fee), t(c.fee ? 'tournament.buyInFee' : 'tournament.buyInAll')),
+        stat(t('tournament.prizePool'), money(pool, asset, { mode: 'coin' }), tn.phase === 'registering' ? t('tournament.prizeGrows') : tn.phase === 'cancelled' ? payouts.note : t('tournament.placesPaid', { count: payouts.rows.length })),
+        stat(t('tournament.buyIn'), money(c.entry_fee + c.fee, asset, { mode: 'coin' }), c.fee ? t('tournament.feeBreakdown', { entry: money(c.entry_fee, asset, { mode: 'coin' }), fee: money(c.fee, asset, { mode: 'coin' }) }) : t('tournament.buyInAll')),
         running
           ? stat(t('tournament.blinds'), level ? `${fmtInt(level.small_blind)}/${fmtInt(level.big_blind)}` : '-', tn.next_level_at ? t('tournament.blindsRise', { span: fmtSpan(c.level_secs) }) : t('tournament.finalLevel'), tn.next_level_at ? h('span', { class: 'th-next', dataset: { at: String(tn.next_level_at) } }, icon('clock'), h('b')) : null)
           : stat(t('tournament.players'), `${fmtInt(tn.entrants.length)} / ${fmtInt(c.max_entrants)}`, tn.phase === 'registering' ? (c.min_entrants < c.max_entrants && !data.lobby ? t('tournament.startsAt', { count: c.min_entrants }) : t('tournament.startsFull')) : t('tournament.left', { count: tn.alive })),
@@ -132,7 +170,7 @@ export function mountTournament(root, route) {
       }
       const cost = tn.config.entry_fee + tn.config.fee;
       const balance = account.balance(data.asset);
-      const key = `reg:${Boolean(entrant)}:${balance >= cost}:${owner}:${tn.entrants.length}`;
+      const key = `reg:${Boolean(entrant)}:${balance}:${owner}:${tn.entrants.length}`;
       keyed(cta, key, () => {
         if (entrant) {
           const leave = confirmButton({
@@ -159,7 +197,7 @@ export function mountTournament(root, route) {
         const short = balance < cost;
         return ctaCard(
           { iconName: 'seat', title: t('tournament.seatsOpen'), text: t('tournament.balance', { amount: money(balance, asset, { mode: 'coin', compact: true }) }), tone: short ? 'warn' : null, info: short ? t('tournament.shortInfo', { cost: money(cost, asset, { mode: 'coin' }), balance: money(balance, asset, { mode: 'coin' }) }) : null },
-          short && asset?.unit ? button({ label: t('tournament.deposit'), icon: 'deposit', variant: 'primary', collapse: false, href: `${href('cashier', 'deposit')}?asset=${encodeURIComponent(data.asset)}` }) : register,
+          short && asset?.unit ? button({ label: t('tournament.deposit'), icon: 'deposit', variant: 'primary', collapse: false, 'aria-haspopup': 'dialog', onclick: () => openDeposit(data.asset, cost - balance) }) : register,
         );
       });
       return;
@@ -179,6 +217,8 @@ export function mountTournament(root, route) {
 
   function paintTabs() {
     const tn = data.tournament;
+    if (tab === 'tables' && tn.phase !== 'running') tab = 'overview';
+    if (tab === 'hands' && tn.phase !== 'running' && tn.phase !== 'finished') tab = 'overview';
     render(
       tabsEl,
       segmented({
@@ -205,8 +245,6 @@ export function mountTournament(root, route) {
     const tn = data.tournament;
     const asset = assetById(data.asset);
     const c = tn.config;
-    if (tab === 'tables' && tn.phase !== 'running') tab = 'overview';
-    if (tab === 'hands' && tn.phase !== 'running' && tn.phase !== 'finished') tab = 'overview';
     body.dataset.tab = tab;
     if (tab === 'overview') {
       const current = tn.blind_level?.level ?? 0;
@@ -225,28 +263,31 @@ export function mountTournament(root, route) {
         ),
       );
     } else if (tab === 'payouts') {
-      if (tn.finished_inactive) {
-        render(body, h('ul', { class: 'payouts', 'aria-label': t('tournament.actualPayouts') }, tn.standings.filter((s) => s.prize > 0).map((s) =>
-          h('li', { class: `payout payout-actual place-${s.place}` }, h('span', { class: 'medal' }, String(s.place)), h('strong', null, data.names[s.player] ?? t('common.player')), h('span', null, money(s.prize, asset, { mode: 'coin' }))),
-        )));
+      if (!payouts.rows.length) {
+        render(body, emptyState({ iconName: 'trophy', title: t('tournament.noPayouts'), text: tn.phase === 'cancelled' ? payouts.note : t('tournament.zeroPool') }));
         return;
       }
-      const pool = tn.prize_pool || c.entry_fee * Math.max(tn.entrants.length, c.min_entrants);
       render(
         body,
+        h('div', { class: 'payout-summary' }, h('span', null, payouts.note), h('strong', null, ltr(money(payouts.pool, asset, { mode: 'coin' })))),
         h(
           'ol',
-          { class: 'payouts' },
-          c.payouts_bps.map((bps, i) => {
-            const winner = tn.standings.find((s) => s.place === i + 1);
-            return h('li', { class: `payout place-${i + 1}` }, h('span', { class: 'medal' }, String(i + 1)), h('span', { class: 'po-share' }, fmtPercent(bps / 10000)), h('strong', null, money(Math.floor((pool * bps) / 10000), asset, { mode: 'coin' })), winner ? h('small', null, data.names[winner.player] ?? t('common.player')) : null);
-          }),
+          { class: 'payouts', 'aria-label': t('tournament.payouts') },
+          payouts.rows.map(({ place, prize, player, share }) => h(
+            'li',
+            { class: `payout place-${place}` },
+            h('span', { class: 'medal' }, fmtInt(place)),
+            h('div', null,
+              player ? h('a', { href: href('player', player) }, data.names[player] ?? t('common.player')) : null,
+              share ? h('span', { class: 'po-share' }, fmtPercent(share)) : null,
+            ),
+            h('strong', null, ltr(money(prize, asset, { mode: 'coin' }))),
+          )),
         ),
       );
     } else if (tab === 'players') {
       const alive = tn.entrants.filter((e) => e.place === null).sort((a, b) => b.stack - a.stack);
-      const out = tn.standings.map((s) => ({ ...tn.entrants.find((e) => e.player === s.player), place: s.place, prize: s.prize }));
-      const rows = [...alive.map((e, i) => ({ ...e, rank: i + 1 })), ...out].map((e) => ({ ...e, name: data.names[e.player] ?? t('common.player'), asset }));
+      const rows = [...alive.map((e, i) => ({ ...e, rank: i + 1 })), ...tn.standings].map((e) => ({ ...e, name: data.names[e.player] ?? t('common.player'), asset }));
       if (!body.contains(playersList.el)) render(body, playersList.el);
       playersList.setItems(rows);
     } else if (tab === 'hands') {
@@ -284,6 +325,7 @@ export function mountTournament(root, route) {
       // Back from a "closed" message (a 404 that passed): put the page back together.
       if (!body.isConnected) render(page, hero, cta, tabsEl, body);
       data = value;
+      payouts = payoutPlan(data);
       const tn = data.tournament;
       const entrant = me();
       // Take a registered player to the table the moment the game starts.

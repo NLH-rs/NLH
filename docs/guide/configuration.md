@@ -60,6 +60,7 @@ docker run … -e NLH_PAYROOF_TOKEN_FILE=/run/secrets/payroof_token …
 | `request_timeout_secs` | `15` | Per-request timeout (`408 timeout`); also the grace period for draining requests on shutdown. Must be greater than 0. |
 | `max_body_bytes` | `65536` | Maximum request body (`413 payload_too_large`). Must be greater than 0. |
 | `max_inflight` | `512` | Maximum concurrently handled requests; beyond it `503 overloaded`. Must be greater than 0. |
+| `max_tcp_connections` | `4096` | Socket budget including keep-alive, WebSockets and long polls. Leave file descriptor headroom. Excess connections wait in the OS backlog; set header timeouts and per-client limits at your TLS proxy too. |
 | `max_turn_waiters` | `2048` | Maximum clients waiting for a turn at once (`GET /v1/me/turns?wait=` and the MCP tool `wait_for_turn`); beyond it `503 capacity` with `retry-after: 1`. A waiter gives its `max_inflight` slot back while it sleeps, so waiters never crowd out other requests; each costs roughly 10 to 20 KB (connection buffers and a task), so the default fits a 128 MB container. Every waiter is also an open socket: raise the process's file-descriptor limit (`ulimit -n`) above this number plus `max_inflight`. Must be greater than 0. |
 | `requests_per_minute` | `6000` | Request budget per peer IP per minute (`429 rate_limited`). Must be greater than 0. |
 | `signups_per_minute` | `60` | Account creation budget per peer IP per minute. Must be greater than 0. |

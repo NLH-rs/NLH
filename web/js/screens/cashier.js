@@ -7,7 +7,8 @@ import * as api from '../core/api.js';
 import { h, keyed, render } from '../core/dom.js';
 import { assetLabel, baseAmount, compareText, fmtInt, fmtWhen, isOnchain, networkLabel, networkName, networkOf, PLAY_NETWORK, shorten, tokenAmount, tokenAmountPlain } from '../core/format.js';
 import { hasMessage, t } from '../core/i18n.js';
-import { go, href } from '../core/router.js';
+import { inMode } from '../core/mode.js';
+import { go, href, routeChanged } from '../core/router.js';
 import { session, sessionChanged } from '../core/session.js';
 import { account, allAssets, assetById, refreshAccount } from '../core/store.js';
 import { button, iconButton } from '../ui/button.js';
@@ -28,7 +29,6 @@ const TABS = [
 const OPEN = new Set(['pending', 'signed', 'broadcast']);
 const statusText = (status) => (hasMessage(`cashier.status.${status}`) ? t(`cashier.status.${status}`) : status);
 const view = { query: '', network: 'all', hideZero: false };
-let depositAddress = null; // cached per session
 
 /** The chips a deposit should bring to join a game (`?chips=`): a positive whole number, else 0. */
 const neededChips = (value) => (/^\d+$/.test(value ?? '') && Number(value) > 0 ? Number(value) : 0);
@@ -54,7 +54,7 @@ export function mountCashier(root, route) {
     cleanup = [];
     body.dataset.tab = tab;
     if (!session.signedIn) {
-      render(body, h('div', { class: 'card' }, cardTitle('cashier', t('cashier.guestTitle'), t('cashier.guestInfo')), joinPanel({ intro: t('cashier.guestJoin') })));
+      render(body, guestCard());
       return;
     }
     if (!account.value) {
@@ -68,7 +68,6 @@ export function mountCashier(root, route) {
 
   const offAccount = account.changed.on(paintTabs);
   const offSession = sessionChanged.on(() => {
-    depositAddress = null;
     paintTabs();
     paintBody();
   });
@@ -119,6 +118,9 @@ function networksOf(assets) {
 }
 
 function paintBalances(body) {
+  const assets = allAssets().filter((a) => inMode(a.id));
+  const names = networksOf(assets);
+  if (!names.includes(view.network)) view.network = 'all';
   const summary = h('div', { class: 'bal-summary' });
   const tools = h('div', { class: 'bal-tools' });
   const list = new VirtualList({
@@ -139,7 +141,7 @@ function paintBalances(body) {
           ? h(
               'span',
               { class: 'bal-actions' },
-              iconButton({ icon: 'deposit', label: t('cashier.depositAsset', { asset: assetLabel(asset) }), variant: 'secondary', size: 'sm', href: `${href('cashier', 'deposit')}?asset=${encodeURIComponent(asset.id)}` }),
+              iconButton({ icon: 'deposit', label: t('cashier.depositAsset', { asset: assetLabel(asset) }), variant: 'secondary', size: 'sm', 'aria-haspopup': 'dialog', onclick: () => openDeposit(asset.id) }),
               iconButton({ icon: 'withdraw', label: t('cashier.withdrawAsset', { asset: assetLabel(asset) }), variant: 'secondary', size: 'sm', href: `${href('cashier', 'withdraw')}?asset=${encodeURIComponent(asset.id)}` }),
             )
           : h('span', { class: 'bal-actions' }),
@@ -149,7 +151,7 @@ function paintBalances(body) {
   });
 
   function rows() {
-    return allAssets()
+    return assets
       .filter((a) => (view.network === 'all' || networkOf(a) === view.network) && (!view.hideZero || account.balance(a.id) > 0) && (!view.query || `${a.symbol} ${a.id} ${networkOf(a)} ${networkLabel(a)} ${a.contract ?? ''}`.toLowerCase().includes(view.query)))
       .sort((a, b) => (account.balance(b.id) > 0) - (account.balance(a.id) > 0) || compareText(a.symbol, b.symbol) || compareText(networkOf(a), networkOf(b)));
   }
@@ -159,8 +161,7 @@ function paintBalances(body) {
   let nets = null;
   let hide = null;
   function paintTools() {
-    const names = networksOf(allAssets());
-    const next = names.length > 1 ? chips({ label: t('common.network'), className: 'bt-nets chips-compact', value: view.network, items: [{ key: 'all', label: t('network.all'), chain: 'all' }, ...names.map((n) => ({ key: n, label: networkName(n), chain: chainOfNetwork(allAssets(), n) }))], onChange: (k) => ((view.network = k), paintTools(), list.setItems(rows())) }) : h('span', { class: 'bt-nets' });
+    const next = names.length > 1 ? chips({ label: t('common.network'), className: 'bt-nets chips-compact', value: view.network, items: [{ key: 'all', label: t('network.all'), chain: 'all' }, ...names.map((n) => ({ key: n, label: networkName(n), chain: chainOfNetwork(assets, n) }))], onChange: (k) => ((view.network = k), paintTools(), list.setItems(rows())) }) : h('span', { class: 'bt-nets' });
     if (nets) nets.replaceWith(next);
     nets = next;
     if (!hide) {
@@ -181,12 +182,12 @@ function paintBalances(body) {
   }
 
   function paintSummary() {
-    const held = allAssets().filter((a) => account.balance(a.id) > 0).length;
+    const held = assets.filter((a) => account.balance(a.id) > 0).length;
     const games = account.value?.me?.games;
-    const inPlay = (games?.tables?.length ?? 0) + (games?.tournaments?.length ?? 0);
+    const inPlay = [...(games?.tables ?? []), ...(games?.tournaments ?? [])].filter((g) => inMode(g.asset)).length;
     render(
       summary,
-      h('div', { class: 'stat' }, h('small', null, t('cashier.held'), infoTip({ text: t('cashier.heldInfo', { held: fmtInt(held), total: fmtInt(allAssets().length) }), label: t('common.about', { topic: t('cashier.held') }) })), h('strong', null, fmtInt(held))),
+      h('div', { class: 'stat' }, h('small', null, t('cashier.held'), infoTip({ text: t('cashier.heldInfo', { held: fmtInt(held), total: fmtInt(assets.length) }), label: t('common.about', { topic: t('cashier.held') }) })), h('strong', null, fmtInt(held))),
       h('div', { class: 'stat' }, h('small', null, t('cashier.inPlay'), infoTip({ text: t('cashier.inPlayInfo'), label: t('common.about', { topic: t('cashier.inPlay') }) })), h('strong', null, fmtInt(inPlay))),
     );
   }
@@ -207,22 +208,56 @@ function paintBalances(body) {
 
 // ----- deposit ----------------------------------------------------------------------
 
-function paintDeposit(body, wanted, needed = 0) {
+function guestCard() {
+  return h('div', { class: 'card' }, cardTitle('cashier', t('cashier.guestTitle'), t('cashier.guestInfo')), joinPanel({ intro: t('cashier.guestJoin') }));
+}
+
+/** Open a deposit without leaving the current game. Pass the shortfall in chips. */
+export function openDeposit(assetId = null, chipsNeeded = 0) {
+  const body = h('div', { class: 'cashier-body' });
+  const dialog = h('dialog', { class: 'deposit-dialog', 'aria-label': t('cashier.tab.deposit') },
+    h('header', null, cardTitle('deposit', t('cashier.tab.deposit')),
+      iconButton({ icon: 'close', label: t('cashier.closeDeposit'), autofocus: true, onclick: () => dialog.close() })),
+    body,
+  );
+  let cleanup = null;
+  function show() {
+    if (session.signedIn) cleanup = paintDeposit(body, assetId, neededChips(chipsNeeded), true);
+    else render(body, guestCard());
+  }
+  const offSession = sessionChanged.on(() => {
+    if (cleanup) dialog.close();
+    else if (dialog.open) show();
+  });
+  const offRoute = routeChanged.on(() => dialog.close());
+  dialog.addEventListener('close', () => {
+    cleanup?.();
+    offSession();
+    offRoute();
+    dialog.remove();
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+  show();
+}
+
+function paintDeposit(body, wanted, needed = 0, modal = false) {
   const onchain = allAssets().filter(isOnchain);
   if (!onchain.length) {
     render(body, emptyState({ iconName: 'cash', title: t('cashier.playOnlyDeposit') }));
     return () => {};
   }
   const card = h('div', { class: 'card deposit' }, depositSkeleton());
-  const recent = h('div', { class: 'recent' });
+  const recent = modal ? null : h('div', { class: 'recent' });
   render(body, card, recent);
   const wantedAsset = assetById(wanted);
-  let chainId = wantedAsset?.chain_id ?? null;
+  let info;
+  let chainId;
   let alive = true;
 
   async function load() {
     try {
-      depositAddress ??= await api.get('/v1/deposit-address');
+      info = await api.get('/v1/deposit-address');
       if (alive) paint();
     } catch (error) {
       if (alive) render(card, emptyState({ iconName: 'info', title: t('cashier.depositUnavailable'), text: errorText(error), action: button({ label: t('common.tryAgain'), icon: 'refresh', variant: 'primary', collapse: false, onclick: () => (render(card, depositSkeleton()), load()) }) }));
@@ -230,16 +265,21 @@ function paintDeposit(body, wanted, needed = 0) {
   }
 
   function paint() {
-    const info = depositAddress;
-    chainId ??= info.chains[0]?.chain_id;
-    const chain = info.chains.find((c) => c.chain_id === chainId) ?? info.chains[0];
-    const assets = chain.assets.map(assetById).filter(Boolean);
+    // A game needs one particular token on one network. Never silently
+    // substitute a different chain when that token isn't accepting deposits.
+    const chains = info.chains.filter((c) => c.assets.some((id) => isOnchain(assetById(id))));
+    const chain = wanted ? chains.find((c) => c.assets.includes(wanted)) : chains.find((c) => c.chain_id === chainId) ?? chains[0];
+    const assets = (chain?.assets ?? []).map(assetById).filter(isOnchain);
+    if (!assets.length || (wanted && !assets.includes(wantedAsset))) {
+      render(card, emptyState({ iconName: 'info', title: t('cashier.depositUnavailable') }));
+      return;
+    }
     render(
       card,
-      cardTitle('deposit', t('cashier.tab.deposit'), t('cashier.depositInfo', { chain: chain.name })),
+      !modal ? cardTitle('deposit', t('cashier.tab.deposit')) : null,
       // Coming from a game that needs more: the token and the amount to send, above the address.
-      needed > 0 && wantedAsset ? h('div', { class: 'deposit-need' }, tokenMark(wantedAsset), h('p', null, t('cashier.depositNeeded', { amount: `${tokenAmount(needed, wantedAsset)} ${wantedAsset.symbol}` }))) : null,
-      info.chains.length > 1 ? chips({ label: t('common.network'), className: 'chips-compact', value: chain.chain_id, items: info.chains.map((c) => ({ key: c.chain_id, label: c.name, chain: c.chain_id })), onChange: (k) => ((chainId = k), paint()) }) : null,
+      wantedAsset ? h('div', { class: 'deposit-need' }, tokenMark(wantedAsset), h('p', null, t('cashier.sendAsset', { asset: wantedAsset.symbol, chain: chain.name }), needed > 0 ? h('span', null, t('cashier.depositNeeded', { amount: `${tokenAmount(needed, wantedAsset)} ${wantedAsset.symbol}` })) : null)) : null,
+      !wanted && chains.length > 1 ? chips({ label: t('common.network'), value: chain.chain_id, items: chains.map((c) => ({ key: c.chain_id, label: c.name, chain: c.chain_id })), onChange: (k) => ((chainId = k), paint()) }) : null,
       h(
         'div',
         { class: 'deposit-main' },
@@ -247,10 +287,13 @@ function paintDeposit(body, wanted, needed = 0) {
         h(
           'div',
           { class: 'deposit-info' },
-          h('div', { class: 'address-row' }, h('code', { class: 'address', tabindex: '0', 'aria-label': t('cashier.addressLabel', { chain: chain.name }) }, info.address), copyButton(info.address, t('cashier.copyAddress'), { variant: 'secondary', iconOnly: true })),
-          h('div', { class: 'accepts' }, h('p', { class: 'accepts-label' }, t('cashier.sendOnly', { chain: chain.name })), h('div', { class: 'accept-row' }, assets.map((a) => h('span', { class: 'accept' }, tokenMark(a), a.symbol)))),
+          h('strong', null, t('cashier.addressLabel', { chain: chain.name })),
+          h('code', { class: 'address', tabindex: '0', dir: 'ltr' }, info.address),
+          copyButton(info.address, t('cashier.copyAddress'), { variant: 'primary', block: true }),
+          !wanted ? h('div', { class: 'accepts' }, h('p', { class: 'accepts-label' }, t('cashier.sendOnly', { chain: chain.name })), h('div', { class: 'accept-row' }, assets.map((a) => h('span', { class: 'accept' }, tokenMark(a), a.symbol)))) : null,
         ),
       ),
+      h('p', { class: 'accepts-label' }, t('cashier.depositInfo', { chain: chain.name })),
     );
   }
 
@@ -262,6 +305,7 @@ function paintDeposit(body, wanted, needed = 0) {
   }
 
   load();
+  if (modal) return () => { alive = false; };
   paintRecent();
   const off = account.changed.on(paintRecent);
   return () => {

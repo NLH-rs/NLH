@@ -18,6 +18,7 @@ bind = "127.0.0.1:8080"        # listen address
 request_timeout_secs = 15      # per-request timeout
 max_body_bytes = 65536         # maximum request body
 max_inflight = 512             # maximum concurrently handled requests
+max_tcp_connections = 4096     # all accepted sockets, including idle, WebSocket and long-poll clients
 max_turn_waiters = 2048        # clients waiting for a turn (long polls); not counted in max_inflight while they sleep
 requests_per_minute = 6000     # per peer IP
 signups_per_minute = 60        # per peer IP
@@ -57,6 +58,13 @@ max_games_per_account = 5      # tables + active tournaments one account may own
 max_cash_tables = 4            # cash tables one account may be seated at at once (>= 1); a leaving seat counts until removed
 rathole_secs = 3600            # after cashing out of a game, rejoining it within this time needs at least the chips you left with; 0 disables; forgotten on restart
 one_address_per_table = false  # refuse two accounts from one client IP at a cash table or tournament; off by default because NAT/CGNAT/VPNs share addresses
+
+# Shares of the referred player's real-money rake (weighted by chips contributed
+# after uncalled returns) and tournament fees. Each credit rounds down to whole
+# chips. Set both to 0 to disable; combined maximum 10000. No play or withdrawal fees.
+[referrals]
+inviter_bps = 500              # 5% to the inviter
+friend_bps = 1000              # 10% back to the referred player
 
 # House revenue from cash games. The rake is floor(pot * bps / 10000), limited to
 # cap_big_blinds big blinds (0 = no cap), and is taken from the pots at settlement,
@@ -792,6 +800,7 @@ start = "full"
 # optional; served by GET /v1/room. Images and stylesheets must be paths on the
 # web client's own origin or data:image/ URIs, so the site's CSP still holds.
 [room]
+play_money_default = false     # start in real-money mode; users can switch in Profile
 name = "NLH"                   # 1..=24 characters: titles, lobby, the centre of the felt
 tagline = "No-Limit Hold’em"   # up to 48 characters
 description = "No-Limit Hold’em cash games and tournaments with play chips and crypto on many networks."

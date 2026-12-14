@@ -4,6 +4,17 @@ The browser poker room for the `nlh` server: a cash-game lobby,
 tournaments, live tables, a multi-chain cashier and a profile. Plain ES
 modules and CSS, no build step, no npm, no external fonts, scripts or images.
 
+## Money mode and invitations
+
+Profile → Play money switches both lobbies and the balance list. This is
+a per-account, per-device setting, initially `[room] play_money_default`
+(false). A direct game URL still opens that game. Existing seats and balances
+are unaffected by switching. Game deposits open a dialog over the active screen.
+
+Profile invitations and game links use a public player number, never a key.
+The guest can remove it before signing up. For native clients set `server.web_url`
+so shared links open the website. See [native setup](../src-tauri/NATIVE.md).
+
 ## Design
 
 - **Mobile first, one screen.** The document never scrolls. The table owns the

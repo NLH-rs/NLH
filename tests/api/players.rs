@@ -42,9 +42,13 @@ async fn profiles_are_public_and_found_by_id_or_name() {
 
     let (s, v) = app.get(&format!("/v1/players/{}", alice.id), None).await;
     assert_eq!(s, StatusCode::OK, "{v}");
+    let empty = json!({"count": 0, "sample_size": 0, "rate": null});
     assert_eq!(
         v,
-        json!({"id": alice.id.to_string(), "name": "Alice", "created_at": START, "hands_played": 0})
+        json!({
+            "id": alice.id.to_string(), "name": "Alice", "created_at": START, "hands_played": 0,
+            "stats": {"vpip": empty, "pfr": empty, "aggression": empty}
+        })
     );
     let (s, by_name) = app.get("/v1/players/BOB", None).await;
     assert_eq!(s, StatusCode::OK, "{by_name}");
@@ -66,7 +70,7 @@ async fn profiles_are_public_and_found_by_id_or_name() {
     // Nothing private leaks.
     let (_, v) = app.get(&format!("/v1/players/{}", alice.id), None).await;
     let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
-    assert_eq!(keys.len(), 4, "{keys:?}");
+    assert_eq!(keys.len(), 5, "{keys:?}");
 }
 
 #[tokio::test]
@@ -96,7 +100,33 @@ async fn hands_played_counts_the_hands_a_player_was_dealt_into() {
     for (who, hands) in [(&a, 2), (&b, 2), (&c, 0)] {
         let (_, v) = app.get(&format!("/v1/players/{}", who.id), None).await;
         assert_eq!(v["hands_played"], hands, "{}", who.name);
+        if hands > 0 {
+            let none = json!({"count": 0, "sample_size": hands, "rate": 0.0});
+            assert_eq!(v["stats"]["vpip"], none);
+            assert_eq!(v["stats"]["pfr"], none);
+            assert_eq!(
+                v["stats"]["aggression"],
+                json!({"count": 0, "sample_size": 0, "rate": null})
+            );
+        }
     }
+
+    // Heads-up shove and call: both enter voluntarily, only one raises.
+    app.tick(1_000);
+    play_hand(&app, &table, &[&a, &b], Style::AllIn).await;
+    let mut raises = 0;
+    for who in [&a, &b] {
+        let (_, v) = app.get(&format!("/v1/players/{}", who.id), None).await;
+        let stats = &v["stats"];
+        assert_eq!(
+            stats["vpip"],
+            json!({"count": 1, "sample_size": 3, "rate": 1.0 / 3.0})
+        );
+        raises += stats["pfr"]["count"].as_u64().unwrap();
+        assert_eq!(stats["pfr"]["sample_size"], 3);
+        assert_eq!(stats["aggression"]["sample_size"], 0);
+    }
+    assert_eq!(raises, 1);
 }
 
 #[tokio::test]

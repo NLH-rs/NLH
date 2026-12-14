@@ -2,7 +2,7 @@
 // note and the player's recent hands.
 
 import { h, render } from '../core/dom.js';
-import { fmtDateTime } from '../core/format.js';
+import { fmtDateTime, fmtInt, fmtPercent } from '../core/format.js';
 import { t } from '../core/i18n.js';
 import { setMeta } from '../core/meta.js';
 import { loadPlayer } from '../core/players.js';
@@ -12,6 +12,30 @@ import { button } from '../ui/button.js';
 import { avatar, cardTitle, emptyState, errorText, sk, skeleton } from '../ui/components.js';
 import { handList } from '../ui/hands.js';
 import { noteEditor } from '../ui/notes.js';
+
+function playerStats(stats) {
+  function metric(label, definition, { count, sample_size, rate }) {
+    return h(
+      'div',
+      { class: 'player-metric' },
+      h('h3', null, label),
+      h('div', { class: 'player-rate' }, h('strong', null, rate === null ? '—' : fmtPercent(rate)), h('bdi', { dir: 'ltr' }, `${fmtInt(count)} / ${fmtInt(sample_size)}`)),
+      h('p', { class: 'muted' }, definition),
+    );
+  }
+  return h(
+    'section',
+    { class: 'card' },
+    cardTitle('speed', t('player.stats.title'), t('player.stats.info')),
+    h(
+      'div',
+      { class: 'player-metrics' },
+      metric(t('player.stats.vpip'), t('player.stats.vpipInfo'), stats.vpip),
+      metric(t('player.stats.pfr'), t('player.stats.pfrInfo'), stats.pfr),
+      metric(t('player.stats.aggression'), t('player.stats.aggressionInfo'), stats.aggression),
+    ),
+  );
+}
 
 export function mountPlayer(root, route) {
   const page = h('div', { class: 'page player-page' });
@@ -42,6 +66,7 @@ export function mountPlayer(root, route) {
             h('div', null, h('h1', null, player.name), h('p', { class: 'muted' }, t('player.page.memberSince', { date: fmtDateTime(player.created_at) })), h('p', { class: 'muted' }, t('player.page.handsPlayed', { count: player.hands_played }))),
             own ? button({ label: t('player.page.openProfile'), icon: 'profile', variant: 'secondary', href: href('profile'), class: 'identity-action' }) : null,
           ),
+          player.stats ? playerStats(player.stats) : null,
           note ? h('section', { class: 'card' }, cardTitle('note', t('player.page.noteTitle'), t('player.page.noteInfo')), note.el) : null,
           h('section', { class: 'card' }, cardTitle('history', t('player.page.recent')), list.el),
         );

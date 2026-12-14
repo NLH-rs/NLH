@@ -48,7 +48,7 @@ use std::sync::OnceLock;
 
 use axum::{
     body::Bytes,
-    extract::{State, rejection::BytesRejection},
+    extract::{RawQuery, State, rejection::BytesRejection},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
@@ -210,6 +210,7 @@ async fn credential(state: &AppState, headers: &HeaderMap) -> Result<Option<Auth
 /// `POST /mcp`: one JSON-RPC message.
 pub async fn post(
     State(state): State<AppState>,
+    RawQuery(query): RawQuery,
     ClientIp(ip): ClientIp,
     admission: Admission,
     headers: HeaderMap,
@@ -299,8 +300,10 @@ pub async fn post(
         Err(response) => return response(id),
     };
     match method {
-        "initialize" if era == Era::Session => rpc_result(id, initialize(&state, &params)),
-        "server/discover" => rpc_result(id, discover(&state)),
+        "initialize" if era == Era::Session => {
+            rpc_result(id, initialize(&state, &params, query.as_deref()))
+        }
+        "server/discover" => rpc_result(id, discover(&state, query.as_deref())),
         "ping" => rpc_result(id, complete(era, json!({}))),
         "tools/list" => rpc_result_json(id, tool_list(era)),
         "tools/call" => {
@@ -436,15 +439,15 @@ fn tool_list(era: Era) -> &'static str {
 }
 
 /// The `server/discover` result (2026-07-28; also answered for older clients).
-fn discover(state: &AppState) -> Value {
+fn discover(state: &AppState, query: Option<&str>) -> Value {
     json!({
         "resultType": "complete",
         "supportedVersions": SUPPORTED_VERSIONS,
         "capabilities": {"tools": {}},
         "_meta": {"io.modelcontextprotocol/serverInfo": server_info(state)},
-        "instructions": INSTRUCTIONS,
-        "ttlMs": CACHE_TTL_MS,
-        "cacheScope": "public",
+        "instructions": instructions(state, query),
+        "ttlMs": if query.is_some() { 0 } else { CACHE_TTL_MS },
+        "cacheScope": if query.is_some() { "private" } else { "public" },
     })
 }
 
@@ -458,7 +461,7 @@ fn server_info(state: &AppState) -> Value {
 
 /// The `initialize` result: the client's protocol version if we speak it,
 /// otherwise our newest.
-fn initialize(state: &AppState, params: &Value) -> Value {
+fn initialize(state: &AppState, params: &Value, query: Option<&str>) -> Value {
     let requested = params.get("protocolVersion").and_then(Value::as_str);
     let version = requested
         .and_then(|v| SESSION_VERSIONS.iter().find(|s| **s == v))
@@ -468,8 +471,16 @@ fn initialize(state: &AppState, params: &Value) -> Value {
         "protocolVersion": version,
         "capabilities": {"tools": {}},
         "serverInfo": server_info(state),
-        "instructions": INSTRUCTIONS,
+        "instructions": instructions(state, query),
     })
+}
+
+fn instructions(state: &AppState, query: Option<&str>) -> std::borrow::Cow<'static, str> {
+    let Some(number) = super::discovery::invitation(query) else {
+        return INSTRUCTIONS.into();
+    };
+    let web = state.config().server.web_url.as_deref().unwrap_or("");
+    format!("{INSTRUCTIONS}\nFor a new account only, ask the owner to sign up at {web}/profile?{number} before connecting, or include \"invited_by\":{number} in POST /v1/accounts. Never replace an existing account.").into()
 }
 
 /// Maps an authentication failure to its HTTP and JSON-RPC form.

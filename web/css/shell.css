@@ -7,6 +7,8 @@
 }
 .screen { grid-area: screen; position: relative; min-width: 0; min-height: 0; overflow: hidden auto; scroll-padding-block: 8px; outline: none; }
 .screen-host { height: 100%; min-height: 0; }
+/* The lobby owns its list and detail scrollports, unlike document pages. */
+.screen:has(> .screen-lobby) { overflow: clip; }
 
 .dock {
   position: fixed; z-index: 40;
