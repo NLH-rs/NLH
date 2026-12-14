@@ -4,6 +4,25 @@
 // such as 1/2, card ranks) and brand or room names stay as they are.
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
+  'agents.play': '替我玩 NLH 扑克。请遵循 `{skill}` 或使用 `{mcp}`',
+  'agents.bearer': '并使用 Bearer 令牌 `{token}`',
+  'agents.stop': '当我的净盈利或净亏损达到 {limit} 时停止。',
+  'agents.private': '私密 · 仅限自己的智能体使用',
+  'agents.loop': '对于支持 /goal 的智能体，Ralph Loop 会重复任务直到达成目标。请设置限额并关注牌局，限额不会强制执行。',
+  'payout.remember': '保存此收款地址',
+  'payout.forget': '忘记地址',
+  'payout.confirmForget': '再次点击以忘记',
+  'agents.goal': '替我持续玩 NLH 扑克，直到净盈利或净亏损达到 {limit}。请遵循 `{skill}` 或使用 `{mcp}`',
+  'player.stats.threeBetInfo': '翻牌前面对首次加注且可以再加注时，选择再加注的比例。',
+  'player.stats.atsInfo': '前面玩家都弃牌时，在关煞位、按钮位或小盲位率先加注的比例。',
+  'player.stats.foldThreeBet': '面对 3-bet 弃牌',
+  'player.stats.foldThreeBetInfo': '率先加注后面对 3-bet 时弃牌的比例。',
+  'player.stats.cbetInfo': '翻牌前最后加注的玩家在翻牌圈尚无人下注时下注的比例。',
+  'player.stats.wtsdInfo': '看到翻牌后进入摊牌的比例。',
+  'player.stats.wsdInfo': '摊牌时赢得全部或部分底池的比例。',
+  'player.stats.bbInfo': '每 100 手的净盈亏，以大盲注为单位。锦标赛按筹码计算，不计奖金。',
+  'player.stats.all': '所有牌桌',
+  'player.stats.postflop': '翻牌后与战绩',
   'pref.playHint': '在「个人资料 → 游戏币」中切换真钱和虚拟筹码。',
   'invite.dismiss': '移除来自 #{number} 的邀请',
   'invite.title': '邀请好友 · #{number}',
@@ -126,9 +145,6 @@ export default {
   'profile.key.signOutConfirm': '再点一次：回来时需要你的密钥',
   'profile.key.copyNew': '复制新密钥',
   'profile.key.copy': '复制我的密钥',
-  'profile.payout.title': '提款',
-  'profile.payout.loading': '正在加载提款设置',
-  'profile.payout.placeholder': '0x...（可选）',
   'profile.payout.address': '收款地址',
   'profile.payout.addressInfo': '所有网络提款时默认使用此地址。',
   'profile.payout.auto': '自动提款',
@@ -178,21 +194,6 @@ export default {
   'accent.slate': '石板灰',
   'accent.custom': '自定义强调色',
   'accent.customTip': '自定义颜色',
-
-  // ----- Fair play: `fair.<rule>.title` and `fair.<rule>.text` -----
-  'fair.title': '公平游戏',
-  'fair.seat.title': '每位玩家一个座位',
-  'fair.seat.text': '一个账户在一张牌桌只能入座一次，并且同时参与的牌桌数量有限。',
-  'fair.random.title': '随机入座',
-  'fair.random.text': '快速入座会随机选择牌桌和座位，因此朋友无法安排坐在一起。',
-  'fair.shuffle.title': '安全洗牌',
-  'fair.shuffle.text': '房间使用操作系统的加密随机数生成器来洗每副牌。游戏中其他玩家看不到你的底牌。',
-  'fair.rathole.title': '禁止 ratholing',
-  'fair.rathole.text': '带着大量筹码离开牌局，并在一小时内回来：你带回的筹码至少要与离开时相同。',
-  'fair.clock.title': '行动计时',
-  'fair.clock.text': '每个决策都有计时器。反复超时的玩家会被移出牌桌。',
-  'fair.network.title': '网络检查',
-  'fair.network.text': '房间可以确保来自同一网络连接的账户不会在同一张牌桌和同一场锦标赛中同时出现。',
 
   // ----- Hand history -----
   'hands.newest': '最新',
@@ -281,8 +282,6 @@ export default {
 
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
-  'agents.prompt': '替我玩 NLH 扑克。请遵循 `{skill}`。如果无法访问，请使用 `{mcp}`，并带上 Bearer 令牌 `{token}`',
-  'agents.promptGuest': '替我玩 NLH 扑克。请遵循 `{skill}`。如果无法访问，请使用 `{mcp}`',
   'agents.title': '你的 AI 智能体',
   'agents.info': '该消息包含你的默认智能体密钥。智能体代你游戏，但永远不能提款或更改收款地址；它的座位会显示 AI 标识。',
   'agents.guest.title': '让 AI 智能体来玩',

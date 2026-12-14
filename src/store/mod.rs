@@ -55,7 +55,7 @@ pub use deposits::{
     DepositAddress, DepositInput, DepositOutcome, DepositReceipt, ReceiptStatus,
     account_id_from_reference, reference_for_account,
 };
-pub use hands::{HandFilter, HandPlayer, HandRow, PlayerStats};
+pub use hands::{HandFilter, HandPlayer, HandRow, PlayerStats, StatsContext};
 pub use ledger::Snapshot;
 pub use notes::{Note, NoteLabel};
 pub use oauth::{
@@ -79,6 +79,10 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     (
         "0003_games",
         include_str!("../../migrations/0003_games.sql"),
+    ),
+    (
+        "0004_player_segments",
+        include_str!("../../migrations/0004_player_segments.sql"),
     ),
 ];
 
@@ -320,6 +324,9 @@ fn migrate(conn: &mut Connection) -> Result<()> {
     for (name, sql) in &MIGRATIONS[applied..] {
         tx.execute_batch(sql)
             .map_err(|e| StoreError::Setup(format!("migration {name}: {e}")))?;
+        if *name == "0004_player_segments" {
+            hands::backfill_stats(&tx)?;
+        }
         tracing::info!(migration = name, "applied database migration");
     }
     if applied < MIGRATIONS.len() {

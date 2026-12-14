@@ -7,6 +7,25 @@
 // `key.one` / `key.other` (CLDR categories), whole sentences, no markup.
 //
 export default {
+  'agents.play': 'Play NLH poker for me. Follow `{skill}` or use `{mcp}`',
+  'agents.bearer': 'with Bearer `{token}`',
+  'agents.stop': 'Stop when my net profit or loss reaches {limit}.',
+  'agents.private': 'Private · Only share with your own agent',
+  'agents.loop': 'For agents that support /goal, a Ralph Loop repeats the task until the goal is met. Set a limit and monitor play; this is not an enforced cap.',
+  'payout.remember': 'Save this payout address',
+  'payout.forget': 'Forget address',
+  'payout.confirmForget': 'Tap again to forget',
+  'agents.goal': 'Play NLH poker for me continuously until net profit or loss reaches {limit}. Follow `{skill}` or use `{mcp}`',
+  'player.stats.threeBetInfo': 'How often the player re-raises a preflop opener when able to raise.',
+  'player.stats.atsInfo': 'How often the player opens with a raise from the cutoff, button or small blind when everyone before them folds.',
+  'player.stats.foldThreeBet': 'Fold to 3-bet',
+  'player.stats.foldThreeBetInfo': 'How often the player folds to a 3-bet after opening with a raise.',
+  'player.stats.cbetInfo': 'How often the last preflop raiser bets the flop when no one has bet yet.',
+  'player.stats.wtsdInfo': 'How often the player reaches showdown after seeing the flop.',
+  'player.stats.wsdInfo': 'Share of showdowns where the player wins any part of the pot.',
+  'player.stats.bbInfo': 'Net big blinds per 100 hands. Tournaments count chips, not prizes.',
+  'player.stats.all': 'All tables',
+  'player.stats.postflop': 'Postflop & results',
   'pref.playHint': 'Switch between real money and virtual chips in Profile → Play money.',
   'invite.dismiss': 'Remove invitation from #{number}',
   'invite.title': 'Invite friends · #{number}',
@@ -131,9 +150,6 @@ export default {
   'profile.key.signOutConfirm': 'Tap again: you need your key to come back',
   'profile.key.copyNew': 'Copy new key',
   'profile.key.copy': 'Copy my key',
-  'profile.payout.title': 'Payouts',
-  'profile.payout.loading': 'Loading payout settings',
-  'profile.payout.placeholder': '0x... (optional)',
   'profile.payout.address': 'Payout address',
   'profile.payout.addressInfo': 'Used by default for withdrawals on every network.',
   'profile.payout.auto': 'Auto-withdraw',
@@ -183,21 +199,6 @@ export default {
   'accent.slate': 'Slate',
   'accent.custom': 'Custom accent colour',
   'accent.customTip': 'Custom colour',
-
-  // ----- Fair play: `fair.<rule>.title` and `fair.<rule>.text` -----
-  'fair.title': 'Fair play',
-  'fair.seat.title': 'One seat per player',
-  'fair.seat.text': 'An account sits at a table once, and plays a limited number of tables at a time.',
-  'fair.random.title': 'Random seating',
-  'fair.random.text': 'Quick seat picks a random table and seat, so friends cannot arrange to sit together.',
-  'fair.shuffle.title': 'Secure shuffle',
-  'fair.shuffle.text': 'The room uses the operating system\'s cryptographic random generator to shuffle each deck. Other players cannot see your hole cards during play.',
-  'fair.rathole.title': 'No ratholing',
-  'fair.rathole.text': 'Leave a game with a big stack and come back within the hour: you bring at least what you left with.',
-  'fair.clock.title': 'Shot clock',
-  'fair.clock.text': 'Every decision has a timer. Players who keep timing out are removed from the table.',
-  'fair.network.title': 'Network checks',
-  'fair.network.text': 'The room can keep accounts from the same connection apart at the same table and tournament.',
 
   // ----- Hand history -----
   'hands.newest': 'Newest',
@@ -289,8 +290,6 @@ export default {
 
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
-  'agents.prompt': 'Play NLH poker for me. Follow `{skill}`. If inaccessible, use `{mcp}` with Bearer token `{token}`',
-  'agents.promptGuest': 'Play NLH poker for me. Follow `{skill}`. If inaccessible, use `{mcp}`',
   'agents.title': 'Your AI agent',
   'agents.info': 'The message holds your default agent key. The agent plays for you but can never withdraw or change payouts; its seats show an AI badge.',
   'agents.guest.title': 'Let an AI agent play',

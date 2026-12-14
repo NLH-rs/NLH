@@ -30,10 +30,12 @@ use crate::{
 };
 
 mod oauth;
+mod prices;
 mod room;
 mod voice;
 
 pub use oauth::OauthConfig;
+pub use prices::{PriceSource, PricesConfig};
 pub use room::{RoomConfig, RoomLink, RoomTheme};
 pub use voice::VoiceConfig;
 
@@ -1034,6 +1036,8 @@ pub struct Config {
     /// `[[assets]]`; defaults to a single `play` asset when absent.
     #[serde(default = "default_assets")]
     pub assets: Vec<AssetConfig>,
+    /// `[prices]`: optional display-only USD quotes.
+    pub prices: PricesConfig,
     /// `[lobby]`.
     pub lobby: LobbyConfig,
     /// `[room]`: the room's name, logo and look in the web client.
@@ -1062,6 +1066,7 @@ impl Default for Config {
             payroof: None,
             payout: PayoutConfig::default(),
             assets: default_assets(),
+            prices: PricesConfig::default(),
             lobby: LobbyConfig::default(),
             room: RoomConfig::default(),
             voice: VoiceConfig::default(),
@@ -1195,6 +1200,7 @@ impl Config {
         let mut e = Errs(Vec::new());
         self.validate_sections(&mut e);
         self.validate_assets(&mut e);
+        self.prices.validate(self, &mut e);
         self.validate_lobby(&mut e);
         self.room.validate(&mut e);
         self.voice.validate(&mut e);

@@ -71,6 +71,7 @@ mod mcp;
 mod money;
 pub mod oauth;
 mod players;
+mod prices;
 mod state;
 mod tables;
 mod tournaments;

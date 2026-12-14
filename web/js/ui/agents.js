@@ -18,32 +18,14 @@ import { h, render } from '../core/dom.js';
 import { fmtDateTime } from '../core/format.js';
 import { t } from '../core/i18n.js';
 import { invitedBy } from '../core/invitations.js';
+import { promptBox } from './play-prompt.js';
 import { button } from './button.js';
 import { busy, cardTitle, confirmButton, copyButton, emptyState, errorText, field, sk, skeleton, toast } from './components.js';
 import { icon } from './icons.js';
 import { infoTip } from './tooltip.js';
 
-const PLACEHOLDER = '<agent key>';
-
 /** The card's heading, named for `aria-labelledby`. */
 const agentsTitle = (...args) => Object.assign(cardTitle(...args), { id: 'agents-title' });
-
-/** The API's address as people write it: HTTPS is implied, anything else stays explicit. */
-const apiAddress = () => API_ORIGIN.replace(/^https:\/\//, '');
-
-/**
- * What the owner pastes to an agent, in one line: the skill to follow, and
- * the MCP server with the key for an agent that cannot fetch files or run
- * commands.
- */
-// The message is written in the reader's language (the agent reads it either way); the addresses and the key stay as they are.
-export const agentPrompt = (token) => t('agents.prompt', { skill: `${apiAddress()}/skill.md`, mcp: `${apiAddress()}/mcp`, token });
-
-/** The same message without a key, for a visitor: the skill tells the agent how to create the player. */
-export const guestPrompt = () => {
-  const suffix = invitedBy ? `?${invitedBy}` : '';
-  return t('agents.promptGuest', { skill: `${apiAddress()}/skill.md${suffix}`, mcp: `${apiAddress()}/mcp${suffix}` });
-};
 
 /**
  * Profile card for a visitor without a player: the message to hand to an
@@ -51,13 +33,11 @@ export const guestPrompt = () => {
  * (to sign in here and rotate it).
  */
 export function agentGuestCard() {
-  const text = guestPrompt();
-  const copy = copyButton(text, t('agents.copyMessage'), { variant: 'primary', block: true, collapse: false });
   return h(
     'section',
     { class: 'card agents', 'aria-labelledby': 'agents-title' },
     agentsTitle('agent', t('agents.guest.title'), t('agents.guest.info')),
-    h('div', { class: 'agent-prompt' }, h('pre', { class: 'agent-quote', tabindex: '0', 'aria-label': t('agents.messageLabel') }, text), copy),
+    promptBox({ invitation: invitedBy }),
   );
 }
 
@@ -170,21 +150,13 @@ export function agentsCard() {
   const retryButton = () =>
     button({ label: t('common.tryAgain'), icon: 'refresh', variant: 'primary', collapse: false, onclick: () => ((keys = null), paint(), load()) });
 
-  /** The key in the message and the setups: the default key. */
-  const activeToken = () => fallback?.token ?? PLACEHOLDER;
-
   function prompt() {
     if (keys === null && document.documentElement.hasAttribute('data-club')) {
-      // Match the localized line breaks without putting any key in the placeholder.
-      const sample = agentPrompt('x'.repeat(48)).replace(/\S/g, 'x');
-      const quote = h('pre', { class: 'agent-quote', 'aria-hidden': 'true' }, h('span', { class: 'sk sk-copy' }, sample));
-      return skeleton(t('agents.loadingMessage'), [quote, sk('btn')], 'agent-prompt');
+      return skeleton(t('agents.loadingMessage'), [sk('btn'), sk('box'), sk('line', 'w-50')], 'agent-prompt');
     }
     if (keys === null) return skeleton(t('agents.loadingMessage'), [sk('line', 'w-40'), sk('box'), sk('btn')]);
     if (!fallback) return h('div', { class: 'agent-prompt' }, emptyState({ iconName: 'warning', title: t('agents.loadKeyFailed'), text: loadError, action: retryButton() }));
-    const text = agentPrompt(activeToken());
-    const copy = copyButton(text, t('agents.copyMessage'), { variant: 'primary', block: true, collapse: false });
-    return h('div', { class: 'agent-prompt' }, h('pre', { class: 'agent-quote', tabindex: '0', 'aria-label': t('agents.messageLabel') }, text), copy);
+    return [h('strong', { class: 'small' }, t('agents.private')), promptBox({ token: fallback.token })];
   }
 
   function paint() {
@@ -195,7 +167,7 @@ export function agentsCard() {
       agentsTitle('agent', t('agents.title'), t('agents.info')),
       prompt(),
       fold('keys', t('agents.keys'), count, open, [revealedKey(), keyList(), createForm(full)]),
-      guides(activeToken(), oauth).map(([title, intro, blocks], i) => fold(`guide-${i}`, title, null, open, blocks.map(([label, text]) => snippet(label, text)), intro)),
+      fallback ? fold('help', t('common.moreInfo'), null, open, guides(fallback.token, oauth).map(([title, intro, blocks], i) => fold(`guide-${i}`, title, null, open, blocks.map(([label, text]) => snippet(label, text)), intro))) : null,
     );
   }
 

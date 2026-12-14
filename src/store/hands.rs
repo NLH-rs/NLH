@@ -1,35 +1,110 @@
 //! The hand history tables: finished hands, who played them, and when
 //! tournaments finished.
 
-use rusqlite::{OptionalExtension, params, types::Value};
+use rusqlite::{Connection, OptionalExtension, params, types::Value};
+use serde::{Deserialize, Serialize};
 
-use super::{CachedSql, Result, Tx, to_i64, to_u64};
-use crate::poker::engine::{LoggedAction, LoggedKind, Street};
+use super::{CachedSql, Result, StoreError, Tx, to_i64, to_u64};
+use crate::poker::engine::{HandRecord, LoggedAction, LoggedKind, Street};
 
 /// One dealt-in player's public contribution to the lifetime counters.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct HandPlayer {
     player: String,
     vpip: bool,
     pfr: bool,
     aggressive: u64,
     decisions: u64,
+    three_bet: Option<bool>,
+    ats: Option<bool>,
+    fold_to_three_bet: Option<bool>,
+    flop_cbet: Option<bool>,
+    saw_flop: bool,
+    showdown: bool,
+    won: bool,
+    net: i128,
+    small_blind: u64,
+    big_blind: u64,
+    ante: u64,
 }
 
 impl HandPlayer {
+    /// Only public actions and results contribute, never hole cards.
+    pub fn from_record(player: String, seat: usize, record: &HandRecord) -> Self {
+        let mut result = Self::classify(
+            player,
+            seat,
+            record.big_blind,
+            &record.actions,
+            Some(record),
+        );
+        result.small_blind = record.small_blind;
+        result.ante = record.ante;
+        result.saw_flop = record.board.len() >= 3
+            && !record.actions.iter().any(|a| {
+                a.seat == seat && a.street == Street::Preflop && a.kind == LoggedKind::Fold
+            });
+        result.showdown = record.seats.iter().any(|s| s.seat == seat && s.shown);
+        for refund in &record.returns {
+            if refund.seat == seat {
+                result.net += i128::from(refund.amount);
+            }
+        }
+        for winner in record.pots.iter().flat_map(|p| &p.winners) {
+            if winner.seat == seat {
+                result.won |= winner.amount > 0;
+                result.net += i128::from(winner.amount);
+            }
+        }
+        // Seats are ordered but can have gaps. The cutoff only exists
+        // with at least four players; heads-up the button is the SB.
+        let cutoff = record
+            .seats
+            .iter()
+            .rev()
+            .find(|s| s.seat < record.button)
+            .or_else(|| record.seats.last());
+        let sb = record
+            .actions
+            .iter()
+            .any(|a| a.seat == seat && a.kind == LoggedKind::SmallBlind);
+        if !(sb
+            || seat == record.button
+            || (record.seats.len() >= 4 && cutoff.is_some_and(|s| s.seat == seat)))
+        {
+            result.ats = None;
+        }
+        result
+    }
+
     /// Classify all-ins by the street price *before* the action. Even a
     /// short raise increases the price; matching or falling short is a call.
     pub fn new(player: String, seat: usize, big_blind: u64, actions: &[LoggedAction]) -> Self {
+        Self::classify(player, seat, big_blind, actions, None)
+    }
+
+    fn classify(
+        player: String,
+        seat: usize,
+        big_blind: u64,
+        actions: &[LoggedAction],
+        record: Option<&HandRecord>,
+    ) -> Self {
         let mut result = Self {
             player,
-            vpip: false,
-            pfr: false,
-            aggressive: 0,
-            decisions: 0,
+            big_blind,
+            ..Self::default()
         };
         let mut street = Street::Preflop;
         let mut price = big_blind;
-        for action in actions {
+        let mut raises = 0;
+        let mut unopened = true;
+        let mut last_raiser = None;
+        let mut opener = None;
+        for (index, action) in actions.iter().enumerate() {
+            if action.seat == seat {
+                result.net -= i128::from(action.amount);
+            }
             if street != action.street {
                 street = action.street;
                 price = 0;
@@ -37,30 +112,71 @@ impl HandPlayer {
             let aggressive = match action.kind {
                 LoggedKind::Bet | LoggedKind::Raise => true,
                 LoggedKind::AllIn => action.to > price,
-                LoggedKind::Call | LoggedKind::Fold => false,
-                LoggedKind::SmallBlind
-                | LoggedKind::BigBlind
-                | LoggedKind::Ante
-                | LoggedKind::Check => continue,
+                LoggedKind::Call | LoggedKind::Fold | LoggedKind::Check => false,
+                LoggedKind::SmallBlind | LoggedKind::BigBlind | LoggedKind::Ante => continue,
             };
-            price = price.max(action.to);
-            if action.seat != seat {
-                continue;
-            }
             if street == Street::Preflop {
-                result.vpip |= action.amount > 0 && action.kind != LoggedKind::Fold;
-                result.pfr |= aggressive;
-            } else {
-                result.aggressive += u64::from(aggressive);
-                result.decisions += 1;
+                if action.seat == seat {
+                    result.vpip |= action.amount > 0 && action.kind != LoggedKind::Fold;
+                    result.pfr |= aggressive;
+                    let can_raise = || {
+                        record.is_none_or(|r| can_raise_preflop(r, seat, price, &actions[..index]))
+                    };
+                    if unopened && can_raise() {
+                        result.ats = Some(aggressive);
+                    }
+                    if raises == 1 && can_raise() {
+                        result.three_bet = Some(aggressive);
+                    }
+                    if raises == 2 && opener == Some(seat) {
+                        result.fold_to_three_bet = Some(action.kind == LoggedKind::Fold);
+                    }
+                }
+                unopened &= action.kind == LoggedKind::Fold;
+                if aggressive {
+                    opener.get_or_insert(action.seat);
+                    last_raiser = Some(action.seat);
+                    raises += 1;
+                }
+            } else if action.seat == seat {
+                if street == Street::Flop && last_raiser == Some(seat) && price == 0 {
+                    result.flop_cbet = Some(aggressive);
+                }
+                if action.kind != LoggedKind::Check {
+                    result.aggressive += u64::from(aggressive);
+                    result.decisions += 1;
+                }
             }
+            price = price.max(action.to);
         }
         result
     }
 }
 
+// Only used before the first or second raise. A limper facing a short
+// all-in needs a full blind increase to reopen betting (engine::may_raise).
+fn can_raise_preflop(record: &HandRecord, seat: usize, price: u64, prior: &[LoggedAction]) -> bool {
+    let has_chips = record
+        .seats
+        .iter()
+        .any(|s| s.seat == seat && s.stack.saturating_sub(record.ante) > price);
+    let limped = prior
+        .iter()
+        .any(|a| a.seat == seat && a.kind == LoggedKind::Call);
+    has_chips
+        && (!limped || price.saturating_sub(record.big_blind) >= record.big_blind)
+        && record.seats.iter().any(|s| {
+            s.seat != seat
+                && !prior.iter().any(|a| {
+                    a.seat == s.seat
+                        && (a.kind == LoggedKind::Fold
+                            || a.to >= s.stack.saturating_sub(record.ante))
+                })
+        })
+}
+
 /// Public lifetime counters over finished cash and tournament hands.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct PlayerStats {
     /// Dealt hands, including walks.
     pub hands: u64,
@@ -72,6 +188,60 @@ pub struct PlayerStats {
     pub aggressive: u64,
     /// Postflop bets, raises, calls and folds.
     pub decisions: u64,
+    /// Re-raises and opportunities facing one raise.
+    pub three_bet: (u64, u64),
+    /// Steal attempts and opportunities.
+    pub ats: (u64, u64),
+    /// Folds and opportunities as opener facing a re-raise.
+    pub fold_to_three_bet: (u64, u64),
+    /// Flop continuation bets and opportunities.
+    pub flop_cbet: (u64, u64),
+    /// Flops seen.
+    pub flops: u64,
+    /// Showdowns reached.
+    pub showdowns: u64,
+    /// Showdowns winning any pot share.
+    pub wins: u64,
+    /// Signed chip result normalized at each hand's stakes.
+    pub net_bb: f64,
+}
+
+impl PlayerStats {
+    fn add(&mut self, p: &HandPlayer) {
+        self.hands += 1;
+        self.vpip += u64::from(p.vpip);
+        self.pfr += u64::from(p.pfr);
+        self.aggressive += p.aggressive;
+        self.decisions += p.decisions;
+        for (counts, outcome) in [
+            (&mut self.three_bet, p.three_bet),
+            (&mut self.ats, p.ats),
+            (&mut self.fold_to_three_bet, p.fold_to_three_bet),
+            (&mut self.flop_cbet, p.flop_cbet),
+        ] {
+            if let Some(hit) = outcome {
+                counts.0 += u64::from(hit);
+                counts.1 += 1;
+            }
+        }
+        self.flops += u64::from(p.saw_flop);
+        self.showdowns += u64::from(p.showdown);
+        self.wins += u64::from(p.showdown && p.won);
+        self.net_bb += p.net as f64 / p.big_blind as f64;
+    }
+}
+
+/// Stable segment key, based on the finished hand, not current table settings.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct StatsContext {
+    pub table_id: Option<String>,
+    pub tournament_id: Option<String>,
+    pub table_number: Option<u32>,
+    pub asset: String,
+    pub small_blind: u64,
+    pub big_blind: u64,
+    pub ante: u64,
+    pub dealt: usize,
 }
 
 /// A finished hand ready to store. `detail` is the JSON of
@@ -114,6 +284,70 @@ pub enum HandFilter {
     Player(String),
 }
 
+fn invalid_stats(e: serde_json::Error) -> StoreError {
+    StoreError::Invariant(format!("player stats: {e}"))
+}
+
+fn counters(conn: &Connection, player: &str, context: &str) -> Result<PlayerStats> {
+    let json: Option<String> = conn
+        .query_row_cached(
+            "SELECT counters FROM player_stats WHERE player = ?1 AND context = ?2",
+            [player, context],
+            |r| r.get(0),
+        )
+        .optional()?;
+    json.map(|s| serde_json::from_str(&s).map_err(invalid_stats))
+        .transpose()
+        .map(Option::unwrap_or_default)
+}
+
+// The empty key is the lifetime rollup. Both updates run under the same
+// immediate transaction as the hand, including during schema upgrades.
+fn record_stats(conn: &Connection, hand: &HandRow, player: &HandPlayer) -> Result<()> {
+    if player.big_blind == 0 {
+        return Err(StoreError::Invariant("zero big blind".into()));
+    }
+    let context = serde_json::to_string(&StatsContext {
+        table_id: hand.game.clone(),
+        tournament_id: hand.tournament.clone(),
+        table_number: hand.table_number,
+        asset: hand.asset.clone(),
+        small_blind: player.small_blind,
+        big_blind: player.big_blind,
+        ante: player.ante,
+        dealt: hand.players.len(),
+    })
+    .map_err(invalid_stats)?;
+    for key in ["", context.as_str()] {
+        let mut stats = counters(conn, &player.player, key)?;
+        stats.add(player);
+        conn.execute_cached(
+            "INSERT INTO player_stats (player, context, counters) VALUES (?1, ?2, ?3)
+             ON CONFLICT(player, context) DO UPDATE SET counters = excluded.counters",
+            params![
+                player.player,
+                key,
+                serde_json::to_string(&stats).map_err(invalid_stats)?
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+pub(super) fn backfill_stats(conn: &Connection) -> Result<()> {
+    let mut stmt = conn.prepare_cached("SELECT detail FROM hands")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let stored: crate::history::StoredHand =
+            serde_json::from_str(&row.get::<_, String>(0)?).map_err(invalid_stats)?;
+        let hand = stored.to_row().map_err(invalid_stats)?;
+        for player in &hand.players {
+            record_stats(conn, &hand, player)?;
+        }
+    }
+    Ok(())
+}
+
 impl Tx<'_> {
     /// Stores a finished hand and its player index rows.
     pub fn insert_hand(&self, hand: &HandRow) -> Result<()> {
@@ -141,21 +375,7 @@ impl Tx<'_> {
             if inserted == 0 {
                 continue;
             }
-            self.conn().execute_cached(
-                "INSERT INTO player_stats (player, hands, vpip, pfr, aggressive, decisions)
-                 VALUES (?1, 1, ?2, ?3, ?4, ?5)
-                 ON CONFLICT(player) DO UPDATE SET
-                     hands = hands + 1, vpip = vpip + excluded.vpip, pfr = pfr + excluded.pfr,
-                     aggressive = aggressive + excluded.aggressive,
-                     decisions = decisions + excluded.decisions",
-                params![
-                    player.player,
-                    player.vpip,
-                    player.pfr,
-                    to_i64(player.aggressive)?,
-                    to_i64(player.decisions)?,
-                ],
-            )?;
+            record_stats(self.conn(), hand, player)?;
         }
         Ok(())
     }
@@ -238,22 +458,24 @@ impl Tx<'_> {
 
     /// Lifetime statistics, all zero for an account with no finished hands.
     pub fn player_stats(&self, account: &str) -> Result<PlayerStats> {
-        let (hands, vpip, pfr, aggressive, decisions): (i64, i64, i64, i64, i64) = self
-            .conn()
-            .query_row_cached(
-                "SELECT hands, vpip, pfr, aggressive, decisions FROM player_stats WHERE player = ?1",
-                [account],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-            )
-            .optional()?
-            .unwrap_or_default();
-        Ok(PlayerStats {
-            hands: to_u64(hands)?,
-            vpip: to_u64(vpip)?,
-            pfr: to_u64(pfr)?,
-            aggressive: to_u64(aggressive)?,
-            decisions: to_u64(decisions)?,
-        })
+        counters(self.conn(), account, "")
+    }
+
+    /// Public breakdown, largest samples first.
+    pub fn player_segments(&self, account: &str) -> Result<Vec<(StatsContext, PlayerStats)>> {
+        let mut stmt = self.conn().prepare_cached(
+            "SELECT context, counters FROM player_stats WHERE player = ?1 AND context <> '' ORDER BY context",
+        )?;
+        let mut rows = stmt.query([account])?;
+        let mut segments: Vec<(StatsContext, PlayerStats)> = Vec::new();
+        while let Some(row) = rows.next()? {
+            segments.push((
+                serde_json::from_str(&row.get::<_, String>(0)?).map_err(invalid_stats)?,
+                serde_json::from_str(&row.get::<_, String>(1)?).map_err(invalid_stats)?,
+            ));
+        }
+        segments.sort_by_key(|(_, stats)| std::cmp::Reverse(stats.hands));
+        Ok(segments)
     }
 
     /// Records when a tournament finished (once; later calls keep the first
@@ -374,6 +596,10 @@ mod tests {
                 pfr: 1,
                 aggressive: 1,
                 decisions: 4,
+                three_bet: (1, 1),
+                ats: (0, 2),
+                net_bb: -26.0,
+                ..PlayerStats::default()
             }
         );
         assert_eq!(
@@ -384,6 +610,10 @@ mod tests {
                 pfr: 1,
                 aggressive: 3,
                 decisions: 3,
+                fold_to_three_bet: (0, 1),
+                flop_cbet: (0, 1),
+                net_bb: -28.5,
+                ..PlayerStats::default()
             }
         );
         assert_eq!(stats("c"), PlayerStats::default());
@@ -407,6 +637,31 @@ mod tests {
             assert_eq!(player.pfr, seat == 0);
             assert_eq!(player.decisions, 0);
         }
+    }
+
+    #[test]
+    fn segments_split_on_dealt_seats_table_and_blinds() {
+        let s = store();
+        let mut hand = row("1", Some("t1"), None, 10, &["a", "b"]);
+        s.with_tx(|tx| {
+            tx.insert_hand(&hand)?;
+            hand.id = "2".into();
+            hand.players.push(HandPlayer::new("c".into(), 4, 2, &[]));
+            tx.insert_hand(&hand)?;
+            hand.id = "3".into();
+            hand.game = Some("t2".into());
+            tx.insert_hand(&hand)?;
+            hand.id = "4".into();
+            for p in &mut hand.players {
+                p.big_blind = 4;
+            }
+            tx.insert_hand(&hand)
+        })
+        .unwrap();
+        let segments = s.with_read(|tx| tx.player_segments("a")).unwrap();
+        assert_eq!(segments.len(), 4);
+        assert_eq!(segments.iter().filter(|(c, _)| c.dealt == 2).count(), 1);
+        assert!(segments.iter().all(|(_, stats)| stats.hands == 1));
     }
 
     #[test]

@@ -177,7 +177,8 @@ fn playing(out: &mut String, base: &str, act_path: &str, mcp_args: &str, mcp_gam
     let _ = write!(
         out,
         "## 3. Play\n\n\
-         Repeat until your user says stop. One request per decision:\n\n\
+         Use `/goal` or a Ralph Loop if available. Repeat until the requested outcome, stop request or hard limit. \
+         On recovery or zero seats check `/v1/me` for existing seats and registrations before joining again. One request per decision:\n\n\
          ```bash\n\
          api \"$NLH_BASE/v1/me/turns?wait=25\"   # returns when it is your turn; \"turns\":[] after 25 s, then ask again\n\
          api -X POST \"$NLH_BASE{act_path}?format=compact\" \\\n  -d '{{\"revision\":<revision of the turn>,\"action\":{{\"type\":\"call\"}}}}'\n\
@@ -187,6 +188,8 @@ fn playing(out: &mut String, base: &str, act_path: &str, mcp_args: &str, mcp_gam
          ## 4. MCP instead of curl\n\n\
          If your client supports MCP, add the server `{base}/mcp` (Streamable HTTP). Clients that sign in with OAuth (Claude, Cursor, VS Code) need only that URL: they open the browser and your user approves there. Otherwise send the header `Authorization: Bearer <key>`. \
          {mcp_game}Then loop `wait_for_turn` and `act` ({mcp_args}, `revision`, `action`, and `to` for a raise); `get_table` reads this game.\n\n\
+         Leave cash seats and cancel pending registrations on exit. Running tournaments cannot be left; \
+         alert the owner for takeover if forced to stop. Verify exit with `get_account` or `/v1/me` before reporting completion.\n\n\
          ## More\n\n\
          [{base}/skill.md]({base}/skill.md) has the full loop, the rules and how to decide well. \
          The lobby is `GET {base}/v1/games` and `GET {base}/v1/tournaments`. \

@@ -1,5 +1,4 @@
-// Profile: identity and key, payout settings, display preferences and the
-// room's fair-play rules.
+// Profile: identity, agent access, invitations and preferences.
 
 import { API_ORIGIN } from '../../config.js';
 import * as api from '../core/api.js';
@@ -12,30 +11,19 @@ import { allNotes, notesChanged } from '../core/players.js';
 import { href } from '../core/router.js';
 import { room } from '../core/room.js';
 import { session, sessionChanged } from '../core/session.js';
-import { account, allAssets, refreshAccount } from '../core/store.js';
+import { account, allAssets } from '../core/store.js';
 import { card } from '../poker/cards.js';
 import { brandMark, roomName } from '../ui/brand.js';
 import { accentPicker } from '../ui/accent.js';
 import { button } from '../ui/button.js';
-import { avatar, busy, cardTitle, confirmButton, copyButton, emptyState, errorText, field, notify, segmented, sk, skeleton, toggle } from '../ui/components.js';
+import { avatar, busy, cardTitle, confirmButton, copyButton, emptyState, errorText, segmented, sk, toggle } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { languagePicker } from '../ui/language.js';
-import { infoTip } from '../ui/tooltip.js';
 import { joinPanel } from '../ui/join.js';
 import { invitePanel } from '../ui/invite.js';
 import { openDeposit } from './cashier.js';
 import { handRow, handSkeletons } from '../ui/hands.js';
 import { agentGuestCard, agentsCard } from '../ui/agents.js';
-
-/** The room's fair-play rules: an icon and the key of the rule (`fair.<rule>.title` and `.text`). */
-const FAIR_PLAY = [
-  ['shield', 'seat'],
-  ['spark', 'random'],
-  ['cards', 'shuffle'],
-  ['topup', 'rathole'],
-  ['clock', 'clock'],
-  ['users', 'network'],
-];
 
 // The shell synchronously remounts the screen on a language change. Restore
 // the visible panel before it looks up the focused language chip.
@@ -59,7 +47,6 @@ export function mountProfile(root) {
     const sections = [
       ['profile', session.signedIn ? 'nav.profile' : 'nav.join', main],
       ['palette', 'pref.title', preferences()],
-      ['shield', 'fair.title', links ? columns([fairPlay()], [links]) : fairPlay()],
     ];
     const tabs = h('div', { class: 'segmented profile-tabs', role: 'tablist', 'aria-label': t('title.profile') });
     const panels = sections.map(([name, label, content], i) => {
@@ -70,7 +57,7 @@ export function mountProfile(root) {
       }, icon(name), h('span', null, t(label))));
       return h('div', { role: 'tabpanel', id, 'aria-labelledby': `${id}-tab` }, content);
     });
-    // Keep the live forms, including partially edited addresses and keys.
+    // Keep the live forms, including partially edited goals and keys.
     function select(index) {
       panel = index;
       panels.forEach((el, i) => {
@@ -88,7 +75,7 @@ export function mountProfile(root) {
       tabs.children[panel].focus();
     });
     select(panel);
-    render(page, header, tabs, panels, h('footer', { class: 'profile-foot' }, foot, session.signedIn ? signOutButton() : null));
+    render(page, header, tabs, panels, links, h('footer', { class: 'profile-foot' }, foot, session.signedIn ? signOutButton() : null));
   }
 
   function paint() {
@@ -98,7 +85,7 @@ export function mountProfile(root) {
       handsButton = null;
       const welcome = h('section', { class: 'welcome' }, brandMark(), h('h1', null, t('profile.welcome', { room: roomName() })), h('p', null, room.description || t('meta.default')), joinPanel({ autofocus: false }));
       if (club) clubPage(null, columns([welcome], [agentGuestCard()]));
-      else render(page, columns([welcome, agentGuestCard()], [preferences(), fairPlay()]), about());
+      else render(page, columns([welcome, agentGuestCard()], [preferences()]), about());
       return;
     }
     const me = account.value?.me;
@@ -107,40 +94,22 @@ export function mountProfile(root) {
     handsButton.append(icon('chevron'));
     agents ??= agentsCard();
     const memberSince = me ? since(me) : sk('line', club ? 'profile-since-sk' : 'w-60');
-    const payout = me ? payoutCard(me) : payoutSkeleton();
-    const invitation = me ? invitePanel() : null;
-    // Only fill the placeholders once. Account polling must not reset a
-    // pending sign-out, a payout edit or an invitation being copied.
+    const invitation = me ? invitePanel() : h('div', { hidden: true });
+    // Do not remount live forms when account polling fills the placeholders.
     if (!me) updateAccount = (data) => {
       if (!data?.me) return;
       updateAccount = null;
       memberSince.replaceWith(since(data.me));
-      const invitation = invitePanel();
-      if (invitation) {
-        if (club) payout.after(invitation);
-        else payout.before(invitation);
-      }
-      payout.replaceWith(payoutCard(data.me));
+      const panel = invitePanel();
+      if (panel) invitation.replaceWith(panel);
+      else invitation.remove();
     };
-    if (club) clubPage(identity(memberSince), columns(
-      [keyCard(), payout, invitation],
-      [agents, notesCard()],
-    ));
+    if (club) clubPage(identity(memberSince), columns([agents], [invitation, notesCard()]));
     else render(page, identity(memberSince), columns(
-      [handsButton, keyCard(), invitation, payout, notesCard()],
-      [preferences(), agents, fairPlay()],
+      [handsButton, keyCard(), invitation, notesCard()],
+      [preferences(), agents],
     ), about());
     if (restoreHandsFocus) handsButton.focus({ preventScroll: true });
-  }
-
-  function payoutSkeleton() {
-    if (club) return h('section', { class: 'card' }, cardTitle('withdraw', t('profile.payout.title')),
-      skeleton(t('profile.payout.loading'), [
-        sk('line', 'w-40'), sk('btn'),
-        h('div', { class: 'sk-row' }, h('div', { class: 'sk-stack' }, sk('line', 'w-50'), sk('line', 'w-70')), sk('pill')),
-        sk('btn'),
-      ], 'profile-payout-sk'));
-    return h('section', { class: 'card' }, cardTitle('withdraw', t('profile.payout.title')), skeleton(t('profile.payout.loading'), [sk('btn'), h('div', { class: 'msg-sk' }), sk('btn'), sk('btn', 'lg')]));
   }
 
   function since(me) {
@@ -152,9 +121,12 @@ export function mountProfile(root) {
     return h(
       'section',
       { class: 'card identity' },
-      avatar(session.name, session.id, 'xl'),
+      avatar(session.name, session.id, club ? 'lg' : 'xl'),
       h('div', null, h('h1', null, session.name), memberSince, h('code', { class: 'muted small' }, session.id)),
-      club ? h('div', { class: 'profile-actions' }, handsButton, deposit) : deposit,
+      club ? h('div', { class: 'profile-actions' },
+        button({ href: href('player', session.id), label: t('player.stats.title'), icon: 'speed' }),
+        handsButton, deposit) : deposit,
+      club ? keyCard() : null,
     );
   }
 
@@ -279,37 +251,12 @@ export function mountProfile(root) {
     });
     return h(
       'section',
-      { class: 'card' },
+      { class: club ? 'identity-key' : 'card' },
       cardTitle('key', t('profile.key.title'), t('profile.key.info')),
       revealed ? h('div', { class: 'key-reveal compact' }, h('code', { class: 'key-value' }, revealed), copyButton(revealed, t('profile.key.copyNew'), { variant: 'secondary', block: true })) : null,
       h('div', { class: 'row-actions' }, copyButton(() => session.token, t('profile.key.copy'), { variant: 'secondary', collapse: !club }), rotate),
       club ? null : signOutButton(),
     );
-  }
-
-  function payoutCard(me) {
-    const address = h('input', { class: 'input mono', type: 'text', placeholder: t('profile.payout.placeholder'), value: me?.payout_address ?? '', 'aria-label': t('profile.payout.address'), autocomplete: 'off', spellcheck: 'false' });
-    let auto = Boolean(me?.auto_withdraw);
-    const save = button({ type: 'submit', label: t('profile.payout.save'), icon: 'check', variant: 'primary', block: true });
-    const addressField = field({ label: t('profile.payout.address'), control: address, info: t('profile.payout.addressInfo') });
-    const form = h(
-      'form',
-      { class: 'card', novalidate: true },
-      cardTitle('withdraw', t('profile.payout.title')),
-      addressField.el,
-      toggle({ label: t('profile.payout.auto'), hint: t('profile.payout.autoHint'), checked: auto, onChange: (v) => (auto = v) }),
-      save,
-    );
-    form.addEventListener('submit', (event) => {
-      event.preventDefault();
-      busy(save, async () => {
-        const value = address.value.trim();
-        await api.put('/v1/me/payout', { address: value || null, auto_withdraw: auto });
-        notify(t('profile.payout.saved'));
-        refreshAccount();
-      });
-    });
-    return form;
   }
 
   function preferences() {
@@ -343,10 +290,6 @@ export function mountProfile(root) {
 
   function prefRow(label, control) {
     return h('div', { class: 'pref-row' }, h('span', { class: 'pref-label' }, label), control);
-  }
-
-  function fairPlay() {
-    return h('section', { class: 'card' }, cardTitle('shield', t('fair.title')), h('ul', { class: 'fair' }, FAIR_PLAY.map(([i, rule]) => h('li', null, icon(i), h('strong', null, t(`fair.${rule}.title`)), infoTip({ text: t(`fair.${rule}.text`), label: t('common.about', { topic: t(`fair.${rule}.title`) }) })))));
   }
 
   function about() {

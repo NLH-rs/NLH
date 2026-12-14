@@ -65,6 +65,7 @@ struct Inner {
     oauth: Option<Oauth>,
     /// Responses built from the configuration once.
     documents: Documents,
+    prices: super::prices::Prices,
     /// Slots for requests that wait for a turn (long polls and the MCP
     /// `wait_for_turn` tool); see [`super::turns`].
     turn_waiters: Arc<tokio::sync::Semaphore>,
@@ -152,6 +153,7 @@ impl AppState {
             voice,
             oauth: Oauth::new(&cfg),
             documents,
+            prices: Default::default(),
             // A separate budget: a waiter gives its admission slot back while
             // it sleeps (see `guard::Admission`), so waiters can never starve
             // other requests of `max_inflight`.
@@ -218,6 +220,10 @@ impl AppState {
 
     pub(super) fn documents(&self) -> &Documents {
         &self.0.documents
+    }
+
+    pub(super) fn prices(&self) -> &super::prices::Prices {
+        &self.0.prices
     }
 
     /// The OAuth service; `None` when `[oauth]` is off.

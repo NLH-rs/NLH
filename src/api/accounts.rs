@@ -27,6 +27,9 @@ pub struct AssetInfo {
     pub kind: &'static str,
     /// Display symbol.
     pub symbol: String,
+    /// Approximate USD per whole token; never used for accounting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usd_price: Option<f64>,
     /// Token decimals (on-chain assets).
     pub decimals: Option<u8>,
     /// Base units per chip as a decimal string (on-chain assets).
@@ -51,12 +54,13 @@ pub struct AssetInfo {
     pub withdrawal_fee: Option<u64>,
 }
 
-fn asset_info(a: &AssetConfig, chain: Option<&ChainConfig>) -> AssetInfo {
+fn asset_info(a: &AssetConfig, chain: Option<&ChainConfig>, usd_price: Option<f64>) -> AssetInfo {
     let onchain = a.is_onchain();
     AssetInfo {
         id: a.id.clone(),
         kind: a.kind.as_str(),
         symbol: a.symbol.clone(),
+        usd_price,
         decimals: a.decimals,
         unit: onchain.then(|| a.unit_value().to_string()),
         contract: a.contract.clone(),
@@ -73,19 +77,24 @@ fn asset_info(a: &AssetConfig, chain: Option<&ChainConfig>) -> AssetInfo {
 }
 
 /// The body of `GET /v1/assets`.
-pub(super) fn assets_document(cfg: &Config) -> Bytes {
+pub(super) fn assets_document(cfg: &Config, prices: &BTreeMap<String, f64>) -> Bytes {
     let assets: Vec<AssetInfo> = cfg
         .assets
         .iter()
-        .map(|a| asset_info(a, cfg.asset_chain(a)))
+        .map(|a| asset_info(a, cfg.asset_chain(a), prices.get(&a.id).copied()))
         .collect();
     serialize(&assets)
 }
 
-/// `GET /v1/assets`: the configured assets and their limits. Public. The
-/// configuration is fixed for the life of the process, so the body is built
-/// once ([`super::documents`]).
+/// `GET /v1/assets`: public limits and any fresh display quotes.
 pub async fn assets(State(state): State<AppState>) -> Response {
+    let cfg = state.config();
+    if !cfg.prices.sources.is_empty() {
+        let quotes = state.prices().fresh(cfg.prices.max_age_secs);
+        if !quotes.is_empty() {
+            return json(assets_document(cfg, &quotes));
+        }
+    }
     json(state.documents().assets.clone())
 }
 

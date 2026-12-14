@@ -4,6 +4,25 @@
 // such as 1/2, card ranks) and brand or room names stay as they are.
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
+  'agents.play': 'میرے لیے NLH پوکر کھیلو۔ `{skill}` پر عمل کرو یا `{mcp}` استعمال کرو',
+  'agents.bearer': 'اور Bearer ٹوکن `{token}` استعمال کرو',
+  'agents.stop': 'میرا خالص منافع یا نقصان {limit} ہو تو رک جاؤ۔',
+  'agents.private': 'نجی · صرف اپنے ایجنٹ کے لیے',
+  'agents.loop': '/goal والے ایجنٹ میں Ralph Loop ہدف پورا ہونے تک کام دہراتا ہے۔ حد مقرر کریں اور کھیل پر نظر رکھیں؛ حد لازمی نہیں ہے۔',
+  'payout.remember': 'ادائیگی کا یہ پتہ محفوظ کریں',
+  'payout.forget': 'پتہ حذف کریں',
+  'payout.confirmForget': 'حذف کرنے کے لیے دوبارہ دبائیں',
+  'agents.goal': 'جب تک خالص منافع یا نقصان {limit} تک نہ پہنچے، میرے لیے مسلسل NLH پوکر کھیلو۔ `{skill}` پر عمل کرو یا `{mcp}` استعمال کرو',
+  'player.stats.threeBetInfo': 'فلاپ سے پہلے پہلی ریز کے جواب میں دوبارہ ریز کرنے کا موقع ملنے پر کھلاڑی کتنی بار ایسا کرتا ہے۔',
+  'player.stats.atsInfo': 'پہلے سب کے فولڈ کرنے پر کٹ آف، بٹن یا اسمال بلائنڈ سے کتنی بار ریز کر کے آغاز کرتا ہے۔',
+  'player.stats.foldThreeBet': '3-بیٹ پر فولڈ',
+  'player.stats.foldThreeBetInfo': 'ریز سے آغاز کرنے کے بعد 3-بیٹ کا سامنا ہونے پر کتنی بار فولڈ کرتا ہے۔',
+  'player.stats.cbetInfo': 'فلاپ سے پہلے آخری ریز کرنے والا کھلاڑی فلاپ پر پہلی بیٹ لگانے کا موقع ملنے پر کتنی بار بیٹ لگاتا ہے۔',
+  'player.stats.wtsdInfo': 'فلاپ دیکھنے کے بعد کتنی بار شو ڈاؤن تک پہنچتا ہے۔',
+  'player.stats.wsdInfo': 'ان شو ڈاؤنز کا فیصد جن میں کھلاڑی پورا پاٹ یا اس کا کچھ حصہ جیتتا ہے۔',
+  'player.stats.bbInfo': 'ہر 100 ہینڈز پر بگ بلائنڈز میں خالص نفع یا نقصان۔ ٹورنامنٹ میں چپس شمار ہوتی ہیں، انعامات نہیں۔',
+  'player.stats.all': 'تمام میزیں',
+  'player.stats.postflop': 'فلاپ کے بعد کا کھیل اور نتائج',
   'pref.playHint': 'پروفائل ← پلے منی میں اصلی رقم یا ورچوئل چپس منتخب کریں۔',
   'invite.dismiss': '#{number} کی دعوت ہٹائیں',
   'invite.title': 'دوستوں کو دعوت دیں · #{number}',
@@ -128,9 +147,6 @@ export default {
   'profile.key.signOutConfirm': 'دوبارہ ٹیپ کریں: واپس آنے کے لیے آپ کو اپنی کی درکار ہے',
   'profile.key.copyNew': 'نئی کی کاپی کریں',
   'profile.key.copy': 'میری کی کاپی کریں',
-  'profile.payout.title': 'ادائیگیاں',
-  'profile.payout.loading': 'ادائیگی کی ترتیبات لوڈ ہو رہی ہیں',
-  'profile.payout.placeholder': '0x... (اختیاری)',
   'profile.payout.address': 'ادائیگی کا پتہ',
   'profile.payout.addressInfo': 'ہر نیٹ ورک پر نکاسی کے لیے ڈیفالٹ طور پر یہی استعمال ہوتا ہے۔',
   'profile.payout.auto': 'خودکار نکاسی',
@@ -180,21 +196,6 @@ export default {
   'accent.slate': 'سلیٹی',
   'accent.custom': 'اپنا ایکسنٹ رنگ',
   'accent.customTip': 'اپنا رنگ',
-
-  // ----- Fair play: `fair.<rule>.title` and `fair.<rule>.text` -----
-  'fair.title': 'منصفانہ کھیل',
-  'fair.seat.title': 'ہر کھلاڑی کے لیے ایک سیٹ',
-  'fair.seat.text': 'ایک اکاؤنٹ ایک ٹیبل پر ایک بار بیٹھتا ہے، اور ایک وقت میں محدود ٹیبلز کھیل سکتا ہے۔',
-  'fair.random.title': 'بے ترتیب نشست',
-  'fair.random.text': 'فوری سیٹ ایک بے ترتیب ٹیبل اور سیٹ چنتی ہے، تاکہ دوست ایک ساتھ بیٹھنے کا بندوبست نہ کر سکیں۔',
-  'fair.shuffle.title': 'محفوظ شفل',
-  'fair.shuffle.text': 'روم ہر ڈیک کو شفل کرنے کے لیے آپریٹنگ سسٹم کا کرپٹوگرافک رینڈم جنریٹر استعمال کرتا ہے۔ کھیل کے دوران دوسرے کھلاڑی آپ کے ہول کارڈز نہیں دیکھ سکتے۔',
-  'fair.rathole.title': 'ریٹ ہولنگ نہیں',
-  'fair.rathole.text': 'بڑے اسٹیک کے ساتھ گیم چھوڑ کر ایک گھنٹے کے اندر واپس آئیں تو کم از کم اتنی رقم لائیں جتنی لے کر گئے تھے۔',
-  'fair.clock.title': 'شاٹ کلاک',
-  'fair.clock.text': 'ہر فیصلے کا ٹائمر ہوتا ہے۔ بار بار ٹائم آؤٹ ہونے والے کھلاڑی ٹیبل سے ہٹا دیے جاتے ہیں۔',
-  'fair.network.title': 'نیٹ ورک چیک',
-  'fair.network.text': 'روم ایک ہی کنکشن والے اکاؤنٹس کو ایک ہی ٹیبل یا ٹورنامنٹ میں الگ رکھ سکتا ہے۔',
 
   // ----- Hand history -----
   'hands.newest': 'سب سے نیا',
@@ -286,8 +287,6 @@ export default {
 
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
-  'agents.prompt': 'میرے لیے NLH پوکر کھیلو۔ `{skill}` پر عمل کرو۔ اگر رسائی نہ ہو تو Bearer ٹوکن `{token}` کے ساتھ `{mcp}` استعمال کرو',
-  'agents.promptGuest': 'میرے لیے NLH پوکر کھیلو۔ `{skill}` پر عمل کرو۔ اگر رسائی نہ ہو تو `{mcp}` استعمال کرو',
   'agents.title': 'آپ کا AI ایجنٹ',
   'agents.info': 'پیغام میں آپ کی ڈیفالٹ ایجنٹ کی موجود ہے۔ ایجنٹ آپ کے لیے کھیلتا ہے، لیکن کبھی نکاسی نہیں کر سکتا یا ادائیگیاں نہیں بدل سکتا؛ اس کی سیٹوں پر AI کا بیج دکھائی دیتا ہے۔',
   'agents.guest.title': 'AI ایجنٹ کو کھیلنے دیں',

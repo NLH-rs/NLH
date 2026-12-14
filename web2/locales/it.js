@@ -1,5 +1,24 @@
 // Italiano (it). Forme plurali CLDR: one, many, other.
 export default {
+  'agents.play': 'Gioca a poker NLH per me. Segui `{skill}` o usa `{mcp}`',
+  'agents.bearer': 'con il token Bearer `{token}`',
+  'agents.stop': 'Fermati quando il mio guadagno o la mia perdita netta raggiunge {limit}.',
+  'agents.private': 'Privato · Solo per il tuo agente',
+  'agents.loop': 'Con agenti che supportano /goal, Ralph Loop ripete il compito fino alla meta. Imposta un limite e controlla il gioco; il limite non è vincolante.',
+  'payout.remember': 'Salva questo indirizzo di prelievo',
+  'payout.forget': 'Dimentica indirizzo',
+  'payout.confirmForget': 'Tocca ancora per dimenticare',
+  'agents.goal': 'Gioca a poker NLH per me senza interruzioni fino a un guadagno o una perdita netta di {limit}. Segui `{skill}` o usa `{mcp}`',
+  'player.stats.threeBetInfo': 'Frequenza con cui il giocatore controrilancia sul rilancio di apertura preflop quando può farlo.',
+  'player.stats.atsInfo': 'Frequenza di apertura con rilancio da cutoff, bottone o piccolo buio quando tutti i giocatori precedenti passano.',
+  'player.stats.foldThreeBet': 'Fold alla 3-bet',
+  'player.stats.foldThreeBetInfo': 'Frequenza con cui il giocatore passa di fronte a una 3-bet dopo aver aperto con un rilancio.',
+  'player.stats.cbetInfo': 'Frequenza con cui l’ultimo a rilanciare preflop punta al flop se nessuno ha ancora puntato.',
+  'player.stats.wtsdInfo': 'Frequenza con cui il giocatore arriva allo showdown dopo aver visto il flop.',
+  'player.stats.wsdInfo': 'Percentuale di showdown in cui il giocatore vince tutto il piatto o parte di esso.',
+  'player.stats.bbInfo': 'Risultato netto in grandi bui ogni 100 mani. Nei tornei contano le chip, non i premi.',
+  'player.stats.all': 'Tutti i tavoli',
+  'player.stats.postflop': 'Postflop e risultati',
   'pref.playHint': 'Passa dal denaro reale alle chip virtuali e viceversa in Profilo → Denaro virtuale.',
   'invite.dismiss': 'Rimuovi l’invito di #{number}',
   'invite.title': 'Invita amici · #{number}',
@@ -126,9 +145,6 @@ export default {
   'profile.key.signOutConfirm': 'Tocca di nuovo: per rientrare ti servirà la chiave',
   'profile.key.copyNew': 'Copia nuova chiave',
   'profile.key.copy': 'Copia la mia chiave',
-  'profile.payout.title': 'Pagamenti',
-  'profile.payout.loading': 'Caricamento delle impostazioni di pagamento',
-  'profile.payout.placeholder': '0x... (facoltativo)',
   'profile.payout.address': 'Indirizzo di pagamento',
   'profile.payout.addressInfo': 'Indirizzo predefinito per i prelievi su tutte le reti.',
   'profile.payout.auto': 'Prelievo automatico',
@@ -178,21 +194,6 @@ export default {
   'accent.slate': 'Ardesia',
   'accent.custom': 'Colore principale personalizzato',
   'accent.customTip': 'Colore personalizzato',
-
-  // ----- Fair play: `fair.<rule>.title` and `fair.<rule>.text` -----
-  'fair.title': 'Gioco corretto',
-  'fair.seat.title': 'Un posto per giocatore',
-  'fair.seat.text': 'Ogni account può occupare un solo posto per tavolo e giocare a un numero limitato di tavoli contemporaneamente.',
-  'fair.random.title': 'Posti casuali',
-  'fair.random.text': 'Il posto rapido assegna tavolo e posto a caso, così gli amici non possono accordarsi per sedersi insieme.',
-  'fair.shuffle.title': 'Mescolamento sicuro',
-  'fair.shuffle.text': 'La sala usa il generatore crittografico di numeri casuali del sistema operativo per mescolare ogni mazzo. Durante il gioco gli altri giocatori non possono vedere le tue carte coperte.',
-  'fair.rathole.title': 'Vietato ridurre lo stack al rientro',
-  'fair.rathole.text': 'Se lasci una partita con molte chip e rientri entro un’ora, devi riportare almeno tante chip quante ne avevi quando hai lasciato il tavolo.',
-  'fair.clock.title': 'Tempo di decisione',
-  'fair.clock.text': 'Ogni decisione ha un limite di tempo. Chi lo supera ripetutamente viene rimosso dal tavolo.',
-  'fair.network.title': 'Controlli di rete',
-  'fair.network.text': 'La sala può impedire agli account che usano la stessa connessione di giocare allo stesso tavolo o nello stesso torneo.',
 
   // ----- Hand history -----
   'hands.newest': 'Ultime',
@@ -287,8 +288,6 @@ export default {
 
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
-  'agents.prompt': 'Gioca a poker NLH per me. Segui `{skill}`. Se non è accessibile, usa `{mcp}` con il token Bearer `{token}`',
-  'agents.promptGuest': 'Gioca a poker NLH per me. Segui `{skill}`. Se non è accessibile, usa `{mcp}`',
   'agents.title': 'Il tuo agente IA',
   'agents.info': 'Il messaggio contiene la chiave agente predefinita. L’agente gioca per te ma non può mai effettuare prelievi o modificare i pagamenti. I suoi posti sono contrassegnati dal simbolo IA.',
   'agents.guest.title': 'Fai giocare un agente IA',

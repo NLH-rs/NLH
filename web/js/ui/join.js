@@ -47,15 +47,13 @@ export function joinPanel({ title = null, intro = t('join.intro'), onReady = () 
     const submit = button({ type: 'submit', label: submitLabel, icon: isNew ? 'user_plus' : 'login', variant: 'primary', block: true, class: isNew ? 'join-submit' : '' });
     const info = infoTip({ text: isNew ? intro : t('join.signInInfo'), label: t(isNew ? 'join.aboutPlayer' : 'join.aboutKey') });
     const head = title ? h('div', { class: 'join-head' }, h('span', { class: 'join-badge', 'aria-hidden': 'true' }, icon(isNew ? 'seat' : 'key')), h('h3', null, isNew ? title : t('join.signInTitle')), info) : null;
-    const msg = messageSlot();
-    field.setAttribute('aria-describedby', msg.el.id);
+    const msg = messageSlot({ control: field });
     const status = isNew ? h('p', { class: 'sr-only', role: 'status' }) : null;
     let submitting = false;
 
     const showProblem = (message) => {
       if (message) msg.error(message);
       else msg.clear();
-      field.setAttribute('aria-invalid', String(Boolean(message)));
     };
 
     const switchMode = button({

@@ -5,6 +5,7 @@
 }
 #screen { grid-row: 2; min-width: 0; overflow: hidden auto; outline: 0; scroll-padding-block: 12px; }
 .screen-host, .boot-skeleton { height: 100%; }
+.app:not(.immersive) #screen { scrollbar-gutter: stable both-edges; }
 .app:is(.immersive,.focused) #dock { display: none; }
 .app:is(.immersive,.focused) #screen { grid-row: 1 / -1; }
 .app.immersive #screen { overflow: hidden; }
@@ -19,7 +20,7 @@
 #dock { background: var(--surface); border-bottom: 2px solid var(--outline); padding-top: var(--safe-t); }
 .masthead, .sections, .utilities, .tab, .wordmark, .theme-control, .locale-control { display: flex; align-items: center; }
 .masthead {
-  margin: auto; max-width: 1480px; gap: clamp(10px, 1.6vw, 26px); min-height: 78px;
+  margin: auto; max-width: calc(var(--page-w) + 2 * var(--gutter)); gap: clamp(10px, 1.6vw, 26px); min-height: 78px;
   padding-inline: calc(var(--gutter) + var(--safe-l)) calc(var(--gutter) + var(--safe-r));
 }
 .wordmark { gap: 9px; min-width: 0; flex: none; max-width: 20%; }
@@ -41,8 +42,17 @@
 .theme-control, .locale-control { justify-content: center; height: 44px; border-radius: 6px; min-width: 44px; }
 .locale-control { position: relative; gap: 3px; padding-inline: 7px; font: 800 14px var(--mono); }
 .locale-control svg.icon { width: 14px; rotate: 90deg; }
-.locale-control select { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; font-size: 16px; }
-.locale-control:focus-within { outline: 2px solid var(--ring); }
+.language-menu {
+  margin: auto; width: min(480px, 94vw); max-height: 80dvh; padding: 14px;
+  background: var(--surface-solid); color: var(--text); border: 2px solid var(--outline);
+  box-shadow: var(--stamp); border-radius: var(--r);
+}
+.language-menu .lang-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(120px,1fr)); gap: 6px; }
+.language-menu .lang-chip { justify-content: center; min-height: 42px; }
+@media (max-width: 1000px) {
+  .tab-cashier > span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .tab-cashier { min-width: 44px; }
+}
 .theme-control > span { display: flex; }
 [data-theme="light"] .theme-control > :last-child, [data-theme="dark"] .theme-control > :first-child { display: none; }
 @media (max-width: 820px) and (min-height: 481px) {

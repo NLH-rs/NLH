@@ -1,4 +1,4 @@
-import { API_ORIGIN } from '../../config.js';
+import { promptBox } from './play-prompt.js';
 import { h } from '../core/dom.js';
 import { fmtPercent } from '../core/format.js';
 import { t } from '../core/i18n.js';
@@ -18,17 +18,11 @@ export function invitePanel() {
   const id = number();
   if (!id) return null;
   const rates = room.invitations;
-  const prompt = t('agents.promptGuest', {
-    skill: invitationLink(API_ORIGIN, '/skill.md', id),
-    mcp: invitationLink(API_ORIGIN, '/mcp', id),
-  });
   return h('section', { class: 'card' },
     cardTitle('share', t('invite.title', { number: id })),
     rates && (rates.inviter_bps || rates.friend_bps) ? h('p', { class: 'muted' },
       t('invite.split', { inviter: fmtPercent(rates.inviter_bps / 10000), friend: fmtPercent(rates.friend_bps / 10000) })) : null,
     copyButton(link('/profile'), t('invite.link'), { block: true, variant: 'secondary', collapse: false }),
-    h('div', { class: 'agent-prompt' },
-      h('pre', { class: 'agent-quote', tabindex: '0' }, prompt),
-      copyButton(prompt, t('invite.prompt'), { block: true, collapse: false })),
+    promptBox({ invitation: id, label: t('invite.prompt') }),
   );
 }

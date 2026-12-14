@@ -31,6 +31,8 @@ export const DEFAULT_ROOM = Object.freeze({
 
 /** Theme keys from the server mapped to the CSS custom properties they set. */
 const TOKENS = {
+  ink: ['--ink'],
+  spot: ['--sun'],
   accent: ['--accent-src'],
   accent_hi: ['--accent-hi'],
   accent_lo: ['--accent-lo'],
@@ -122,8 +124,10 @@ export function applyRoomTheme(theme, felt, accent = null) {
   }
   if (room.theme.font) style.setProperty('--font', room.theme.font);
   else style.removeProperty('--font');
-  if (room.theme.font_display) style.setProperty('--font-display', room.theme.font_display);
-  else style.removeProperty('--font-display');
+  for (const prop of ['--font-display', '--headline']) {
+    if (room.theme.font_display) style.setProperty(prop, room.theme.font_display);
+    else style.removeProperty(prop);
+  }
 }
 
 /** Favicon and the room's stylesheet (the title and description are `meta.js`). */

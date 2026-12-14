@@ -19,7 +19,7 @@ export function bootSkeleton(route) {
   switch (route.name) {
     case 'lobby':
       return wrap('catalog',
-        block('poster', block('poster-type', h('p', null, roomTagline()),
+        block(`poster poster-${route.section}`, block('poster-type', h('p', null, roomTagline()),
           h('h1', null, t(route.section === 'cash' ? 'title.cashGames' : 'title.tournaments')), block('totals', sk('line', 'w-60')))),
         block('catalog-tools', sk('btn', 'search'), sk('btn', 'format-picker'), sk('btn'), sk('btn', 'practice'), sk('btn', 'view-switch')),
         block('network-strip', block('sk-row', Array.from({ length: 5 }, () => sk('pill')))),
@@ -36,7 +36,7 @@ export function bootSkeleton(route) {
       return wrap('page player-page', loadingPlayer(route.id === session.id));
     case 'profile':
       return wrap('page profile', session.signedIn && block('card identity', sk('circle', 'xl'), skRow(), sk('btn')),
-        tabs(), block('profile-columns', session.signedIn ? block('card', skRow(), sk('btn'), sk('btn')) : join(),
+        tabs(2), block('profile-columns', session.signedIn ? block('card', skRow(), sk('btn'), sk('btn')) : join(),
           block('card', sk('line', 'lg w-60'), sk('box'), sk('btn'), sk('line', 'w-80'))));
     case 'hand':
       return wrap('replay-screen loading',

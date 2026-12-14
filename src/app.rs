@@ -183,6 +183,7 @@ pub async fn serve_on(
         .map(|w| tokio::spawn(w.run(stop_rx.clone())))
         .collect();
 
+    let prices = state.start_prices(stop_rx.clone());
     let app = api::router(state.clone());
     let graceful = {
         let mut rx = stop_rx.clone();
@@ -243,6 +244,11 @@ pub async fn serve_on(
         && let Err(e) = task.await
     {
         tracing::error!(error = %e, "voice task failed");
+    }
+    if let Some(task) = prices
+        && let Err(e) = task.await
+    {
+        tracing::error!(error = %e, "price task failed");
     }
     for task in payouts {
         if let Err(e) = task.await {

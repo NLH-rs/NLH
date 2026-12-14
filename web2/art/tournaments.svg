@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 204" fill="#151619">
+  <defs>
+    <pattern id="dots" width="7" height="7" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3" r="1.4"/>
+    </pattern>
+    <path id="spark" d="M0-18Q2-2 15 0 2 2 0 18-2 2-15 0-2-2 0-18Z"/>
+    <g id="card" stroke="#151619" stroke-width="4" stroke-linejoin="round">
+      <rect x="-33" y="-48" width="66" height="96" rx="7" fill="#fffaf0"/>
+      <path d="M-25-24l5-15 6 15m-9-5h7" fill="none" stroke="currentColor" stroke-width="3"/>
+      <path d="M0-17 16 5 0 27-16 5Z" stroke="none" fill="currentColor"/>
+    </g>
+  </defs>
+  <path fill="url(#dots)" d="M4 170l105-50L7 31l134 61-19-90 96 90 77-92-9 93 130-76-73 102 97 20-101 34 47 31H59l47-53Z"/>
+  <circle cx="221" cy="140" r="128" fill="#c2b2fa" stroke="#151619" stroke-width="4"/>
+  <use href="#card" transform="translate(112 163) rotate(-28)" color="#ff4939"/>
+  <use href="#card" transform="translate(331 164) rotate(24)" color="#151619"/>
+  <g stroke="#151619" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M163 56H99q0 75 83 88v-15q-57-13-64-56h45Zm116 0h64q0 75-83 88v-15q57-13 64-56h-45Z" fill="#ffcb42" fill-rule="evenodd"/>
+    <path d="M207 144h28v17q0 12 29 19H178q29-7 29-19Z" fill="#ffad43"/>
+    <path d="M145 43h152q-3 109-76 112-73-3-76-112Z" fill="#ffcb42"/>
+    <path d="M279 53q-6 84-77 96 87 26 95-96Z" fill="#ff9246" stroke="none"/>
+    <rect x="136" y="29" width="170" height="21" rx="10" fill="#ffcb42"/>
+    <path d="M151 39h83m-71 25q2 19 11 34" stroke="#fffaf0" fill="none"/>
+    <path d="M221 62l12 23 25 4-18 18 4 26-23-12-23 12 4-26-18-18 25-4Z" fill="#ff644d"/>
+    <path d="M164 205v-15q0-10 10-10h94q10 0 10 10v15"/>
+    <path d="M188 208v-15h66v15" fill="#ffcb42" stroke="none"/>
+    <path d="M59 67l12 12m48-61 7 12m236 82 15-10m7 64 16 6" fill="none"/>
+    <path d="M42 143l10-15 8 6-10 15Zm308-98 6-20 10 4-6 20Z" fill="#ff644d" stroke-width="3"/>
+  </g>
+  <use href="#spark" x="87" y="35"/>
+  <use href="#spark" x="391" y="64"/>
+  <use href="#spark" x="320" y="22"/>
+  <use href="#spark" x="54" y="186"/>
+  <use href="#spark" transform="translate(300 134) scale(.8)" fill="#fffaf0"/>
+</svg>

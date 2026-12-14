@@ -1,5 +1,24 @@
 // Nederlands (nl)
 export default {
+  'agents.play': 'Speel NLH-poker voor mij. Volg `{skill}` of gebruik `{mcp}`',
+  'agents.bearer': 'met Bearer-token `{token}`',
+  'agents.stop': 'Stop zodra mijn nettowinst of nettoverlies {limit} bereikt.',
+  'agents.private': 'Privé · Alleen voor je eigen agent',
+  'agents.loop': 'Bij agents met /goal herhaalt Ralph Loop de taak tot het doel is bereikt. Stel een limiet in en volg het spel; de limiet wordt niet afgedwongen.',
+  'payout.remember': 'Dit uitbetalingsadres opslaan',
+  'payout.forget': 'Adres vergeten',
+  'payout.confirmForget': 'Tik nogmaals om te vergeten',
+  'agents.goal': 'Blijf NLH-poker voor mij spelen tot de nettowinst of het nettoverlies {limit} bereikt. Volg `{skill}` of gebruik `{mcp}`',
+  'player.stats.threeBetInfo': 'Hoe vaak de speler preflop opnieuw verhoogt na de openingsraise als dat mogelijk is.',
+  'player.stats.atsInfo': 'Hoe vaak de speler vanaf de cutoff, button of small blind met een raise opent als iedereen daarvoor heeft gepast.',
+  'player.stats.foldThreeBet': 'Fold op 3-bet',
+  'player.stats.foldThreeBetInfo': 'Hoe vaak de speler past op een 3-bet na zelf met een raise te hebben geopend.',
+  'player.stats.cbetInfo': 'Hoe vaak de laatste preflop-raiser op de flop inzet als niemand nog heeft ingezet.',
+  'player.stats.wtsdInfo': 'Hoe vaak de speler de showdown bereikt na het zien van de flop.',
+  'player.stats.wsdInfo': 'Aandeel van de showdowns waarbij de speler de hele pot of een deel ervan wint.',
+  'player.stats.bbInfo': 'Nettoresultaat in big blinds per 100 handen. Bij toernooien tellen chips, niet het prijzengeld.',
+  'player.stats.all': 'Alle tafels',
+  'player.stats.postflop': 'Postflop en resultaten',
   'pref.playHint': 'Wissel tussen echt geld en virtuele chips via Profiel → Speelgeld.',
   'invite.dismiss': 'Uitnodiging van #{number} verwijderen',
   'invite.title': 'Vrienden uitnodigen · #{number}',
@@ -124,9 +143,6 @@ export default {
   'profile.key.signOutConfirm': 'Tik nogmaals: je hebt je sleutel nodig om weer in te loggen',
   'profile.key.copyNew': 'Nieuwe sleutel kopiëren',
   'profile.key.copy': 'Mijn sleutel kopiëren',
-  'profile.payout.title': 'Uitbetalingen',
-  'profile.payout.loading': 'Uitbetalingsinstellingen laden',
-  'profile.payout.placeholder': '0x... (optioneel)',
   'profile.payout.address': 'Uitbetalingsadres',
   'profile.payout.addressInfo': 'Standaardadres voor opnames op alle netwerken.',
   'profile.payout.auto': 'Automatisch opnemen',
@@ -176,21 +192,6 @@ export default {
   'accent.slate': 'Leigrijs',
   'accent.custom': 'Eigen accentkleur',
   'accent.customTip': 'Eigen kleur',
-
-  // ----- Fair play: `fair.<rule>.title` and `fair.<rule>.text` -----
-  'fair.title': 'Eerlijk spel',
-  'fair.seat.title': 'Eén plaats per speler',
-  'fair.seat.text': 'Een account kan maar één plaats per tafel innemen en aan een beperkt aantal tafels tegelijk spelen.',
-  'fair.random.title': 'Willekeurige plaatsing',
-  'fair.random.text': 'Bij snel aanschuiven krijg je een willekeurige tafel en plaats. Zo kunnen vrienden niet afspreken om samen te zitten.',
-  'fair.shuffle.title': 'Veilig schudden',
-  'fair.shuffle.text': 'De pokerroom gebruikt de cryptografische toevalsgenerator van het besturingssysteem om elk kaartspel te schudden. Andere spelers kunnen je gesloten kaarten tijdens het spel niet zien.',
-  'fair.rathole.title': 'Geen chips van tafel halen',
-  'fair.rathole.text': 'Verlaat je een spel met een grote stack en kom je binnen een uur terug? Dan moet je minstens evenveel chips meenemen als toen je wegging.',
-  'fair.clock.title': 'Bedenktijd',
-  'fair.clock.text': 'Voor elke beslissing loopt een timer. Spelers die herhaaldelijk de tijd laten verstrijken, worden van tafel verwijderd.',
-  'fair.network.title': 'Netwerkcontroles',
-  'fair.network.text': 'De pokerroom kan voorkomen dat accounts met dezelfde verbinding aan dezelfde tafel of in hetzelfde toernooi spelen.',
 
   // ----- Hand history -----
   'hands.newest': 'Nieuwste',
@@ -282,8 +283,6 @@ export default {
 
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
-  'agents.prompt': 'Play NLH poker for me. Follow `{skill}`. If inaccessible, use `{mcp}` with Bearer token `{token}`',
-  'agents.promptGuest': 'Play NLH poker for me. Follow `{skill}`. If inaccessible, use `{mcp}`',
   'agents.title': 'Je AI-agent',
   'agents.info': 'Het bericht bevat je standaardagentsleutel. De agent speelt voor je, maar kan nooit geld opnemen of uitbetalingen wijzigen. Bij de plaatsen van de agent staat een AI-badge.',
   'agents.guest.title': 'Een AI-agent laten spelen',

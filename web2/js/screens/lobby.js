@@ -1,11 +1,11 @@
 import { fetchGame } from '../core/api.js';
 import { h, keyed, ltr, render } from '../core/dom.js';
-import { assetLabel, fmtCompact, fmtInt, money, networkLabel, networkName, networkOf } from '../core/format.js';
+import { assetLabel, fmtInt, fmtNumber, isOnchain, money, networkLabel, networkName, networkOf, tokenAmount, tokenAmountPlain } from '../core/format.js';
 import { t } from '../core/i18n.js';
 import { setMeta } from '../core/meta.js';
 import { hasPlay, inMode, playMoney, setPlayMoney } from '../core/mode.js';
 import { go, href } from '../core/router.js';
-import { account, allAssets, assetById, lobbyFeed } from '../core/store.js';
+import { account, allAssets, assetById, assetsChanged, loadAssets, lobbyFeed } from '../core/store.js';
 import { roomTagline } from '../ui/brand.js';
 import { button, iconButton } from '../ui/button.js';
 import { chainOfNetwork } from '../ui/chains.js';
@@ -31,7 +31,7 @@ function group(item, cash) {
 function formatPicker(section, filter, paint) {
   const cash = section === 'cash';
   const icons = cash ? ['size_any', 'size_hu', 'size_36', 'size_full'] : ['layers', 'user_plus', 'play', 'trophy'];
-  const labels = cash ? ['', '2', '3–6', '7+'] : [];
+  const labels = cash ? ['', fmtInt(2), `${fmtInt(3)}–${fmtInt(6)}`, `${fmtInt(7)}+`] : [];
   return h('div', { class: 'format-picker', role: 'radiogroup', 'aria-label': t(cash ? 'lobby.tableSize' : 'lobby.status') },
     sections[section].map((name, index) => h('label', null,
       h('input', {
@@ -41,29 +41,68 @@ function formatPicker(section, filter, paint) {
       icon(icons[index]), labels[index] ? h('b', { 'aria-hidden': 'true', dir: 'ltr' }, labels[index]) : null)));
 }
 
-const stat = (name, value) => h('span', { class: 'metric' }, h('small', null, t(name)), h('b', null, value));
+function sortPicker(filter, paint) {
+  const players = t('tournament.players'), buyIn = t('tournament.buyIn');
+  function choice(value, name, label) {
+    return h('label', null,
+      h('input', {
+        type: 'radio', name: 'catalog-sort', value, checked: filter.sort === value,
+        'aria-label': label, 'data-tip': label,
+        onchange() { filter.sort = value; paint(); },
+      }), icon(name), icon(value === 'players' ? 'down_arrow' : 'up_arrow'));
+  }
+  return h('div', { class: 'format-picker sort-picker', role: 'radiogroup', 'aria-label': `${players} / ${buyIn}` },
+    choice('players', 'users', `${players} ↓`), choice('price', 'cash', `${buyIn} ↑`));
+}
+
+const stat = (name, value, estimate) => h('span', { class: 'metric' },
+  h('small', null, t(name)), h('b', null, value), estimate ? h('small', null, ltr(estimate)) : null);
 const format = n => n === 2 ? t('lobby.headsUp') : t('lobby.seatsMax', { seats: n });
+const amount = (value, asset) => tokenAmount(value, asset) ?? fmtInt(value);
+
+function stake(name, asset, values, separator = '') {
+  const text = values.map(value => amount(value, asset)).join(separator);
+  let estimate;
+  if (isOnchain(asset) && Number.isFinite(asset.usd_price) && asset.usd_price > 0) {
+    const dollars = values.map(value => Number(tokenAmountPlain(value, asset)) * asset.usd_price);
+    if (dollars.every(Number.isFinite)) {
+      estimate = '≈ ' + dollars.map(value => fmtNumber(value, {
+        style: 'currency', currency: 'USD', ...(value > 0 && value < .01 ? { maximumSignificantDigits: 2 } : {}),
+      })).join(separator);
+    }
+  }
+  return stat(name, ltr(isOnchain(asset) ? `${text}\u00a0${asset.symbol}` : text), estimate);
+}
+
+function tournamentBuyIn({ entry_fee, fee }, asset) {
+  const metric = stake('tournament.buyIn', asset, fee ? [entry_fee, fee] : [entry_fee], ' + ');
+  if (fee) {
+    const breakdown = t('tournament.feeBreakdown', {
+      entry: money(entry_fee, asset, { mode: 'coin' }), fee: money(fee, asset, { mode: 'coin' }),
+    });
+    metric.dataset.tip = breakdown;
+    metric.append(h('span', { class: 'sr-only' }, breakdown));
+  }
+  return metric;
+}
 
 function ticket(item, cash) {
   const asset = assetById(item.asset);
   const target = href(cash ? 'cash' : 'tournament', item.id);
-  const price = cash ? `${fmtCompact(item.small_blind)} / ${fmtCompact(item.big_blind)}` :
-    `${fmtCompact(item.entry_fee)}${item.fee ? ` + ${fmtCompact(item.fee)}` : ''}`;
-  const secondary = cash ? `${fmtCompact(item.min_buy_in)} – ${fmtCompact(item.max_buy_in)}` :
-    money(item.phase === 'cancelled' ? 0 : item.prize_pool ?? item.entry_fee * item.entrants, asset, { compact: true });
   return h('a', { class: 'ticket', href: target, 'aria-haspopup': cash ? 'dialog' : null },
     h('span', { class: 'ticket-head' }, tokenMark(asset),
       h('span', { class: 'asset-copy' },
         h('strong', null, cash ? asset.symbol : item.name),
         h('small', null, cash ? networkLabel(asset) : assetLabel(asset)))),
     cash ? h('span', { class: 'format', 'data-size': group(item, true) }, format(item.seats)) : phasePill(item.phase),
-    stat(cash ? 'tournament.blinds' : 'tournament.buyIn', ltr(price)),
-    stat(cash ? 'tournament.buyIn' : 'tournament.prizePool', ltr(secondary)),
+    cash ? stake('tournament.blinds', asset, [item.small_blind, item.big_blind], ' / ') : tournamentBuyIn(item, asset),
+    cash ? stake('tournament.buyIn', asset, [item.min_buy_in, item.max_buy_in], ' – ') :
+      stake('tournament.prizePool', asset, [item.phase === 'cancelled' ? 0 : item.prize_pool ?? BigInt(item.entry_fee) * BigInt(item.entrants)]),
     h('span', { class: 'ticket-foot' },
       h('span', { class: 'occupancy' }, icon('users'),
         h('span', { class: 'sr-only' }, t('tournament.players')),
-        cash ? fmtInt(item.players) : item.phase === 'running' ?
-          `${fmtInt(item.alive)}/${fmtInt(item.entrants)}` : `${fmtInt(item.entrants)}/${fmtInt(item.max_entrants)}`),
+        cash ? fmtInt(item.players) : ltr(item.phase === 'running' ?
+          `${fmtInt(item.alive)}/${fmtInt(item.entrants)}` : `${fmtInt(item.entrants)}/${fmtInt(item.max_entrants)}`)),
       cash ? h('span', { class: 'seats' }, t('lobby.openSeats'), ' ', fmtInt(item.free_seats)) :
         h('span', { class: 'bar', vars: { fill: `${100 * item.entrants / Math.max(1, item.max_entrants)}%` } }),
       icon('chevron')));
@@ -122,11 +161,14 @@ function seatSheet(root) {
     if (detail) return detail.update(game);
     detail = gameDetail(game, { onClose: back });
     render(body, detail.el);
+    const asset = assetById(game.asset);
+    const small = amount(game.small_blind, asset);
+    const big = money(game.big_blind, asset, { mode: 'coin' });
     setMeta({
-      title: game.preset ?? `${assetById(game.asset)?.symbol ?? game.asset} ${game.small_blind}/${game.big_blind}`,
+      title: game.preset ?? `${small}/${big}`,
       path: href('cash', game.id),
       description: t('lobby.description', { game: game.preset ?? game.asset, format: format(game.seats),
-        small: fmtInt(game.small_blind), big: fmtInt(game.big_blind), count: game.players }),
+        small, big, count: game.players }),
     });
     sheet.querySelector('.detail-close')?.focus({ preventScroll: true });
   }
@@ -148,11 +190,11 @@ function seatSheet(root) {
         reset();
         if (!id) {
           // Restore focus after the shared shell focuses the route.
-          queueMicrotask(() => opener?.focus({ preventScroll: true }));
+          queueMicrotask(() => [...root.querySelectorAll('.ticket')].find(a => a.getAttribute('href') === opener)?.focus({ preventScroll: true }));
           return;
         }
         selected = id;
-        opener = [...root.querySelectorAll('.ticket')].find(a => a.getAttribute('href') === href('cash', id));
+        opener = href('cash', id);
         render(body, seatSkeleton(back));
         sheet.append(toasts);
         sheet.showModal();
@@ -173,7 +215,7 @@ export function mountLobby(root, route) {
   let selected = route.game, data, network = 'all';
   const mine = h('div', { class: 'mine-slot' });
   const stats = h('div', { class: 'totals' });
-  const poster = h('header', { class: 'poster' },
+  const poster = h('header', { class: `poster poster-${section}` },
     h('div', { class: 'poster-type' }, h('p', null, roomTagline()),
       h('h1', null, t(cash ? 'title.cashGames' : 'title.tournaments')), stats));
   const grid = h('div', { class: 'tickets' });
@@ -189,12 +231,7 @@ export function mountLobby(root, route) {
       label: t(cash ? 'lobby.searchCash' : 'lobby.searchTourneys'), value: filter.query,
       onInput(q) { filter.query = q; paint(); },
     });
-    const sort = h('select', {
-      'aria-label': `${t('tournament.players')} / ${t('tournament.buyIn')}`,
-      onchange() { filter.sort = sort.value; paint(); },
-    }, h('option', { value: 'players' }, `${t('tournament.players')} ↓`),
-    h('option', { value: 'price' }, `${t('tournament.buyIn')} ↑`));
-    sort.value = filter.sort;
+    const sort = sortPicker(filter, paint);
     const type = formatPicker(section, filter, paint);
     const mode = hasPlay() ? h('button', {
       type: 'button', class: 'practice', 'aria-pressed': String(playMoney()),
@@ -250,13 +287,20 @@ export function mountLobby(root, route) {
       if (current && left) current.parentElement.scrollLeft = left;
       if (restore) current?.focus({ preventScroll: true });
     }
-    const price = item => cash ? item.min_buy_in : item.entry_fee + (item.fee ?? 0);
+    const quoted = items.every(item => assetById(item.asset)?.usd_price > 0);
+    const price = item => {
+      const value = cash ? item.min_buy_in : item.entry_fee + (item.fee ?? 0);
+      const asset = assetById(item.asset);
+      return Number(tokenAmountPlain(value, asset) ?? value) * (quoted ? asset.usd_price : 1);
+    };
     const players = item => cash ? item.players : item.entrants;
     const visible = items.filter(item => {
       if (network !== 'all' && network !== chain(item)) return false;
       if (filter.type && group(item, cash) !== filter.type) return false;
-      const name = cash ? `${item.preset ?? ''} ${item.small_blind}/${item.big_blind}` : item.name;
-      return !filter.query || `${name} ${assetLabel(assetById(item.asset))}`.toLowerCase().includes(filter.query);
+      if (!filter.query) return true;
+      const asset = assetById(item.asset);
+      const name = cash ? `${item.preset ?? ''} ${amount(item.small_blind, asset)}/${amount(item.big_blind, asset)}` : item.name;
+      return `${name} ${assetLabel(asset)}`.toLowerCase().includes(filter.query);
     });
     visible.sort((a, b) => (filter.sort === 'players' ? players(b) - players(a) : 0) || price(a) - price(b));
     const sum = fn => fmtInt(visible.reduce((total, item) => total + fn(item), 0));
@@ -273,6 +317,25 @@ export function mountLobby(root, route) {
   paintTools();
   paint();
   const offAccount = account.changed.on(paintMine);
+  let assetKey = JSON.stringify(allAssets());
+  const offAssets = assetsChanged.on(assets => {
+    const key = JSON.stringify(assets);
+    if (key === assetKey) return;
+    assetKey = key;
+    const focused = grid.contains(document.activeElement) && document.activeElement.href;
+    delete grid.dataset.key;
+    paint();
+    if (focused) [...grid.querySelectorAll('.ticket')].find(a => a.href === focused)?.focus({ preventScroll: true });
+  });
+  // Missing quotes can also mean the oracle is still warming up.
+  let refreshing = false;
+  const refresh = setInterval(async () => {
+    if (refreshing || document.hidden || playMoney() || !allAssets().some(isOnchain)) return;
+    refreshing = true;
+    try { await loadAssets(); }
+    catch { /* Keep the current catalog; retry on the next tick. */ }
+    finally { refreshing = false; }
+  }, 60_000);
   const offFeed = lobbyFeed().use(value => {
     if (!value) return;
     data = value;
@@ -283,10 +346,17 @@ export function mountLobby(root, route) {
   return {
     update(next) {
       if (next.section !== section) return false;
+      // The shell resets #screen on navigation. Opening or closing a seat
+      // sheet should leave the underlying catalog at the selected ticket.
+      if (next.game !== selected) {
+        const screen = root.closest('#screen');
+        const top = screen.scrollTop;
+        queueMicrotask(() => { if (root.isConnected) screen.scrollTop = top; });
+      }
       selected = next.game;
       sheet.update(selected, data?.games);
       return true;
     },
-    destroy() { offFeed(); offAccount(); sheet.destroy(); },
+    destroy() { clearInterval(refresh); offFeed(); offAccount(); offAssets(); sheet.destroy(); },
   };
 }

@@ -301,6 +301,27 @@ Zero entries mean one built-in asset, `{ id = "play", kind = "play", symbol = "P
 
 With `unit = "1000000000000"` (1e12 wei) one ETH chip is 0.000001 ETH. See [Payments](./payments#units-chips-and-dust).
 
+## `[prices]`
+
+Optional display-only quotes for `GET /v1/assets`. No feeds are enabled by default.
+Use the configured on-chain **asset ID**, not its symbol. For example:
+
+```toml
+[prices]
+refresh_secs = 60
+max_age_secs = 600
+
+[prices.sources]
+eth = [
+  { url = "https://api.coinbase.com/v2/prices/ETH-USD/spot", pointer = "/data/amount" },
+  { url = "https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd", pointer = "/ethereum/usd" },
+]
+```
+
+Configure up to 16 assets with 1–4 trusted HTTP(S) GET endpoints each. Prefer HTTPS and never put secrets in URLs. Each `pointer` is a JSON Pointer (omit for the root) selecting a positive finite number or numeric string in USD **per whole token**. Each refresh starts with the first source and stops at the first usable result. Requests allow 3 seconds and 64 KiB each, without redirects.
+
+The server refreshes in the background at startup and waits `refresh_secs` (15–3600, default 60) after each attempt. Failed refreshes retain the last good quote for at most `max_age_secs` since success (`refresh_secs`–86400, default 600). The cache is in memory only. Missing or expired prices are omitted; no feed is required for startup, readiness or play.
+
 ## `[[lobby.cash]]`
 
 Cash tables the server keeps open; they are also the targets of [quick-seat](./games#random-quick-seat). The sum of all `min_open` must not exceed `games.max_tables`.
@@ -355,6 +376,11 @@ How the [web client](./deployment) presents the room: its name, logo, links and 
 The felt always shows the room's mark, name and site, and credits the engine ("Powered by NLH") when the room has its own name, so screenshots of a table carry the room's brand. The brand is scaled to the free space between the seats at every screen size.
 
 ### `[room.theme]`
+
+For the club client, set `ink` (outlines and lettering) and `spot` (posters,
+scorecards and the default accent) in each colour section. Choose a dark ink
+and a contrasting light spot. `font_display` also sets the poster typeface.
+For custom artwork or layout rules, set `[room] stylesheet` to a same-origin path.
 
 | Key | Default | Description |
 |---|---|---|

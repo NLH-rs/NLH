@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 204" fill="#151619">
+  <defs>
+    <pattern id="dots" width="7" height="7" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3" r="1.4"/>
+    </pattern>
+    <path id="spark" d="M0-18Q2-2 15 0 2 2 0 18-2 2-15 0-2-2 0-18Z"/>
+    <g id="chip" stroke="#151619" stroke-width="4">
+      <ellipse cy="9" rx="38" ry="17"/>
+      <ellipse rx="38" ry="17" fill="#fffaf0"/>
+      <ellipse rx="34" ry="14" stroke-width="7" stroke-dasharray="13 12" fill="none"/>
+      <ellipse rx="23" ry="9" stroke-width="2.5" fill="currentColor"/>
+    </g>
+    <g id="stack">
+      <use href="#chip" y="42"/>
+      <use href="#chip" y="28"/>
+      <use href="#chip" y="14"/>
+      <use href="#chip"/>
+    </g>
+  </defs>
+  <path fill="url(#dots)" d="M9 204l113-66L8 82l145 24-58-92 107 68 54-81 22 84L397 7l-63 102 104-30-90 79 90 46Z"/>
+  <circle cx="226" cy="141" r="127" fill="#ff644d" stroke="#151619" stroke-width="4"/>
+  <use href="#spark" x="117" y="32"/>
+  <use href="#spark" x="48" y="118"/>
+  <use href="#spark" x="328" y="32"/>
+  <use href="#spark" x="401" y="128"/>
+  <use href="#chip" transform="translate(72 61) rotate(-38) scale(.79)" color="#ff644d"/>
+  <use href="#chip" transform="translate(370 78) rotate(42) scale(.85)" color="#9ce6ce"/>
+  <g stroke="#151619" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M136 212q8-81 89-77t87 77"/>
+    <g transform="rotate(-6 218 97)">
+      <path d="M144 91l4-66 47 30q27-7 52 0l47-30 4 66c37 98-191 98-154 0Z"/>
+      <path stroke="none" fill="#ffa992" d="M157 70l2-27 24 17m78 0 23-17 3 27"/>
+      <path d="M120 100l38 8m-37 15 38-2m163-21-38 8m37 15-38-2"/>
+      <g stroke="#fffaf0">
+        <path d="M155 84q27-5 59 2l-5 17c-8 19-42 16-47-2Zm72 2q32-7 59-2l-7 17c-5 18-39 21-47 2Zm-13 6q6-4 13 0"/>
+        <path d="M177 102l11-12m-2 14 12-13m52 11 11-12m-2 14 12-13m-70 43q10 8 19-3 10 11 20 3" stroke-width="3" fill="none"/>
+      </g>
+      <path stroke="none" fill="#ffa992" d="M212 121h16l-8 9Z"/>
+    </g>
+    <path fill="#9ce6ce" d="M152 139q73 41 145-6l6 14q-86 55-151 9Z"/>
+  </g>
+  <use href="#stack" x="126" y="150" color="#ff644d"/>
+  <use href="#stack" x="320" y="147" color="#9ce6ce"/>
+  <use href="#chip" x="320" y="133" color="#9ce6ce"/>
+  <use href="#chip" x="223" y="194" color="#ffcb42"/>
+  <path d="M158 205c-18-43 34-53 41 0m-30-16 3 12m10-14 3 12m60 6c7-53 59-43 41 0m-11-16-3 12m-10-14-3 12" fill="#fffaf0" stroke="#151619" stroke-width="5" stroke-linecap="round"/>
+</svg>

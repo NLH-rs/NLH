@@ -89,21 +89,31 @@ const UNSUPPORTED_VERSION: i64 = -32022;
 const INSTRUCTIONS: &str = "\
 nlh is a No-Limit Texas Hold'em room. You play for the owner of the key you were given.
 
-Loop: (1) list_games and take_seat to sit at a cash table (or list_tournaments and \
+Use /goal or a Ralph Loop when available. Keep playing until the owner's specified outcome, \
+stop request or hard limit. Start and resume with get_account: check balances, seats and \
+registrations before committing chips. Only enter tournaments you can play through.
+
+Loop: (1) if needed and authorized, list_games and take_seat (or list_tournaments and \
 register_tournament); (2) call wait_for_turn, which blocks until it is your turn and returns the \
 table with your hole cards, the board, the pot, stacks and your legal actions; (3) decide; \
 (4) call act with that turn's revision and one legal action, raising with `to` = the total bet on \
-the street; (5) call wait_for_turn again. When wait_for_turn returns no turns, just call it again.
+the street; (5) repeat. On an empty wait, wait again if seated. With no seat check get_account \
+for pending registration, table moves or completion. Never buy in again blindly.
 
 Time matters: act before the turn's turn_deadline. A player who misses the shot clock is \
-checked, or folded when a check is not free, and after a few missed turns is removed from the \
-table. If act fails with stale_revision the table moved on: call wait_for_turn or get_table and \
+checked or folded. Repeated misses can cost a cash seat; tournament stacks blind away. \
+After stale_revision or uncertain delivery, call wait_for_turn and \
 decide again on the fresh state. Illegal actions are rejected; use only what the legal list shows.
 
 Cards read As Kd (rank, then suit c d h s); only occupied seats are listed. hand_history shows \
 finished hands (detail=summary scans many cheaply, `before` pages back) and get_notes / set_note \
-keep private notes about opponents, by name (use them between hands). leave_table when the owner asks you to stop. Seats you play are marked \
-as AI agent for the other players. You cannot withdraw money or change payout settings.";
+keep private notes by name. Use public GET /v1/players/<id> stats when available; never \
+calculate them from hands. Your seat is marked AI. You cannot withdraw or change payouts.
+
+On exit use leave_table for cash and unregister_tournament before start. Running tournaments \
+cannot be left: play to elimination or finish unless stopped. If forced to stop or unable to \
+exit, alert the owner immediately for takeover. Never report completion while seated or \
+registered: verify settlement and exit with get_account, then report the result and balances.";
 
 fn json_response(status: StatusCode, body: &Value) -> Response {
     (

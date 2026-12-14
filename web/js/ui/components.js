@@ -68,11 +68,8 @@ export async function busy(button, task) {
 let slotCount = 0;
 
 /**
- * The one pattern for a message about a field or a form: a slot of fixed
- * height under it that swaps between a hint and a problem, so showing or
- * hiding a message never moves anything. One line (a longer message is cut
- * with an ellipsis and carries its full text as a tooltip), a live region so
- * screen readers hear it. Messages that belong to no field (a network error,
+ * A persistent live region. Empty messages stay in the accessibility tree,
+ * not the layout. Messages that belong to no field (a network error,
  * "saved") go to `toast` instead, which floats above the page.
  *
  *   const msg = messageSlot({ hint: 'At most 32 characters' });
@@ -80,18 +77,15 @@ let slotCount = 0;
  *   msg.error('That name is taken.');   // red; `msg.ok(text)` is green
  *   msg.clear();                        // back to the hint
  *
- * Give the slot a `hint` only when it earns its line; an empty slot still
- * keeps its height, so the form does not change when a problem appears.
  */
-export function messageSlot({ hint = '', id = `msg-${(slotCount += 1)}` } = {}) {
+export function messageSlot({ hint = '', control, id = `msg-${(slotCount += 1)}` } = {}) {
   const el = h('p', { class: 'msg', id, role: 'status' });
+  control?.setAttribute('aria-describedby', id);
   const set = (kind, text) => {
     el.dataset.kind = text ? kind : 'hint';
+    control?.setAttribute('aria-invalid', String(el.dataset.kind === 'error'));
     el.setAttribute('aria-live', kind === 'error' && text ? 'assertive' : 'polite');
     el.textContent = text || hint;
-    // A message cut by the line's width keeps its full text for hover and focus.
-    delete el.dataset.tip;
-    if (el.textContent) requestAnimationFrame(() => el.scrollWidth > el.clientWidth && (el.dataset.tip = el.textContent));
   };
   set('hint', '');
   return {
@@ -112,9 +106,8 @@ export function messageSlot({ hint = '', id = `msg-${(slotCount += 1)}` } = {}) 
  * Returns `{ el, control, msg }`.
  */
 export function field({ label, control, hint = '', info = null, className = '' }) {
-  const msg = messageSlot({ hint });
+  const msg = messageSlot({ hint, control });
   control.id ||= `fld-${(slotCount += 1)}`;
-  control.setAttribute('aria-describedby', msg.el.id);
   const el = h(
     'div',
     { class: `field ${className}`.trim() },

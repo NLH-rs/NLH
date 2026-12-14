@@ -1,6 +1,5 @@
 /* Club stationery. The shell owns scrolling, safe areas and the masthead. */
 :is(.cashier, .profile, .tourney-page, .player-page, .auth-page) {
-  --page-w: 1040px;
   gap: clamp(16px, 2vw, 24px);
   overflow-wrap: anywhere;
 }
@@ -248,8 +247,14 @@
 .withdraw .cb-name > *, .withdraw .cb-balance > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .withdraw .cb-balance { max-width: 40%; }
 .withdraw .cb-panel { border: 2px solid var(--outline); box-shadow: var(--stamp); }
-.withdraw .msg { white-space: normal; height: auto; min-height: var(--msg-h); }
 .withdraw .section-row { gap: 4px 10px; }
+.wd-amount .section-row:has(.msg[data-kind="error"]) > .muted { display: none; }
+.payout-options, .payout-options > div, .payout-options label { display: flex; align-items: center; gap: 8px; }
+.payout-options { flex-wrap: wrap; gap: 6px 24px; }
+.payout-options label { min-height: 40px; font-weight: 650; cursor: pointer; }
+.payout-options input { width: 18px; height: 18px; flex: none; }
+.payout-options label:has(:disabled) { color: var(--muted); cursor: default; }
+.payout-options button.btn { margin-inline-start: auto; }
 .wd-field, .wd-line, .wd-line > span { display: flex; align-items: center; gap: 8px; }
 .wd-field .token-field { flex: 1; min-width: 0; min-height: var(--h-lg); font-size: 22px; font-weight: 800; }
 .wd-line { justify-content: space-between; font-size: 14px; min-height: 24px; }
@@ -277,7 +282,7 @@
 .deposit-loading .sk-address { height: 52px; }
 .deposit-note-sk { display: grid; gap: 7px; padding-block: 16px 4px; }
 .deposit-loading .accept-row .sk { height: 32px; }
-.msg-sk { height: var(--msg-h); }
+.msg-sk { display: none; }
 
 /* Member pass and preference sheet. Keep names and account IDs selectable. */
 .profile-columns, .profile-stack { display: grid; gap: clamp(16px, 2vw, 24px); }
@@ -448,7 +453,7 @@
   .deposit-main { grid-template-columns: 216px minmax(0, 1fr); }
   .cashier .cashier-body > .card.withdraw { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .withdraw > :not(.wd-amount, .field) { grid-column: 1 / -1; }
-  .withdraw :is(.wd-amount, .field) { grid-template-rows: 1fr auto auto; }
+  .withdraw :is(.wd-amount, .field) { grid-template-rows: 1fr auto; }
 }
 @media (min-width: 900px) {
   :is(.cashier-body, .balances-loading):has(> .bal-summary) {

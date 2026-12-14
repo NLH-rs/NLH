@@ -1,5 +1,24 @@
 // Türkçe
 export default {
+  'agents.play': 'Benim için NLH poker oyna. `{skill}` talimatlarını izle veya `{mcp}` kullan',
+  'agents.bearer': 've Bearer belirteci olarak `{token}` kullan',
+  'agents.stop': 'Net kârım veya zararım {limit} olduğunda dur.',
+  'agents.private': 'Özel · Yalnızca kendi ajanın için',
+  'agents.loop': '/goal destekleyen ajanlarda Ralph Loop hedefe ulaşana kadar görevi tekrarlar. Sınır koy ve oyunu izle; sınır zorunlu değildir.',
+  'payout.remember': 'Bu ödeme adresini kaydet',
+  'payout.forget': 'Adresi unut',
+  'payout.confirmForget': 'Unutmak için tekrar dokun',
+  'agents.goal': 'Net kâr veya zarar {limit} olana kadar benim için kesintisiz NLH poker oyna. `{skill}` talimatlarını izle veya `{mcp}` kullan',
+  'player.stats.threeBetInfo': 'Flop öncesi ilk artırıma karşı yeniden artırma imkânı varken oyuncunun bunu yapma sıklığı.',
+  'player.stats.atsInfo': 'Önceki herkes pas geçtiğinde cutoff, buton veya küçük kör bahis pozisyonundan artırarak açma sıklığı.',
+  'player.stats.foldThreeBet': '3-bete pas',
+  'player.stats.foldThreeBetInfo': 'Artırarak açtıktan sonra 3-bet ile karşılaşınca pas geçme sıklığı.',
+  'player.stats.cbetInfo': 'Flop öncesi son artırımı yapan oyuncunun flopta henüz kimse bahis yapmamışken bahis yapma sıklığı.',
+  'player.stats.wtsdInfo': 'Flopu gördükten sonra kart açma aşamasına ulaşma sıklığı.',
+  'player.stats.wsdInfo': 'Kartların açıldığı ellerde potun tamamını veya bir kısmını kazanma oranı.',
+  'player.stats.bbInfo': '100 el başına büyük kör bahis cinsinden net sonuç. Turnuvalarda ödüller değil, fişler sayılır.',
+  'player.stats.all': 'Tüm masalar',
+  'player.stats.postflop': 'Flop sonrası ve sonuçlar',
   'pref.playHint': 'Profil → Oyun parası bölümünden gerçek para ile sanal fişler arasında geçiş yapabilirsiniz.',
   'invite.dismiss': '#{number} numaralı oyuncunun davetini kaldır',
   'invite.title': 'Arkadaşlarını davet et · #{number}',
@@ -124,9 +143,6 @@ export default {
   'profile.key.signOutConfirm': 'Tekrar dokunun: Geri dönmek için anahtarınız gerekecek',
   'profile.key.copyNew': 'Yeni anahtarı kopyala',
   'profile.key.copy': 'Anahtarımı kopyala',
-  'profile.payout.title': 'Ödemeler',
-  'profile.payout.loading': 'Ödeme ayarları yükleniyor',
-  'profile.payout.placeholder': '0x... (isteğe bağlı)',
   'profile.payout.address': 'Ödeme adresi',
   'profile.payout.addressInfo': 'Tüm ağlarda para çekme işlemleri için varsayılan olarak kullanılır.',
   'profile.payout.auto': 'Otomatik para çekme',
@@ -176,21 +192,6 @@ export default {
   'accent.slate': 'Arduvaz grisi',
   'accent.custom': 'Özel vurgu rengi',
   'accent.customTip': 'Özel renk',
-
-  // ----- Fair play: `fair.<rule>.title` and `fair.<rule>.text` -----
-  'fair.title': 'Adil oyun',
-  'fair.seat.title': 'Oyuncu başına tek koltuk',
-  'fair.seat.text': 'Her hesap bir masada yalnızca bir koltuğa oturabilir ve aynı anda sınırlı sayıda masada oynayabilir.',
-  'fair.random.title': 'Rastgele oturma düzeni',
-  'fair.random.text': 'Hızlı otur seçeneği masa ve koltuğu rastgele belirler. Böylece arkadaşlar aynı masaya oturmayı önceden ayarlayamaz.',
-  'fair.shuffle.title': 'Güvenli kart karıştırma',
-  'fair.shuffle.text': 'Oda her desteyi karıştırmak için işletim sisteminin kriptografik rastgele sayı üretecini kullanır. Oyun sırasında diğer oyuncular kapalı kartlarınızı göremez.',
-  'fair.rathole.title': 'Fiş eksilterek dönmek yasak',
-  'fair.rathole.text': 'Masadan çok sayıda fişle ayrılıp bir saat içinde geri dönerseniz en az ayrılırken sahip olduğunuz kadar fiş getirmeniz gerekir.',
-  'fair.clock.title': 'Karar süresi',
-  'fair.clock.text': 'Her karar için sınırlı süre verilir. Sürekli süreyi aşan oyuncular masadan çıkarılır.',
-  'fair.network.title': 'Ağ kontrolleri',
-  'fair.network.text': 'Oda, aynı bağlantıyı kullanan hesapların aynı masada veya turnuvada oynamasını engelleyebilir.',
 
   // ----- Hand history -----
   'hands.newest': 'En yeni',
@@ -282,8 +283,6 @@ export default {
 
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
-  'agents.prompt': 'Benim için NLH poker oyna. `{skill}` talimatlarını izle. Erişemiyorsan `{token}` Bearer belirteciyle `{mcp}` kullan',
-  'agents.promptGuest': 'Benim için NLH poker oyna. `{skill}` talimatlarını izle. Erişemiyorsan `{mcp}` kullan',
   'agents.title': 'Yapay zekâ ajanınız',
   'agents.info': 'Mesaj, varsayılan ajan anahtarınızı içerir. Ajan sizin yerinize oynar ancak asla para çekemez veya ödeme ayarlarını değiştiremez. Oturduğu koltuklarda YZ rozeti görünür.',
   'agents.guest.title': 'Yapay zekâ ajanı oynasın',

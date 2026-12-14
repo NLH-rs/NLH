@@ -9,7 +9,7 @@ use super::{
     error::{ApiError, ApiJson, ApiPath},
     state::AppState,
 };
-use crate::store::{Note, NoteLabel};
+use crate::store::{Note, NoteLabel, PlayerStats, StatsContext};
 
 /// A player as anyone sees them.
 #[derive(Debug, Serialize)]
@@ -25,9 +25,19 @@ pub struct Profile {
     pub hands_played: u64,
     /// Lifetime public action frequencies for completed hands.
     pub stats: Stats,
+    /// The same measures split by table, stakes and dealt seats.
+    pub segments: Vec<Segment>,
 }
 
-/// Each preflop metric counts a hand at most once, including walks in the sample.
+#[derive(Debug, Serialize)]
+pub struct Segment {
+    #[serde(flatten)]
+    pub context: StatsContext,
+    pub hands_played: u64,
+    pub stats: Stats,
+}
+
+/// Each preflop metric counts a hand at most once.
 #[derive(Debug, Serialize)]
 pub struct Stats {
     /// Voluntary preflop calls or raises, excluding forced posts.
@@ -36,6 +46,41 @@ pub struct Stats {
     pub pfr: Frequency,
     /// Postflop bets and raises among bets, raises, calls and folds.
     pub aggression: Frequency,
+    pub three_bet: Frequency,
+    pub ats: Frequency,
+    pub fold_to_three_bet: Frequency,
+    pub flop_cbet: Frequency,
+    pub wtsd: Frequency,
+    pub wsd: Frequency,
+    pub bb_per_100: WinRate,
+}
+
+/// Big blinds per hundred dealt hands, not a percentage.
+#[derive(Debug, Serialize)]
+pub struct WinRate {
+    pub sample_size: u64,
+    pub rate: Option<f64>,
+}
+
+impl From<PlayerStats> for Stats {
+    fn from(s: PlayerStats) -> Self {
+        let frequency = |(count, sample)| Frequency::new(count, sample);
+        Self {
+            vpip: Frequency::new(s.vpip, s.hands),
+            pfr: Frequency::new(s.pfr, s.hands),
+            aggression: Frequency::new(s.aggressive, s.decisions),
+            three_bet: frequency(s.three_bet),
+            ats: frequency(s.ats),
+            fold_to_three_bet: frequency(s.fold_to_three_bet),
+            flop_cbet: frequency(s.flop_cbet),
+            wtsd: Frequency::new(s.showdowns, s.flops),
+            wsd: Frequency::new(s.wins, s.showdowns),
+            bb_per_100: WinRate {
+                sample_size: s.hands,
+                rate: (s.hands != 0).then(|| s.net_bb * 100.0 / s.hands as f64),
+            },
+        }
+    }
 }
 
 /// Exact counts and their ratio. All-ins over the price are bets or raises;
@@ -44,7 +89,7 @@ pub struct Stats {
 pub struct Frequency {
     /// Qualifying hands or actions.
     pub count: u64,
-    /// Total dealt hands (VPIP, PFR) or eligible actions (aggression).
+    /// Eligible hands or actions.
     pub sample_size: u64,
     /// Fraction from zero to one, absent evidence represented by JSON null.
     pub rate: Option<f64>,
@@ -84,11 +129,16 @@ pub async fn get(
                     let stats = tx.player_stats(&account.id)?;
                     Ok(Profile {
                         hands_played: stats.hands,
-                        stats: Stats {
-                            vpip: Frequency::new(stats.vpip, stats.hands),
-                            pfr: Frequency::new(stats.pfr, stats.hands),
-                            aggression: Frequency::new(stats.aggressive, stats.decisions),
-                        },
+                        stats: stats.into(),
+                        segments: tx
+                            .player_segments(&account.id)?
+                            .into_iter()
+                            .map(|(context, stats)| Segment {
+                                context,
+                                hands_played: stats.hands,
+                                stats: stats.into(),
+                            })
+                            .collect(),
                         id: account.id,
                         name: account.name,
                         created_at: account.created_at,

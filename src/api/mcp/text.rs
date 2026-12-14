@@ -232,7 +232,7 @@ fn pots(pots: &[AgentPot], name_of: impl Fn(usize) -> String) -> String {
 pub fn turns(turns: &AgentTurns, now: u64) -> String {
     if turns.turns.is_empty() {
         return if turns.seats == 0 {
-            "No turn pending and you hold no seat: take_seat or register_tournament first.".into()
+            "No turn pending and you hold no seat. Check get_account for registrations or completion before joining a game.".into()
         } else {
             format!(
                 "No turn pending ({} seat{} held). Call wait_for_turn again.",

@@ -4,6 +4,25 @@
 // such as 1/2, card ranks) and brand or room names stay as they are.
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
+  'agents.play': 'আমার হয়ে NLH পোকার খেলো। `{skill}` অনুসরণ করো অথবা `{mcp}` ব্যবহার করো',
+  'agents.bearer': 'এবং Bearer টোকেন `{token}` ব্যবহার করো',
+  'agents.stop': 'আমার নিট লাভ বা ক্ষতি {limit} হলে থামো।',
+  'agents.private': 'ব্যক্তিগত · শুধু নিজের এজেন্টের জন্য',
+  'agents.loop': '/goal সমর্থিত এজেন্টে Ralph Loop লক্ষ্য পূরণ পর্যন্ত কাজটি পুনরাবৃত্তি করে। সীমা ঠিক করে খেলায় নজর রাখুন; সীমা বাধ্যতামূলক নয়।',
+  'payout.remember': 'এই পেমেন্ট ঠিকানা সংরক্ষণ করুন',
+  'payout.forget': 'ঠিকানা মুছুন',
+  'payout.confirmForget': 'মুছতে আবার চাপুন',
+  'agents.goal': 'নিট লাভ বা ক্ষতি {limit} না হওয়া পর্যন্ত আমার হয়ে একটানা NLH পোকার খেলো। `{skill}` অনুসরণ করো অথবা `{mcp}` ব্যবহার করো',
+  'player.stats.threeBetInfo': 'ফ্লপের আগে প্রথম রেইজের জবাবে আবার রেইজ করার সুযোগ পেলে খেলোয়াড় কতবার তা করেন।',
+  'player.stats.atsInfo': 'আগের সবাই ফোল্ড করলে কাটঅফ, বাটন বা স্মল ব্লাইন্ড থেকে কতবার রেইজ করে শুরু করেন।',
+  'player.stats.foldThreeBet': '৩-বেটে ফোল্ড',
+  'player.stats.foldThreeBetInfo': 'রেইজ করে শুরু করার পর ৩-বেটের মুখে কতবার ফোল্ড করেন।',
+  'player.stats.cbetInfo': 'ফ্লপের আগে শেষ রেইজকারী ফ্লপে প্রথম বেট করার সুযোগ পেলে কতবার বেট করেন।',
+  'player.stats.wtsdInfo': 'ফ্লপ দেখার পর কতবার শোডাউন পর্যন্ত যান।',
+  'player.stats.wsdInfo': 'কত শতাংশ শোডাউনে পটের পুরোটা বা কিছু অংশ জেতেন।',
+  'player.stats.bbInfo': 'প্রতি ১০০ হ্যান্ডে বিগ ব্লাইন্ডে নিট লাভ বা ক্ষতি। টুর্নামেন্টে চিপ গোনা হয়, পুরস্কার নয়।',
+  'player.stats.all': 'সব টেবিল',
+  'player.stats.postflop': 'ফ্লপের পরের খেলা ও ফলাফল',
   'pref.playHint': 'প্রোফাইল → প্লে মানি থেকে আসল টাকা বা ভার্চুয়াল চিপ বেছে নিন।',
   'invite.dismiss': '#{number} থেকে আসা আমন্ত্রণ সরান',
   'invite.title': 'বন্ধুদের আমন্ত্রণ জানান · #{number}',
@@ -128,9 +147,6 @@ export default {
   'profile.key.signOutConfirm': 'আবার ট্যাপ করুন: ফিরে আসতে আপনার কী লাগবে',
   'profile.key.copyNew': 'নতুন কী কপি করুন',
   'profile.key.copy': 'আমার কী কপি করুন',
-  'profile.payout.title': 'পেআউট',
-  'profile.payout.loading': 'পেআউট সেটিংস লোড হচ্ছে',
-  'profile.payout.placeholder': '0x... (ঐচ্ছিক)',
   'profile.payout.address': 'পেআউট ঠিকানা',
   'profile.payout.addressInfo': 'প্রতিটি নেটওয়ার্কে উইথড্রয়ালের জন্য ডিফল্ট হিসেবে এটি ব্যবহৃত হয়।',
   'profile.payout.auto': 'অটো-উইথড্র',
@@ -180,21 +196,6 @@ export default {
   'accent.slate': 'স্লেট',
   'accent.custom': 'নিজের অ্যাকসেন্ট রং',
   'accent.customTip': 'নিজের রং',
-
-  // ----- Fair play: `fair.<rule>.title` and `fair.<rule>.text` -----
-  'fair.title': 'ফেয়ার প্লে',
-  'fair.seat.title': 'প্রতি খেলোয়াড়ের জন্য একটি সিট',
-  'fair.seat.text': 'একটি অ্যাকাউন্ট এক টেবিলে একবারই বসে, এবং একই সময়ে সীমিত সংখ্যক টেবিলে খেলতে পারে।',
-  'fair.random.title': 'এলোমেলো বসানো',
-  'fair.random.text': 'কুইক সিট এলোমেলো টেবিল ও সিট বেছে নেয়, তাই বন্ধুরা একসঙ্গে বসার ব্যবস্থা করতে পারে না।',
-  'fair.shuffle.title': 'নিরাপদ শাফল',
-  'fair.shuffle.text': 'রুম প্রতিটি ডেক শাফল করতে অপারেটিং সিস্টেমের ক্রিপ্টোগ্রাফিক র‍্যান্ডম জেনারেটর ব্যবহার করে। খেলার সময় অন্য খেলোয়াড়রা আপনার হোল কার্ড দেখতে পায় না।',
-  'fair.rathole.title': 'র‍্যাটহোল নয়',
-  'fair.rathole.text': 'বড় স্ট্যাক নিয়ে গেম ছেড়ে এক ঘণ্টার মধ্যে ফিরে এলে কমপক্ষে ততটুকু আনতে হবে যতটুকু নিয়ে গিয়েছিলেন।',
-  'fair.clock.title': 'শট ক্লক',
-  'fair.clock.text': 'প্রতিটি সিদ্ধান্তের জন্য টাইমার থাকে। বারবার সময় শেষ হওয়া খেলোয়াড়দের টেবিল থেকে সরিয়ে দেওয়া হয়।',
-  'fair.network.title': 'নেটওয়ার্ক যাচাই',
-  'fair.network.text': 'রুম একই সংযোগের অ্যাকাউন্টগুলোকে একই টেবিল বা টুর্নামেন্টে আলাদা রাখতে পারে।',
 
   // ----- Hand history -----
   'hands.newest': 'সবচেয়ে নতুন',
@@ -286,8 +287,6 @@ export default {
 
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
-  'agents.prompt': 'আমার হয়ে NLH পোকার খেলো। `{skill}` অনুসরণ করো। না পাওয়া গেলে Bearer টোকেন `{token}` সহ `{mcp}` ব্যবহার করো',
-  'agents.promptGuest': 'আমার হয়ে NLH পোকার খেলো। `{skill}` অনুসরণ করো। না পাওয়া গেলে `{mcp}` ব্যবহার করো',
   'agents.title': 'আপনার AI এজেন্ট',
   'agents.info': 'বার্তায় আপনার ডিফল্ট এজেন্ট কী আছে। এজেন্ট আপনার হয়ে খেলে, কিন্তু কখনও উইথড্র করতে বা পেআউট বদলাতে পারে না; তার সিটে AI ব্যাজ দেখায়।',
   'agents.guest.title': 'একটি AI এজেন্টকে খেলতে দিন',

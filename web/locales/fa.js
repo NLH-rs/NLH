@@ -4,6 +4,25 @@
 // such as 1/2, card ranks) and brand or room names stay as they are.
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
+  'agents.play': 'برای من پوکر NLH بازی کن. از `{skill}` پیروی کن یا از `{mcp}` استفاده کن',
+  'agents.bearer': 'با توکن Bearer `{token}`',
+  'agents.stop': 'وقتی سود یا زیان خالص من به {limit} رسید متوقف شو.',
+  'agents.private': 'خصوصی · فقط برای عامل خودتان',
+  'agents.loop': 'در عامل‌های دارای /goal، حلقه Ralph Loop کار را تا رسیدن به هدف تکرار می‌کند. سقف تعیین کنید و بازی را زیر نظر بگیرید؛ سقف اجباری نیست.',
+  'payout.remember': 'ذخیره این نشانی پرداخت',
+  'payout.forget': 'حذف نشانی',
+  'payout.confirmForget': 'برای حذف دوباره بزنید',
+  'agents.goal': 'تا وقتی سود یا زیان خالص به {limit} برسد، برای من پیوسته پوکر NLH بازی کن. از `{skill}` پیروی کن یا از `{mcp}` استفاده کن',
+  'player.stats.threeBetInfo': 'درصد دفعاتی که بازیکن در صورت امکان، در پاسخ به اولین ریز پیش از فلاپ دوباره ریز می‌کند.',
+  'player.stats.atsInfo': 'درصد دفعاتی که پس از فولد همهٔ نفرات قبلی، از کات‌آف، باتن یا اسمال بلایند با ریز شروع می‌کند.',
+  'player.stats.foldThreeBet': 'فولد مقابل ۳‌بت',
+  'player.stats.foldThreeBetInfo': 'درصد دفعاتی که پس از شروع با ریز، مقابل ۳‌بت فولد می‌کند.',
+  'player.stats.cbetInfo': 'درصد دفعاتی که آخرین ریزکنندهٔ پیش از فلاپ، در صورت فراهم بودن فرصت، اولین بت فلاپ را می‌زند.',
+  'player.stats.wtsdInfo': 'درصد دفعات رسیدن به شودان پس از دیدن فلاپ.',
+  'player.stats.wsdInfo': 'درصد شودان‌هایی که بازیکن تمام یا بخشی از پات را می‌برد.',
+  'player.stats.bbInfo': 'سود یا زیان خالص به بیگ بلایند در هر ۱۰۰ دست. در تورنمنت چیپ‌ها حساب می‌شوند، نه جوایز.',
+  'player.stats.all': 'همهٔ میزها',
+  'player.stats.postflop': 'پس از فلاپ و نتایج',
   'pref.playHint': 'در پروفایل ← پول بازی، بین پول واقعی و چیپ مجازی جابه‌جا شوید.',
   'invite.dismiss': 'حذف دعوت از طرف #{number}',
   'invite.title': 'دعوت از دوستان · #{number}',
@@ -128,9 +147,6 @@ export default {
   'profile.key.signOutConfirm': 'دوباره ضربه بزنید: برای بازگشت به کلید خود نیاز دارید',
   'profile.key.copyNew': 'کپی کلید جدید',
   'profile.key.copy': 'کپی کلید من',
-  'profile.payout.title': 'پرداخت‌ها',
-  'profile.payout.loading': 'در حال بارگذاری تنظیمات پرداخت',
-  'profile.payout.placeholder': '0x... (اختیاری)',
   'profile.payout.address': 'نشانی پرداخت',
   'profile.payout.addressInfo': 'به‌طور پیش‌فرض برای برداشت در هر شبکه استفاده می‌شود.',
   'profile.payout.auto': 'برداشت خودکار',
@@ -180,21 +196,6 @@ export default {
   'accent.slate': 'لوحی',
   'accent.custom': 'رنگ تأکید دلخواه',
   'accent.customTip': 'رنگ دلخواه',
-
-  // ----- Fair play: `fair.<rule>.title` and `fair.<rule>.text` -----
-  'fair.title': 'بازی منصفانه',
-  'fair.seat.title': 'یک صندلی برای هر بازیکن',
-  'fair.seat.text': 'هر حساب یک بار سر میز می‌نشیند و در هر زمان تعداد محدودی میز بازی می‌کند.',
-  'fair.random.title': 'نشستن تصادفی',
-  'fair.random.text': 'نشستن سریع، میز و صندلی را به‌تصادف انتخاب می‌کند، پس دوستان نمی‌توانند ترتیب کنند که کنار هم بنشینند.',
-  'fair.shuffle.title': 'بُر امن',
-  'fair.shuffle.text': 'اتاق برای بُر زدن هر دسته، از مولد تصادفی رمزنگاری‌شده سیستم‌عامل استفاده می‌کند. بازیکنان دیگر در طول بازی ورق‌های دست شما را نمی‌بینند.',
-  'fair.rathole.title': 'بدون راتهول',
-  'fair.rathole.text': 'اگر با چیپ زیاد بازی را ترک کنید و کمتر از یک ساعت برگردید، باید دست‌کم همان مقداری را که رفتید بیاورید.',
-  'fair.clock.title': 'تایمر نوبت',
-  'fair.clock.text': 'برای هر تصمیم تایمر وجود دارد. بازیکنانی که مکرراً تایمرشان تمام می‌شود از میز حذف می‌شوند.',
-  'fair.network.title': 'بررسی شبکه',
-  'fair.network.text': 'اتاق می‌تواند حساب‌هایی را که از یک اتصال هستند، سر یک میز یا تورنمنت از هم جدا نگه دارد.',
 
   // ----- Hand history -----
   'hands.newest': 'جدیدترین',
@@ -286,8 +287,6 @@ export default {
 
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
-  'agents.prompt': 'برای من پوکر NLH بازی کن. از `{skill}` پیروی کن. اگر دسترسی ممکن نبود، از `{mcp}` با توکن Bearer `{token}` استفاده کن',
-  'agents.promptGuest': 'برای من پوکر NLH بازی کن. از `{skill}` پیروی کن. اگر دسترسی ممکن نبود، از `{mcp}` استفاده کن',
   'agents.title': 'عامل هوش مصنوعی شما',
   'agents.info': 'پیام شامل کلید عامل پیش‌فرض شماست. عامل برای شما بازی می‌کند، اما هرگز نمی‌تواند برداشت کند یا پرداخت‌ها را تغییر دهد؛ صندلی‌هایش نشان AI دارند.',
   'agents.guest.title': 'اجازه بدهید یک عامل هوش مصنوعی بازی کند',

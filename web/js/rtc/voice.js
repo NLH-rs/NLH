@@ -171,7 +171,7 @@ export class VoiceRoom {
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO });
       } catch (error) {
-        throw new Error(deviceError(error, 'microphone'));
+        throw new Error(deviceError(error, 'microphone'), { cause: error });
       }
       this.#micTrack = stream.getAudioTracks()[0];
       this.#meters.get(this.#me)?.close();
@@ -194,7 +194,7 @@ export class VoiceRoom {
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: VIDEO });
       } catch (error) {
-        throw new Error(deviceError(error, 'camera'));
+        throw new Error(deviceError(error, 'camera'), { cause: error });
       }
       this.#camTrack = stream.getVideoTracks()[0];
       this.#camTrack.contentHint = 'motion';

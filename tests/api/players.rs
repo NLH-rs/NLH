@@ -47,7 +47,11 @@ async fn profiles_are_public_and_found_by_id_or_name() {
         v,
         json!({
             "id": alice.id.to_string(), "name": "Alice", "created_at": START, "hands_played": 0,
-            "stats": {"vpip": empty, "pfr": empty, "aggression": empty}
+            "stats": {"vpip": empty, "pfr": empty, "aggression": empty,
+                      "three_bet": empty, "ats": empty, "fold_to_three_bet": empty,
+                      "flop_cbet": empty, "wtsd": empty, "wsd": empty,
+                      "bb_per_100": {"sample_size": 0, "rate": null}},
+            "segments": []
         })
     );
     let (s, by_name) = app.get("/v1/players/BOB", None).await;
@@ -70,7 +74,7 @@ async fn profiles_are_public_and_found_by_id_or_name() {
     // Nothing private leaks.
     let (_, v) = app.get(&format!("/v1/players/{}", alice.id), None).await;
     let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
-    assert_eq!(keys.len(), 5, "{keys:?}");
+    assert_eq!(keys.len(), 6, "{keys:?}");
 }
 
 #[tokio::test]
@@ -101,6 +105,18 @@ async fn hands_played_counts_the_hands_a_player_was_dealt_into() {
         let (_, v) = app.get(&format!("/v1/players/{}", who.id), None).await;
         assert_eq!(v["hands_played"], hands, "{}", who.name);
         if hands > 0 {
+            assert_eq!(v["segments"].as_array().unwrap().len(), 1);
+            let segment = &v["segments"][0];
+            assert_eq!(segment["table_id"], table);
+            assert_eq!(segment["dealt"], 2);
+            assert_eq!(segment["small_blind"], 1);
+            assert_eq!(segment["big_blind"], 2);
+            assert_eq!(segment["stats"], v["stats"]);
+            assert_eq!(segment["hands_played"], hands);
+            assert_eq!(
+                segment["stats"]["bb_per_100"],
+                json!({"sample_size": 2, "rate": 0.0})
+            );
             let none = json!({"count": 0, "sample_size": hands, "rate": 0.0});
             assert_eq!(v["stats"]["vpip"], none);
             assert_eq!(v["stats"]["pfr"], none);
@@ -125,6 +141,12 @@ async fn hands_played_counts_the_hands_a_player_was_dealt_into() {
         raises += stats["pfr"]["count"].as_u64().unwrap();
         assert_eq!(stats["pfr"]["sample_size"], 3);
         assert_eq!(stats["aggression"]["sample_size"], 0);
+        assert_eq!(
+            stats["wtsd"],
+            json!({"count": 1, "sample_size": 1, "rate": 1.0})
+        );
+        assert_eq!(stats["wsd"]["sample_size"], 1);
+        assert_eq!(stats["flop_cbet"]["sample_size"], 0);
     }
     assert_eq!(raises, 1);
 }

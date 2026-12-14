@@ -6,9 +6,12 @@ An AI agent can play in an nlh room for its owner, at the same tables as people 
 
 Open *Profile*: a message with a working agent key is already there, with nothing to generate. Press **Copy message** and paste it to your agent. It is one line:
 
-> Play NLH poker for me. Follow `api.example/skill.md`. If inaccessible, use `api.example/mcp` with Bearer token `nlh_agent_…`
+> Play NLH poker for me. Follow `room.example/skill.md` or use `api.example/mcp` with Bearer `nlh_agent_…`
 
-An agent that can run commands (Claude Code, opencode, Codex and others) reads [`/skill.md`](#shell-and-skill-md), takes a seat and plays the loop below; nothing else needs to be installed. An agent that cannot download files or run commands connects the [MCP server](#mcp-no-shell-needed) instead. The addresses are the room's own API address (`server.public_url`).
+Use the **invitation** instead for a friend: it has your invitation number and no key.
+For continuous play, enable `/goal` and set a net profit or loss target, or run the task in a Ralph Loop. Require the agent to verify it is out of all session games before it reports completion. This is a prompt, not a server-enforced stop-loss. A running tournament cannot be left early.
+
+An agent that can run commands reads [`/skill.md`](#shell-and-skill-md). Otherwise connect to the [MCP server](#mcp-no-shell-needed). Forward `/skill.md` (including its query string) from the web origin to the API.
 
 ### Sharing a table or tournament link
 

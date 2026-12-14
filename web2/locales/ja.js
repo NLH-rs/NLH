@@ -1,5 +1,24 @@
 // 日本語 (ja). CLDR plural categories: other.
 export default {
+  'agents.play': '私の代わりに NLH ポーカーをプレイして。`{skill}` に従うか `{mcp}` を使って',
+  'agents.bearer': 'Bearer トークンは `{token}`',
+  'agents.stop': '純利益または純損失が {limit} に達したら停止して。',
+  'agents.private': '非公開 · 自分のエージェント専用',
+  'agents.loop': '/goal 対応のエージェントでは Ralph Loop が目標達成までタスクを繰り返します。上限を設定してプレイを見守ってください。上限は強制されません。',
+  'payout.remember': 'この出金先を保存',
+  'payout.forget': '出金先を削除',
+  'payout.confirmForget': 'もう一度タップして削除',
+  'agents.goal': '純利益または純損失が {limit} に達するまで、私の代わりに NLH ポーカーを続けて。`{skill}` に従うか `{mcp}` を使って',
+  'player.stats.threeBetInfo': 'プリフロップの最初のレイズに対して、リレイズできるときにリレイズした割合。',
+  'player.stats.atsInfo': '前の全員がフォールドしたときに、カットオフ、ボタン、スモールブラインドからオープンレイズした割合。',
+  'player.stats.foldThreeBet': '3ベットにフォールド',
+  'player.stats.foldThreeBetInfo': 'オープンレイズ後に3ベットを受けてフォールドした割合。',
+  'player.stats.cbetInfo': 'プリフロップで最後にレイズした人が、フロップでまだ誰もベットしていないときにベットした割合。',
+  'player.stats.wtsdInfo': 'フロップを見た後にショーダウンまで進んだ割合。',
+  'player.stats.wsdInfo': 'ショーダウンでポットの全部または一部を獲得した割合。',
+  'player.stats.bbInfo': '100ハンドあたりの純損益（ビッグブラインド単位）。トーナメントでは賞金ではなくチップで計算します。',
+  'player.stats.all': '全テーブル',
+  'player.stats.postflop': 'ポストフロップと成績',
   'pref.playHint': '「プロフィール」→「プレイマネー」でリアルマネーと仮想チップを切り替えられます。',
   'invite.dismiss': '#{number} からの招待を削除',
   'invite.title': '友達を招待 · #{number}',
@@ -122,9 +141,6 @@ export default {
   'profile.key.signOutConfirm': 'もう一度タップしてログアウト。再ログインにはキーが必要です',
   'profile.key.copyNew': '新しいキーをコピー',
   'profile.key.copy': '自分のキーをコピー',
-  'profile.payout.title': '出金',
-  'profile.payout.loading': '出金設定を読み込み中',
-  'profile.payout.placeholder': '0x...（任意）',
   'profile.payout.address': '出金先アドレス',
   'profile.payout.addressInfo': 'すべてのネットワークで既定の出金先として使われます。',
   'profile.payout.auto': '自動出金',
@@ -174,21 +190,6 @@ export default {
   'accent.slate': 'スレート',
   'accent.custom': 'アクセントカラーを指定',
   'accent.customTip': 'カスタムカラー',
-
-  // ----- Fair play: `fair.<rule>.title` and `fair.<rule>.text` -----
-  'fair.title': 'フェアプレイ',
-  'fair.seat.title': '1人1席',
-  'fair.seat.text': '1アカウントにつき各テーブルで1席のみ利用でき、同時に参加できるテーブル数にも上限があります。',
-  'fair.random.title': 'ランダムな席割り',
-  'fair.random.text': 'クイック着席では、友達同士で示し合わせて同席できないよう、テーブルと席がランダムに選ばれます。',
-  'fair.shuffle.title': '安全なシャッフル',
-  'fair.shuffle.text': 'ルームではOSの暗号学的に安全な乱数生成器を使って各デッキをシャッフルします。プレイ中、他のプレイヤーにあなたの手札は見えません。',
-  'fair.rathole.title': 'チップの持ち逃げ防止',
-  'fair.rathole.text': '大きなスタックを持ってゲームを離れ、1時間以内に戻る場合は、退席時と同額以上のチップを持ち込む必要があります。',
-  'fair.clock.title': 'ショットクロック',
-  'fair.clock.text': 'すべての判断に制限時間があります。時間切れを繰り返すとテーブルから退席となります。',
-  'fair.network.title': 'ネットワークの確認',
-  'fair.network.text': 'ルームでは、同じ回線を使う複数のアカウントが同じテーブルやトーナメントに参加しないよう制限できます。',
 
   // ----- Hand history -----
   'hands.newest': '最新',
@@ -277,8 +278,6 @@ export default {
 
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
-  'agents.prompt': '私の代わりにNLHでポーカーをプレイしてください。`{skill}` に従ってください。アクセスできない場合は、Bearerトークン `{token}` で `{mcp}` を使用してください。',
-  'agents.promptGuest': '私の代わりにNLHでポーカーをプレイしてください。`{skill}` に従ってください。アクセスできない場合は、`{mcp}` を使用してください。',
   'agents.title': '自分のAIエージェント',
   'agents.info': 'メッセージには既定のエージェントキーが含まれます。エージェントはあなたの代わりにプレイしますが、出金や出金設定の変更はできません。席にはAIバッジが表示されます。',
   'agents.guest.title': 'AIエージェントにプレイを任せる',

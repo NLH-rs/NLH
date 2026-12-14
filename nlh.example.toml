@@ -209,6 +209,16 @@ max_pending = 16               # broadcast-but-unconfirmed txs at once
                                # A payout counts as successful when its receipt has status 1; return data is
                                # never decoded, so tokens whose transfer returns nothing (USDT on Ethereum) work.
 
+# Optional display-only USD per whole token. Off unless sources are supplied.
+# [prices]
+# refresh_secs = 60
+# max_age_secs = 600
+# [prices.sources]
+# eth = [
+#   { url = "https://api.coinbase.com/v2/prices/ETH-USD/spot", pointer = "/data/amount" },
+#   { url = "https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd", pointer = "/ethereum/usd" },
+# ]
+
 # Assets. When no [[assets]] is given, a single "play" asset is used.
 # A chip is the smallest bet unit; `unit` base units make one chip, so it fixes what a chip is worth.
 # Dollar values in the comments assume ETH $3000, POL $0.20, BNB $700 and are only a guide.
@@ -829,4 +839,6 @@ description = "No-Limit Hold’em cash games and tournaments with play chips and
 # felt_lo = "#0a4129"
 
 [room.theme.light]
+# ink = "#101932"              # club outlines and text over spot colour
+# spot = "#75e6b3"             # club posters, scorecards and default accent
 # accent = "#b8893a"

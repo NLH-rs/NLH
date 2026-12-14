@@ -4,6 +4,25 @@
 // such as 1/2, card ranks) and brand or room names stay as they are.
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
+  'agents.play': 'मेरे लिए NLH पोकर खेलो। `{skill}` का पालन करो या `{mcp}` का उपयोग करो',
+  'agents.bearer': 'और Bearer टोकन `{token}` इस्तेमाल करो',
+  'agents.stop': 'मेरा शुद्ध लाभ या नुकसान {limit} होने पर रुक जाओ।',
+  'agents.private': 'निजी · सिर्फ़ अपने एजेंट के लिए',
+  'agents.loop': '/goal वाले एजेंट में Ralph Loop लक्ष्य पूरा होने तक काम दोहराता है। सीमा तय करें और खेल पर नज़र रखें; सीमा अनिवार्य नहीं है।',
+  'payout.remember': 'यह भुगतान पता सहेजें',
+  'payout.forget': 'पता भूलें',
+  'payout.confirmForget': 'भूलने के लिए फिर टैप करें',
+  'agents.goal': 'मेरे लिए लगातार NLH पोकर खेलो जब तक शुद्ध लाभ या हानि {limit} न हो जाए। `{skill}` का पालन करो या `{mcp}` का उपयोग करो',
+  'player.stats.threeBetInfo': 'फ़्लॉप से पहले पहली रेज़ के जवाब में दोबारा रेज़ करने का मौका मिलने पर खिलाड़ी कितनी बार ऐसा करता है।',
+  'player.stats.atsInfo': 'पहले के सभी खिलाड़ियों के फ़ोल्ड करने पर कटऑफ़, बटन या स्मॉल ब्लाइंड से कितनी बार रेज़ करके शुरुआत करता है।',
+  'player.stats.foldThreeBet': '3-बेट पर फ़ोल्ड',
+  'player.stats.foldThreeBetInfo': 'रेज़ करके शुरुआत करने के बाद 3-बेट का सामना होने पर कितनी बार फ़ोल्ड करता है।',
+  'player.stats.cbetInfo': 'फ़्लॉप से पहले आखिरी रेज़ करने वाला खिलाड़ी फ़्लॉप पर पहली बेट लगाने का मौका मिलने पर कितनी बार बेट लगाता है।',
+  'player.stats.wtsdInfo': 'फ़्लॉप देखने के बाद कितनी बार शोडाउन तक पहुँचता है।',
+  'player.stats.wsdInfo': 'उन शोडाउन का प्रतिशत जिनमें खिलाड़ी पूरा पॉट या उसका कोई हिस्सा जीतता है।',
+  'player.stats.bbInfo': 'हर 100 हैंड पर बिग ब्लाइंड में शुद्ध लाभ या हानि। टूर्नामेंट में चिप्स गिने जाते हैं, इनाम नहीं।',
+  'player.stats.all': 'सभी टेबल',
+  'player.stats.postflop': 'पोस्टफ़्लॉप और नतीजे',
   'pref.playHint': 'प्रोफ़ाइल → प्ले मनी में असली पैसे या वर्चुअल चिप्स चुनें।',
   'invite.dismiss': '#{number} का न्योता हटाएँ',
   'invite.title': 'दोस्तों को बुलाएँ · #{number}',
@@ -128,9 +147,6 @@ export default {
   'profile.key.signOutConfirm': 'फिर से टैप करें: वापस आने के लिए आपकी कुंजी चाहिए',
   'profile.key.copyNew': 'नई कुंजी कॉपी करें',
   'profile.key.copy': 'मेरी कुंजी कॉपी करें',
-  'profile.payout.title': 'भुगतान',
-  'profile.payout.loading': 'भुगतान सेटिंग लोड हो रही हैं',
-  'profile.payout.placeholder': '0x... (वैकल्पिक)',
   'profile.payout.address': 'भुगतान पता',
   'profile.payout.addressInfo': 'हर नेटवर्क पर निकासी के लिए डिफ़ॉल्ट रूप से इसी का उपयोग होता है।',
   'profile.payout.auto': 'ऑटो-विथड्रॉ',
@@ -180,21 +196,6 @@ export default {
   'accent.slate': 'स्लेट',
   'accent.custom': 'अपना एक्सेंट रंग',
   'accent.customTip': 'अपना रंग',
-
-  // ----- Fair play: `fair.<rule>.title` and `fair.<rule>.text` -----
-  'fair.title': 'फ़ेयर प्ले',
-  'fair.seat.title': 'हर खिलाड़ी के लिए एक सीट',
-  'fair.seat.text': 'एक अकाउंट एक टेबल पर एक बार बैठता है, और एक समय पर सीमित टेबलें खेल सकता है।',
-  'fair.random.title': 'रैंडम सीटिंग',
-  'fair.random.text': 'क्विक सीट एक रैंडम टेबल और सीट चुनती है, ताकि दोस्त एक साथ बैठने की योजना न बना सकें।',
-  'fair.shuffle.title': 'सुरक्षित शफ़ल',
-  'fair.shuffle.text': 'रूम हर डेक को शफ़ल करने के लिए ऑपरेटिंग सिस्टम का क्रिप्टोग्राफ़िक रैंडम जनरेटर इस्तेमाल करता है। खेल के दौरान दूसरे खिलाड़ी आपके होल कार्ड नहीं देख सकते।',
-  'fair.rathole.title': 'रैटहोलिंग नहीं',
-  'fair.rathole.text': 'बड़े स्टैक के साथ गेम छोड़ें और एक घंटे के भीतर लौटें: तो आप कम से कम उतनी राशि लेकर आएँगे जितनी लेकर गए थे।',
-  'fair.clock.title': 'शॉट क्लॉक',
-  'fair.clock.text': 'हर फ़ैसले के लिए टाइमर होता है। जो खिलाड़ी बार-बार टाइम आउट होते हैं, उन्हें टेबल से हटा दिया जाता है।',
-  'fair.network.title': 'नेटवर्क जाँच',
-  'fair.network.text': 'रूम एक ही कनेक्शन वाले अकाउंट्स को एक ही टेबल या टूर्नामेंट में अलग रख सकता है।',
 
   // ----- Hand history -----
   'hands.newest': 'सबसे नया',
@@ -286,8 +287,6 @@ export default {
 
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
-  'agents.prompt': 'मेरे लिए NLH पोकर खेलो। `{skill}` का पालन करो। यदि पहुँच न हो, तो Bearer टोकन `{token}` के साथ `{mcp}` का उपयोग करो',
-  'agents.promptGuest': 'मेरे लिए NLH पोकर खेलो। `{skill}` का पालन करो। यदि पहुँच न हो, तो `{mcp}` का उपयोग करो',
   'agents.title': 'आपका एआई एजेंट',
   'agents.info': 'संदेश में आपकी डिफ़ॉल्ट एजेंट कुंजी है। एजेंट आपके लिए खेलता है, पर कभी निकासी नहीं कर सकता या भुगतान नहीं बदल सकता; उसकी सीटों पर AI बैज दिखता है।',
   'agents.guest.title': 'एआई एजेंट को खेलने दें',

@@ -4,6 +4,25 @@
 // such as 1/2, card ranks) and brand or room names stay as they are.
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
+  'agents.play': 'Mainkan poker NLH untuk saya. Ikuti `{skill}` atau gunakan `{mcp}`',
+  'agents.bearer': 'dengan token Bearer `{token}`',
+  'agents.stop': 'Berhenti saat laba atau rugi bersih saya mencapai {limit}.',
+  'agents.private': 'Pribadi · Hanya untuk agen sendiri',
+  'agents.loop': 'Pada agen dengan /goal, Ralph Loop mengulang tugas hingga target tercapai. Tetapkan batas dan pantau permainan; batas tidak dipaksakan.',
+  'payout.remember': 'Simpan alamat pembayaran ini',
+  'payout.forget': 'Lupakan alamat',
+  'payout.confirmForget': 'Ketuk lagi untuk melupakan',
+  'agents.goal': 'Mainkan poker NLH untuk saya terus-menerus sampai laba atau rugi bersih mencapai {limit}. Ikuti `{skill}` atau gunakan `{mcp}`',
+  'player.stats.threeBetInfo': 'Seberapa sering pemain melakukan re-raise terhadap raise pembuka preflop saat bisa melakukannya.',
+  'player.stats.atsInfo': 'Seberapa sering pemain membuka dengan raise dari cutoff, button, atau small blind setelah semua pemain sebelumnya fold.',
+  'player.stats.foldThreeBet': 'Fold saat kena 3-bet',
+  'player.stats.foldThreeBetInfo': 'Seberapa sering pemain fold menghadapi 3-bet setelah membuka dengan raise.',
+  'player.stats.cbetInfo': 'Seberapa sering pemain terakhir yang raise preflop bertaruh di flop saat belum ada yang bertaruh.',
+  'player.stats.wtsdInfo': 'Seberapa sering pemain mencapai showdown setelah melihat flop.',
+  'player.stats.wsdInfo': 'Persentase showdown saat pemain memenangi sebagian atau seluruh pot.',
+  'player.stats.bbInfo': 'Hasil bersih dalam big blind per 100 hand. Turnamen menghitung chip, bukan hadiah.',
+  'player.stats.all': 'Semua meja',
+  'player.stats.postflop': 'Postflop & hasil',
   'pref.playHint': 'Beralih antara uang asli dan chip virtual di Profil → Uang main.',
   'invite.dismiss': 'Hapus undangan dari #{number}',
   'invite.title': 'Undang teman · #{number}',
@@ -126,9 +145,6 @@ export default {
   'profile.key.signOutConfirm': 'Ketuk lagi: Anda butuh kunci untuk kembali',
   'profile.key.copyNew': 'Salin kunci baru',
   'profile.key.copy': 'Salin kunci saya',
-  'profile.payout.title': 'Pembayaran',
-  'profile.payout.loading': 'Memuat pengaturan pembayaran',
-  'profile.payout.placeholder': '0x... (opsional)',
   'profile.payout.address': 'Alamat pembayaran',
   'profile.payout.addressInfo': 'Dipakai secara default untuk penarikan di setiap jaringan.',
   'profile.payout.auto': 'Tarik otomatis',
@@ -178,21 +194,6 @@ export default {
   'accent.slate': 'Abu-abu batu',
   'accent.custom': 'Warna aksen kustom',
   'accent.customTip': 'Warna kustom',
-
-  // ----- Fair play: `fair.<rule>.title` and `fair.<rule>.text` -----
-  'fair.title': 'Permainan adil',
-  'fair.seat.title': 'Satu kursi per pemain',
-  'fair.seat.text': 'Satu akun duduk di meja sekali, dan hanya memainkan jumlah meja terbatas dalam satu waktu.',
-  'fair.random.title': 'Penempatan acak',
-  'fair.random.text': 'Quick seat memilih meja dan kursi secara acak, sehingga teman tidak bisa mengatur untuk duduk bersama.',
-  'fair.shuffle.title': 'Kocokan aman',
-  'fair.shuffle.text': 'Ruangan memakai generator acak kriptografis sistem operasi untuk mengocok setiap dek. Pemain lain tidak bisa melihat kartu tertutup Anda selama permainan.',
-  'fair.rathole.title': 'Tanpa ratholing',
-  'fair.rathole.text': 'Keluar dari game dengan stack besar lalu kembali dalam satu jam: Anda harus membawa setidaknya jumlah yang Anda tinggalkan.',
-  'fair.clock.title': 'Batas waktu keputusan',
-  'fair.clock.text': 'Setiap keputusan punya timer. Pemain yang terus kehabisan waktu akan dikeluarkan dari meja.',
-  'fair.network.title': 'Pemeriksaan jaringan',
-  'fair.network.text': 'Ruangan dapat memisahkan akun dari koneksi yang sama di meja dan turnamen yang sama.',
 
   // ----- Hand history -----
   'hands.newest': 'Terbaru',
@@ -281,8 +282,6 @@ export default {
 
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
-  'agents.prompt': 'Mainkan poker NLH untuk saya. Ikuti `{skill}`. Jika tidak bisa diakses, gunakan `{mcp}` dengan token Bearer `{token}`',
-  'agents.promptGuest': 'Mainkan poker NLH untuk saya. Ikuti `{skill}`. Jika tidak bisa diakses, gunakan `{mcp}`',
   'agents.title': 'Agen AI Anda',
   'agents.info': 'Pesan ini berisi kunci agen default Anda. Agen bermain untuk Anda tetapi tidak pernah bisa menarik dana atau mengubah pembayaran; kursinya menampilkan lencana AI.',
   'agents.guest.title': 'Biarkan agen AI bermain',

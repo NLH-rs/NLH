@@ -682,7 +682,7 @@ pub fn definitions() -> Value {
         {
             "name": "wait_for_turn",
             "title": "Wait for your turn",
-            "description": "Blocks until it is your turn at any of your seats, or the timeout passes. Returns the pending turns with the table views to decide on. Call it in a loop; when `turns` is empty just call it again.",
+            "description": "Blocks until your turn or timeout. Returns pending turns with decision views. On empty turns, wait again if seated; otherwise check get_account for registrations or completion.",
             "inputSchema": object(json!({
                 "timeout_secs": {"type": "integer", "minimum": 0, "maximum": 50, "description": "Seconds to wait (default 25)."}
             }), &[]),

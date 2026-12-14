@@ -8,6 +8,7 @@ import { h, keyed, render } from '../core/dom.js';
 import { assetLabel, baseAmount, compareText, fmtInt, fmtWhen, isOnchain, networkLabel, networkName, networkOf, PLAY_NETWORK, shorten, tokenAmount, tokenAmountPlain } from '../core/format.js';
 import { hasMessage, t } from '../core/i18n.js';
 import { inMode } from '../core/mode.js';
+import { payoutChange, validDestination } from '../core/payout.js';
 import { go, href, routeChanged } from '../core/router.js';
 import { session, sessionChanged } from '../core/session.js';
 import { account, allAssets, assetById, refreshAccount } from '../core/store.js';
@@ -389,22 +390,46 @@ function paintWithdraw(body, wanted) {
   const address = h('input', { id: 'wd-address', class: 'input mono', type: 'text', placeholder: '0x...', autocomplete: 'off', spellcheck: 'false', value: account.value?.me?.payout_address ?? '' });
   const summary = h('div', { class: 'wd-summary' });
   const submit = button({ type: 'submit', label: t('cashier.tab.withdraw'), icon: 'withdraw', variant: 'primary', size: 'lg', block: true });
-  const amountMsg = messageSlot();
-  const addressMsg = messageSlot();
-  address.setAttribute('aria-describedby', addressMsg.el.id);
-  address.addEventListener('input', () => addressMsg.clear());
+  let amountMsg;
+  const addressMsg = messageSlot({ control: address });
+  let saved = { address: address.value, auto_withdraw: Boolean(account.value.me?.auto_withdraw) };
+  const remember = h('input', { type: 'checkbox', autocomplete: 'off' });
+  const auto = h('input', { type: 'checkbox', autocomplete: 'off' });
+  const save = button({ label: t('profile.payout.save'), icon: 'check', collapse: false, onclick: () => apply(false) });
+  const clear = confirmButton({
+    label: t('payout.forget'), confirmLabel: t('payout.confirmForget'), icon: 'trash', collapse: false,
+    onConfirm: () => apply(false, true),
+  });
+  let pendingRequest = false;
+  let consentAddress;
+  function resetConsent() {
+    consentAddress = address.value.trim();
+    remember.checked = Boolean(saved.address && consentAddress === saved.address);
+    remember.disabled = remember.checked; // Forgetting a saved address requires confirmation.
+    auto.checked = remember.checked && saved.auto_withdraw;
+    showOptions();
+  }
+  function showOptions() {
+    auto.disabled = !remember.checked;
+    if (!remember.checked) auto.checked = false;
+    save.hidden = !remember.checked || (address.value.trim() === saved.address && auto.checked === saved.auto_withdraw);
+    clear.hidden = !saved.address || address.value.trim() !== saved.address;
+  }
+  address.addEventListener('input', () => { addressMsg.clear(); resetConsent(); });
+  remember.addEventListener('change', showOptions);
+  auto.addEventListener('change', showOptions);
+  resetConsent();
 
   function paintForm() {
     const balance = account.balance(asset.id);
     const field = tokenAmountField({ asset, onChange: (c) => ((chipsWanted = c), paintSummary()) });
     field.id = 'wd-amount';
-    field.setAttribute('aria-describedby', amountMsg.el.id);
+    amountMsg = messageSlot({ control: field });
     const max = Math.min(asset.max_withdrawal ?? balance, Math.max(0, balance - (asset.withdrawal_fee ?? 0)));
     render(
       amountSlot,
-      h('div', { class: 'section-row' }, h('label', { for: 'wd-amount' }, t('amount.inToken', { symbol: asset.symbol })), h('span', { class: 'muted' }, t('tournament.balance', { amount: `${tokenAmount(balance, asset)} ${asset.symbol}` }))),
+      h('div', { class: 'section-row' }, h('label', { for: 'wd-amount' }, t('amount.inToken', { symbol: asset.symbol })), h('span', { class: 'muted' }, t('tournament.balance', { amount: `${tokenAmount(balance, asset)} ${asset.symbol}` })), amountMsg.el),
       h('div', { class: 'wd-field' }, field, button({ label: t('lobby.presetMax'), icon: 'bolt', variant: 'secondary', size: 'lg', collapse: false, onclick: () => ((field.value = tokenAmountPlain(max, asset)), (chipsWanted = max), paintSummary()) })),
-      amountMsg.el,
     );
     chipsWanted = null;
     paintSummary();
@@ -420,7 +445,7 @@ function paintWithdraw(body, wanted) {
     else if (chipsWanted < min) problem = t('cashier.minimum', { amount: `${tokenAmount(min, asset)} ${asset.symbol}` });
     else if (chipsWanted > max) problem = t('cashier.maximum', { amount: `${tokenAmount(max, asset)} ${asset.symbol}` });
     else if (chipsWanted + fee > balance) problem = t('cashier.notEnoughFee');
-    submit.disabled = Boolean(problem);
+    submit.disabled = pendingRequest || Boolean(problem);
     render(
       summary,
       h('div', { class: 'wd-line' }, h('span', null, t('cashier.fee'), infoTip({ text: t('cashier.feeInfo'), label: t('cashier.feeLabel') })), h('strong', null, `${tokenAmount(fee, asset)} ${asset.symbol}`)),
@@ -436,24 +461,64 @@ function paintWithdraw(body, wanted) {
     picker.el,
     amountSlot,
     h('div', { class: 'field' }, h('label', { for: 'wd-address' }, t('cashier.toAddress'), infoTip({ text: t('cashier.toAddressInfo'), label: t('cashier.toAddressLabel') })), address, addressMsg.el),
+    h('div', { class: 'payout-options' },
+      h('div', null, h('label', null, remember, ' ', t('payout.remember')), infoTip({ text: t('profile.payout.addressInfo'), label: t('profile.payout.address') })),
+      h('div', null, h('label', null, auto, ' ', t('profile.payout.auto')), infoTip({ text: t('profile.payout.autoHint'), label: t('profile.payout.auto') })),
+      save, clear),
     summary,
     submit,
   );
   form.addEventListener('submit', (event) => {
     event.preventDefault();
+    if (!submit.disabled) apply(true);
+  });
+  async function apply(withdraw, forget = false) {
+    if (pendingRequest) return;
     const dest = address.value.trim();
-    if (dest && !/^0x[0-9a-fA-F]{40}$/.test(dest)) {
+    // Autofill can change the value without dispatching an input event.
+    if (dest !== consentAddress) {
+      resetConsent();
+      address.focus();
+      return;
+    }
+    if (!forget && !validDestination(dest)) {
       addressMsg.error(t('cashier.invalidAddress'));
       address.focus();
       return;
     }
-    busy(submit, async () => {
-      await api.post('/v1/withdrawals', { asset: asset.id, chips: chipsWanted, ...(dest ? { address: dest } : {}) });
-      notify(t('cashier.requested'));
-      await refreshAccount();
-      go(href('cashier', 'history'));
-    });
-  });
+    const change = forget ? { address: null, auto_withdraw: false } : payoutChange(saved, dest, remember.checked, auto.checked);
+    const request = { asset: asset.id, chips: chipsWanted, address: dest };
+    const owner = session.token;
+    pendingRequest = true;
+    form.inert = true;
+    try {
+      await busy(withdraw ? submit : forget ? clear : save, async () => {
+        // A rejected withdrawal must not modify settings. Once accepted, never
+        // offer a retry of the transfer if only the settings request fails.
+        if (withdraw) {
+          await api.post('/v1/withdrawals', request);
+          if (session.token !== owner) return;
+          notify(t('cashier.requested'));
+        }
+        try {
+          if (change) {
+            await api.put('/v1/me/payout', change);
+            if (session.token !== owner) return;
+            saved = change;
+            if (forget) address.value = '';
+            resetConsent();
+            notify(t('profile.payout.saved'));
+          }
+        } finally {
+          if (withdraw && session.token === owner && form.isConnected) go(href('cashier', 'history'));
+          await refreshAccount();
+        }
+      });
+    } finally {
+      form.inert = pendingRequest = false;
+      paintSummary();
+    }
+  }
   paintForm();
 
   function paintPending() {

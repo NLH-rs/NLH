@@ -137,7 +137,9 @@ curl -s $BASE/v1/assets
 curl -s $BASE/v1/room
 ```
 
-`/v1/assets` returns an array. On-chain assets show `decimals`, `unit` (a decimal string, base units per chip), `contract` (ERC-20), `chain_id`, `chain` (the chain's display name), `explorer_url` (the chain's block explorer origin or `null`; link transactions as `<explorer_url>/tx/<hash>`) and the withdrawal limits; play assets show `starting_balance`:
+`/v1/assets` returns an array. On-chain assets may include `usd_price`, a JSON number in USD per **whole token**, omitted when disabled, unavailable or stale. For display only, estimated USD = chips × `unit` × `usd_price` / 10^`decimals`. Quotes never affect balances, stakes or payouts.
+
+On-chain assets show `decimals`, `unit` (a decimal string, base units per chip), `contract` (ERC-20), `chain_id`, `chain` (the chain's display name), `explorer_url` (the chain's block explorer origin or `null`; link transactions as `<explorer_url>/tx/<hash>`) and the withdrawal limits; play assets show `starting_balance`:
 
 ```json
 [
@@ -211,18 +213,34 @@ The account id (a UUID) is the stable public identity of a player: seats, `names
   "stats": {
     "vpip": { "count": 120, "sample_size": 400, "rate": 0.3 },
     "pfr": { "count": 80, "sample_size": 400, "rate": 0.2 },
-    "aggression": { "count": 60, "sample_size": 150, "rate": 0.4 }
+    "aggression": { "count": 60, "sample_size": 150, "rate": 0.4 },
+    "three_bet": { "count": 8, "sample_size": 100, "rate": 0.08 },
+    "ats": { "count": 18, "sample_size": 60, "rate": 0.3 },
+    "fold_to_three_bet": { "count": 6, "sample_size": 10, "rate": 0.6 },
+    "flop_cbet": { "count": 24, "sample_size": 40, "rate": 0.6 },
+    "wtsd": { "count": 30, "sample_size": 100, "rate": 0.3 },
+    "wsd": { "count": 15, "sample_size": 30, "rate": 0.5 },
+    "bb_per_100": { "sample_size": 400, "rate": -3.25 }
   }
 }
 ```
 
 `created_at` is the sign-up time in Unix ms. `hands_played` counts the hands the player was dealt into since the hand history began. `404 player_not_found` for an unknown player.
 
-`stats` covers all finished cash and tournament hands. `rate` is `count / sample_size` (a fraction, or `null` for an empty sample).
+The example omits the top-level `segments` array. Each segment contains `table_id` (cash) or `tournament_id` and `table_number` (tournament), with inapplicable fields `null`, plus `asset`, `small_blind`, `big_blind`, `ante`, `dealt` (players actually dealt in, not capacity), `hands_played` and the same `stats` object. Each distinct combination has its own sample, largest first. No finished hands means `segments: []`.
+
+Top-level `stats` covers all finished cash and tournament hands. Except for BB/100, `rate` is `count / sample_size` (a fraction). Every rate is `null` for an empty sample.
 
 - **VPIP**: dealt hands with a voluntary preflop call or raise. Forced blinds and antes do not qualify.
 - **PFR**: dealt hands with a preflop raise. Both preflop statistics count each hand at most once, with all dealt hands (including walks) as the sample.
 - **Aggression frequency**: postflop bets and raises divided by postflop bets, raises, calls and folds. Checks are excluded. This sample counts actions, not hands.
+- **3-bet** (`three_bet`): re-raises when facing exactly one preflop raise with the option to raise.
+- **ATS** (`ats`): open raises when folded to in the cutoff, button or small blind with the option to raise. Heads-up the button is the small blind; the cutoff requires four or more dealt players.
+- **Fold to 3-bet** (`fold_to_three_bet`): folds by the original raiser when facing a preflop 3-bet, excluding intervening 4-bets.
+- **Flop c-bet** (`flop_cbet`): opening flop bets by the last preflop raiser when able to act before any flop bet.
+- **WTSD** (`wtsd`): showdowns divided by flops seen, including all-in runouts.
+- **W$SD** (`wsd`): showdowns winning any pot share, including splits and side pots, divided by showdowns.
+- **BB/100** (`bb_per_100`): net chips (awards after rake plus uncalled returns minus contributions) divided by each hand's big blind, summed and scaled to 100 dealt hands. Signed, not a percentage; no `count`. Tournament results measure chips, not prize money.
 
 An all-in that increases the wager counts as a bet or raise, otherwise as a call.
 

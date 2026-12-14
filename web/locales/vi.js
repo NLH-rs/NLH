@@ -4,6 +4,25 @@
 // such as 1/2, card ranks) and brand or room names stay as they are.
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
+  'agents.play': 'Chơi poker NLH thay tôi. Làm theo `{skill}` hoặc dùng `{mcp}`',
+  'agents.bearer': 'với mã Bearer `{token}`',
+  'agents.stop': 'Dừng khi lãi hoặc lỗ ròng của tôi đạt {limit}.',
+  'agents.private': 'Riêng tư · Chỉ dành cho tác nhân của bạn',
+  'agents.loop': 'Với tác nhân hỗ trợ /goal, Ralph Loop lặp lại nhiệm vụ đến khi đạt mục tiêu. Đặt giới hạn và theo dõi ván chơi; giới hạn không bắt buộc.',
+  'payout.remember': 'Lưu địa chỉ nhận tiền này',
+  'payout.forget': 'Quên địa chỉ',
+  'payout.confirmForget': 'Nhấn lại để quên',
+  'agents.goal': 'Chơi poker NLH liên tục thay tôi đến khi lãi hoặc lỗ ròng đạt {limit}. Làm theo `{skill}` hoặc dùng `{mcp}`',
+  'player.stats.threeBetInfo': 'Tỷ lệ re-raise trước cú raise mở đầu ở preflop khi có thể raise.',
+  'player.stats.atsInfo': 'Tỷ lệ mở cược bằng raise từ cutoff, button hoặc small blind khi tất cả người chơi trước đều fold.',
+  'player.stats.foldThreeBet': 'Fold trước 3-bet',
+  'player.stats.foldThreeBetInfo': 'Tỷ lệ fold khi gặp 3-bet sau khi mở cược bằng raise.',
+  'player.stats.cbetInfo': 'Tỷ lệ người raise cuối cùng ở preflop đặt cược ở flop khi chưa ai cược.',
+  'player.stats.wtsdInfo': 'Tỷ lệ vào showdown sau khi xem flop.',
+  'player.stats.wsdInfo': 'Tỷ lệ showdown thắng một phần hoặc toàn bộ pot.',
+  'player.stats.bbInfo': 'Lãi lỗ ròng tính bằng big blind trên 100 ván. Giải đấu tính chip, không tính tiền thưởng.',
+  'player.stats.all': 'Tất cả bàn',
+  'player.stats.postflop': 'Postflop và kết quả',
   'pref.playHint': 'Chuyển giữa tiền thật và chip ảo trong Hồ sơ → Tiền chơi.',
   'invite.dismiss': 'Xóa lời mời từ #{number}',
   'invite.title': 'Mời bạn bè · #{number}',
@@ -126,9 +145,6 @@ export default {
   'profile.key.signOutConfirm': 'Chạm lần nữa: bạn cần khóa để quay lại',
   'profile.key.copyNew': 'Sao chép khóa mới',
   'profile.key.copy': 'Sao chép khóa của tôi',
-  'profile.payout.title': 'Thanh toán',
-  'profile.payout.loading': 'Đang tải cài đặt thanh toán',
-  'profile.payout.placeholder': '0x... (không bắt buộc)',
   'profile.payout.address': 'Địa chỉ nhận thanh toán',
   'profile.payout.addressInfo': 'Dùng mặc định cho việc rút tiền trên mọi mạng.',
   'profile.payout.auto': 'Tự động rút',
@@ -178,21 +194,6 @@ export default {
   'accent.slate': 'Xám đá',
   'accent.custom': 'Màu nhấn tùy chỉnh',
   'accent.customTip': 'Màu tùy chỉnh',
-
-  // ----- Fair play: `fair.<rule>.title` and `fair.<rule>.text` -----
-  'fair.title': 'Chơi công bằng',
-  'fair.seat.title': 'Một ghế cho mỗi người',
-  'fair.seat.text': 'Mỗi tài khoản chỉ ngồi một lần ở một bàn và chỉ chơi số bàn giới hạn cùng lúc.',
-  'fair.random.title': 'Xếp ghế ngẫu nhiên',
-  'fair.random.text': 'Ghép nhanh chọn bàn và ghế ngẫu nhiên, nên bạn bè không thể hẹn nhau ngồi cạnh.',
-  'fair.shuffle.title': 'Xáo bài an toàn',
-  'fair.shuffle.text': 'Phòng dùng bộ sinh số ngẫu nhiên mật mã của hệ điều hành để xáo mỗi bộ bài. Người chơi khác không thể thấy bài úp của bạn trong lúc chơi.',
-  'fair.rathole.title': 'Không ratholing',
-  'fair.rathole.text': 'Rời bàn khi đang có nhiều chip và quay lại trong vòng một giờ: bạn phải mang theo ít nhất số chip đã rời đi.',
-  'fair.clock.title': 'Đồng hồ hành động',
-  'fair.clock.text': 'Mỗi quyết định đều có đồng hồ đếm. Người chơi liên tục hết giờ sẽ bị loại khỏi bàn.',
-  'fair.network.title': 'Kiểm tra mạng',
-  'fair.network.text': 'Phòng có thể tách các tài khoản cùng một kết nối mạng ra khỏi nhau ở cùng bàn và giải đấu.',
 
   // ----- Hand history -----
   'hands.newest': 'Mới nhất',
@@ -281,8 +282,6 @@ export default {
 
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
-  'agents.prompt': 'Chơi poker NLH thay tôi. Làm theo `{skill}`. Nếu không truy cập được, dùng `{mcp}` với Bearer token `{token}`',
-  'agents.promptGuest': 'Chơi poker NLH thay tôi. Làm theo `{skill}`. Nếu không truy cập được, dùng `{mcp}`',
   'agents.title': 'Agent AI của bạn',
   'agents.info': 'Tin nhắn chứa khóa agent mặc định của bạn. Agent chơi thay bạn nhưng không bao giờ được rút tiền hay đổi địa chỉ thanh toán; ghế của nó có huy hiệu AI.',
   'agents.guest.title': 'Để agent AI chơi',

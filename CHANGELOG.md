@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-15
+
+### Added
+
+- Player profiles now show 3-bet, steal attempts, folds to 3-bets, flop continuation bets, showdown rates and net BB/100. Compare samples by table, stakes and actual players dealt in.
+- Optional `[prices]` feeds provide approximate USD values with ordered fallback sources and expiry. Accounting stays in exact chip and token units.
+- Separate cash and tournament artwork, with configurable `ink` and `spot` colours for the club.
+
+### Changed
+
+- The lobby lists token amounts and groups game navigation separately from account controls. Profile provides private and invitation prompts with optional `/goal` targets. Withdraw now handles saved addresses and automatic payouts.
+- Shorter skill and MCP instructions cover resuming play, checking limits and verifying exit before reporting.
+- Back up the database before upgrading. Migration 0004 rebuilds public statistics from completed hands on first startup. Allow time for this on large databases; older servers cannot open the upgraded schema.
+
 ## [0.16.1] - 2026-12-14
 
 ### Changed

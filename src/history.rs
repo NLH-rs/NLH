@@ -138,14 +138,7 @@ impl StoredHand {
             players: self
                 .players
                 .iter()
-                .map(|p| {
-                    HandPlayer::new(
-                        p.player.to_string(),
-                        p.seat,
-                        self.record.big_blind,
-                        &self.record.actions,
-                    )
-                })
+                .map(|p| HandPlayer::from_record(p.player.to_string(), p.seat, &self.record))
                 .collect(),
             detail: serde_json::to_string(self)?,
         })
@@ -636,6 +629,115 @@ mod tests {
                 showdown: shown,
             },
         }
+    }
+
+    #[test]
+    fn profile_migration_rebuilds_existing_hands_once() {
+        use crate::{
+            config::DatabaseConfig,
+            store::{MIGRATIONS, Store},
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = DatabaseConfig {
+            path: dir.path().join("stats.sqlite").to_string_lossy().into(),
+            busy_timeout_ms: 1000,
+        };
+        let db = rusqlite::Connection::open(&cfg.path).unwrap();
+        for (_, sql) in &MIGRATIONS[..3] {
+            db.execute_batch(sql).unwrap();
+        }
+        db.pragma_update(None, "user_version", 3).unwrap();
+        let h = hand(None, true).to_row().unwrap();
+        db.execute(
+            "INSERT INTO hands (id,game,hand_number,asset,started_at,ended_at,detail)
+             VALUES (?1,?2,4,'play',1000,2000,?3)",
+            rusqlite::params![h.id, h.game, h.detail],
+        )
+        .unwrap();
+        drop(db);
+        for _ in 0..2 {
+            let store = Store::open(&cfg).unwrap();
+            let stats = store
+                .with_read(|tx| tx.player_stats(&A.to_string()))
+                .unwrap();
+            assert_eq!((stats.hands, stats.showdowns, stats.wins), (1, 1, 1));
+            let segments = store
+                .with_read(|tx| tx.player_segments(&A.to_string()))
+                .unwrap();
+            assert_eq!(segments.len(), 1);
+            assert_eq!(segments[0].1, stats);
+        }
+    }
+
+    #[test]
+    fn profile_counts_only_available_raises_and_flop_bets() {
+        use LoggedKind::*;
+        use Street::*;
+        let mut h = hand(None, false);
+        let action = |street, seat, kind, amount, to| LoggedAction {
+            street,
+            seat,
+            kind,
+            amount,
+            to,
+            pot: 0,
+            at: 0,
+        };
+        h.record.actions.extend([
+            action(Preflop, 2, BigBlind, 2, 2),
+            action(Preflop, 0, Raise, 5, 6),
+            action(Preflop, 2, Raise, 16, 18),
+            action(Preflop, 0, Fold, 0, 6),
+        ]);
+        h.record.board.clear();
+        h.record.pots[0].winners[0].seat = 2;
+        h.record.pots[0].winners[0].amount = 12;
+        h.record.returns.push(crate::poker::engine::UncalledReturn {
+            street: Preflop,
+            seat: 2,
+            amount: 12,
+        });
+        let store = crate::store::fixtures::store();
+        let insert = |h: &StoredHand| {
+            store
+                .with_tx(|tx| tx.insert_hand(&h.to_row().unwrap()))
+                .unwrap()
+        };
+        let stats = |id: Uuid| {
+            store
+                .with_read(|tx| tx.player_stats(&id.to_string()))
+                .unwrap()
+        };
+        insert(&h);
+        assert_eq!(stats(A).ats, (1, 1));
+        assert_eq!(stats(A).fold_to_three_bet, (1, 1));
+        assert_eq!(stats(B).three_bet, (1, 1));
+        assert_eq!(stats(B).net_bb, 3.0);
+        assert_eq!(stats(B).wins, 0);
+
+        h.id = Uuid::from_u128(10);
+        h.record.actions.pop();
+        h.record.returns.clear();
+        h.record.board = vec![1, 2, 3];
+        h.record.actions.extend([
+            action(Preflop, 0, Call, 12, 18),
+            action(Flop, 2, Bet, 10, 10),
+            action(Flop, 0, Fold, 0, 0),
+        ]);
+        insert(&h);
+        assert_eq!(stats(B).flop_cbet, (1, 1));
+        assert_eq!(stats(A).flops, 1);
+        assert_eq!(stats(A).fold_to_three_bet, (1, 2));
+
+        h.id = Uuid::from_u128(11);
+        h.record.actions.truncate(2);
+        h.record.actions.extend([
+            action(Preflop, 0, AllIn, 99, 100),
+            action(Preflop, 2, Fold, 0, 2),
+        ]);
+        h.record.board.clear();
+        insert(&h);
+        assert_eq!(stats(B).three_bet, (2, 2), "cannot raise a heads-up shove");
     }
 
     fn policy(after_secs: u64, hole_cards: bool) -> RevealPolicy {

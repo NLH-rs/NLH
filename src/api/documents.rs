@@ -16,7 +16,7 @@ use crate::config::Config;
 /// The pre-built bodies; cheap to clone.
 #[derive(Debug, Clone)]
 pub(super) struct Documents {
-    /// `GET /v1/assets`.
+    /// `GET /v1/assets` when no prices are available.
     pub assets: Bytes,
     /// `GET /v1/room`.
     pub room: Bytes,
@@ -31,7 +31,7 @@ impl Documents {
     pub(super) fn build(cfg: &Config, voice: bool) -> Self {
         let public_url = cfg.server.public_url.as_deref();
         Self {
-            assets: accounts::assets_document(cfg),
+            assets: accounts::assets_document(cfg, &Default::default()),
             room: accounts::room_document(cfg, voice),
             llms: discovery::llms_txt(&cfg.room.name, public_url.unwrap_or("")).into(),
             skill: discovery::skill_md(public_url).into(),

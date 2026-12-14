@@ -16,6 +16,8 @@ use super::Errs;
 /// Theme keys an operator may set, per theme (`[room.theme.dark]`,
 /// `[room.theme.light]`). The web client maps each to a CSS custom property.
 pub const THEME_COLORS: &[&str] = &[
+    "ink",
+    "spot",
     "accent",
     "accent_hi",
     "accent_lo",

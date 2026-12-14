@@ -1,5 +1,24 @@
 // 한국어 (ko). CLDR plural forms: other.
 export default {
+  'agents.play': '나를 대신해 NLH 포커를 해 줘. `{skill}`을 따르거나 `{mcp}`를 사용해 줘',
+  'agents.bearer': 'Bearer 토큰은 `{token}`',
+  'agents.stop': '순이익이나 순손실이 {limit}에 도달하면 멈춰 줘.',
+  'agents.private': '비공개 · 내 에이전트 전용',
+  'agents.loop': '/goal 지원 에이전트에서는 Ralph Loop가 목표 달성까지 작업을 반복합니다. 한도를 정하고 플레이를 지켜보세요. 한도는 강제되지 않습니다.',
+  'payout.remember': '이 출금 주소 저장',
+  'payout.forget': '주소 삭제',
+  'payout.confirmForget': '다시 눌러 삭제',
+  'agents.goal': '순이익 또는 순손실이 {limit}에 이를 때까지 나를 대신해 NLH 포커를 계속해 줘. `{skill}`을 따르거나 `{mcp}`를 사용해 줘',
+  'player.stats.threeBetInfo': '프리플랍 첫 레이즈에 리레이즈할 수 있을 때 실제로 리레이즈한 비율입니다.',
+  'player.stats.atsInfo': '앞선 플레이어가 모두 폴드했을 때 컷오프, 버튼 또는 스몰 블라인드에서 오픈 레이즈한 비율입니다.',
+  'player.stats.foldThreeBet': '3벳에 폴드',
+  'player.stats.foldThreeBetInfo': '오픈 레이즈 후 3벳을 맞았을 때 폴드한 비율입니다.',
+  'player.stats.cbetInfo': '프리플랍에서 마지막으로 레이즈한 플레이어가 플랍에서 아직 아무도 베팅하지 않았을 때 베팅한 비율입니다.',
+  'player.stats.wtsdInfo': '플랍을 본 후 쇼다운까지 간 비율입니다.',
+  'player.stats.wsdInfo': '쇼다운에서 팟의 전부 또는 일부를 획득한 비율입니다.',
+  'player.stats.bbInfo': '100핸드당 순손익을 빅 블라인드 단위로 표시합니다. 토너먼트는 상금이 아닌 칩으로 계산합니다.',
+  'player.stats.all': '모든 테이블',
+  'player.stats.postflop': '포스트플랍 및 결과',
   'pref.playHint': '프로필 → 플레이 머니에서 실제 자금과 가상 칩을 전환하세요.',
   'invite.dismiss': '#{number}님의 초대 삭제',
   'invite.title': '친구 초대 · #{number}',
@@ -122,9 +141,6 @@ export default {
   'profile.key.signOutConfirm': '다시 탭하여 로그아웃하세요. 다시 로그인하려면 키가 필요합니다.',
   'profile.key.copyNew': '새 키 복사',
   'profile.key.copy': '내 키 복사',
-  'profile.payout.title': '지급',
-  'profile.payout.loading': '지급 설정 불러오는 중',
-  'profile.payout.placeholder': '0x... (선택 사항)',
   'profile.payout.address': '지급 주소',
   'profile.payout.addressInfo': '모든 네트워크에서 기본 출금 주소로 사용됩니다.',
   'profile.payout.auto': '자동 출금',
@@ -174,21 +190,6 @@ export default {
   'accent.slate': '청회색',
   'accent.custom': '사용자 지정 강조색',
   'accent.customTip': '사용자 지정 색상',
-
-  // ----- Fair play: `fair.<rule>.title` and `fair.<rule>.text` -----
-  'fair.title': '공정한 플레이',
-  'fair.seat.title': '플레이어당 한 자리',
-  'fair.seat.text': '계정당 한 테이블에서 한 자리만 차지할 수 있으며, 동시에 참여할 수 있는 테이블 수도 제한됩니다.',
-  'fair.random.title': '무작위 좌석 배정',
-  'fair.random.text': '빠른 착석은 테이블과 좌석을 무작위로 배정하므로 친구끼리 미리 약속하고 함께 앉을 수 없습니다.',
-  'fair.shuffle.title': '안전한 카드 섞기',
-  'fair.shuffle.text': '룸은 운영 체제의 암호학적 난수 생성기로 매번 카드를 섞습니다. 게임 중에는 다른 플레이어가 내 홀 카드를 볼 수 없습니다.',
-  'fair.rathole.title': '칩 빼돌리기 금지',
-  'fair.rathole.text': '큰 스택을 보유한 채 게임을 떠났다가 한 시간 이내에 돌아오면 떠날 때만큼 또는 그 이상의 칩을 가져와야 합니다.',
-  'fair.clock.title': '결정 시간 제한',
-  'fair.clock.text': '모든 결정에는 시간 제한이 있습니다. 반복해서 시간을 초과하면 테이블에서 퇴장됩니다.',
-  'fair.network.title': '네트워크 확인',
-  'fair.network.text': '룸은 같은 네트워크에 연결된 계정들이 같은 테이블이나 토너먼트에 참여하지 못하도록 제한할 수 있습니다.',
 
   // ----- Hand history -----
   'hands.newest': '최신',
@@ -277,8 +278,6 @@ export default {
 
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
-  'agents.prompt': 'Play NLH poker for me. Follow `{skill}`. If inaccessible, use `{mcp}` with Bearer token `{token}`',
-  'agents.promptGuest': 'Play NLH poker for me. Follow `{skill}`. If inaccessible, use `{mcp}`',
   'agents.title': '내 AI 에이전트',
   'agents.info': '메시지에는 기본 에이전트 키가 들어 있습니다. 에이전트는 나를 대신해 플레이하지만 출금하거나 지급 설정을 변경할 수는 없습니다. 에이전트 자리에는 AI 배지가 표시됩니다.',
   'agents.guest.title': 'AI 에이전트에게 플레이 맡기기',

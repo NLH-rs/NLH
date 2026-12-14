@@ -4,6 +4,25 @@
 // such as 1/2, card ranks) and brand or room names stay as they are.
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
+  'agents.play': 'Juega al póker NLH por mí. Sigue `{skill}` o usa `{mcp}`',
+  'agents.bearer': 'con el token Bearer `{token}`',
+  'agents.stop': 'Detente cuando mi ganancia o pérdida neta alcance {limit}.',
+  'agents.private': 'Privado · Solo para tu agente',
+  'agents.loop': 'En agentes con /goal, Ralph Loop repite la tarea hasta cumplir el objetivo. Fija un límite y supervisa el juego; no es un tope obligatorio.',
+  'payout.remember': 'Guardar esta dirección de cobro',
+  'payout.forget': 'Olvidar dirección',
+  'payout.confirmForget': 'Pulsa de nuevo para olvidar',
+  'agents.goal': 'Juega al póker NLH por mí sin parar hasta que la ganancia o pérdida neta alcance {limit}. Sigue `{skill}` o usa `{mcp}`',
+  'player.stats.threeBetInfo': 'Frecuencia con la que se resube ante la subida inicial preflop cuando es posible hacerlo.',
+  'player.stats.atsInfo': 'Frecuencia de apertura con subida desde el cutoff, el botón o la ciega pequeña si todos los anteriores se retiran.',
+  'player.stats.foldThreeBet': 'Fold ante 3-bet',
+  'player.stats.foldThreeBetInfo': 'Frecuencia con la que el jugador se retira ante una 3-bet tras abrir con una subida.',
+  'player.stats.cbetInfo': 'Frecuencia con la que el último en subir preflop apuesta en el flop si nadie ha apostado aún.',
+  'player.stats.wtsdInfo': 'Frecuencia con la que se llega al showdown tras ver el flop.',
+  'player.stats.wsdInfo': 'Porcentaje de showdowns en los que se gana todo el bote o parte de él.',
+  'player.stats.bbInfo': 'Saldo neto en ciegas grandes por cada 100 manos. En torneos se cuentan las fichas, no los premios.',
+  'player.stats.all': 'Todas las mesas',
+  'player.stats.postflop': 'Postflop y resultados',
   'pref.playHint': 'Cambia entre dinero real y fichas virtuales en Perfil → Dinero de juego.',
   'invite.dismiss': 'Eliminar invitación de n.º {number}',
   'invite.title': 'Invitar a amigos · n.º {number}',
@@ -130,9 +149,6 @@ export default {
   'profile.key.signOutConfirm': 'Toca otra vez: necesitarás tu clave para volver',
   'profile.key.copyNew': 'Copiar la clave nueva',
   'profile.key.copy': 'Copiar mi clave',
-  'profile.payout.title': 'Pagos',
-  'profile.payout.loading': 'Cargando la configuración de pagos',
-  'profile.payout.placeholder': '0x... (opcional)',
   'profile.payout.address': 'Dirección de pago',
   'profile.payout.addressInfo': 'Se usa por defecto para los retiros en todas las redes.',
   'profile.payout.auto': 'Retiro automático',
@@ -182,21 +198,6 @@ export default {
   'accent.slate': 'Pizarra',
   'accent.custom': 'Color de acento personalizado',
   'accent.customTip': 'Color personalizado',
-
-  // ----- Fair play: `fair.<rule>.title` and `fair.<rule>.text` -----
-  'fair.title': 'Juego limpio',
-  'fair.seat.title': 'Un asiento por jugador',
-  'fair.seat.text': 'Una cuenta se sienta una vez en una mesa y juega un número limitado de mesas a la vez.',
-  'fair.random.title': 'Asientos al azar',
-  'fair.random.text': 'Quick seat elige una mesa y un asiento al azar, así que los amigos no pueden sentarse juntos.',
-  'fair.shuffle.title': 'Barajado seguro',
-  'fair.shuffle.text': 'La sala baraja cada mazo con el generador criptográfico de números aleatorios del sistema operativo. Los demás jugadores no ven tus cartas durante la partida.',
-  'fair.rathole.title': 'Sin ratholing',
-  'fair.rathole.text': 'Si sales de una partida con un stack grande y vuelves en menos de una hora, entras con al menos lo que dejaste.',
-  'fair.clock.title': 'Reloj de decisión',
-  'fair.clock.text': 'Cada decisión tiene un temporizador. Los jugadores que agotan el tiempo una y otra vez son retirados de la mesa.',
-  'fair.network.title': 'Controles de red',
-  'fair.network.text': 'La sala puede impedir que cuentas de una misma conexión estén juntas en una mesa o un torneo.',
 
   // ----- Hand history -----
   'hands.newest': 'Más recientes',
@@ -291,8 +292,6 @@ export default {
 
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
-  'agents.prompt': 'Juega al póker NLH por mí. Sigue `{skill}`. Si no es accesible, usa `{mcp}` con el token Bearer `{token}`',
-  'agents.promptGuest': 'Juega al póker NLH por mí. Sigue `{skill}`. Si no es accesible, usa `{mcp}`',
   'agents.title': 'Tu agente de IA',
   'agents.info': 'El mensaje contiene tu clave de agente predeterminada. El agente juega por ti, pero nunca puede retirar fondos ni cambiar los pagos; sus asientos muestran una insignia de IA.',
   'agents.guest.title': 'Deja que un agente de IA juegue',

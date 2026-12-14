@@ -1,6 +1,5 @@
 /* Club member card and settings. Keep the action strip outside the panels. */
 html[data-club] .page.profile {
-  --page-w: 1120px;
   --pad: clamp(12px, 1.6vw, 18px);
   --gap: 12px;
   gap: 16px;
@@ -9,7 +8,26 @@ html[data-club] .page.profile {
 .profile :is(.profile-stack, .profile-columns) { gap: 16px; }
 .profile .card > h2 { font-size: 18px; padding-block-end: 9px; }
 .profile .card > h2 > svg:first-child { width: 26px; height: 26px; padding: 3px; }
-.profile .identity h1 { font-size: clamp(24px, 3vw, 34px); }
+.profile .identity h1 { font-size: clamp(21px, 2vw, 26px); }
+.profile .identity-key {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.profile .identity-key h2 { display: flex; align-items: center; gap: 6px; font-size: 16px; }
+.profile .identity-key .row-actions { flex: 1; }
+.profile .identity-key .key-reveal { flex-basis: 100%; min-width: 0; }
+.profile .identity-key .key-value { white-space: normal; overflow-wrap: anywhere; }
+.profile .prompt-goal, .profile .prompt-goal label { display: flex; align-items: center; gap: 8px; }
+.profile .prompt-goal .input { width: 7rem; }
+.profile .agent-prompt .chip[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+.profile .prompt-goal label { min-height: 40px; }
+.profile .prompt-goal [type="checkbox"] { width: 18px; height: 18px; }
+.profile .sk-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .profile .identity > .profile-actions {
   display: flex;
   gap: 10px;
@@ -35,7 +53,7 @@ html[data-club] .page.profile {
 
 .profile-tabs.segmented {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   background: var(--surface-solid);
   border: 2px solid var(--outline);
   box-shadow: var(--stamp);
@@ -72,27 +90,15 @@ html[data-club] .page.profile {
 .profile-foot .page-foot { text-align: start; }
 .profile-foot .profile-signout { min-height: var(--h); flex: none; max-width: 50%; }
 
-/* Reserve the actual label, input, switch and action rows during account load. */
 .profile .profile-since-sk { width: min(100%, 16rem); height: 14px; margin-block: 3px; }
-.profile .profile-payout-sk { gap: 12px; }
-.profile-payout-sk .sk-row { min-height: 46px; }
-.profile-payout-sk .sk-pill { width: 44px; height: 26px; }
-.profile-payout-sk .sk-btn, .profile .agents .sk-btn { border-radius: var(--r-btn); }
-
-@media (min-width: 820px) {
-  .profile [role="tabpanel"] > .card .fair {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 24px;
-  }
-  .profile [role="tabpanel"] > .card .fair li:nth-child(2) { border-top: 0; }
-}
+.profile .agents .sk-btn { border-radius: var(--r-btn); }
 @media (max-width: 680px) {
   .profile .identity { grid-template-columns: auto minmax(0, 1fr); }
   .profile .identity > .profile-actions { grid-column: 1 / -1; max-width: none; }
   .profile-actions .btn { flex: 1; }
   .profile .identity .avatar { width: 48px; height: 48px; }
-  .profile-tabs [role="tab"] { flex-direction: column; gap: 4px; font-size: 13px; padding-inline: 2px; }
+  .profile .identity-key .row-actions { flex-basis: 100%; }
+  .profile-tabs [role="tab"] { gap: 4px; font-size: 13px; padding-inline: 2px; }
   .profile-foot { flex-direction: column; }
   .profile-foot .page-foot { text-align: center; }
   .profile-foot .profile-signout { width: 100%; max-width: none; }

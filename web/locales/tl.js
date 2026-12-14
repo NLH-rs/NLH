@@ -4,6 +4,25 @@
 // such as 1/2, card ranks) and brand or room names stay as they are.
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
+  'agents.play': 'Maglaro ng NLH poker para sa akin. Sundin ang `{skill}` o gamitin ang `{mcp}`',
+  'agents.bearer': 'gamit ang Bearer token na `{token}`',
+  'agents.stop': 'Huminto kapag umabot sa {limit} ang netong tubo o lugi ko.',
+  'agents.private': 'Pribado · Para lang sa sarili mong ahente',
+  'agents.loop': 'Sa mga ahenteng may /goal, inuulit ng Ralph Loop ang gawain hanggang makamit ang layunin. Magtakda ng limitasyon at bantayan ang laro; hindi ito sapilitan.',
+  'payout.remember': 'I-save ang address na ito para sa payout',
+  'payout.forget': 'Kalimutan ang address',
+  'payout.confirmForget': 'I-tap muli para kalimutan',
+  'agents.goal': 'Patuloy na maglaro ng NLH poker para sa akin hanggang umabot sa {limit} ang netong kita o lugi. Sundin ang `{skill}` o gamitin ang `{mcp}`',
+  'player.stats.threeBetInfo': 'Gaano kadalas mag-re-raise ang manlalaro laban sa unang raise preflop kapag puwede siyang mag-raise.',
+  'player.stats.atsInfo': 'Gaano kadalas mag-open raise mula sa cutoff, button o small blind kapag nag-fold lahat ng nauna.',
+  'player.stats.foldThreeBet': 'Fold sa 3-bet',
+  'player.stats.foldThreeBetInfo': 'Gaano kadalas mag-fold sa 3-bet matapos mag-open raise.',
+  'player.stats.cbetInfo': 'Gaano kadalas tumaya sa flop ang huling nag-raise preflop kapag wala pang tumataya.',
+  'player.stats.wtsdInfo': 'Gaano kadalas umabot sa showdown matapos makita ang flop.',
+  'player.stats.wsdInfo': 'Porsiyento ng mga showdown kung saan nanalo ng bahagi o kabuuan ng pot.',
+  'player.stats.bbInfo': 'Netong panalo o talo sa big blinds kada 100 hand. Chips ang binibilang sa tournament, hindi premyo.',
+  'player.stats.all': 'Lahat ng mesa',
+  'player.stats.postflop': 'Postflop at mga resulta',
   'pref.playHint': 'Pumili ng totoong pera o virtual chips sa Profile → Play money.',
   'invite.dismiss': 'Alisin ang imbitasyon mula kay #{number}',
   'invite.title': 'Mag-imbita ng mga kaibigan · #{number}',
@@ -128,9 +147,6 @@ export default {
   'profile.key.signOutConfirm': 'Pindutin ulit: kailangan mo ang key mo para bumalik',
   'profile.key.copyNew': 'Kopyahin ang bagong key',
   'profile.key.copy': 'Kopyahin ang key ko',
-  'profile.payout.title': 'Payouts',
-  'profile.payout.loading': 'Naglo-load ng payout settings',
-  'profile.payout.placeholder': '0x... (optional)',
   'profile.payout.address': 'Payout address',
   'profile.payout.addressInfo': 'Ito ang default sa withdrawals sa lahat ng network.',
   'profile.payout.auto': 'Auto-withdraw',
@@ -180,21 +196,6 @@ export default {
   'accent.slate': 'Slate',
   'accent.custom': 'Custom na kulay ng accent',
   'accent.customTip': 'Custom na kulay',
-
-  // ----- Fair play: `fair.<rule>.title` and `fair.<rule>.text` -----
-  'fair.title': 'Fair play',
-  'fair.seat.title': 'Isang seat bawat player',
-  'fair.seat.text': 'Isang beses lang uupo ang isang account sa table, at limitado ang bilang ng tables na puwede nitong laruin nang sabay.',
-  'fair.random.title': 'Random seating',
-  'fair.random.text': 'Pumipili ang Quick seat ng random na table at seat, kaya hindi puwedeng mag-ayos ang magkakaibigan na sabay umupo.',
-  'fair.shuffle.title': 'Secure shuffle',
-  'fair.shuffle.text': 'Gumagamit ang room ng cryptographic random generator ng operating system para i-shuffle ang bawat deck. Hindi nakikita ng ibang players ang hole cards mo habang naglalaro.',
-  'fair.rathole.title': 'No ratholing',
-  'fair.rathole.text': 'Kung aalis ka sa game na malaki ang stack at babalik sa loob ng isang oras, kailangan mong ibalik ang kahit man lang kung magkano ang iniwan mo.',
-  'fair.clock.title': 'Shot clock',
-  'fair.clock.text': 'May timer ang bawat desisyon. Tatanggalin sa table ang mga player na paulit-ulit nauubusan ng oras.',
-  'fair.network.title': 'Network checks',
-  'fair.network.text': 'Puwedeng paghiwalayin ng room ang mga account na galing sa iisang connection sa iisang table at tournament.',
 
   // ----- Hand history -----
   'hands.newest': 'Pinakabago',
@@ -286,8 +287,6 @@ export default {
 
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
-  'agents.prompt': 'Maglaro ng NLH poker para sa akin. Sundin ang `{skill}`. Kung hindi ma-access, gamitin ang `{mcp}` na may Bearer token na `{token}`',
-  'agents.promptGuest': 'Maglaro ng NLH poker para sa akin. Sundin ang `{skill}`. Kung hindi ma-access, gamitin ang `{mcp}`',
   'agents.title': 'Ang AI agent mo',
   'agents.info': 'Nasa message ang default agent key mo. Naglalaro ang agent para sa iyo pero hindi ito puwedeng mag-withdraw o magpalit ng payouts; may AI badge ang mga seat nito.',
   'agents.guest.title': 'Hayaang maglaro ang AI agent',
