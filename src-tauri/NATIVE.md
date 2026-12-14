@@ -33,7 +33,7 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin
 npm run tauri -- build --target universal-apple-darwin --bundles dmg
 ```
 
-Android requires JDK 21, `ANDROID_HOME` pointing to the SDK (platform 37,
+Android requires JDK 21, `ANDROID_HOME` pointing to the SDK (platform `android-37.0`,
 build-tools 37.0.0), and `NDK_HOME` pointing to the installed NDK (CI:
 28.2.13676358). For iOS use macOS with Xcode, XcodeGen, libimobiledevice
 and CocoaPods. Initialize only the desired platform, then build:
@@ -66,7 +66,9 @@ origins. An offline bundle does not provide offline play.
 tagged commit, using the root Cargo version as a Tauri config override.
 It verifies the tag's commit before attaching successful builds to the
 existing release. Keep the workflow on the default branch; a manual run
-only produces Actions artifacts. A failed platform leaves its download
+only produces Actions artifacts. Use `source_tag` and a comma-separated
+`platforms` list to rebuild selected packages from an existing tag.
+A failed platform leaves its download
 missing; rerun failed jobs. Uploads require mutable GitHub release assets.
 
 Stable filenames under `https://github.com/NLH-rs/NLH/releases/latest/download/`:
