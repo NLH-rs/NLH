@@ -1,0 +1,38 @@
+// Public sit-and-go tables always start full. A privately hosted tournament
+// can start early, so project the smallest field that can actually play.
+export function projectedField(config, entrants, lobby) {
+  return lobby ? config.max_entrants : Math.max(config.min_entrants, entrants);
+}
+
+export function prizePool(item) {
+  if (item.phase === 'cancelled') return 0n;
+  if (item.phase !== 'registering') return BigInt(item.prize_pool);
+  return BigInt(item.entry_fee) * BigInt(projectedField(item, item.entrants, item.lobby));
+}
+
+// Keep the same anchors (including keyboard focus) when other games change.
+// Signatures are local to the view, not serialized into DOM attributes.
+export function ticketList(grid, create) {
+  const document = grid.ownerDocument;
+  let previous = new Map();
+  return (items, signature) => {
+    const next = new Map();
+    const focused = grid.contains(document.activeElement) ? document.activeElement : null;
+    if (!previous.size && items.length) grid.replaceChildren();
+    for (const item of items) {
+      const key = signature(item);
+      const old = previous.get(item.id);
+      const entry = old?.key === key ? old : { key, node: create(item) };
+      next.set(item.id, entry);
+      if (old && old !== entry) old.node.replaceWith(entry.node);
+    }
+    for (const [id, entry] of previous) if (!next.has(id)) entry.node.remove();
+    let cursor = grid.firstChild;
+    for (const [id, { node }] of next) {
+      if (cursor !== node) grid.insertBefore(node, cursor);
+      cursor = node.nextSibling;
+      if (focused && previous.get(id)?.node === focused && document.activeElement !== node) node.focus({ preventScroll: true });
+    }
+    previous = next;
+  };
+}

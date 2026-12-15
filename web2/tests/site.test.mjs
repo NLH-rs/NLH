@@ -40,6 +40,7 @@ test('favicon includes small, native icons and is also available at the site roo
 });
 
 test('release is self-contained, with versioned entry points and no test tools', () => {
+  assert.equal(base, `club-${readFileSync(join(dist, '../VERSION'), 'utf8').trim()}`);
   for (const [, path] of html.matchAll(/(?:href|src)="\/([^"]+)"/g)) {
     assert.ok(path.startsWith(`${base}/`) && existsSync(join(dist, path)), path);
   }
@@ -49,6 +50,18 @@ test('release is self-contained, with versioned entry points and no test tools',
     for (const [, specifier] of read(path).matchAll(/(?:from |import |new URL\()['"](\.[^'"]+)['"]/g)) {
       assert.ok(existsSync(join(root, dirname(path), specifier)), `${path}: ${specifier}`);
     }
+  }
+});
+
+test('club-specific translations are shipped in the active language, not as fallback text', async () => {
+  const labels = JSON.parse(readFileSync(join(dist, '../messages.json'), 'utf8'));
+  const locales = readdirSync(join(root, 'locales')).filter(name => name.endsWith('.js'));
+  assert.deepEqual(Object.keys(labels).sort(), locales.map(name => name.slice(0, -3)).sort());
+  for (const [code, overrides] of Object.entries(labels)) {
+    const messages = (await import(join(root, 'locales', `${code}.js`))).default;
+    assert.ok(overrides['invite.friend']?.trim(), code);
+    for (const [key, value] of Object.entries(overrides)) assert.equal(messages[key], value, `${code}: ${key}`);
+    for (const [key, value] of Object.entries(messages)) assert.doesNotMatch(value, /[;；؛]/u, `${code}: ${key}`);
   }
 });
 

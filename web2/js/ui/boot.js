@@ -36,8 +36,8 @@ export function bootSkeleton(route) {
       return wrap('page player-page', loadingPlayer(route.id === session.id));
     case 'profile':
       return wrap('page profile', session.signedIn && block('card identity', sk('circle', 'xl'), skRow(), sk('btn')),
-        tabs(2), block('profile-columns', session.signedIn ? block('card', skRow(), sk('btn'), sk('btn')) : join(),
-          block('card', sk('line', 'lg w-60'), sk('box'), sk('btn'), sk('line', 'w-80'))));
+        session.signedIn ? block('card workspace', skRow(), sk('box'), sk('btn')) : block('welcome', skRow(), join()),
+        block('profile-columns', block('card', skRow()), block('card', skRow())));
     case 'hand':
       return wrap('replay-screen loading',
         block('tbar rbar', sk('circle'), block('tbar-title rbar-title', sk('line'), sk('line')), sk('circle')),

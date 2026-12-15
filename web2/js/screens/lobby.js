@@ -1,3 +1,4 @@
+import { prizePool, ticketList } from '../core/catalog.js';
 import { fetchGame } from '../core/api.js';
 import { h, keyed, ltr, render } from '../core/dom.js';
 import { assetLabel, fmtInt, fmtNumber, isOnchain, money, networkLabel, networkName, networkOf, tokenAmount, tokenAmountPlain } from '../core/format.js';
@@ -55,9 +56,9 @@ function sortPicker(filter, paint) {
     choice('players', 'users', `${players} ↓`), choice('price', 'cash', `${buyIn} ↑`));
 }
 
-// The unit sits in the label: amounts stay short and never break mid-number.
-const stat = (name, value, unit = '') => h('span', { class: 'metric' },
-  h('small', null, unit ? `${t(name)} · ${unit}` : t(name)), h('b', null, value));
+// The asset in the ticket header supplies the unit for both figures.
+const stat = (name, value) => h('span', { class: 'metric' },
+  h('small', null, t(name)), h('b', null, value));
 const format = n => n === 2 ? t('lobby.headsUp') : t('lobby.seatsMax', { seats: n });
 const amount = (value, asset) => tokenAmount(value, asset) ?? fmtInt(value);
 
@@ -72,7 +73,7 @@ function stake(name, asset, values, separator = '', breakdown = '') {
       })).join(separator);
     }
   }
-  const metric = stat(name, ltr(text), isOnchain(asset) ? asset.symbol : '');
+  const metric = stat(name, ltr(text));
   const detail = [breakdown, estimate].filter(Boolean).join(' · ');
   if (detail) {
     metric.dataset.tip = detail;
@@ -91,7 +92,8 @@ function tournamentBuyIn({ entry_fee, fee = 0 }, asset) {
 function ticket(item, cash) {
   const asset = assetById(item.asset);
   const target = href(cash ? 'cash' : 'tournament', item.id);
-  const name = cash ? asset.symbol : item.name;
+  const custom = !cash && !item.lobby;
+  const name = custom ? item.name : asset.symbol;
   const players = cash ? `${fmtInt(item.players)} / ${fmtInt(item.seats * item.tables)}` : item.phase === 'running' ?
     `${fmtInt(item.alive)}/${fmtInt(item.entrants)}` : `${fmtInt(item.entrants)}/${fmtInt(item.max_entrants)}`;
   const availability = cash ? `${t('lobby.openSeats')}: ${fmtInt(item.free_seats)}` : '';
@@ -101,14 +103,14 @@ function ticket(item, cash) {
   return h('a', { class: 'ticket', href: target, 'aria-haspopup': cash ? 'dialog' : null },
     h('span', { class: 'ticket-head' }, tokenMark(asset),
       h('span', { class: 'asset-copy' },
-        h('strong', { title: name }, name),
-        h('small', null, cash ? networkLabel(asset) : assetLabel(asset))),
+        h('strong', { title: cash ? name : item.name }, name),
+        h('small', null, custom ? assetLabel(asset) : networkLabel(asset))),
       h('span', { class: 'ticket-status' },
         cash ? h('span', { class: 'format', 'data-size': group(item, true) }, format(item.seats)) : phasePill(item.phase),
         occupancy)),
     cash ? stake('tournament.blinds', asset, [item.small_blind, item.big_blind], ' / ') : tournamentBuyIn(item, asset),
     cash ? stake('tournament.buyIn', asset, [item.min_buy_in, item.max_buy_in], ' – ') :
-      stake('tournament.prizePool', asset, [item.phase === 'cancelled' ? 0 : item.prize_pool ?? BigInt(item.entry_fee) * BigInt(item.entrants)]));
+      stake('tournament.prizePool', asset, [prizePool(item)]));
 }
 
 export function tileSkeleton() {
@@ -221,6 +223,7 @@ export function mountLobby(root, route) {
     h('div', { class: 'poster-type' }, h('p', null, roomTagline()),
       h('h1', null, t(cash ? 'title.cashGames' : 'title.tournaments')), stats));
   const grid = h('div', { class: 'tickets' });
+  const reconcile = ticketList(grid, item => ticket(item, cash));
   const tools = h('div', { class: 'catalog-tools' });
   const networks = h('div', { class: 'network-strip' });
   const board = h('div', { class: 'catalog' }, poster, mine, tools, networks, grid);
@@ -306,10 +309,12 @@ export function mountLobby(root, route) {
     });
     visible.sort((a, b) => (filter.sort === 'players' ? players(b) - players(a) : 0) || price(a) - price(b));
     const sum = fn => fmtInt(visible.reduce((total, item) => total + fn(item), 0));
-    render(stats, stat(cash ? 'lobby.tablesLabel' : 'title.tournaments', cash ? sum(item => item.tables) : fmtInt(visible.length)),
-      stat(cash ? 'lobby.playersNow' : 'tournament.registered', sum(players)),
-      cash ? stat('lobby.openSeats', sum(item => item.free_seats)) : null);
-    keyed(grid, JSON.stringify(visible), () => visible.length ? visible.map(item => ticket(item, cash)) :
+    const totals = [cash ? sum(item => item.tables) : fmtInt(visible.length), sum(players), cash ? sum(item => item.free_seats) : null];
+    keyed(stats, JSON.stringify(totals), () => [stat(cash ? 'lobby.tablesLabel' : 'title.tournaments', totals[0]),
+      stat(cash ? 'lobby.playersNow' : 'tournament.registered', totals[1]), cash ? stat('lobby.openSeats', totals[2]) : null]);
+    reconcile(visible, ({ revision, ...item }) => JSON.stringify([item, assetById(item.asset)]));
+    if (visible.length) delete grid.dataset.key;
+    else keyed(grid, String(Boolean(items.length)), () =>
       emptyState({ iconName: cash ? 'cash' : 'trophy', title: t(cash ? 'lobby.noGames' : 'lobby.noTourneys'),
         text: t(items.length ? 'lobby.noMatches' : cash ? 'lobby.noCashInMode' : 'lobby.noTournamentsInMode'),
         action: items.length ? button({ label: t('lobby.clearFilters'), icon: 'close', collapse: false, onclick: clear }) : null }));
@@ -319,16 +324,7 @@ export function mountLobby(root, route) {
   paintTools();
   paint();
   const offAccount = account.changed.on(paintMine);
-  let assetKey = JSON.stringify(allAssets());
-  const offAssets = assetsChanged.on(assets => {
-    const key = JSON.stringify(assets);
-    if (key === assetKey) return;
-    assetKey = key;
-    const focused = grid.contains(document.activeElement) && document.activeElement.href;
-    delete grid.dataset.key;
-    paint();
-    if (focused) [...grid.querySelectorAll('.ticket')].find(a => a.href === focused)?.focus({ preventScroll: true });
-  });
+  const offAssets = assetsChanged.on(paint);
   // Missing quotes can also mean the oracle is still warming up.
   let refreshing = false;
   const refresh = setInterval(async () => {

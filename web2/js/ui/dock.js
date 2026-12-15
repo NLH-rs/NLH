@@ -49,13 +49,13 @@ export function paintDock(dock, route) {
   render(dock, h('div', { class: 'masthead' },
     h('a', { class: 'wordmark', href: '/', 'aria-label': t('nav.lobby', { room: roomName() }) },
       brandMark(), h('strong', null, roomName())),
-    h('div', { class: 'sections' }, link('cash', 'cash'), link('tournaments', 'trophy'), link('cashier', 'cashier')),
+    h('div', { class: 'sections' }, link('cash', 'cash'), link('tournaments', 'trophy')),
     h('div', { class: 'utilities' }, languageMenu(),
       h('button', {
         class: 'theme-control', type: 'button', title: t('pref.theme'),
         onclick: () => setPref('theme', document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'),
       }, h('span', null, icon('moon'), h('span', { class: 'sr-only' }, t('pref.theme.dark'))),
       h('span', null, icon('sun'), h('span', { class: 'sr-only' }, t('pref.theme.light'))))),
-    link('profile', 'profile')));
+    link('cashier', 'cashier'), link('profile', 'profile')));
   if (focus >= 0) dock.querySelectorAll('a,button')[focus]?.focus({ preventScroll: true });
 }

@@ -4,7 +4,7 @@
   overflow-wrap: anywhere;
 }
 :is(.tourney-hero, .join-dialog, .cta-card, .levels, .payouts, .players-list, .ttable,
-    .bal-summary, .bal-list, .welcome, .auth-card, .profile-hands-dialog, .deposit-dialog) {
+    .bal-summary, .bal-list, .welcome, .auth-card, dialog) {
   background: var(--surface-solid);
   color: var(--text);
   border: 2px solid var(--ink);
@@ -140,10 +140,14 @@
 .level-row + .level-row, .payout + .payout, .tx + .tx, .room-links li + li, .fair li + li {
   border-block-start: 1px solid var(--line);
 }
-.level-row.head { color: var(--sun); background: var(--ink); }
-.level-row.head > span { display: flex; align-items: center; gap: 4px; }
-.level-row.current { background: var(--sun); color: var(--ink); font-weight: 900; }
-.level-row.past, .player-row.out, .po-share { color: var(--muted); }
+.levels > header, .levels > header :is(h3,span) { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.levels > header { padding: 14px var(--pad); justify-content: space-between; background: var(--ink); color: var(--sun); }
+.levels > header span { font-size: 14px; }
+.blind-path { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(100%,142px),1fr)); padding: var(--pad); list-style: none; }
+.blind-path li { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface-2); font-variant-numeric: tabular-nums; }
+.blind-path li::after { content: ''; width: var(--size); height: 5px; background: currentColor; border-radius: 4px; }
+.blind-path li[aria-current] { background: var(--sun); color: var(--ink); border-color: currentColor; box-shadow: 2px 2px currentColor; }
+.blind-path .past, .player-row.out, .po-share { color: var(--muted); }
 .payout-summary {
   justify-content: space-between;
   gap: 10px 20px;
@@ -423,6 +427,7 @@
   overflow-wrap: anywhere;
 }
 .join-form { gap: 12px; }
+.join .btn.btn-primary:is(:hover, :active):not(:disabled,[aria-disabled="true"]) { transform: none; }
 .join-head h3, .key-head strong { font: 900 19px/1.15 var(--headline); }
 .join-badge, .key-head > svg {
   flex: none;
@@ -434,12 +439,23 @@
   border: 2px solid;
   border-radius: var(--r-sm);
 }
-.join-input { align-items: end; gap: 12px; }
-.join-input > label { display: grid; flex: 1; min-width: 0; gap: 6px; font-size: 14px; font-weight: 750; }
-.join-input .input { width: 100%; min-width: 0; min-height: var(--h-lg); font-size: 16px; }
-.join-input .info-tip { height: var(--h-lg); width: 32px; }
-.join-input .info-tip::after { inset: 0 -6px; }
-.join-input .info-tip svg { width: 20px; height: 20px; }
+.join .field { position: relative; gap: 6px; }
+.join-caption { display: flex; align-items: center; justify-content: space-between; min-height: 36px; font-size: 14px; font-weight: 750; }
+.join-caption .info-tip { width: 36px; height: 36px; }
+.join-caption .info-tip svg { width: 20px; height: 20px; }
+.join .field > .input { width: 100%; min-width: 0; min-height: var(--h-lg); font-size: 16px; }
+.join .input[aria-invalid=true] { border-color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
+/* The message replaces the caption visually. The label and live region stay associated. */
+.join .field:has(.msg:not(:empty)) label { opacity: 0; }
+.join .field .msg:not(:empty) {
+  position: absolute; inset-inline: 0 40px; bottom: calc(100% - 36px); min-height: 36px; max-height: 4.5em;
+  display: grid; align-items: center; overflow: auto; font-size: 13px; font-weight: 700;
+  background: var(--surface-solid); border-radius: var(--r-sm); padding: 2px 6px;
+}
+.key-vault { display: grid; gap: 10px; min-width: 0; padding: 12px; border-radius: var(--r); border: 1px dashed var(--line-strong); background: var(--surface-2); }
+.key-vault .key-value { border: none; padding: 0; letter-spacing: .02em; }
+.key-reveal .check { padding: 8px 12px; border-radius: var(--r-sm); border: 1px solid var(--line); }
+.key-reveal .check:has(:checked) { border-color: var(--ok); }
 .join .btn:not(.btn-icon), .cta-actions .btn[aria-haspopup="dialog"] {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -453,7 +469,7 @@
 .key-reveal .check input { flex: none; }
 
 /* Native modal sheets keep their title and actions outside the scrollport. */
-.join-dialog, .deposit-dialog, .profile-hands-dialog, .key-dialog {
+dialog {
   position: fixed;
   inset: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
   margin: auto;
@@ -466,20 +482,20 @@
 .join-dialog, .key-dialog { max-width: 460px; }
 .join-dialog > .join { padding: var(--pad); overflow: auto; overscroll-behavior: contain; }
 .profile-hands-dialog { height: 720px; }
-:is(.join-dialog, .deposit-dialog, .profile-hands-dialog, .key-dialog)[open] {
+dialog[open]:where(:not(.seat-sheet)) {
   display: grid;
   grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
 }
 .profile-hands-dialog[open] { grid-template-rows: auto minmax(0, 1fr) auto; }
-:is(.join-dialog, .deposit-dialog, .profile-hands-dialog, .key-dialog)::backdrop { background: rgb(10 11 14 / 70%); }
-:is(.join-dialog, .deposit-dialog, .profile-hands-dialog, .key-dialog) > header, .profile-hands-dialog > footer {
+dialog::backdrop { background: rgb(10 11 14 / 65%); backdrop-filter: blur(4px); }
+dialog > header, .profile-hands-dialog > footer {
   display: flex;
   gap: 10px;
   align-items: center;
   justify-content: space-between;
   padding: 10px var(--pad);
 }
-:is(.join-dialog, .deposit-dialog, .profile-hands-dialog, .key-dialog) > header h2 {
+dialog > header h2 {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -488,8 +504,8 @@
 .profile-hands-dialog > footer { border-top: 2px solid; }
 .profile-hands-dialog > footer .btn { flex: 1; min-width: 0; padding-inline: 8px; }
 .deposit-dialog .cashier-body, .profile-hands-results { overflow: hidden auto; overscroll-behavior: contain; }
-.deposit-dialog > header { background: var(--sun); color: var(--ink); border-color: var(--ink); }
-.deposit-dialog > header .btn { color: inherit; --btn-bg-hover: rgb(0 0 0 / 10%); --ring: var(--ink); }
+dialog > header, .detail-head { border-block-end: 2px solid; background: var(--sun); color: var(--ink); border-color: var(--ink); }
+dialog > header .btn, .detail-head .btn { color: inherit; --btn-bg-hover: rgb(0 0 0 / 10%); --ring: var(--ink); }
 .deposit-dialog .card, .deposit-dialog .cashier-body > .empty { border: 0; border-radius: 0; box-shadow: none; }
 .deposit-dialog .cashier-body { min-height: 0; }
 .profile-hands-results { padding: var(--pad); outline-offset: -3px; }

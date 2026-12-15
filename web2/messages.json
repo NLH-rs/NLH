@@ -1,0 +1,190 @@
+{
+  "en": {
+    "invite.friend": "Invite a friend",
+    "join.name": "Player name",
+    "join.namePlaceholder": "Your name at the table",
+    "join.create": "Create profile",
+    "invite.prompt": "Copy invite prompt",
+    "agents.loop": "With /goal, the agent keeps playing until it reaches the goal. Set a limit and monitor play. The limit is not enforced.",
+    "agents.info": "This prompt includes your default agent key. Your agent can play but cannot withdraw or change payouts. Its seats show an AI badge.",
+    "lobby.playingLeaving": "You can sit here once the hand ends and you leave the other table."
+  },
+  "bn": {
+    "invite.friend": "বন্ধুকে ডাকুন",
+    "join.name": "খেলোয়াড়ের নাম",
+    "join.namePlaceholder": "খেলায় আপনার নাম",
+    "join.create": "প্রোফাইল তৈরি করুন",
+    "invite.prompt": "আমন্ত্রণের প্রম্পট কপি করুন",
+    "agents.loop": "/goal সমর্থিত এজেন্টে Ralph Loop লক্ষ্য পূরণ পর্যন্ত কাজটি পুনরাবৃত্তি করে। সীমা ঠিক করে খেলায় নজর রাখুন। এই সীমা স্বয়ংক্রিয়ভাবে কার্যকর হয় না।",
+    "agents.info": "বার্তায় আপনার ডিফল্ট এজেন্ট কী আছে। এজেন্ট আপনার হয়ে খেলে, কিন্তু কখনও উইথড্র করতে বা পেআউট বদলাতে পারে না। তার সিটে AI ব্যাজ দেখায়।",
+    "agents.oauth.intro": "OAuth দিয়ে সাইন ইন করে এমন একটি MCP ক্লায়েন্টে সার্ভার যোগ করুন। এই সাইট খুলবে: একবার অনুমোদন দিন, তারপর সেটি নিজের কী দিয়ে আপনার হয়ে খেলবে। নিচে এজেন্ট কী-এর অধীনে এটি বিচ্ছিন্ন করা যাবে।",
+    "lobby.playingLeaving": "সেই টেবিলের হ্যান্ড শেষ হলে আপনি ছাড়বেন। তারপর এখানে আবার বসতে পারবেন।",
+    "pref.title": "চেহারা ও সেটিংস"
+  },
+  "de": {
+    "invite.friend": "Freund einladen",
+    "join.namePlaceholder": "Dein Name am Tisch",
+    "join.create": "Profil erstellen",
+    "invite.prompt": "Einladungstext kopieren",
+    "agents.loop": "Bei Agenten mit /goal wiederholt Ralph Loop die Aufgabe bis zum Ziel. Setze ein Limit und beobachte das Spiel. Das Limit wird nicht automatisch durchgesetzt.",
+    "pref.title": "Darstellung"
+  },
+  "es": {
+    "invite.friend": "Invitar a un amigo",
+    "join.name": "Alias",
+    "join.namePlaceholder": "Tu nombre en la mesa",
+    "join.create": "Crear perfil",
+    "invite.prompt": "Copiar texto de invitación",
+    "agents.loop": "En agentes con /goal, Ralph Loop repite la tarea hasta cumplir el objetivo. Fija un límite y supervisa el juego. El límite no se aplica automáticamente.",
+    "agents.info": "El mensaje contiene tu clave de agente predeterminada. El agente juega por ti, pero nunca puede retirar fondos ni cambiar los pagos. Sus asientos muestran una insignia de IA.",
+    "lobby.playingLeaving": "Sales de esa mesa cuando termine la mano. Después podrás sentarte aquí.",
+    "player.stats.info": "Todas las manos finalizadas de cash y torneos, incluso si todos foldean ante la ciega grande. Un all-in cuenta como apuesta o subida si aumenta la apuesta. Si no, como call. Un guion indica que aún no hay datos."
+  },
+  "fa": {
+    "invite.friend": "دعوت از دوست",
+    "join.name": "نام بازیکن",
+    "join.namePlaceholder": "نام شما در بازی",
+    "join.create": "ساخت پروفایل",
+    "invite.prompt": "کپی متن دعوت",
+    "agents.loop": "در عامل‌های دارای /goal، حلقه Ralph Loop کار را تا رسیدن به هدف تکرار می‌کند. سقف تعیین کنید و بازی را زیر نظر بگیرید. این سقف به‌طور خودکار اعمال نمی‌شود.",
+    "agents.info": "پیام شامل کلید عامل پیش‌فرض شماست. عامل برای شما بازی می‌کند، اما هرگز نمی‌تواند برداشت کند یا پرداخت‌ها را تغییر دهد. صندلی‌هایش نشان AI دارند.",
+    "agents.oauth.intro": "سرور را به یک کلاینت MCP که با OAuth وارد می‌شود اضافه کنید. این سایت باز می‌شود: یک بار تأیید کنید، و برنامه با کلید خودش برای شما بازی می‌کند. می‌توانید آن را پایین‌تر، زیر کلیدهای عامل، قطع کنید.",
+    "lobby.playingLeaving": "وقتی دست آن میز تمام شود، از آن جدا می‌شوید. بعد می‌توانید اینجا دوباره بنشینید.",
+    "player.stats.info": "همهٔ دست‌های تمام‌شدهٔ بازی نقدی و تورنمنت، حتی دست‌هایی که همه به‌جز بیگ بلایند فولد کرده‌اند. اگر آل‌این مبلغ شرط را بالا ببرد، بت یا ریز محسوب می‌شود. وگرنه کال است. خط تیره یعنی هنوز نمونه‌ای نیست.",
+    "pref.title": "ظاهر و تنظیمات"
+  },
+  "fr": {
+    "invite.friend": "Inviter un ami",
+    "join.namePlaceholder": "Votre nom à la table",
+    "join.create": "Créer mon profil",
+    "invite.prompt": "Copier le texte d’invitation",
+    "agents.loop": "Avec un agent compatible /goal, Ralph Loop répète la tâche jusqu’à atteindre le but. Fixez une limite et surveillez le jeu. La limite n’est pas appliquée automatiquement."
+  },
+  "hi": {
+    "invite.friend": "दोस्त को बुलाएँ",
+    "join.name": "खिलाड़ी का नाम",
+    "join.namePlaceholder": "खेल में आपका नाम",
+    "join.create": "प्रोफ़ाइल बनाएँ",
+    "invite.prompt": "निमंत्रण का प्रॉम्प्ट कॉपी करें",
+    "agents.loop": "/goal वाले एजेंट में Ralph Loop लक्ष्य पूरा होने तक काम दोहराता है। सीमा तय करें और खेल पर नज़र रखें। यह सीमा अपने आप लागू नहीं होती।",
+    "agents.info": "संदेश में आपकी डिफ़ॉल्ट एजेंट कुंजी है। एजेंट आपके लिए खेलता है, पर कभी निकासी नहीं कर सकता या भुगतान नहीं बदल सकता। उसकी सीटों पर AI बैज दिखता है।",
+    "agents.oauth.intro": "सर्वर को OAuth से साइन इन करने वाले MCP क्लाइंट में जोड़ें। यह साइट खुलेगी: एक बार मंज़ूरी दें, और यह अपनी कुंजी से आपके लिए खेलेगा। इसे नीचे एजेंट कुंजियों में डिस्कनेक्ट कर सकते हैं।",
+    "lobby.playingLeaving": "उस टेबल का हैंड खत्म होते ही आप वहाँ से निकल जाते हैं। फिर आप यहाँ दोबारा बैठ सकते हैं।",
+    "pref.title": "रूप और सेटिंग्स"
+  },
+  "id": {
+    "invite.friend": "Undang teman",
+    "join.name": "Nama pemain",
+    "join.namePlaceholder": "Nama Anda di meja",
+    "join.create": "Buat profil",
+    "invite.prompt": "Salin teks undangan",
+    "agents.loop": "Pada agen dengan /goal, Ralph Loop mengulang tugas hingga target tercapai. Tetapkan batas dan pantau permainan. Batas ini tidak diberlakukan otomatis.",
+    "agents.info": "Pesan ini berisi kunci agen default Anda. Agen bermain untuk Anda tetapi tidak pernah bisa menarik dana atau mengubah pembayaran. Kursinya menampilkan lencana AI.",
+    "lobby.playingLeaving": "Anda keluar dari meja itu saat tangannya selesai. Setelah itu Anda bisa duduk di sini lagi."
+  },
+  "it": {
+    "invite.friend": "Invita un amico",
+    "join.name": "Nome giocatore",
+    "join.create": "Crea profilo",
+    "invite.prompt": "Copia testo di invito",
+    "agents.loop": "Con agenti che supportano /goal, Ralph Loop ripete il compito fino alla meta. Imposta un limite e controlla il gioco. Il limite non viene applicato automaticamente."
+  },
+  "ja": {
+    "invite.friend": "友達を招待",
+    "join.create": "プロフィールを作成",
+    "invite.prompt": "招待用プロンプトをコピー"
+  },
+  "ko": {
+    "invite.friend": "친구 초대",
+    "join.name": "닉네임",
+    "join.namePlaceholder": "테이블에서 쓸 이름",
+    "join.create": "프로필 만들기",
+    "invite.prompt": "초대 프롬프트 복사"
+  },
+  "nl": {
+    "invite.friend": "Vriend uitnodigen",
+    "join.namePlaceholder": "Je naam aan tafel",
+    "join.create": "Profiel maken",
+    "invite.prompt": "Uitnodigingstekst kopiëren",
+    "agents.loop": "Bij agents met /goal herhaalt Ralph Loop de taak tot het doel is bereikt. Stel een limiet in en volg het spel. De limiet wordt niet automatisch afgedwongen.",
+    "pref.title": "Weergave"
+  },
+  "pt-BR": {
+    "invite.friend": "Convidar um amigo",
+    "join.name": "Apelido",
+    "join.namePlaceholder": "Seu nome na mesa",
+    "join.create": "Criar perfil",
+    "invite.prompt": "Copiar texto do convite",
+    "agents.loop": "Em agentes com /goal, o Ralph Loop repete a tarefa até atingir a meta. Defina um limite e acompanhe o jogo. O limite não é aplicado automaticamente.",
+    "agents.info": "A mensagem contém sua chave de agente padrão. O agente joga por você, mas nunca pode sacar nem alterar pagamentos. Os assentos dele mostram um selo de IA.",
+    "lobby.playingLeaving": "Você sai dessa mesa quando a mão terminar. Depois pode sentar aqui de novo."
+  },
+  "ru": {
+    "invite.friend": "Пригласить друга",
+    "join.namePlaceholder": "Ваше имя за столом",
+    "join.create": "Создать профиль",
+    "invite.prompt": "Скопировать текст приглашения",
+    "agents.info": "Сообщение содержит ключ вашего агента по умолчанию. Агент играет за вас, но не может выводить средства или менять выплаты. Его места помечены значком ИИ.",
+    "lobby.playingLeaving": "Вы выйдете из того стола, когда закончится раздача. После этого сможете сесть здесь."
+  },
+  "tl": {
+    "invite.friend": "Mag-imbita ng kaibigan",
+    "join.name": "Pangalan sa laro",
+    "join.namePlaceholder": "Pangalan mo sa mesa",
+    "join.create": "Gumawa ng profile",
+    "invite.prompt": "Kopyahin ang paanyaya",
+    "agents.loop": "Sa mga ahenteng may /goal, inuulit ng Ralph Loop ang gawain hanggang makamit ang layunin. Magtakda ng limitasyon at bantayan ang laro. Hindi awtomatikong ipinapatupad ang limitasyon.",
+    "agents.info": "Nasa message ang default agent key mo. Naglalaro ang agent para sa iyo pero hindi ito puwedeng mag-withdraw o magpalit ng payouts. May AI badge ang mga seat nito.",
+    "lobby.playingLeaving": "Aalis ka sa table na iyon pagkatapos ng hand. Saka ka puwedeng umupo rito.",
+    "pref.title": "Hitsura"
+  },
+  "tr": {
+    "invite.friend": "Arkadaşını davet et",
+    "join.name": "Oyuncu adı",
+    "join.namePlaceholder": "Masada görünecek adın",
+    "join.create": "Profil oluştur",
+    "invite.prompt": "Davet metnini kopyala",
+    "agents.loop": "/goal destekleyen ajanlarda Ralph Loop hedefe ulaşana kadar görevi tekrarlar. Sınır koy ve oyunu izle. Sınır otomatik olarak uygulanmaz.",
+    "pref.title": "Görünüm"
+  },
+  "uk": {
+    "invite.friend": "Запросити друга",
+    "join.namePlaceholder": "Ваше ім’я за столом",
+    "join.create": "Створити профіль",
+    "invite.prompt": "Копіювати текст запрошення",
+    "agents.info": "Повідомлення містить ключ вашого агента за замовчуванням. Агент грає за вас, але не може виводити кошти чи змінювати виплати. Його місця позначені значком ШІ.",
+    "lobby.playingLeaving": "Ви вийдете з того столу, коли закінчиться роздача. Після цього зможете сісти тут."
+  },
+  "ur": {
+    "invite.friend": "دوست کو بلائیں",
+    "join.name": "کھلاڑی کا نام",
+    "join.namePlaceholder": "کھیل میں آپ کا نام",
+    "join.create": "پروفائل بنائیں",
+    "invite.prompt": "دعوت کا متن کاپی کریں",
+    "agents.loop": "/goal والے ایجنٹ میں Ralph Loop ہدف پورا ہونے تک کام دہراتا ہے۔ حد مقرر کریں اور کھیل پر نظر رکھیں۔ یہ حد خود بخود نافذ نہیں ہوتی۔",
+    "agents.info": "پیغام میں آپ کی ڈیفالٹ ایجنٹ کی موجود ہے۔ ایجنٹ آپ کے لیے کھیلتا ہے، لیکن کبھی نکاسی نہیں کر سکتا یا ادائیگیاں نہیں بدل سکتا۔ اس کی سیٹوں پر AI کا بیج دکھائی دیتا ہے۔",
+    "agents.oauth.intro": "سرور کو ایک MCP کلائنٹ میں شامل کریں جو OAuth سے سائن اِن کرتا ہے۔ یہ سائٹ کھلے گی: ایک بار منظوری دیں، اور وہ اپنی کی سے آپ کے لیے کھیلے گا۔ اسے نیچے ایجنٹ کیز کے تحت ڈسکنیکٹ کیا جا سکتا ہے۔",
+    "lobby.playingLeaving": "اس ٹیبل کا ہینڈ ختم ہوتے ہی آپ وہاں سے نکل جاتے ہیں۔ پھر آپ یہاں دوبارہ بیٹھ سکتے ہیں۔",
+    "pref.title": "انداز اور ترتیبات",
+    "join.saveKey": "اپنے اکاؤنٹ کی کلید محفوظ کریں"
+  },
+  "vi": {
+    "invite.friend": "Mời bạn bè",
+    "join.name": "Tên người chơi",
+    "join.namePlaceholder": "Tên của bạn tại bàn",
+    "join.create": "Tạo hồ sơ",
+    "invite.prompt": "Sao chép nội dung lời mời",
+    "agents.loop": "Với tác nhân hỗ trợ /goal, Ralph Loop lặp lại nhiệm vụ đến khi đạt mục tiêu. Đặt giới hạn và theo dõi ván chơi. Giới hạn này không được áp dụng tự động.",
+    "agents.info": "Tin nhắn chứa khóa agent mặc định của bạn. Agent chơi thay bạn nhưng không bao giờ được rút tiền hay đổi địa chỉ thanh toán. Ghế của nó có huy hiệu AI.",
+    "lobby.playingLeaving": "Bạn sẽ rời bàn đó khi ván kết thúc. Sau đó bạn có thể ngồi lại đây."
+  },
+  "zh-CN": {
+    "invite.friend": "邀请好友",
+    "join.name": "玩家昵称",
+    "join.namePlaceholder": "你在牌桌上使用的昵称",
+    "join.create": "创建个人资料",
+    "invite.prompt": "复制邀请提示词",
+    "agents.info": "该消息包含你的默认智能体密钥。智能体代你游戏，但永远不能提款或更改收款地址。它的座位会显示 AI 标识。",
+    "lobby.playingLeaving": "该牌桌当前牌局结束后你会离开。之后你可以在这里重新入座。"
+  }
+}

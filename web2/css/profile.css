@@ -1,7 +1,8 @@
-/* Club member card and settings. Keep the action strip outside the panels. */
+/* One reading order: entry or prompt, preferences, room links. */
 html[data-club] .page.profile {
   --pad: clamp(12px, 1.6vw, 18px);
   --gap: 12px;
+  --page-w: 1024px;
   gap: 16px;
   padding-block-start: clamp(14px, 2vw, 24px);
 }
@@ -9,7 +10,6 @@ html[data-club] .page.profile {
 .profile .card > h2 { font-size: 18px; padding-block-end: 9px; }
 .profile .card > h2 > svg:first-child { width: 26px; height: 26px; padding: 3px; }
 .profile .identity h1 { font-size: clamp(21px, 2vw, 26px); overflow-wrap: anywhere; }
-.profile .identity code { white-space: normal; overflow-wrap: anywhere; user-select: all; }
 .profile .profile-stack:empty { display: none; }
 .profile .identity-head { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .profile .identity-head h1 { min-width: 0; }
@@ -39,7 +39,7 @@ html[data-club] .page.profile {
   border-radius: var(--r-sm);
   background: var(--surface-2);
 }
-.profile .prompt-goal label {
+.profile .prompt-goal :is(label, .goal-value) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -52,15 +52,12 @@ html[data-club] .page.profile {
 .profile .prompt-goal [type="checkbox"] { cursor: pointer; }
 .profile .prompt-goal .input { width: 7rem; min-width: 0; font-variant-numeric: tabular-nums; }
 .profile .prompt-goal .input[aria-invalid="true"] { border-color: var(--danger); }
-.profile .agent-prompt .chip { flex: 1 1 3rem; min-height: 40px; padding-inline: 4px; justify-content: center; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.profile .agent-prompt .chip[aria-pressed="true"] { background: var(--text); color: var(--bg); }
 .profile .agent-prompt p { margin: 0; line-height: 1.5; }
 .profile .agent-fold[open] .agent-fold:not([open]) > summary > svg { rotate: none; }
 .profile .agents :is(.agent-keys li, .snippet-head) { flex-wrap: wrap; overflow-wrap: anywhere; }
 .profile .ak-main { flex: 1 1 10rem; min-width: 0; }
 .profile .ak-main :is(strong, small) { white-space: normal; overflow-wrap: anywhere; }
 .profile .agents .snippet pre { direction: ltr; text-align: left; }
-.profile .sk-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .profile .identity > .profile-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -71,9 +68,8 @@ html[data-club] .page.profile {
 .profile .profile-actions .identity-deposit { grid-column: 1 / -1; }
 .profile .profile-actions .profile-hands-open { justify-content: center; }
 .profile .profile-hands-open > svg:last-child { display: none; }
-.profile :is(.identity code, .key-value, .input.mono) { direction: ltr; unicode-bidi: isolate; }
-.profile:dir(rtl) .identity code { text-align: right; }
-.profile .btn-label, .profile .profile-tabs span, .profile .agent-fold summary { overflow-wrap: anywhere; }
+.profile :is(.key-value, .input.mono) { direction: ltr; unicode-bidi: isolate; }
+.profile .btn-label, .profile .agent-fold summary { overflow-wrap: anywhere; }
 .profile :is(.profile-actions, .row-actions) .btn,
 .profile .btn-block {
   white-space: normal;
@@ -81,28 +77,79 @@ html[data-club] .page.profile {
   line-height: 1.2;
 }
 .profile .row-actions .btn { flex-basis: 9rem; }
-.profile .welcome { padding: var(--pad); gap: var(--gap); }
-.profile .welcome h1 { font-size: clamp(26px, 3vw, 38px); }
-.profile .welcome .brand-mark { width: 44px; height: 44px; }
+.profile .welcome {
+  padding: 0; gap: 0; overflow: clip; align-items: stretch;
+  grid-template-columns: minmax(0, 1fr) minmax(360px, 1fr);
+}
+.profile .welcome::before, .profile-notes:empty { display: none; }
+.welcome-art {
+  width: 100%; display: grid; gap: 16px; align-content: center; justify-items: start;
+  padding: clamp(22px, 4vw, 48px); color: var(--ink); background-color: var(--sun);
+  background-image: radial-gradient(#12131524 1px, transparent 1.5px);
+  background-size: 10px 10px; border-inline-end: 2px solid var(--ink);
+}
+.profile .welcome h1 { font: 1000 clamp(36px, 5vw, 66px)/1 var(--headline); }
+.profile .welcome .welcome-art p { color: inherit; max-width: 36ch; }
+.profile .welcome .brand-mark { width: 64px; height: 64px; rotate: -8deg; }
+.profile .welcome .join { align-self: center; padding: clamp(18px, 3.2vw, 40px); }
+.profile :is(.guest-agent, .language-settings) > summary {
+  display: flex; align-items: center; gap: 10px; font-weight: 780; cursor: pointer; min-height: 40px;
+}
+.profile summary::-webkit-details-marker { display: none; }
+.profile summary > svg:last-child { margin-inline-start: auto; }
+.profile details[open] > summary > svg:last-child { rotate: 180deg; }
+.profile :is(.guest-agent, .workspace) > .agents, .workspace .invitation {
+  display: grid; gap: 10px; grid-template-columns: minmax(0,1fr); padding: 0; border: none;
+  background: none; box-shadow: none; backdrop-filter: none;
+}
+.workspace-tools, .prefs-head, .prefs-head h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.workspace-tools, .prefs-head { justify-content: space-between; }
+.workspace-tools { border-bottom: 1px solid var(--line); padding-block-end: 12px; }
+.workspace .audience { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; max-width: 100%; }
+.audience .btn { white-space: normal; padding: 6px 12px; min-height: 44px; line-height: 1.2; }
+.audience .btn[aria-pressed=true] { color: var(--bg); background: var(--text); }
+.profile .workspace :is(.agents, .invitation) > h2 { font-size: 14px; border: none; padding: 0; }
+.profile .workspace .agents > h2 > :not(.info-tip) { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
+.profile .workspace .agents > h2 { grid-area: 1 / 1; justify-self: end; z-index: 1; }
+.profile .workspace .agents > .agent-private { grid-area: 1 / 1; align-self: center; padding-inline-end: 40px; }
+.profile .workspace .agents { grid-template-rows: minmax(32px,auto); }
+.profile .agent-prompt.skeleton-panel { grid-template-rows: 60px 140px var(--h); }
+.profile .agent-prompt.skeleton-panel .sk { height: 100%; width: 100%; }
+.profile .agent-quote {
+  font: 600 14px/1.6 var(--mono); text-align: start; overflow-wrap: anywhere; white-space: pre-wrap;
+  height: 10em; overflow-y: auto; padding: 14px; border: 1px solid var(--line-strong);
+  border-inline-start: 5px solid var(--sun); border-radius: var(--r-sm); background: var(--surface-2);
+}
+.profile .agent-prompt { grid-template-columns: minmax(0,1fr); }
+.profile .prompt-goal { position: relative; justify-content: flex-start; }
+.profile .goal-value { margin-inline-start: auto; }
+.profile .prompt-goal .goal-token { width: auto; max-width: 9rem; padding-inline: 6px; }
+.profile .prompt-goal .field-error { position: absolute; inset-inline-end: 10px; bottom: 92%; padding: 4px 8px; color: var(--danger); background: var(--surface-solid); border: 1px solid; border-radius: var(--r-sm); }
 .profile .agent-fold summary { min-height: 44px; }
 .profile .agent-fold + .agent-fold { margin-block-start: -10px; }
-
-.profile-tabs.segmented {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  background: var(--surface-solid);
-  border: 2px solid var(--outline);
-  box-shadow: var(--stamp);
-  border-radius: var(--r);
+.profile .prefs { display: grid; gap: 12px; margin-block-start: 10px; }
+.prefs-head h2 { font: 900 22px/1.1 var(--headline); }
+.prefs-head svg { width: 24px; }
+.profile .language-settings[open] summary { margin-bottom: 8px; }
+.profile .prefs .deck-pick { grid-template-columns: minmax(0,1fr); }
+.profile .deck-preview { padding: 14px; border-radius: var(--r-sm); background: var(--felt-mid, var(--surface-2)); }
+@media (max-width: 720px) {
+  .profile .welcome { grid-template-columns: minmax(0,1fr); }
+  .welcome-art { grid-template-columns: auto minmax(0,1fr); align-items: center; padding: 20px; border-inline-end: none; border-bottom: 2px solid; }
+  .welcome-art p { grid-column: 1 / -1; }
+  .profile .welcome h1 { font-size: clamp(25px,6vw,36px); }
+  .profile .welcome .brand-mark { width: 44px; height: 44px; }
+  .workspace .audience, .workspace-tools .toggle { width: 100%; }
+  .audience .btn { padding: 5px 6px; font-size: 13px; min-height: 46px; }
+  .profile .agent-quote { height: 13em; font-size: 13px; }
 }
-.profile-tabs [role="tab"] {
-  min-height: 42px;
-  padding: 6px;
-  white-space: normal;
-  font: 800 15px/1.2 var(--headline);
+@media (max-width: 480px) {
+  .profile .prompt-goal { gap: 4px; padding-inline: 6px; }
+  .profile .prompt-goal :is(label, .goal-value) { gap: 4px; }
+  .profile .prompt-goal .input { width: 5.5rem; padding-inline: 4px; }
+  .profile .goal-value { flex: 1 1 100%; }
+  .profile .goal-value input.input { flex: 1; }
 }
-.profile-tabs [role="tab"]:hover:not([aria-selected="true"]) { background: var(--surface-2); }
-.profile-tabs [role="tab"] > span { min-width: 0; }
 .profile .prefs .card { gap: 10px; }
 .profile .prefs .toggle:first-child { border: 0; padding: 0; }
 .profile .prefs :is(.pref-row, .deck-pick) { gap: 7px; }
@@ -132,12 +179,13 @@ html[data-club] .page.profile {
   .profile .identity { grid-template-columns: auto minmax(0, 1fr); }
   .profile .identity > .profile-actions { grid-column: 1 / -1; width: 100%; }
   .profile .identity .avatar { width: 48px; height: 48px; }
+  .profile .profile-actions .btn:not(.identity-deposit) { min-height: 52px; }
+  .profile .identity :is(p, .profile-since-sk) { font-size: 13px; line-height: 1.35; min-height: 2.7em; margin: 0; }
 }
 @media (max-width: 380px) {
   .profile .profile-actions .btn > svg { display: none; }
 }
 @media (max-width: 680px) {
-  .profile-tabs [role="tab"] { gap: 4px; font-size: 13px; padding-inline: 2px; }
   .profile-foot { flex-direction: column; }
   .profile-foot .page-foot { text-align: center; }
   .profile-foot .profile-signout { width: 100%; max-width: none; }

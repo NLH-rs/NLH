@@ -7,12 +7,28 @@ Serve **`web2/dist/`** at the origin root, falling back to `/index.html` for
 SPA routes. The build replaces `dist/`; do not store deployment data there.
 Publish the versioned `club-<version>/` folder and favicon before replacing
 `index.html`. Keep previous assets until old tabs no longer need them.
+For a standalone static release, bump `web2/VERSION` and tag
+`web2-v<version>`. This does not publish the Rust crate or the server image.
+Never reuse a published asset path, including after shared runtime changes.
 
 The client uses the same origin, session storage, API settings (`web/config.js`),
 wallet handling and live game protocol as the original client. For another room,
 set the trusted API origin before building and follow the [server and CSP
 instructions](../web/README.md). Changing the **site** origin does not migrate
 account keys. No third-party scripts, fonts or image hosts are required.
+
+## Club changes
+
+Files under `web2/js` replace the corresponding shared modules during assembly.
+Keep club-only copy in `messages.json`, keyed by locale and then message ID.
+The builder merges these entries before checking all 20 dictionaries.
+
+Profile keeps the private agent prompt and the invitation separate. Only the
+private prompt may contain an agent key. When changing money modes, check
+both previews and both clipboard actions, including after switching back.
+The live catalog keeps unchanged tickets mounted. Tournament prize figures
+exclude fees and project the full field for automatic starts. Hosted events
+use the minimum playable field until the actual pool is known.
 
 ## Social cards
 

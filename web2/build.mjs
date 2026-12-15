@@ -4,7 +4,8 @@ import { cpSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } fr
 import { fileURLToPath } from 'node:url';
 
 process.chdir(fileURLToPath(new URL('.', import.meta.url)));
-const version = readFileSync('../Cargo.toml', 'utf8').match(/^version = "([\d.]+)"/m)[1];
+const version = readFileSync('VERSION', 'utf8').trim();
+if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Expected a numeric club version (major.minor.patch)');
 const base = `club-${version}`;
 const out = `dist/${base}`;
 rmSync('dist', { recursive: true, force: true });
@@ -20,6 +21,13 @@ copy('../web/robots.txt', 'dist/robots.txt');
 copy('favicon.svg', 'dist/favicon.svg');
 copy('favicon.ico', 'dist/favicon.ico');
 const text = (file) => readFileSync(file, 'utf8');
+// Club-only copy extends the base dictionaries without modifying the classic client.
+const labels = JSON.parse(text('messages.json'));
+for (const [code, messages] of Object.entries(labels)) {
+  const file = `${out}/locales/${code}.js`;
+  const baseMessages = (await import(`./${file}`)).default;
+  writeFileSync(file, `export default ${JSON.stringify({ ...baseMessages, ...messages }, null, 2)};\n`);
+}
 // Most unfurlers don't run JavaScript. Serve the matching static entry
 // point for deep links; never embed player details or private cards.
 const origin = new URL(process.env.NLH_WEB_ORIGIN ?? 'https://nlhe.top');

@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { prizePool, projectedField, ticketList } from '../js/core/catalog.js';
+
+const registering = {
+  lobby: 'sit-and-go', phase: 'registering', min_entrants: 2, max_entrants: 6,
+  entry_fee: 500, fee: 50, entrants: 1, prize_pool: 500,
+};
+
+test('lobby prizes show the full field, excluding fees, even before the first entry', () => {
+  for (const entrants of [0, 1, 5, 6]) {
+    assert.equal(prizePool({ ...registering, entrants }), 3000n);
+  }
+  assert.equal(prizePool({ ...registering, entry_fee: '9007199254740993' }), 54043195528445958n);
+});
+
+test('hosted projections respect early starts, settled pools and refunds are authoritative', () => {
+  assert.equal(projectedField(registering, 0, null), 2);
+  assert.equal(prizePool({ ...registering, lobby: null, entrants: 4 }), 2000n);
+  for (const phase of ['running', 'finished']) {
+    assert.equal(prizePool({ ...registering, phase }), 500n);
+  }
+  assert.equal(prizePool({ ...registering, phase: 'cancelled' }), 0n);
+});
+
+test('live catalog updates retain unchanged tickets, reorder by rank and restore focus', () => {
+  const children = [];
+  const doc = { activeElement: null };
+  const grid = {
+    ownerDocument: doc,
+    get firstChild() { return children[0] ?? null; },
+    contains: node => children.includes(node),
+    replaceChildren() { children.length = 0; },
+    insertBefore(node, anchor) {
+      node.remove();
+      children.splice(anchor ? children.indexOf(anchor) : children.length, 0, node);
+    },
+  };
+  const update = ticketList(grid, ({ id }) => ({
+    id,
+    get nextSibling() { return children[children.indexOf(this) + 1] ?? null; },
+    focus() { doc.activeElement = this; },
+    remove() {
+      if (doc.activeElement === this) doc.activeElement = null;
+      if (grid.contains(this)) children.splice(children.indexOf(this), 1);
+    },
+    replaceWith(node) { grid.insertBefore(node, this); this.remove(); },
+  }));
+  const key = item => item.players;
+  const a = { id: 'a', players: 2 }, b = { id: 'b', players: 1 };
+  update([a, b], key);
+  const [first, second] = children;
+  second.focus();
+  update([{ ...b, players: 3 }, a], key);
+  assert.equal(children[1], first);
+  assert.notEqual(children[0], second);
+  assert.equal(doc.activeElement, children[0]);
+  update([], key);
+  assert.equal(children.length, 0);
+});
