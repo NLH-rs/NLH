@@ -276,6 +276,7 @@ export function mountProfile(root) {
       icon: 'refresh',
       variant: 'secondary',
       collapse: !club,
+      block: club,
       onConfirm: (b) =>
         busy(b, async () => {
           const previous = session.token;
@@ -292,14 +293,14 @@ export function mountProfile(root) {
     });
     const copy = copyButton(() => session.token, t(revealed ? 'profile.key.copyNew' : 'profile.key.copy'), {
       class: 'key-copy', variant: revealed ? 'primary' : 'secondary', collapse: !club && !revealed,
-      'aria-describedby': club ? 'account-key-info' : null,
+      block: club, 'aria-describedby': club ? 'account-key-info' : null,
     });
-    const actions = h('div', { class: 'row-actions' }, copy, rotate);
+    const actions = h('div', { class: club ? 'key-actions' : 'row-actions' }, copy, rotate);
     const shown = revealed ? h('div', { class: 'key-reveal compact' }, h('code', { class: 'key-value', dir: 'ltr', tabindex: '0' }, revealed)) : null;
-    if (club) return h('div', { class: 'key-card' }, h('p', { class: 'muted', id: 'account-key-info' }, t('profile.key.info')), actions, shown);
+    if (club) return h('div', { class: 'key-card' }, h('p', { class: 'muted', id: 'account-key-info' }, t('profile.key.info')), shown, actions);
     return h('section', { class: 'card' },
       cardTitle('key', t('profile.key.title'), t('profile.key.info')),
-      actions, shown, signOutButton());
+      shown, actions, signOutButton());
   }
 
   function preferences() {
@@ -311,7 +312,7 @@ export function mountProfile(root) {
     const display = [
       hasPlay() ? toggle({ label: t('network.play'), hint: t('pref.playHint'), checked: playMoney(), onChange: (value) => {
         setPlayMoney(value);
-        agents?.refreshPrompt();
+        refreshPrompts();
       } }) : null,
       prefRow(t('pref.language'), languagePicker()),
       prefRow(t('pref.theme'), segmented({ label: t('pref.theme'), value: prefs.theme, items: [{ key: 'system', label: t('pref.theme.system'), icon: 'monitor' }, { key: 'dark', label: t('pref.theme.dark'), icon: 'moon' }, { key: 'light', label: t('pref.theme.light'), icon: 'sun' }], onChange: (v) => setPref('theme', v) })),
@@ -332,6 +333,16 @@ export function mountProfile(root) {
   function roomSwatch() {
     const colours = { ...room.theme.light, ...room.theme.dark };
     return { 'sw-hi': colours.felt_hi ?? colours.felt_mid, 'sw-lo': colours.felt_lo ?? colours.felt_mid };
+  }
+
+  // Both prompts list the active mode's assets and its default goal.
+  function refreshPrompts() {
+    agents?.refreshPrompt();
+    const panel = page.querySelector('.invitation');
+    if (!panel) return;
+    const next = invitePanel();
+    if (next) panel.replaceWith(next);
+    else panel.remove();
   }
 
   function prefRow(label, control) {

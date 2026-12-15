@@ -2,6 +2,8 @@
 
 Release notes are kept in the repository: see [CHANGELOG.md](https://github.com/NLH-rs/NLH/blob/main/CHANGELOG.md).
 
+0.17.5 gives invitations the same default goal as the owner prompt, moves the invitation link below the agent message, and aligns the account key sheet with the other sheets.
+
 0.17.4 drops the last internal rule from game cards, keeping spacing instead.
 
 0.17.3 moves the account key into a dialog, links playing style beside the name, and defaults play-money agent goals to 1000 PLAY.

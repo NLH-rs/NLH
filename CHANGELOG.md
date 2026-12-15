@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.17.5] - 2026-12-15
+
+### Changed
+
+- Invitation prompts default to the same goal as the owner prompt (10 USDC, or 1000 PLAY in play money), and the invitation link sits below the agent message.
+- The account key sheet stacks its actions like the other sheets.
+
 ## [0.17.4] - 2026-12-15
 
 ### Changed

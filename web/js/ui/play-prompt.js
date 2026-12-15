@@ -11,10 +11,7 @@ export function promptBox({ invitation, token, label = t('agents.copyMessage') }
   const addresses = promptAddresses(room.web_url || API_ORIGIN, API_ORIGIN, invitation);
   const symbols = [...new Set(allAssets().filter(a => inMode(a.id)).map(a => a.symbol))];
   const play = allAssets().find(a => a.kind === 'play');
-  const defaults = promptDefaults(symbols, playMoney() ? play?.symbol : null);
-  const initial = defaults.symbol;
-  // A goal belongs to the owner's agent: an invitation asks a friend to play.
-  const value = token ? defaults.limit : '';
+  const { symbol: initial, limit: value } = promptDefaults(symbols, playMoney() ? play?.symbol : null);
   const goal = h('input', { type: 'checkbox', checked: !!value, autocomplete: 'off' });
   const limit = h('input', { class: 'input', type: 'number', value, min: '0', step: 'any', required: true, dir: 'ltr', inputmode: 'decimal' });
   const currency = h('span', null, initial);

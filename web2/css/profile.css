@@ -25,8 +25,8 @@ html[data-club] .page.profile {
 .key-dialog .key-card p { margin: 0; line-height: 1.45; }
 .key-dialog .key-card .key-reveal { min-width: 0; }
 .key-dialog .key-card .key-value { display: block; }
-.key-dialog .row-actions { display: flex; gap: 8px; }
-.key-dialog .row-actions .btn { flex: 1 1 0; min-width: 0; min-height: var(--h); padding: 7px 10px; line-height: 1.2; white-space: normal; }
+.key-dialog .key-actions { display: grid; gap: 8px; }
+.key-dialog .key-actions .btn { min-width: 0; min-height: var(--h); padding: 7px 10px; line-height: 1.2; white-space: normal; }
 .key-dialog .btn-label { overflow-wrap: anywhere; }
 .profile .agent-private { color: var(--text); overflow-wrap: anywhere; }
 .profile .agent-prompt { gap: 10px; }
