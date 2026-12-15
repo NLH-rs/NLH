@@ -16,7 +16,6 @@
 }
 :is(.profile, .player-page, .cashier) :is(.card, .deposit-loading) > h2 {
   padding-block-end: 12px;
-  border-bottom: 2px solid currentColor;
   font: 900 clamp(18px, 2vw, 22px)/1.15 var(--headline);
 }
 :is(.profile, .player-page, .cashier) :is(.card, .deposit-loading) > h2 > svg:first-child {
@@ -270,7 +269,7 @@
 .wd-field .token-field { flex: 1; min-width: 0; min-height: var(--h-lg); font-size: 22px; font-weight: 800; }
 .wd-line { justify-content: space-between; font-size: 14px; min-height: 24px; }
 .wd-line strong { text-align: end; font-variant-numeric: tabular-nums; }
-.wd-line.total { border-top: 2px solid; padding-top: 10px; font-size: 16px; min-height: 34px; font-weight: 800; }
+.wd-line.total { padding-top: 10px; font-size: 16px; min-height: 34px; font-weight: 800; }
 .withdraw.card > .btn-block:last-child { margin-top: 0; }
 .cashier-body .card:has(> .history) { gap: 0; padding-block-end: 6px; }
 .tx { min-height: 66px; padding-block: 12px; }
@@ -300,6 +299,7 @@
 .profile-columns { grid-template-columns: repeat(auto-fit, minmax(min(100%, 365px), 1fr)); }
 .profile-stack { min-width: 0; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .card.identity {
+  overflow: hidden;
   position: relative;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
@@ -326,7 +326,7 @@
 .profile-signout { min-height: var(--h-lg); }
 .row-actions .btn { flex: 1 1 0; min-width: 0; }
 .pref-row, .deck-pick { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.pref-row + .pref-row, .prefs .toggle { border-top: 1px solid var(--line); padding-top: 14px; }
+.pref-row + .pref-row, .prefs .toggle { padding-top: 14px; }
 .lang-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 8px; }
 .lang-grid .lang-chip { justify-content: center; min-width: 0; min-height: var(--h-sm); padding: 6px; white-space: normal; line-height: 1.2; }
 .lang-chip .chip-label { min-width: 0; white-space: normal; }
@@ -453,7 +453,7 @@
 .key-reveal .check input { flex: none; }
 
 /* Native modal sheets keep their title and actions outside the scrollport. */
-.join-dialog, .deposit-dialog, .profile-hands-dialog {
+.join-dialog, .deposit-dialog, .profile-hands-dialog, .key-dialog {
   position: fixed;
   inset: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
   margin: auto;
@@ -463,24 +463,23 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.join-dialog { max-width: 460px; }
+.join-dialog, .key-dialog { max-width: 460px; }
 .join-dialog > .join { padding: var(--pad); overflow: auto; overscroll-behavior: contain; }
 .profile-hands-dialog { height: 720px; }
-:is(.join-dialog, .deposit-dialog, .profile-hands-dialog)[open] {
+:is(.join-dialog, .deposit-dialog, .profile-hands-dialog, .key-dialog)[open] {
   display: grid;
   grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
 }
 .profile-hands-dialog[open] { grid-template-rows: auto minmax(0, 1fr) auto; }
-:is(.join-dialog, .deposit-dialog, .profile-hands-dialog)::backdrop { background: rgb(10 11 14 / 70%); }
-:is(.join-dialog, .deposit-dialog, .profile-hands-dialog) > header, .profile-hands-dialog > footer {
+:is(.join-dialog, .deposit-dialog, .profile-hands-dialog, .key-dialog)::backdrop { background: rgb(10 11 14 / 70%); }
+:is(.join-dialog, .deposit-dialog, .profile-hands-dialog, .key-dialog) > header, .profile-hands-dialog > footer {
   display: flex;
   gap: 10px;
   align-items: center;
   justify-content: space-between;
   padding: 10px var(--pad);
 }
-:is(.join-dialog, .deposit-dialog, .profile-hands-dialog) > header { border-bottom: 2px solid; }
-:is(.join-dialog, .deposit-dialog, .profile-hands-dialog) > header h2 {
+:is(.join-dialog, .deposit-dialog, .profile-hands-dialog, .key-dialog) > header h2 {
   display: flex;
   align-items: center;
   gap: 8px;

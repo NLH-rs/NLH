@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.17.3] - 2026-12-15
+
+### Changed
+
+- The member pass puts "Playing style" beside the name, opens the account key from the action row, and keeps Account key and My hands on one row with Deposit below.
+- Agent prompts start with a 1000 PLAY goal in play money (10 USDC for real money). Invitation messages never carry a goal.
+- Removed decorative rules between rows and around controls; cards, panels and dialogs keep their outlines.
+
 ## [0.17.2] - 2026-12-15
 
 ### Changed

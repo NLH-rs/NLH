@@ -143,6 +143,13 @@ export function agentsCard() {
     return load();
   }
 
+  // The prompt lists the assets of the active mode: rebuild it with a new goal
+  // currency when the player switches between real and play money.
+  function refreshPrompt() {
+    editor = null;
+    paint();
+  }
+
   function createForm(full) {
     const name = h('input', { class: 'input', type: 'text', maxlength: '40', placeholder: t('agents.keyNamePlaceholder'), 'aria-label': t('agents.keyName'), autocomplete: 'off', spellcheck: 'false', disabled: full });
     const { el: nameField, msg } = field({ control: name, hint: full ? t('agents.keysFull', { count: max }) : '' });
@@ -235,5 +242,5 @@ export function agentsCard() {
 
   paint();
   load();
-  return { el, refreshDefault };
+  return { el, refreshDefault, refreshPrompt };
 }

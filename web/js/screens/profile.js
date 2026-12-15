@@ -15,7 +15,7 @@ import { account, allAssets } from '../core/store.js';
 import { card } from '../poker/cards.js';
 import { brandMark, roomName } from '../ui/brand.js';
 import { accentPicker } from '../ui/accent.js';
-import { button } from '../ui/button.js';
+import { button, iconButton } from '../ui/button.js';
 import { avatar, busy, cardTitle, confirmButton, copyButton, emptyState, errorText, segmented, sk, toggle } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { languagePicker } from '../ui/language.js';
@@ -37,6 +37,8 @@ export function mountProfile(root) {
   let revealed = null;
   let handsDialog = null;
   let handsButton = null;
+  let keyDialog = null;
+  let keyButton = null;
   let agents = null; // the AI agents card: kept across repaints (it shows a new key once)
   let updateAccount = null;
 
@@ -117,17 +119,52 @@ export function mountProfile(root) {
   }
 
   function identity(memberSince) {
-    const deposit = allAssets().some(isOnchain) ? button({ label: t('cashier.tab.deposit'), icon: 'deposit', variant: 'primary', 'aria-haspopup': 'dialog', onclick: () => openDeposit() }) : null;
+    const deposit = allAssets().some(isOnchain) ? button({ label: t('cashier.tab.deposit'), icon: 'deposit', variant: 'primary', class: 'identity-deposit', 'aria-haspopup': 'dialog', onclick: () => openDeposit() }) : null;
+    keyButton = club ? button({ label: t('profile.key.title'), icon: 'key', class: 'key-open', 'aria-haspopup': 'dialog', collapse: false, onclick: openKey }) : null;
     return h(
       'section',
       { class: 'card identity' },
       avatar(session.name, session.id, club ? 'lg' : 'xl'),
-      h('div', null, h('h1', { dir: 'auto' }, session.name), memberSince,
-        h('code', { class: 'muted small', dir: 'ltr' }, session.id), club ? keyCard() : null),
+      h('div', null,
+        h('div', { class: 'identity-head' },
+          h('h1', { dir: 'auto' }, session.name),
+          club ? iconButton({ href: href('player', session.id), label: t('player.stats.title'), icon: 'external', class: 'identity-stats' }) : null),
+        memberSince,
+        h('code', { class: 'muted small', dir: 'ltr' }, session.id), club ? null : keyCard()),
       club ? h('div', { class: 'profile-actions', role: 'group', 'aria-label': t('nav.profile') },
-        button({ href: href('player', session.id), label: t('player.stats.title'), icon: 'speed', collapse: false }),
-        handsButton, deposit) : deposit,
+        keyButton, handsButton, deposit) : deposit,
     );
+  }
+
+  function closeKey(restoreFocus = true) {
+    if (!keyDialog) return;
+    const { el } = keyDialog;
+    keyDialog = null;
+    el.close();
+    el.remove();
+    if (restoreFocus) keyButton?.focus({ preventScroll: true });
+  }
+
+  function openKey() {
+    if (keyDialog || !session.signedIn) return;
+    const body = h('div', { class: 'key-dialog-body' });
+    const dialog = h('dialog', {
+      class: 'key-dialog',
+      'aria-labelledby': 'account-key-title',
+      oncancel: (event) => {
+        event.preventDefault();
+        closeKey();
+      },
+    },
+      h('header', null,
+        h('h2', { id: 'account-key-title' }, icon('key'), t('profile.key.title')),
+        button({ label: t('common.cancel'), icon: 'close', iconOnly: true, variant: 'ghost', autofocus: true, onclick: () => closeKey() })),
+      body,
+    );
+    keyDialog = { el: dialog, paint: () => render(body, keyCard()) };
+    root.append(dialog);
+    dialog.showModal();
+    keyDialog.paint();
   }
 
   function closeHands(restoreFocus = true) {
@@ -249,23 +286,20 @@ export function mountProfile(root) {
           revealed = token;
           agents.refreshDefault();
           paint();
+          keyDialog?.paint();
           page.querySelector('.key-copy')?.focus({ preventScroll: true });
         }),
     });
-    return h(
-      club ? 'details' : 'section',
-      { class: club ? 'identity-key' : 'card', open: club && !!revealed },
-      club ? h('summary', null, icon('key'), t('profile.key.title'), icon('down'))
-        : cardTitle('key', t('profile.key.title'), t('profile.key.info')),
-      club ? h('p', { class: 'muted', id: 'account-key-info' }, t('profile.key.info')) : null,
-      h('div', { class: 'row-actions' },
-        copyButton(() => session.token, t(revealed ? 'profile.key.copyNew' : 'profile.key.copy'), {
-          class: 'key-copy', variant: revealed ? 'primary' : 'secondary', collapse: !club && !revealed,
-          'aria-describedby': club ? 'account-key-info' : null,
-        }), rotate),
-      revealed ? h('div', { class: 'key-reveal compact' }, h('code', { class: 'key-value', dir: 'ltr', tabindex: '0' }, revealed)) : null,
-      club ? null : signOutButton(),
-    );
+    const copy = copyButton(() => session.token, t(revealed ? 'profile.key.copyNew' : 'profile.key.copy'), {
+      class: 'key-copy', variant: revealed ? 'primary' : 'secondary', collapse: !club && !revealed,
+      'aria-describedby': club ? 'account-key-info' : null,
+    });
+    const actions = h('div', { class: 'row-actions' }, copy, rotate);
+    const shown = revealed ? h('div', { class: 'key-reveal compact' }, h('code', { class: 'key-value', dir: 'ltr', tabindex: '0' }, revealed)) : null;
+    if (club) return h('div', { class: 'key-card' }, h('p', { class: 'muted', id: 'account-key-info' }, t('profile.key.info')), actions, shown);
+    return h('section', { class: 'card' },
+      cardTitle('key', t('profile.key.title'), t('profile.key.info')),
+      actions, shown, signOutButton());
   }
 
   function preferences() {
@@ -275,7 +309,10 @@ export function mountProfile(root) {
       felts().map((f) => h('button', { type: 'button', role: 'radio', class: `swatch felt-${f}`, 'aria-checked': String(prefs.felt === f), 'aria-label': f === 'room' ? t('pref.felt.room', { room: roomName() }) : t(`pref.felt.${f}`), vars: f === 'room' ? roomSwatch() : null, onclick: () => setPref('felt', f) })),
     );
     const display = [
-      hasPlay() ? toggle({ label: t('network.play'), hint: t('pref.playHint'), checked: playMoney(), onChange: setPlayMoney }) : null,
+      hasPlay() ? toggle({ label: t('network.play'), hint: t('pref.playHint'), checked: playMoney(), onChange: (value) => {
+        setPlayMoney(value);
+        agents?.refreshPrompt();
+      } }) : null,
       prefRow(t('pref.language'), languagePicker()),
       prefRow(t('pref.theme'), segmented({ label: t('pref.theme'), value: prefs.theme, items: [{ key: 'system', label: t('pref.theme.system'), icon: 'monitor' }, { key: 'dark', label: t('pref.theme.dark'), icon: 'moon' }, { key: 'light', label: t('pref.theme.light'), icon: 'sun' }], onChange: (v) => setPref('theme', v) })),
       prefRow(t('pref.accent'), accentPicker()),
@@ -310,7 +347,7 @@ export function mountProfile(root) {
   }
 
   paint();
-  const releases = [notesChanged.on(() => !page.contains(document.activeElement) && paint()), sessionChanged.on(() => ((revealed = null), (agents = null), (panel = 0), paint())), account.changed.on((data) => updateAccount?.(data)), prefsChanged.on((key) => {
+  const releases = [notesChanged.on(() => !page.contains(document.activeElement) && paint()), sessionChanged.on(() => ((revealed = null), closeKey(false), (agents = null), (panel = 0), paint())), account.changed.on((data) => updateAccount?.(data)), prefsChanged.on((key) => {
     if (key === 'sound' || key === 'haptics' || key === 'accent') return;
     if (club) page.querySelector('.prefs').replaceWith(preferences());
     else paint();
@@ -322,6 +359,7 @@ export function mountProfile(root) {
         queueMicrotask(() => { resumePanel = 0; });
       }
       closeHands(false);
+      closeKey(false);
       for (const release of releases) release();
     },
   };

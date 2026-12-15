@@ -11,16 +11,23 @@ html[data-club] .page.profile {
 .profile .identity h1 { font-size: clamp(21px, 2vw, 26px); overflow-wrap: anywhere; }
 .profile .identity code { white-space: normal; overflow-wrap: anywhere; user-select: all; }
 .profile .profile-stack:empty { display: none; }
-.profile .identity-key { min-width: 0; max-width: 32rem; }
-.profile .identity-key summary {
-  display: flex; align-items: center; gap: 6px; width: fit-content; min-height: 40px;
-  cursor: pointer; font-weight: 750; font-size: 14px; list-style: none;
+.profile .identity-head { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.profile .identity-head h1 { min-width: 0; }
+.profile .identity-stats {
+  --btn-h: 30px; --btn-icon: 15px;
+  flex: none; color: var(--muted);
+  border-radius: var(--r-btn-sm);
 }
-.profile .identity-key summary::-webkit-details-marker { display: none; }
-.profile .identity-key[open] summary svg:last-child { rotate: 180deg; }
-.profile .identity-key p { margin: 0 0 8px; line-height: 1.45; }
-.profile .identity-key .key-reveal { min-width: 0; margin-top: 6px; }
-.profile .identity-key .key-value { display: block; }
+.profile .identity-stats::after { content: ""; position: absolute; inset: -7px; }
+.profile .identity-stats:hover { color: var(--text); }
+.key-dialog-body { padding: var(--pad); overflow: auto; overscroll-behavior: contain; }
+.key-dialog .key-card { display: grid; gap: 12px; min-width: 0; }
+.key-dialog .key-card p { margin: 0; line-height: 1.45; }
+.key-dialog .key-card .key-reveal { min-width: 0; }
+.key-dialog .key-card .key-value { display: block; }
+.key-dialog .row-actions { display: flex; gap: 8px; }
+.key-dialog .row-actions .btn { flex: 1 1 0; min-width: 0; min-height: var(--h); padding: 7px 10px; line-height: 1.2; white-space: normal; }
+.key-dialog .btn-label { overflow-wrap: anywhere; }
 .profile .agent-private { color: var(--text); overflow-wrap: anywhere; }
 .profile .agent-prompt { gap: 10px; }
 .profile .prompt-goal {
@@ -29,7 +36,6 @@ html[data-club] .page.profile {
   justify-content: space-between;
   gap: 4px 12px;
   padding: 8px 12px;
-  border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
   background: var(--surface-2);
 }
@@ -56,12 +62,13 @@ html[data-club] .page.profile {
 .profile .agents .snippet pre { direction: ltr; text-align: left; }
 .profile .sk-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .profile .identity > .profile-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  max-width: 38vw;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: min(100%, 22rem);
 }
-.profile .profile-actions .btn { flex: 1 1 6rem; min-width: 0; min-height: var(--h); }
+.profile .profile-actions .btn { min-width: 0; min-height: var(--h); }
+.profile .profile-actions .identity-deposit { grid-column: 1 / -1; }
 .profile .profile-actions .profile-hands-open { justify-content: center; }
 .profile .profile-hands-open > svg:last-child { display: none; }
 .profile :is(.identity code, .key-value, .input.mono) { direction: ltr; unicode-bidi: isolate; }
@@ -99,7 +106,7 @@ html[data-club] .page.profile {
 .profile .prefs .card { gap: 10px; }
 .profile .prefs .toggle:first-child { border: 0; padding: 0; }
 .profile .prefs :is(.pref-row, .deck-pick) { gap: 7px; }
-.profile .prefs .card > * + * { border-top: 1px solid var(--line); padding-top: 10px; }
+.profile .prefs .card > * + * { padding-top: 10px; }
 .profile .pref-label { font-weight: 750; }
 .profile .lang-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
@@ -123,8 +130,11 @@ html[data-club] .page.profile {
 .profile .agents .sk-btn { border-radius: var(--r-btn); }
 @media (max-width: 800px) {
   .profile .identity { grid-template-columns: auto minmax(0, 1fr); }
-  .profile .identity > .profile-actions { grid-column: 1 / -1; max-width: none; }
+  .profile .identity > .profile-actions { grid-column: 1 / -1; width: 100%; }
   .profile .identity .avatar { width: 48px; height: 48px; }
+}
+@media (max-width: 380px) {
+  .profile .profile-actions .btn > svg { display: none; }
 }
 @media (max-width: 680px) {
   .profile-tabs [role="tab"] { gap: 4px; font-size: 13px; padding-inline: 2px; }

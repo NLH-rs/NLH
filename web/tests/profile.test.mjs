@@ -6,8 +6,10 @@ import { payoutChange, validDestination } from '../js/core/payout.js';
 import en from '../locales/en.js';
 const t = (key, values) => en[key].replace(/\{(\w+)\}/g, (_, name) => values[name]);
 
-test('only default to a goal for supported USDC games', () => {
+test('default to a goal for USDC and play money, nothing otherwise', () => {
   assert.deepEqual(promptDefaults(['ETH', 'USDC']), { symbol: 'USDC', limit: '10' });
+  assert.deepEqual(promptDefaults(['PLAY'], 'PLAY'), { symbol: 'PLAY', limit: '1000' });
+  assert.deepEqual(promptDefaults(['USDC']), { symbol: 'USDC', limit: '10' });
   assert.deepEqual(promptDefaults(['ETH']), { symbol: 'ETH', limit: '' });
   assert.equal(promptDefaults([]).limit, '');
 });

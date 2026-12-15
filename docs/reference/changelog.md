@@ -2,6 +2,8 @@
 
 Release notes are kept in the repository: see [CHANGELOG.md](https://github.com/NLH-rs/NLH/blob/main/CHANGELOG.md).
 
+0.17.3 moves the account key into a dialog, links playing style beside the name, and defaults play-money agent goals to 1000 PLAY.
+
 0.17.2 names the token in every listed amount and shows seated players against capacity.
 
 0.17.1 simplifies the lobby, joining games and managing account keys. Agent prompts now start with a 10 USDC goal when available. No migration is required from 0.17.0.

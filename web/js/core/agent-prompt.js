@@ -1,4 +1,5 @@
-export function promptDefaults(symbols) {
+export function promptDefaults(symbols, playSymbol = null) {
+  if (playSymbol && symbols.includes(playSymbol)) return { symbol: playSymbol, limit: '1000' };
   return symbols.includes('USDC') ? { symbol: 'USDC', limit: '10' } : { symbol: symbols[0], limit: '' };
 }
 

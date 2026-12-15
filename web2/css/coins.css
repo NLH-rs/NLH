@@ -18,7 +18,6 @@
 }
 .token-mark .tm-chain, .token-mark.lg .tm-chain {
   background: #fff; width: 51%; height: 51%; inset-inline-end: -13%; bottom: -9%;
-  box-shadow: 0 0 0 1px var(--ink), 0 0 0 2px var(--surface);
 }
 .ticket-head .token-mark { width: 42px; height: 42px; }
 .mine-chip .token-mark { width: 28px; height: 28px; font-size: 8px; }

@@ -4,13 +4,17 @@ import { h } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { room } from '../core/room.js';
 import { allAssets } from '../core/store.js';
-import { inMode } from '../core/mode.js';
+import { inMode, playMoney } from '../core/mode.js';
 import { copyButton } from './components.js';
 
 export function promptBox({ invitation, token, label = t('agents.copyMessage') }) {
   const addresses = promptAddresses(room.web_url || API_ORIGIN, API_ORIGIN, invitation);
   const symbols = [...new Set(allAssets().filter(a => inMode(a.id)).map(a => a.symbol))];
-  const { symbol: initial, limit: value } = promptDefaults(symbols);
+  const play = allAssets().find(a => a.kind === 'play');
+  const defaults = promptDefaults(symbols, playMoney() ? play?.symbol : null);
+  const initial = defaults.symbol;
+  // A goal belongs to the owner's agent: an invitation asks a friend to play.
+  const value = token ? defaults.limit : '';
   const goal = h('input', { type: 'checkbox', checked: !!value, autocomplete: 'off' });
   const limit = h('input', { class: 'input', type: 'number', value, min: '0', step: 'any', required: true, dir: 'ltr', inputmode: 'decimal' });
   const currency = h('span', null, initial);

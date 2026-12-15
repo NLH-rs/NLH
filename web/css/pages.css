@@ -291,7 +291,6 @@
 .agent-prompt > p { margin: 0; }
 .ak-default { margin-inline-start: 8px; height: 18px; padding: 0 7px; font-size: 10px; vertical-align: 2px; background: var(--sel-bg); color: var(--accent-text); }
 .agent-quote { margin: 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-solid); border: 1px dashed var(--line-strong); font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
-.agent-fold { border-top: 1px solid var(--line-2); }
 .agent-fold summary { display: flex; align-items: center; gap: 8px; min-height: var(--h); cursor: pointer; list-style: none; font-weight: 650; }
 .agent-fold summary::-webkit-details-marker { display: none; }
 .agent-fold summary > span { flex: 1; min-width: 0; }
