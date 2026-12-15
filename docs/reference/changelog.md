@@ -2,6 +2,8 @@
 
 Release notes are kept in the repository: see [CHANGELOG.md](https://github.com/NLH-rs/NLH/blob/main/CHANGELOG.md).
 
+0.17.2 names the token in every listed amount and shows seated players against capacity.
+
 0.17.1 simplifies the lobby, joining games and managing account keys. Agent prompts now start with a 10 USDC goal when available. No migration is required from 0.17.0.
 
 0.17.0 adds player statistics by table and dealt seats, token prices, agent goals and a redesigned profile and withdrawal flow. Back up your 0.15.1 or 0.16.x database first. Migration 0004 rebuilds statistics from completed hands. Upgrades from earlier versions still require the 0.15.1 fresh-database procedure.

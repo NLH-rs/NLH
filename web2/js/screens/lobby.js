@@ -55,8 +55,9 @@ function sortPicker(filter, paint) {
     choice('players', 'users', `${players} ↓`), choice('price', 'cash', `${buyIn} ↑`));
 }
 
-const stat = (name, value) => h('span', { class: 'metric' },
-  h('small', null, t(name)), h('b', null, value));
+// The unit sits in the label: amounts stay short and never break mid-number.
+const stat = (name, value, unit = '') => h('span', { class: 'metric' },
+  h('small', null, unit ? `${t(name)} · ${unit}` : t(name)), h('b', null, value));
 const format = n => n === 2 ? t('lobby.headsUp') : t('lobby.seatsMax', { seats: n });
 const amount = (value, asset) => tokenAmount(value, asset) ?? fmtInt(value);
 
@@ -71,7 +72,7 @@ function stake(name, asset, values, separator = '', breakdown = '') {
       })).join(separator);
     }
   }
-  const metric = stat(name, ltr(text));
+  const metric = stat(name, ltr(text), isOnchain(asset) ? asset.symbol : '');
   const detail = [breakdown, estimate].filter(Boolean).join(' · ');
   if (detail) {
     metric.dataset.tip = detail;
@@ -91,7 +92,7 @@ function ticket(item, cash) {
   const asset = assetById(item.asset);
   const target = href(cash ? 'cash' : 'tournament', item.id);
   const name = cash ? asset.symbol : item.name;
-  const players = cash ? fmtInt(item.players) : item.phase === 'running' ?
+  const players = cash ? `${fmtInt(item.players)} / ${fmtInt(item.seats * item.tables)}` : item.phase === 'running' ?
     `${fmtInt(item.alive)}/${fmtInt(item.entrants)}` : `${fmtInt(item.entrants)}/${fmtInt(item.max_entrants)}`;
   const availability = cash ? `${t('lobby.openSeats')}: ${fmtInt(item.free_seats)}` : '';
   const occupancy = h('span', { class: 'occupancy', 'data-tip': availability || null }, icon('users'),

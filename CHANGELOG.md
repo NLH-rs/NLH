@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-15
+
+### Changed
+
+- Cash and tournament cards name the token in each amount and show seated players against capacity, so the game list needs no lookup.
+
 ## [0.17.1] - 2026-12-15
 
 ### Changed
