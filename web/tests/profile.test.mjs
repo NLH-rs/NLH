@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { playPrompt, promptAddresses } from '../js/core/agent-prompt.js';
+import { playPrompt, promptAddresses, promptDefaults } from '../js/core/agent-prompt.js';
 import { payoutChange, validDestination } from '../js/core/payout.js';
 
 import en from '../locales/en.js';
 const t = (key, values) => en[key].replace(/\{(\w+)\}/g, (_, name) => values[name]);
+
+test('only default to a goal for supported USDC games', () => {
+  assert.deepEqual(promptDefaults(['ETH', 'USDC']), { symbol: 'USDC', limit: '10' });
+  assert.deepEqual(promptDefaults(['ETH']), { symbol: 'ETH', limit: '' });
+  assert.equal(promptDefaults([]).limit, '');
+});
 
 test('friend prompt has a bare invitation on both hosts and no credentials', () => {
   const addresses = promptAddresses('https://user:pass@room.test/profile?key=secret#token', 'http://api.test:81/', 1);

@@ -1,3 +1,7 @@
+export function promptDefaults(symbols) {
+  return symbols.includes('USDC') ? { symbol: 'USDC', limit: '10' } : { symbol: symbols[0], limit: '' };
+}
+
 // Display addresses only. Never carry page credentials, query strings or hashes.
 export function promptAddresses(web, api, invitation) {
   const suffix = invitation ? `?${invitation}` : '';

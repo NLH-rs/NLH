@@ -55,12 +55,12 @@ function sortPicker(filter, paint) {
     choice('players', 'users', `${players} ↓`), choice('price', 'cash', `${buyIn} ↑`));
 }
 
-const stat = (name, value, estimate) => h('span', { class: 'metric' },
-  h('small', null, t(name)), h('b', null, value), estimate ? h('small', null, ltr(estimate)) : null);
+const stat = (name, value) => h('span', { class: 'metric' },
+  h('small', null, t(name)), h('b', null, value));
 const format = n => n === 2 ? t('lobby.headsUp') : t('lobby.seatsMax', { seats: n });
 const amount = (value, asset) => tokenAmount(value, asset) ?? fmtInt(value);
 
-function stake(name, asset, values, separator = '') {
+function stake(name, asset, values, separator = '', breakdown = '') {
   const text = values.map(value => amount(value, asset)).join(separator);
   let estimate;
   if (isOnchain(asset) && Number.isFinite(asset.usd_price) && asset.usd_price > 0) {
@@ -71,49 +71,50 @@ function stake(name, asset, values, separator = '') {
       })).join(separator);
     }
   }
-  return stat(name, ltr(isOnchain(asset) ? `${text}\u00a0${asset.symbol}` : text), estimate);
-}
-
-function tournamentBuyIn({ entry_fee, fee }, asset) {
-  const metric = stake('tournament.buyIn', asset, fee ? [entry_fee, fee] : [entry_fee], ' + ');
-  if (fee) {
-    const breakdown = t('tournament.feeBreakdown', {
-      entry: money(entry_fee, asset, { mode: 'coin' }), fee: money(fee, asset, { mode: 'coin' }),
-    });
-    metric.dataset.tip = breakdown;
-    metric.append(h('span', { class: 'sr-only' }, breakdown));
+  const metric = stat(name, ltr(text));
+  const detail = [breakdown, estimate].filter(Boolean).join(' · ');
+  if (detail) {
+    metric.dataset.tip = detail;
+    metric.append(h('span', { class: 'sr-only' }, detail));
   }
   return metric;
+}
+
+function tournamentBuyIn({ entry_fee, fee = 0 }, asset) {
+  const breakdown = fee ? t('tournament.feeBreakdown', {
+    entry: money(entry_fee, asset, { mode: 'coin' }), fee: money(fee, asset, { mode: 'coin' }),
+  }) : '';
+  return stake('tournament.buyIn', asset, [BigInt(entry_fee) + BigInt(fee)], '', breakdown);
 }
 
 function ticket(item, cash) {
   const asset = assetById(item.asset);
   const target = href(cash ? 'cash' : 'tournament', item.id);
+  const name = cash ? asset.symbol : item.name;
+  const players = cash ? fmtInt(item.players) : item.phase === 'running' ?
+    `${fmtInt(item.alive)}/${fmtInt(item.entrants)}` : `${fmtInt(item.entrants)}/${fmtInt(item.max_entrants)}`;
+  const availability = cash ? `${t('lobby.openSeats')}: ${fmtInt(item.free_seats)}` : '';
+  const occupancy = h('span', { class: 'occupancy', 'data-tip': availability || null }, icon('users'),
+    h('span', { class: 'sr-only' }, t('tournament.players')), ltr(players),
+    cash ? h('span', { class: 'sr-only' }, availability) : null);
   return h('a', { class: 'ticket', href: target, 'aria-haspopup': cash ? 'dialog' : null },
     h('span', { class: 'ticket-head' }, tokenMark(asset),
       h('span', { class: 'asset-copy' },
-        h('strong', null, cash ? asset.symbol : item.name),
-        h('small', null, cash ? networkLabel(asset) : assetLabel(asset)))),
-    cash ? h('span', { class: 'format', 'data-size': group(item, true) }, format(item.seats)) : phasePill(item.phase),
+        h('strong', { title: name }, name),
+        h('small', null, cash ? networkLabel(asset) : assetLabel(asset))),
+      h('span', { class: 'ticket-status' },
+        cash ? h('span', { class: 'format', 'data-size': group(item, true) }, format(item.seats)) : phasePill(item.phase),
+        occupancy)),
     cash ? stake('tournament.blinds', asset, [item.small_blind, item.big_blind], ' / ') : tournamentBuyIn(item, asset),
     cash ? stake('tournament.buyIn', asset, [item.min_buy_in, item.max_buy_in], ' – ') :
-      stake('tournament.prizePool', asset, [item.phase === 'cancelled' ? 0 : item.prize_pool ?? BigInt(item.entry_fee) * BigInt(item.entrants)]),
-    h('span', { class: 'ticket-foot' },
-      h('span', { class: 'occupancy' }, icon('users'),
-        h('span', { class: 'sr-only' }, t('tournament.players')),
-        cash ? fmtInt(item.players) : ltr(item.phase === 'running' ?
-          `${fmtInt(item.alive)}/${fmtInt(item.entrants)}` : `${fmtInt(item.entrants)}/${fmtInt(item.max_entrants)}`)),
-      cash ? h('span', { class: 'seats' }, t('lobby.openSeats'), ' ', fmtInt(item.free_seats)) :
-        h('span', { class: 'bar', vars: { fill: `${100 * item.entrants / Math.max(1, item.max_entrants)}%` } }),
-      icon('chevron')));
+      stake('tournament.prizePool', asset, [item.phase === 'cancelled' ? 0 : item.prize_pool ?? BigInt(item.entry_fee) * BigInt(item.entrants)]));
 }
 
 export function tileSkeleton() {
   const value = () => h('span', { class: 'metric' }, sk('line', 'w-50'), sk('line', 'lg w-80'));
   return h('div', { class: 'ticket placeholder', 'aria-hidden': 'true' },
-    h('span', { class: 'ticket-head' }, sk('circle'), h('span', { class: 'sk-stack' }, sk('line', 'w-60'), sk('line', 'w-80'))),
-    sk('pill'), value(), value(),
-    h('span', { class: 'ticket-foot' }, sk('line', 'w-20'), sk('line', 'w-40'), sk('circle')));
+    h('span', { class: 'ticket-head' }, sk('circle'), h('span', { class: 'sk-stack' }, sk('line', 'w-60'), sk('line', 'w-80')),
+      h('span', { class: 'ticket-status' }, sk('pill'), sk('line', 'w-40'))), value(), value());
 }
 
 function seatSkeleton(back) {
@@ -121,7 +122,7 @@ function seatSkeleton(back) {
     h('header', { class: 'detail-head' }, iconButton({ label: t('lobby.backToGames'), icon: 'back', onclick: back }),
       sk('circle', 'lg'), h('div', { class: 'sk-stack' }, sk('line', 'lg'), sk('line', 'w-70')), sk('circle')),
     skeleton(t('common.loading'), [
-      h('div', { class: 'facts' }, Array.from({ length: 4 }, () =>
+      h('div', { class: 'facts' }, Array.from({ length: 2 }, () =>
         h('div', { class: 'fact sk-stack' }, sk('line', 'w-50'), sk('line', 'lg w-70')))),
       sk('line', 'lg w-40'), sk('btn'), sk('btn', 'lg'), sk('btn'),
     ]));

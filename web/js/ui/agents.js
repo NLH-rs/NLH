@@ -106,23 +106,41 @@ export function agentsCard() {
   let loadError = '';
   let oauth = false; // the server signs MCP clients in with OAuth (it publishes the metadata)
   let revealed = null; // { id, name, token } right after creation
+  let editor = null;
+  let generation = 0;
   const open = new Set(); // ids of the expanded sections
 
   async function load() {
+    const request = ++generation;
     // Whether apps can connect with the browser alone: the MCP resource's OAuth metadata exists.
-    oauth = await api.get('/.well-known/oauth-protected-resource/mcp', { auth: false }).then(() => true, () => false);
+    const supported = await api.get('/.well-known/oauth-protected-resource/mcp', { auth: false }).then(() => true, () => false);
+    if (request !== generation) return;
+    oauth = supported;
     try {
       // The default key is provisioned by asking for it, so ask first.
-      fallback = await api.get('/v1/me/agent-keys/default');
+      const current = await api.get('/v1/me/agent-keys/default');
+      if (request !== generation) return;
+      if (fallback?.token !== current.token) editor = null;
+      fallback = current;
       const reply = await api.get('/v1/me/agent-keys');
+      if (request !== generation) return;
       keys = reply.keys ?? [];
       max = reply.max ?? 0;
       loadError = '';
     } catch (error) {
+      if (request !== generation) return;
       keys = keys ?? [];
       loadError = errorText(error);
     }
     paint();
+  }
+
+  // Rotating the account key also invalidates the derived agent credential.
+  // Remove old snippets immediately, but retain any one-time independent key.
+  function refreshDefault() {
+    fallback = editor = keys = null;
+    paint();
+    return load();
   }
 
   function createForm(full) {
@@ -156,7 +174,8 @@ export function agentsCard() {
     }
     if (keys === null) return skeleton(t('agents.loadingMessage'), [sk('line', 'w-40'), sk('box'), sk('btn')]);
     if (!fallback) return h('div', { class: 'agent-prompt' }, emptyState({ iconName: 'warning', title: t('agents.loadKeyFailed'), text: loadError, action: retryButton() }));
-    return [h('strong', { class: 'small' }, t('agents.private')), promptBox({ token: fallback.token })];
+    editor ??= promptBox({ token: fallback.token });
+    return [h('strong', { class: 'small agent-private' }, t('agents.private')), editor];
   }
 
   function paint() {
@@ -166,7 +185,7 @@ export function agentsCard() {
       el,
       agentsTitle('agent', t('agents.title'), t('agents.info')),
       prompt(),
-      fold('keys', t('agents.keys'), count, open, [revealedKey(), keyList(), createForm(full)]),
+      fold('keys', t('agents.keys'), count, open, [revealedKey(), keyList(), keys && !loadError ? createForm(full) : null]),
       fallback ? fold('help', t('common.moreInfo'), null, open, guides(fallback.token, oauth).map(([title, intro, blocks], i) => fold(`guide-${i}`, title, null, open, blocks.map(([label, text]) => snippet(label, text)), intro))) : null,
     );
   }
@@ -204,7 +223,8 @@ export function agentsCard() {
               busy(b, async () => {
                 await api.del(`/v1/me/agent-keys/${encodeURIComponent(k.id)}`);
                 if (revealed?.id === k.id) revealed = null;
-                await load();
+                if (k.default) await refreshDefault();
+                else await load();
                 if (k.default) toast(t('agents.wasReset'), { kind: 'success' });
               }),
           }),
@@ -215,5 +235,5 @@ export function agentsCard() {
 
   paint();
   load();
-  return el;
+  return { el, refreshDefault };
 }

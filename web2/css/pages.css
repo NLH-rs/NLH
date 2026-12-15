@@ -3,7 +3,7 @@
   gap: clamp(16px, 2vw, 24px);
   overflow-wrap: anywhere;
 }
-:is(.tourney-hero, .tourney-cta > .join-card, .cta-card, .levels, .payouts, .players-list, .ttable,
+:is(.tourney-hero, .join-dialog, .cta-card, .levels, .payouts, .players-list, .ttable,
     .bal-summary, .bal-list, .welcome, .auth-card, .profile-hands-dialog, .deposit-dialog) {
   background: var(--surface-solid);
   color: var(--text);
@@ -145,7 +145,18 @@
 .level-row.head > span { display: flex; align-items: center; gap: 4px; }
 .level-row.current { background: var(--sun); color: var(--ink); font-weight: 900; }
 .level-row.past, .player-row.out, .po-share { color: var(--muted); }
-.payout-summary { justify-content: space-between; margin-block-end: 12px; }
+.payout-summary {
+  justify-content: space-between;
+  gap: 10px 20px;
+  padding: 14px var(--pad);
+  margin-block-end: 12px;
+  border-inline-start: 6px solid var(--sun);
+  background: var(--surface-solid);
+}
+.payout-summary > div { flex: 1 1 18rem; min-width: 0; }
+.payout-summary h3 { display: flex; align-items: center; gap: 8px; font: 900 18px/1.2 var(--headline); }
+.payout-summary p { color: var(--muted); font-size: 14px; margin-block-start: 4px; }
+.payout-summary strong, .payout > strong { min-width: 0; overflow-wrap: anywhere; }
 .payout { grid-template-columns: auto minmax(0, 1fr) fit-content(55%); min-height: 58px; }
 .payout > strong { text-align: end; }
 .payout a, .pr-name strong { color: var(--accent-text); }
@@ -404,8 +415,45 @@
 .auth-actions .btn { min-height: var(--h-lg); }
 .auth-done { display: grid; justify-items: center; gap: 12px; text-align: center; }
 
+/* The same controls fit a seat sheet, a tray or a full-page card. */
+.join, .join-form, .join .field, .key-reveal {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.join-form { gap: 12px; }
+.join-head h3, .key-head strong { font: 900 19px/1.15 var(--headline); }
+.join-badge, .key-head > svg {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 5px;
+  color: var(--ink);
+  background: var(--sun);
+  border: 2px solid;
+  border-radius: var(--r-sm);
+}
+.join-input { align-items: end; gap: 12px; }
+.join-input > label { display: grid; flex: 1; min-width: 0; gap: 6px; font-size: 14px; font-weight: 750; }
+.join-input .input { width: 100%; min-width: 0; min-height: var(--h-lg); font-size: 16px; }
+.join-input .info-tip { height: var(--h-lg); width: 32px; }
+.join-input .info-tip::after { inset: 0 -6px; }
+.join-input .info-tip svg { width: 20px; height: 20px; }
+.join .btn:not(.btn-icon), .cta-actions .btn[aria-haspopup="dialog"] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: 7px;
+  min-height: var(--h);
+}
+.key-head { color: var(--text); }
+.key-reveal p { font-size: 14px; line-height: 1.45; }
+.key-reveal .key-value { font: 650 15px/1.5 var(--mono); text-align: start; border-width: 2px; }
+.key-reveal .check { min-height: 44px; font-weight: 650; cursor: pointer; }
+.key-reveal .check input { flex: none; }
+
 /* Native modal sheets keep their title and actions outside the scrollport. */
-.deposit-dialog, .profile-hands-dialog {
+.join-dialog, .deposit-dialog, .profile-hands-dialog {
   position: fixed;
   inset: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
   margin: auto;
@@ -415,22 +463,24 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
+.join-dialog { max-width: 460px; }
+.join-dialog > .join { padding: var(--pad); overflow: auto; overscroll-behavior: contain; }
 .profile-hands-dialog { height: 720px; }
-:is(.deposit-dialog, .profile-hands-dialog)[open] {
+:is(.join-dialog, .deposit-dialog, .profile-hands-dialog)[open] {
   display: grid;
   grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
 }
 .profile-hands-dialog[open] { grid-template-rows: auto minmax(0, 1fr) auto; }
-:is(.deposit-dialog, .profile-hands-dialog)::backdrop { background: rgb(10 11 14 / 70%); }
-:is(.deposit-dialog, .profile-hands-dialog) > header, .profile-hands-dialog > footer {
+:is(.join-dialog, .deposit-dialog, .profile-hands-dialog)::backdrop { background: rgb(10 11 14 / 70%); }
+:is(.join-dialog, .deposit-dialog, .profile-hands-dialog) > header, .profile-hands-dialog > footer {
   display: flex;
   gap: 10px;
   align-items: center;
   justify-content: space-between;
   padding: 10px var(--pad);
 }
-:is(.deposit-dialog, .profile-hands-dialog) > header { border-bottom: 2px solid; }
-:is(.deposit-dialog, .profile-hands-dialog) > header h2 {
+:is(.join-dialog, .deposit-dialog, .profile-hands-dialog) > header { border-bottom: 2px solid; }
+:is(.join-dialog, .deposit-dialog, .profile-hands-dialog) > header h2 {
   display: flex;
   align-items: center;
   gap: 8px;

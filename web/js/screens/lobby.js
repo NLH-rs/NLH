@@ -207,6 +207,8 @@ export function mineStrip() {
 
 export function gameDetail(g, { onClose }) {
   const asset = assetById(g.asset);
+  const club = document.documentElement.hasAttribute('data-club');
+  const occupancy = h('span', { class: 'occupancy' });
   const pane = h('div', { class: 'detail' });
   const body = h('div', { class: 'detail-body' });
   const action = h('div', { class: 'detail-action' });
@@ -217,12 +219,21 @@ export function gameDetail(g, { onClose }) {
     const onchain = isOnchain(asset);
     const bb = (chips) => Math.round(chips / g.big_blind);
     const tables = t('lobby.tablesCount', { count: g.tables });
+    const range = (low, high, separator) => {
+      const amount = chips => club && onchain ? tokenAmount(chips, asset) : fmtCompact(chips);
+      return ltr(`${amount(low)} ${separator} ${amount(high)}`);
+    };
     const facts = [
-      [t('tournament.blinds'), ltr(`${fmtCompact(g.small_blind)} / ${fmtCompact(g.big_blind)}`), onchain ? `${tokenAmount(g.small_blind, asset)} / ${tokenAmount(g.big_blind, asset)} ${asset.symbol}` : t('lobby.fact.blindsChips', { small: fmtInt(g.small_blind), big: fmtInt(g.big_blind) })],
-      [t('tournament.buyIn'), ltr(`${fmtCompact(g.min_buy_in)} - ${fmtCompact(g.max_buy_in)}`), t('lobby.fact.buyInWhy', { min: fmtInt(g.min_buy_in), max: fmtInt(g.max_buy_in), minBb: fmtInt(bb(g.min_buy_in)), maxBb: fmtInt(bb(g.max_buy_in)) })],
+      [t('tournament.blinds'), range(g.small_blind, g.big_blind, '/'), onchain && !club ? `${tokenAmount(g.small_blind, asset)} / ${tokenAmount(g.big_blind, asset)} ${asset.symbol}` : t('lobby.fact.blindsChips', { small: fmtInt(g.small_blind), big: fmtInt(g.big_blind) })],
+      [t('tournament.buyIn'), range(g.min_buy_in, g.max_buy_in, '–'), t('lobby.fact.buyInWhy', { min: fmtInt(g.min_buy_in), max: fmtInt(g.max_buy_in), minBb: fmtInt(bb(g.min_buy_in)), maxBb: fmtInt(bb(g.max_buy_in)) })],
+    ];
+    if (club) {
+      render(occupancy, icon('users'), t('tournament.players'), ' ', fmtInt(g.players));
+      occupancy.dataset.tip = g.free_seats ? t('lobby.fact.openSeatsAt', { count: g.free_seats, tables }) : t('lobby.fact.allFull', { tables });
+    } else facts.push(
       [t('tournament.players'), fmtInt(g.players), g.free_seats ? t('lobby.fact.openSeatsAt', { count: g.free_seats, tables }) : t('lobby.fact.allFull', { tables })],
       [t('lobby.fact.table'), formatLabel(g.seats), t('lobby.fact.seatsAtTable', { count: g.seats })],
-    ];
+    );
     render(factsEl, facts.map(([k, v, why]) => h('div', { class: 'fact' }, h('dt', null, k, infoTip({ text: why, label: t('common.about', { topic: k }) })), h('dd', null, v))));
   }
   paintFacts();
@@ -234,7 +245,8 @@ export function gameDetail(g, { onClose }) {
       { class: 'detail-head' },
       iconButton({ icon: 'back', label: t('lobby.backToGames'), variant: 'ghost', class: 'detail-close', onclick: onClose }),
       tokenMark(asset, 'lg'),
-      h('div', { class: 'detail-title' }, h('h2', null, gameTitle(g)), h('p', null, tableIcon(g.seats, 'soft'), h('span', null, `${assetLabel(asset)}, ${formatLabel(g.seats)}`))),
+      club ? h('div', { class: 'detail-title' }, h('h2', null, assetLabel(asset)), h('p', null, formatLabel(g.seats), occupancy))
+        : h('div', { class: 'detail-title' }, h('h2', null, gameTitle(g)), h('p', null, tableIcon(g.seats, 'soft'), h('span', null, `${assetLabel(asset)}, ${formatLabel(g.seats)}`))),
       inviteButton(href('cash', g.id)),
     ),
     factsEl,

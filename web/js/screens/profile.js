@@ -104,10 +104,10 @@ export function mountProfile(root) {
       if (panel) invitation.replaceWith(panel);
       else invitation.remove();
     };
-    if (club) clubPage(identity(memberSince), columns([agents], [invitation, notesCard()]));
+    if (club) clubPage(identity(memberSince), columns([agents.el], [invitation, notesCard()]));
     else render(page, identity(memberSince), columns(
       [handsButton, keyCard(), invitation, notesCard()],
-      [preferences(), agents],
+      [preferences(), agents.el],
     ), about());
     if (restoreHandsFocus) handsButton.focus({ preventScroll: true });
   }
@@ -122,11 +122,11 @@ export function mountProfile(root) {
       'section',
       { class: 'card identity' },
       avatar(session.name, session.id, club ? 'lg' : 'xl'),
-      h('div', null, h('h1', null, session.name), memberSince, h('code', { class: 'muted small' }, session.id)),
-      club ? h('div', { class: 'profile-actions' },
-        button({ href: href('player', session.id), label: t('player.stats.title'), icon: 'speed' }),
+      h('div', null, h('h1', { dir: 'auto' }, session.name), memberSince,
+        h('code', { class: 'muted small', dir: 'ltr' }, session.id), club ? keyCard() : null),
+      club ? h('div', { class: 'profile-actions', role: 'group', 'aria-label': t('nav.profile') },
+        button({ href: href('player', session.id), label: t('player.stats.title'), icon: 'speed', collapse: false }),
         handsButton, deposit) : deposit,
-      club ? keyCard() : null,
     );
   }
 
@@ -245,16 +245,25 @@ export function mountProfile(root) {
           const { token } = await api.post('/v1/me/token');
           if (session.token !== previous) return;
           session.replaceToken(token);
+          if (!page.isConnected) return;
           revealed = token;
+          agents.refreshDefault();
           paint();
+          page.querySelector('.key-copy')?.focus({ preventScroll: true });
         }),
     });
     return h(
-      'section',
-      { class: club ? 'identity-key' : 'card' },
-      cardTitle('key', t('profile.key.title'), t('profile.key.info')),
-      revealed ? h('div', { class: 'key-reveal compact' }, h('code', { class: 'key-value' }, revealed), copyButton(revealed, t('profile.key.copyNew'), { variant: 'secondary', block: true })) : null,
-      h('div', { class: 'row-actions' }, copyButton(() => session.token, t('profile.key.copy'), { variant: 'secondary', collapse: !club }), rotate),
+      club ? 'details' : 'section',
+      { class: club ? 'identity-key' : 'card', open: club && !!revealed },
+      club ? h('summary', null, icon('key'), t('profile.key.title'), icon('down'))
+        : cardTitle('key', t('profile.key.title'), t('profile.key.info')),
+      club ? h('p', { class: 'muted', id: 'account-key-info' }, t('profile.key.info')) : null,
+      h('div', { class: 'row-actions' },
+        copyButton(() => session.token, t(revealed ? 'profile.key.copyNew' : 'profile.key.copy'), {
+          class: 'key-copy', variant: revealed ? 'primary' : 'secondary', collapse: !club && !revealed,
+          'aria-describedby': club ? 'account-key-info' : null,
+        }), rotate),
+      revealed ? h('div', { class: 'key-reveal compact' }, h('code', { class: 'key-value', dir: 'ltr', tabindex: '0' }, revealed)) : null,
       club ? null : signOutButton(),
     );
   }

@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-15
+
+### Changed
+
+- Compact cash and tournament cards show stakes, total entry cost and player counts. The cash seat sheet uses the same token amounts as the lobby.
+- Grouped navigation, simplified joining and key backup, and made account-key controls expandable. Tournament payouts now highlight the prize pool.
+- Agent prompts default to `/goal` with a 10 USDC target when available. The goal is an instruction to the agent, not an enforced spending limit.
+
 ## [0.17.0] - 2026-12-15
 
 ### Added

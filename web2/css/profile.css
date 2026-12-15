@@ -8,36 +8,65 @@ html[data-club] .page.profile {
 .profile :is(.profile-stack, .profile-columns) { gap: 16px; }
 .profile .card > h2 { font-size: 18px; padding-block-end: 9px; }
 .profile .card > h2 > svg:first-child { width: 26px; height: 26px; padding: 3px; }
-.profile .identity h1 { font-size: clamp(21px, 2vw, 26px); }
-.profile .identity-key {
-  grid-column: 1 / -1;
+.profile .identity h1 { font-size: clamp(21px, 2vw, 26px); overflow-wrap: anywhere; }
+.profile .identity code { white-space: normal; overflow-wrap: anywhere; user-select: all; }
+.profile .profile-stack:empty { display: none; }
+.profile .identity-key { min-width: 0; max-width: 32rem; }
+.profile .identity-key summary {
+  display: flex; align-items: center; gap: 6px; width: fit-content; min-height: 40px;
+  cursor: pointer; font-weight: 750; font-size: 14px; list-style: none;
+}
+.profile .identity-key summary::-webkit-details-marker { display: none; }
+.profile .identity-key[open] summary svg:last-child { rotate: 180deg; }
+.profile .identity-key p { margin: 0 0 8px; line-height: 1.45; }
+.profile .identity-key .key-reveal { min-width: 0; margin-top: 6px; }
+.profile .identity-key .key-value { display: block; }
+.profile .agent-private { color: var(--text); overflow-wrap: anywhere; }
+.profile .agent-prompt { gap: 10px; }
+.profile .prompt-goal {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  border-top: 1px solid var(--line);
-  padding-top: 10px;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
 }
-.profile .identity-key h2 { display: flex; align-items: center; gap: 6px; font-size: 16px; }
-.profile .identity-key .row-actions { flex: 1; }
-.profile .identity-key .key-reveal { flex-basis: 100%; min-width: 0; }
-.profile .identity-key .key-value { white-space: normal; overflow-wrap: anywhere; }
-.profile .prompt-goal, .profile .prompt-goal label { display: flex; align-items: center; gap: 8px; }
-.profile .prompt-goal .input { width: 7rem; }
+.profile .prompt-goal label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 0;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+.profile .prompt-goal label:first-child { cursor: pointer; font-family: var(--mono); }
+.profile .prompt-goal [type="checkbox"] { cursor: pointer; }
+.profile .prompt-goal .input { width: 7rem; min-width: 0; font-variant-numeric: tabular-nums; }
+.profile .prompt-goal .input[aria-invalid="true"] { border-color: var(--danger); }
+.profile .agent-prompt .chip { flex: 1 1 3rem; min-height: 40px; padding-inline: 4px; justify-content: center; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .profile .agent-prompt .chip[aria-pressed="true"] { background: var(--text); color: var(--bg); }
-.profile .prompt-goal label { min-height: 40px; }
-.profile .prompt-goal [type="checkbox"] { width: 18px; height: 18px; }
+.profile .agent-prompt p { margin: 0; line-height: 1.5; }
+.profile .agent-fold[open] .agent-fold:not([open]) > summary > svg { rotate: none; }
+.profile .agents :is(.agent-keys li, .snippet-head) { flex-wrap: wrap; overflow-wrap: anywhere; }
+.profile .ak-main { flex: 1 1 10rem; min-width: 0; }
+.profile .ak-main :is(strong, small) { white-space: normal; overflow-wrap: anywhere; }
+.profile .agents .snippet pre { direction: ltr; text-align: left; }
 .profile .sk-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .profile .identity > .profile-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   max-width: 38vw;
 }
-.profile .profile-actions .btn { min-width: 0; min-height: var(--h); }
+.profile .profile-actions .btn { flex: 1 1 6rem; min-width: 0; min-height: var(--h); }
 .profile .profile-actions .profile-hands-open { justify-content: center; }
 .profile .profile-hands-open > svg:last-child { display: none; }
 .profile :is(.identity code, .key-value, .input.mono) { direction: ltr; unicode-bidi: isolate; }
-.profile .identity code:dir(rtl) { text-align: right; }
+.profile:dir(rtl) .identity code { text-align: right; }
+.profile .btn-label, .profile .profile-tabs span, .profile .agent-fold summary { overflow-wrap: anywhere; }
 .profile :is(.profile-actions, .row-actions) .btn,
 .profile .btn-block {
   white-space: normal;
@@ -48,7 +77,7 @@ html[data-club] .page.profile {
 .profile .welcome { padding: var(--pad); gap: var(--gap); }
 .profile .welcome h1 { font-size: clamp(26px, 3vw, 38px); }
 .profile .welcome .brand-mark { width: 44px; height: 44px; }
-.profile .agent-fold summary { min-height: 40px; }
+.profile .agent-fold summary { min-height: 44px; }
 .profile .agent-fold + .agent-fold { margin-block-start: -10px; }
 
 .profile-tabs.segmented {
@@ -92,12 +121,12 @@ html[data-club] .page.profile {
 
 .profile .profile-since-sk { width: min(100%, 16rem); height: 14px; margin-block: 3px; }
 .profile .agents .sk-btn { border-radius: var(--r-btn); }
-@media (max-width: 680px) {
+@media (max-width: 800px) {
   .profile .identity { grid-template-columns: auto minmax(0, 1fr); }
   .profile .identity > .profile-actions { grid-column: 1 / -1; max-width: none; }
-  .profile-actions .btn { flex: 1; }
   .profile .identity .avatar { width: 48px; height: 48px; }
-  .profile .identity-key .row-actions { flex-basis: 100%; }
+}
+@media (max-width: 680px) {
   .profile-tabs [role="tab"] { gap: 4px; font-size: 13px; padding-inline: 2px; }
   .profile-foot { flex-direction: column; }
   .profile-foot .page-foot { text-align: center; }

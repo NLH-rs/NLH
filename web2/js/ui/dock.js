@@ -49,8 +49,8 @@ export function paintDock(dock, route) {
   render(dock, h('div', { class: 'masthead' },
     h('a', { class: 'wordmark', href: '/', 'aria-label': t('nav.lobby', { room: roomName() }) },
       brandMark(), h('strong', null, roomName())),
-    h('div', { class: 'sections' }, link('cash', 'cash'), link('tournaments', 'trophy')),
-    h('div', { class: 'utilities' }, link('cashier', 'cashier'), languageMenu(),
+    h('div', { class: 'sections' }, link('cash', 'cash'), link('tournaments', 'trophy'), link('cashier', 'cashier')),
+    h('div', { class: 'utilities' }, languageMenu(),
       h('button', {
         class: 'theme-control', type: 'button', title: t('pref.theme'),
         onclick: () => setPref('theme', document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'),

@@ -72,6 +72,7 @@ function payoutPlan(data) {
 }
 
 export function mountTournament(root, route) {
+  const club = document.documentElement.hasAttribute('data-club');
   const id = route.id;
   const feed = tournamentFeed(id);
   let data = null;
@@ -81,7 +82,7 @@ export function mountTournament(root, route) {
   let hands = null;
 
   const hero = h('section', { class: 'tourney-hero' });
-  const cta = h('div', { class: 'tourney-cta' });
+  const cta = h('div', { class: 'tourney-cta', tabindex: club ? '-1' : null });
   const tabsEl = h('div', { class: 'tourney-tabs' });
   const body = h('div', { class: 'tourney-body' });
   const page = h('div', { class: 'page tourney-page' }, hero, cta, tabsEl, body);
@@ -173,6 +174,23 @@ export function mountTournament(root, route) {
     );
   }
 
+  function openJoin() {
+    const title = t('tournament.joinTitle');
+    const dialog = h('dialog', { class: 'join-dialog', 'aria-label': title },
+      h('header', null, h('h2', null, icon('trophy'), title),
+        button({ iconOnly: true, icon: 'close', variant: 'ghost', label: t('common.cancel'), onclick: () => dialog.close() })),
+      joinPanel({ intro: t('tournament.joinInfo'), onReady: () => {
+        if (!dialog.open || !dialog.isConnected) return;
+        dialog.close();
+        // The session update replaces the opener with the registration controls.
+        cta.focus({ preventScroll: true });
+      } }));
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    // Outside the live CTA so a phase change cannot discard the key reveal.
+    page.append(dialog);
+    dialog.showModal();
+  }
+
   function paintCta() {
     const tn = data.tournament;
     const entrant = me();
@@ -180,7 +198,10 @@ export function mountTournament(root, route) {
     const owner = data.owner && data.owner === session.id;
     if (tn.phase === 'registering') {
       if (!session.signedIn) {
-        keyed(cta, 'join', () => joinPanel({ title: t('tournament.joinTitle'), intro: t('tournament.joinInfo'), onReady: () => paintCta() }));
+        keyed(cta, 'join', () => club
+          ? ctaCard({ iconName: 'seat', title: t('tournament.seatsOpen') },
+              button({ label: t('tournament.joinTitle'), icon: 'user_plus', variant: 'primary', 'aria-haspopup': 'dialog', onclick: openJoin }))
+          : joinPanel({ title: t('tournament.joinTitle'), intro: t('tournament.joinInfo'), onReady: () => paintCta() }));
         return;
       }
       const cost = tn.config.entry_fee + tn.config.fee;
@@ -284,7 +305,9 @@ export function mountTournament(root, route) {
       }
       render(
         body,
-        h('div', { class: 'payout-summary' }, h('span', null, payouts.note), h('strong', null, ltr(money(payouts.pool, asset, { mode: 'coin' })))),
+        h('div', { class: 'payout-summary' },
+          club ? h('div', null, h('h3', null, icon('trophy'), t('tournament.prizePool')), h('p', null, payouts.note)) : h('span', null, payouts.note),
+          h('strong', null, ltr(money(payouts.pool, asset, { mode: 'coin' })))),
         h(
           'ol',
           { class: 'payouts', 'aria-label': t('tournament.payouts') },
@@ -359,7 +382,7 @@ export function mountTournament(root, route) {
     sessionChanged.on(() => data && paintCta()),
     everySecond(tickClock),
   ];
-  if (!data && document.documentElement.hasAttribute('data-club')) {
+  if (!data && club) {
     const loading = tournamentSkeleton();
     render(hero, loading.header);
     render(cta, loading.action);

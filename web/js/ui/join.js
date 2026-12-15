@@ -1,6 +1,6 @@
 // Inline sign-up and sign-in, shown wherever an action needs an account
-// (taking a seat, registering, the cashier). Never a modal: it replaces the
-// action it guards and continues it when done.
+// (taking a seat, registering, the cashier). The host owns the panel's
+// lifetime, including when it sits inside a game dialog.
 
 import { Proof } from '../core/altcha.js';
 import { h, render } from '../core/dom.js';
@@ -26,6 +26,7 @@ let registration = null;
  * welcome it is placed in.
  */
 export function joinPanel({ title = null, intro = t('join.intro'), onReady = () => {}, autofocus = true } = {}) {
+  const club = document.documentElement.hasAttribute('data-club');
   const root = h('div', { class: `join${title ? ' join-card' : ''}` });
   let mode = 'new';
   const canRestoreFocus = () => root.isConnected && (root.contains(document.activeElement) || document.activeElement === document.body);
@@ -38,6 +39,9 @@ export function joinPanel({ title = null, intro = t('join.intro'), onReady = () 
       // Limit names without truncating pasted account keys.
       maxlength: isNew ? '32' : null,
       autocomplete: isNew ? 'nickname' : 'current-password',
+      dir: isNew ? null : 'ltr',
+      autocapitalize: 'none',
+      autocorrect: 'off',
       placeholder: isNew ? t('join.namePlaceholder') : 'nlh_...',
       'aria-label': isNew ? t('join.name') : t('join.key'),
       spellcheck: 'false',
@@ -102,7 +106,11 @@ export function joinPanel({ title = null, intro = t('join.intro'), onReady = () 
           field.focus();
         },
       }) : null,
-      h('div', { class: 'field' }, h('div', { class: 'join-input' }, field, title ? null : info), msg.el),
+      h('div', { class: 'field' },
+        h('div', { class: 'join-input' },
+          club ? h('label', null, h('span', null, t(isNew ? 'join.name' : 'join.key')), field) : field,
+          title ? null : info),
+        msg.el),
       submit,
       status,
       switchMode,
@@ -157,7 +165,12 @@ export function joinPanel({ title = null, intro = t('join.intro'), onReady = () 
     else {
       // Prewarm in the background without showing progress until submission.
       if (isNew) signupProof.start();
-      if (focus) queueMicrotask(() => field.focus({ preventScroll: true }));
+      if (focus) queueMicrotask(() => {
+        // The cash sheet deliberately focuses its back button on open. Keep
+        // the game facts visible until the visitor chooses to type.
+        if (club && root.closest('.seat-sheet') && !canRestoreFocus()) return;
+        field.focus({ preventScroll: true });
+      });
     }
   }
 
@@ -176,8 +189,9 @@ export function joinPanel({ title = null, intro = t('join.intro'), onReady = () 
       h(
         'div',
         { class: 'key-reveal' },
-        h('div', { class: 'key-head' }, icon('key'), heading, infoTip({ text: t('join.keyInfo'), label: t('join.aboutKey') })),
-        h('code', { class: 'key-value', tabindex: '0' }, token),
+        h('div', { class: 'key-head' }, icon('key'), heading, club ? null : infoTip({ text: t('join.keyInfo'), label: t('join.aboutKey') })),
+        club ? h('p', null, t('join.keyInfo')) : null,
+        h('code', { class: 'key-value', tabindex: '0', dir: 'ltr', translate: 'no' }, token),
         copyButton(token, t('join.copyKey'), { variant: 'secondary', collapse: false, block: true }),
         h('label', { class: 'check' }, ack, h('span', null, t('join.stored'))),
         go,
