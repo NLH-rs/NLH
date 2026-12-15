@@ -106,7 +106,7 @@
   display: grid; grid-column: 1/-1; grid-template-columns: auto minmax(0,1fr);
   gap: 8px; align-items: baseline; overflow-wrap: anywhere; min-width: 0;
 }
-.ticket-head + .metric { border-top: 1px solid var(--line); padding-block-start: 9px; margin-block-start: 4px; }
+.ticket-head + .metric { padding-block-start: 6px; margin-block-start: 2px; }
 .placeholder .metric { grid-template-columns: 35% 1fr; }
 .ticket .metric b { text-align: end; font: 780 16px/1.3 var(--font); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 .occupancy { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }

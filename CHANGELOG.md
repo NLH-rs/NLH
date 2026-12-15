@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.17.4] - 2026-12-15
+
+### Changed
+
+- Game cards separate the token header from the amounts with spacing instead of a rule.
+
 ## [0.17.3] - 2026-12-15
 
 ### Changed

@@ -2,6 +2,8 @@
 
 Release notes are kept in the repository: see [CHANGELOG.md](https://github.com/NLH-rs/NLH/blob/main/CHANGELOG.md).
 
+0.17.4 drops the last internal rule from game cards, keeping spacing instead.
+
 0.17.3 moves the account key into a dialog, links playing style beside the name, and defaults play-money agent goals to 1000 PLAY.
 
 0.17.2 names the token in every listed amount and shows seated players against capacity.
