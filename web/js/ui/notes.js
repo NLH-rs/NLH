@@ -8,6 +8,7 @@ import { deleteNote, LABELS, loadNotes, noteOf, notesChanged, saveNote } from '.
 import { session, sessionChanged } from '../core/session.js';
 import { button, iconButton } from './button.js';
 import { fail, notify, sk } from './components.js';
+import { icon } from './icons.js';
 import { infoTip } from './tooltip.js';
 
 const labelName = (label) => t(`note.label.${label ?? 'none'}`);
@@ -81,9 +82,10 @@ export function seatNote(plate, note) {
  * account. Compact: the text, then one row with the colour swatches and two
  * icon buttons (delete, save). The explanation is a tooltip, saving and
  * failing are toasts, and nothing in the form appears or disappears, so it
- * never changes size.
+ * never changes size. In a dialog, `onCancel` switches to labelled Delete,
+ * Cancel and Save buttons and `onDone` runs after a save or a deletion.
  */
-export function noteEditor({ player, name }) {
+export function noteEditor({ player, name, onDone = null, onCancel = null }) {
   const root = h('div', { class: 'note' });
   let label = null;
   let text = '';
@@ -127,13 +129,15 @@ export function noteEditor({ player, name }) {
         }),
       ),
     );
-    const save = iconButton({ type: 'submit', icon: 'check', label: t('note.save'), variant: 'primary', size: 'sm', disabled: true });
-    const remove = iconButton({ icon: 'trash', label: t('note.delete'), variant: 'danger', size: 'sm', disabled: !saved, onclick: () => run(remove, () => deleteNote(player), t('note.deleted')) });
+    const control = onCancel ? button : iconButton;
+    const cancel = onCancel ? button({ label: t('common.cancel'), variant: 'ghost', size: 'sm', collapse: false, onclick: onCancel }) : null;
+    const save = control({ type: 'submit', icon: 'check', label: t('note.save'), variant: 'primary', size: 'sm', collapse: false, disabled: true });
+    const remove = control({ icon: 'trash', label: t('note.delete'), variant: 'danger', size: 'sm', collapse: false, disabled: !saved, onclick: () => run(remove, () => deleteNote(player), t('note.deleted')) });
     const form = h(
       'form',
       { class: 'note-form', novalidate: true },
       h('div', { class: 'note-box' }, area, infoTip({ text: t('note.info'), label: t('note.infoLabel'), className: 'note-info' })),
-      h('div', { class: 'note-bar' }, swatches, h('div', { class: 'note-actions' }, remove, save)),
+      h('div', { class: 'note-bar' }, swatches, h('div', { class: 'note-actions' }, remove, cancel, save)),
     );
     // Saving needs something to save: a changed text or colour.
     function changed() {
@@ -165,12 +169,13 @@ export function noteEditor({ player, name }) {
         // notesChanged fires during the request. Now replace the draft with
         // the saved value, or an empty editor after deletion.
         editing = false;
-        const restoreFocus = focused && (form.contains(document.activeElement) || document.activeElement === document.body);
+        const restoreFocus = !onDone && focused && (form.contains(document.activeElement) || document.activeElement === document.body);
         pending = null;
         paint();
         // After deletion, focus the cleared field unless that opens a touch keyboard.
         if (restoreFocus) root.querySelector(trigger === remove && !matchMedia('(pointer: coarse)').matches ? '.note-text' : '.note-labels [aria-checked="true"]')?.focus({ preventScroll: true });
         notify(message);
+        onDone?.();
       } catch (error) {
         if (pending === form) {
           fail(error);
@@ -209,9 +214,104 @@ export function noteEditor({ player, name }) {
   ];
   return {
     el: root,
+    /** Drops an unsaved draft and shows the saved note again. */
+    reset() {
+      if (pending) return;
+      editing = false;
+      paint();
+    },
     destroy() {
       pending = read = null;
       offs.forEach((off) => off());
+    },
+  };
+}
+
+/**
+ * `{ player, name }` -> `{ el, destroy }`. A pill that previews the viewer's
+ * private note (colour dot and the start of the text) and opens the editor in
+ * a modal dialog: the native element traps focus, closes on Escape and
+ * returns focus to the pill. Signed-out visitors get a link to join instead.
+ */
+export function notePopup({ player, name }) {
+  const slot = h('div', { class: 'note-slot' });
+  const root = h('div', { class: 'note-popup' }, slot);
+  let ready = false;
+  let read = null;
+  let dialog = null;
+  let editor = null;
+  let pill = null;
+
+  function paint() {
+    if (!session.signedIn) {
+      pill = null;
+      render(slot, button({ href: '/profile', label: t('note.join'), icon: 'note', size: 'sm', collapse: false }));
+      return;
+    }
+    if (!ready) {
+      pill = null;
+      render(slot, h('span', { class: 'note-pill-sk', role: 'status', 'aria-label': t('note.loading') }, sk('btn', 'note-pill-bone')));
+      return;
+    }
+    const saved = noteOf(player);
+    const preview = saved?.text || (saved ? labelName(saved.label) : t('note.add'));
+    pill = h('button', { type: 'button', class: `note-pill${saved ? ' has-note' : ''}`, 'aria-haspopup': 'dialog', title: saved?.text || null, onclick: open },
+      saved?.label ? noteDot(saved) : icon('note'),
+      h('span', { class: 'note-pill-text', dir: 'auto' }, preview),
+      icon('edit'));
+    render(slot, pill);
+  }
+
+  function close() {
+    dialog?.close();
+  }
+
+  function open() {
+    if (!dialog) {
+      editor = noteEditor({ player, name, onCancel: close, onDone: close });
+      dialog = h('dialog', {
+        class: 'note-dialog',
+        'aria-labelledby': `note-title-${player}`,
+        // A click on the backdrop lands on the dialog itself, never on its children.
+        onclick: (event) => event.target === dialog && close(),
+        onclose: () => editor.reset(),
+      },
+      h('header', null,
+        h('h2', { id: `note-title-${player}` }, icon('note'), t('player.page.noteTitle')),
+        iconButton({ label: t('common.cancel'), icon: 'close', onclick: close })),
+      h('div', { class: 'note-dialog-body' }, h('p', { class: 'muted' }, t('player.page.noteInfo')), editor.el));
+      root.append(dialog);
+    }
+    if (dialog.open) return;
+    dialog.showModal();
+    if (!matchMedia('(pointer: coarse)').matches) dialog.querySelector('.note-text')?.focus({ preventScroll: true });
+  }
+
+  function refresh() {
+    const request = loadNotes();
+    read = request;
+    ready = false;
+    paint();
+    request.then(() => {
+      if (read !== request) return;
+      ready = true;
+      paint();
+    });
+  }
+
+  refresh();
+  const offs = [notesChanged.on(() => ready && paint()), sessionChanged.on(() => {
+    close();
+    refresh();
+  })];
+  return {
+    el: root,
+    destroy() {
+      read = null;
+      offs.forEach((off) => off());
+      editor?.destroy();
+      dialog?.close();
+      dialog?.remove();
     },
   };
 }

@@ -28,9 +28,10 @@ export default {
   'benchmark.prev': '이전',
   'benchmark.next': '다음',
   'benchmark.reset': '필터 초기화',
+  'benchmark.order': '정렬',
+  'benchmark.loading': '순위표를 불러오는 중',
   'agents.play': '나를 대신해 NLH 포커를 해 줘. `{skill}`을 따르거나 `{mcp}`를 사용해 줘',
   'agents.bearer': 'Bearer 토큰은 `{token}`',
-  'agents.stop': '순이익이나 순손실이 {limit}에 도달하면 멈춰 줘.',
   'agents.private': '비공개 · 내 에이전트 전용',
   'agents.loop': '/goal 지원 에이전트에서는 Ralph Loop가 목표 달성까지 작업을 반복합니다. 한도를 정하고 플레이를 지켜보세요. 한도는 강제되지 않습니다.',
   'payout.remember': '이 출금 주소 저장',
@@ -46,8 +47,10 @@ export default {
   'player.stats.wsdInfo': '쇼다운에서 팟의 전부 또는 일부를 획득한 비율입니다.',
   'player.stats.bbInfo': '100핸드당 순손익을 빅 블라인드 단위로 표시합니다. 토너먼트는 상금이 아닌 칩으로 계산합니다.',
   'player.stats.all': '모든 테이블',
+  'player.stats.players.other': '{count}명',
+  'player.stats.tables.other': '{count}개 테이블',
+  'player.stats.byTable': '테이블별',
   'player.stats.postflop': '포스트플랍 및 결과',
-  'pref.playHint': '프로필 → 플레이 머니에서 실제 자금과 가상 칩을 전환하세요.',
   'invite.dismiss': '#{number}님의 초대 삭제',
   'invite.title': '친구 초대 · #{number}',
   'invite.link': '초대 링크 복사',
@@ -112,6 +115,9 @@ export default {
 
   // ----- Networks and tournament phases -----
   'network.play': '플레이 머니',
+  'network.real': '실제 머니',
+  'lobby.mode.play': '플레이 머니 게임 표시 중',
+  'lobby.mode.real': '실제 머니 게임 표시 중',
   'network.all': '모든 네트워크',
   'network.generic': '네트워크',
   'phase.registering': '등록 중',
@@ -278,6 +284,7 @@ export default {
   'note.deleted': '메모를 삭제했습니다.',
   'note.info': '이 메모는 나만 볼 수 있습니다.',
   'note.infoLabel': '비공개 메모 안내',
+  'note.add': '비공개 메모 추가',
 
   // ----- Page not found -----
   'notfound.title': '페이지를 찾을 수 없습니다',
@@ -458,15 +465,9 @@ export default {
   'lobby.viewGrid': '타일로 보기',
   'lobby.headsUp': '헤즈업',
   'lobby.seatsMax': '최대 {seats}명',
-  'lobby.seatsAt': '테이블당 좌석 수: {seats}',
   'lobby.playersNow': '현재 플레이어',
   'lobby.tablesLabel': '테이블',
   'lobby.openSeats': '빈자리',
-  'lobby.noOpenSeat': '빈자리 없음: 참여하면 새 테이블이 열립니다',
-  'lobby.poolSoFar': '현재 총상금',
-  'lobby.startingStack.other': '시작 스택 칩 {amount}개',
-  'lobby.playersLeft.other': '테이블 {count}개에 참가자 {entrants}명 중 {alive}명 남음',
-  'lobby.playersRegistered': '정원 {max}명 중 {registered}명 등록',
   'lobby.playingNow': '플레이 중',
   'lobby.leaving': '이번 핸드 후 퇴장',
   'lobby.seat': '{seat}번 좌석',
@@ -475,8 +476,6 @@ export default {
   'lobby.fact.buyInWhy': '칩 {min}~{max}개, 빅 블라인드 {minBb}~{maxBb}개',
   'lobby.fact.openSeatsAt.other': '{tables}에 빈자리 {count}개',
   'lobby.fact.allFull': '{tables} 모두 만석: 새 테이블이 열립니다',
-  'lobby.fact.table': '테이블',
-  'lobby.fact.seatsAtTable.other': '테이블당 좌석 {count}개',
   'lobby.backToGames': '게임 목록으로 돌아가기',
   'lobby.watch': '테이블 관전',
   'lobby.joinTitle': '가입하고 플레이하기',
@@ -502,7 +501,6 @@ export default {
   'lobby.noTourneys': '토너먼트 없음',
   'lobby.gameGone': '더 이상 진행 중인 게임이 아닙니다.',
   'lobby.gameFailed': '게임을 불러올 수 없습니다.',
-  'lobby.pick': '게임 선택',
   'lobby.description': '{game}: {format} 노리밋 홀덤, 블라인드 {small}/{big}. 현재 {count}명 플레이 중.',
 
   // ----- Cashier -----
@@ -566,9 +564,17 @@ export default {
   'cashier.wallet': '브라우저 지갑',
   'cashier.walletOpen': '브라우저 지갑으로 결제',
   'cashier.walletReview': '지갑에서 결제 내역 확인',
-  'cashier.walletUnavailable': '브라우저 지갑을 찾을 수 없습니다. 주소 또는 QR 코드를 사용해 다른 지갑에서 결제하세요.',
   'cashier.walletFailed': '지갑에서 결제가 승인되지 않았습니다. 다시 시도하기 전에 지갑 활동과 네트워크를 확인하세요.',
   'cashier.walletSubmitted': '거래를 전송했습니다. 네트워크에서 거래를 확인하면 입금이 반영됩니다.',
+  'cashier.walletConnecting': '지갑에서 이 사이트 연결을 확인하세요.',
+  'cashier.walletSwitching': '지갑에서 네트워크 전환을 승인하세요.',
+  'cashier.walletSigning': '지갑에서 결제를 확인하세요.',
+  'cashier.walletConfirmed': '네트워크에서 결제가 확인되었습니다. 입금은 곧 반영됩니다.',
+  'cashier.walletRejected': '지갑에서 요청을 거절했습니다. 아무것도 전송되지 않았습니다.',
+  'cashier.walletPending': '지갑에 대기 중인 요청이 이미 있습니다. 계속하려면 열거나 지갑에서 닫으세요.',
+  'cashier.walletReverted': '네트워크에서 거래가 실패했습니다. 다시 시도하기 전에 지갑 활동을 확인하세요.',
+  'cashier.walletChanged': '지갑 계정이나 네트워크가 변경되었습니다. 결제를 다시 확인하세요.',
+  'cashier.walletCancelled': '결제가 취소되었습니다. 이 페이지에서는 아무것도 전송되지 않았습니다.',
   'cashier.sendOnly': '반드시 {chain}에서 여기 표시된 토큰만 보내세요.',
   'cashier.recent': '최근 입금',
   'cashier.tokenToWithdraw': '출금할 토큰',
@@ -910,57 +916,94 @@ export default {
   'invite.friend': '친구 초대',
 
   // ----- Operator dashboard -----
-  'admin.title': 'Admin dashboard', // TODO
-  'admin.readOnly': 'Read-only room operations', // TODO
-  'admin.unlockTitle': 'Unlock the admin dashboard', // TODO
-  'admin.tokenHint': 'Enter the room’s admin token, not your player key. It is forgotten when you lock or leave this dashboard.', // TODO
-  'admin.token': 'Admin token', // TODO
-  'admin.unlock': 'Unlock', // TODO
-  'admin.lock': 'Lock', // TODO
-  'admin.refresh': 'Refresh', // TODO
-  'admin.refused': 'The room did not accept this admin token.', // TODO
-  'admin.disabled': 'The admin API is disabled for this room.', // TODO
-  'admin.mode': 'Asset category', // TODO
-  'admin.real': 'Real money', // TODO
-  'admin.unknown': 'Unclassified', // TODO
-  'admin.overview': 'Room-wide overview', // TODO
-  'admin.liveTables': 'Cash tables in memory', // TODO
-  'admin.liveTournaments': 'Tournaments in memory', // TODO
-  'admin.invariantOk': 'Books balance', // TODO
-  'admin.invariantFailed': 'Accounting mismatch', // TODO
-  'admin.treasury': 'Treasury', // TODO
-  'admin.revenue': 'House revenue', // TODO
-  'admin.wallet': 'Payout wallet', // TODO
-  'admin.withdrawals': 'Withdrawals', // TODO
-  'admin.deposits': 'Deposits', // TODO
-  'admin.period': 'Period', // TODO
-  'admin.allTime': 'All time', // TODO
-  'admin.sevenDays': 'Last 7 days', // TODO
-  'admin.thirtyDays': 'Last 30 days', // TODO
-  'admin.escrow': 'Game escrow', // TODO
-  'admin.holds': 'Withdrawal holds', // TODO
-  'admin.deposited': 'Credited deposits (chips)', // TODO
-  'admin.granted': 'Play grants (chips)', // TODO
-  'admin.withdrawn': 'Confirmed withdrawals (chips)', // TODO
-  'admin.openWithdrawals': 'Open withdrawals', // TODO
-  'admin.rejectedDeposits': 'Rejected deposits', // TODO
-  'admin.dust': 'Deposit dust (base units)', // TODO
-  'admin.rejectedAmount': 'Rejected deposits (base units)', // TODO
-  'admin.rake': 'Cash-game rake', // TODO
-  'admin.tournamentFee': 'Tournament fees', // TODO
-  'admin.withdrawalFee': 'Withdrawal fees', // TODO
-  'admin.total': 'Total: {amount}', // TODO
-  'admin.noAssets': 'No assets in this category.', // TODO
-  'admin.noWallet': 'No payout wallet balance data is available.', // TODO
-  'admin.chipUnits': 'Chart values are in chips. Each asset has its own scale.', // TODO
-  'admin.noActivity': 'No matching rows in the latest {limit} records for this status.', // TODO
-  'admin.allStatuses': 'All statuses', // TODO
-  'admin.credited': 'Credited', // TODO
-  'admin.recorded': 'Recorded', // TODO
-  'admin.account': 'Account ID', // TODO
-  'admin.baseUnits': 'Base units', // TODO
-  'admin.details': 'Details', // TODO
-  'admin.recordId': 'Record ID', // TODO
-  'admin.transaction': 'Transaction hash', // TODO
-  'admin.destination': 'Destination address', // TODO
+  'admin.title': '관리자 대시보드',
+  'admin.readOnly': '읽기 전용 룸 운영',
+  'admin.unlockTitle': '관리자 대시보드 잠금 해제',
+  'admin.tokenHint': '플레이어 키가 아닌 룸의 관리자 토큰을 입력하세요. 이 대시보드를 잠그거나 나가면 토큰은 잊혀집니다.',
+  'admin.token': '관리자 토큰',
+  'admin.unlock': '잠금 해제',
+  'admin.lock': '잠금',
+  'admin.refresh': '새로 고침',
+  'admin.refused': '룸이 이 관리자 토큰을 허용하지 않았습니다.',
+  'admin.disabled': '이 룸에서는 관리자 API가 비활성화되어 있습니다.',
+  'admin.mode': '자산 분류',
+  'admin.real': '실제 머니',
+  'admin.unknown': '미분류',
+  'admin.liveTables': '메모리의 캐시 테이블',
+  'admin.liveTournaments': '메모리의 토너먼트',
+  'admin.invariantOk': '장부 일치',
+  'admin.invariantFailed': '회계 불일치',
+  'admin.treasury': '금고',
+  'admin.revenue': '하우스 수익',
+  'admin.wallet': '지급 지갑',
+  'admin.withdrawals': '출금',
+  'admin.deposits': '입금',
+  'admin.period': '기간',
+  'admin.allTime': '전체 기간',
+  'admin.sevenDays': '최근 7일',
+  'admin.thirtyDays': '최근 30일',
+  'admin.escrow': '게임 에스크로',
+  'admin.holds': '출금 보류',
+  'admin.deposited': '반영된 입금 (칩)',
+  'admin.granted': '플레이 지급 (칩)',
+  'admin.withdrawn': '확정된 출금 (칩)',
+  'admin.openWithdrawals': '처리 중인 출금',
+  'admin.rejectedDeposits': '거절된 입금',
+  'admin.dust': '입금 잔여분 (기본 단위)',
+  'admin.rejectedAmount': '거절된 입금 (기본 단위)',
+  'admin.rake': '캐시 게임 레이크',
+  'admin.tournamentFee': '토너먼트 수수료',
+  'admin.withdrawalFee': '출금 수수료',
+  'admin.total': '합계: {amount}',
+  'admin.noAssets': '이 분류에 자산이 없습니다.',
+  'admin.noWallet': '지급 지갑 잔액 데이터가 없습니다.',
+  'admin.chipUnits': '차트 값은 칩 단위입니다. 자산마다 척도가 다릅니다.',
+  'admin.noActivity': '이 상태에 해당하는 행이 최근 {limit}건의 기록에 없습니다.',
+  'admin.allStatuses': '모든 상태',
+  'admin.credited': '반영됨',
+  'admin.recorded': '기록됨',
+  'admin.account': '계정 ID',
+  'admin.baseUnits': '기본 단위',
+  'admin.details': '상세',
+  'admin.recordId': '기록 ID',
+  'admin.transaction': '트랜잭션 해시',
+  'admin.destination': '받는 주소',
+  'admin.asset': '자산',
+  'admin.allAssets': '모든 자산',
+  'admin.assetDetails': '자산 상세',
+  'admin.keyFigures': '주요 수치',
+  'admin.books': '장부',
+  'admin.liabilities': '플레이어 자금',
+  'admin.liveGames': '진행 중인 게임',
+  'admin.grants': '플레이 지급',
+  'admin.snapshot': '현재 스냅샷',
+  'admin.vsPrevious': '이전 기간 대비',
+  'admin.noBaseline': '비교할 이전 기간이 없습니다',
+  'admin.players': '플레이어',
+  'admin.newPlayers': '신규 계정',
+  'admin.activePlayers': '활성 플레이어',
+  'admin.verifying': '토큰 확인 중',
+  'admin.count': '건수',
+  'admin.item': '항목',
+  'admin.periodCol': '기간',
+  'admin.flowDeposited': '입금',
+  'admin.flowGranted': '지급',
+  'admin.flowWithdrawn': '출금',
+  'admin.group.payments': '결제 및 활동',
+  'admin.group.games': '플레이어 및 테이블',
+  'admin.chart.funds': '플레이어 자금 현황',
+  'admin.chart.flows': '누적 자금 흐름',
+  'admin.chart.coverage': '지갑 및 플레이어 자금',
+  'admin.chart.revenueTime': '기간별 수익',
+  'admin.chart.revenueSource': '출처별 수익',
+  'admin.chart.depositsTime': '기간별 입금',
+  'admin.chart.withdrawalsTime': '기간별 출금',
+  'admin.chart.withdrawalStatus': '상태별 출금',
+  'admin.chart.games': '진행 중인 게임',
+  'admin.chart.newPlayers': '기간별 신규 계정',
+  'admin.chart.activePlayers': '기간별 활성 플레이어',
+  'admin.expand': '{title} 상세 보기',
+  'admin.closeDetail': '상세 보기 닫기',
+  'admin.dataTable': '차트 데이터',
+  'admin.noChartData': '이 기간에 차트로 표시할 데이터가 없습니다.',
 };

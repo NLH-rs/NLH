@@ -173,6 +173,15 @@ impl Subs {
         })
     }
 
+    /// The source tracks `(source peer, mid at the source)` of the live
+    /// tracks of `kind` on this connection.
+    pub(super) fn open_sources(&self, kind: MediaKind) -> impl Iterator<Item = (PeerId, Mid)> + '_ {
+        self.items.iter().filter_map(move |s| match s.state {
+            State::Open(_) if s.kind == kind => Some((s.src, s.src_mid)),
+            _ => None,
+        })
+    }
+
     /// The live tracks of `src` on this connection.
     pub(super) fn tracks_of(&self, src: PeerId) -> impl Iterator<Item = (Mid, MediaKind)> + '_ {
         self.items.iter().filter_map(move |s| match s.state {

@@ -36,6 +36,13 @@
   // does the rest, and negotiates a language for a visitor who never chose one. The codes
   // are those of LOCALES in i18n.js (1: written right to left); tools/i18n.mjs check compares.
   var languages = { de: 0, fr: 0, it: 0, ja: 0, ko: 0, nl: 0, tr: 0, en: 0, vi: 0, 'pt-BR': 0, id: 0, 'zh-CN': 0, fa: 1, hi: 0, ur: 1, uk: 0, ru: 0, es: 0, tl: 0, bn: 0 };
+  // Which static placeholder in index.html matches this route (css/loading.css shows it
+  // before any module has loaded): 'cash' and 'tournaments' are catalogs, 'full' routes own
+  // the whole viewport and have no masthead, everything else is a page with a masthead.
+  var path = typeof location === 'undefined' ? [] : location.pathname.split('/').filter(Boolean);
+  var head = path[0] || 'cash';
+  root.dataset.boot = head === 'cash' || head === 'tournaments' ? head
+    : head === 'table' || head === 'hand' || head === 'authorize' || (head === 'tournament' && path[2] === 'table') ? 'full' : 'page';
   var lang = read('lang');
   if (lang && Object.prototype.hasOwnProperty.call(languages, lang)) {
     root.lang = lang;

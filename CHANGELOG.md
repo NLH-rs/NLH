@@ -6,6 +6,96 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-16
+
+### Added
+
+- `GET /v1/admin/series?period&asset&mode`: time-bucketed revenue, deposits,
+  withdrawals and player counts (registered, new, active) with
+  previous-period totals, aggregated by indexed SQL; the operator dashboard
+  now reads it instead of deriving trends from cumulative requests and the
+  latest 50 records.
+- The voice client tells the server to stop forwarding video
+  (`{"type":"video","enabled":false}`) while the tab is hidden or no remote
+  camera tile is in view, and resumes it when one shows up.
+
+### Changed
+
+- Lighter on a one-core host: lobby updates over WebSocket are spaced
+  (`websocket.lobby_min_interval_ms`, 500) and always carry the latest state,
+  and SQLite uses a bounded page cache, in-memory temporary tables and a
+  capped WAL file.
+- Voice and video: each browser's video is capped at 400 kbit/s
+  (`voice.max_video_kbps`), the default `voice.max_peers` is 100, and a client
+  that hides the video can send `{"type":"video","enabled":false}` on the data
+  channel to stop receiving it (`true` resumes it with fresh keyframes).
+- The operator dashboard is reorganized: key figures with trend lines and change
+  against the previous period sit on top, followed by compact charts grouped by
+  treasury, revenue, payments and games. Real and play money stay separate, the
+  period and status filters are buttons, and any chart opens in a detailed view
+  with axes, values on hover or focus and an exact data table. Placeholders now
+  match the final layout, so nothing shifts when data arrives.
+- The leaderboard now matches Cash and Tournaments: an illustrated header,
+  chip filters instead of drop-downs, bordered result rows, and placeholder
+  rows of identical size that fade into the results without layout shift.
+- On a player's page, Playing style filters by table size with scrollable chips
+  and a collapsible by-table list with hand counts, and your private note is a
+  compact preview that opens an accessible dialog with Save and Cancel.
+- The masthead and a layout-matched lobby skeleton are in the first HTML, so
+  the page no longer starts blank. Start-up fetches run in parallel, and
+  scripts are preloaded. Loading hands in Profile shows skeleton rows, and new
+  rows fade in without shifting the layout.
+- The browser-wallet deposit option shows each wallet's icon and appears only
+  when a wallet is installed, without layout shifts while the cashier loads.
+- Wallet payments report each step, recover from a declined or stuck wallet
+  request, react to account and network changes, and confirm on the network.
+- Table camera tiles now share one 4:3 shape that scales with the seat, so
+  they never cover other players, the board, the pot or the controls at any
+  table size or screen shape.
+- Camera video is captured and sent at a small, fixed size and frame rate;
+  tiles that are scrolled out of view or in a background tab are paused.
+- The table opens with a placeholder felt laid out exactly like the final
+  table, and the action bar shows placeholders instead of "Loading" text.
+
+### Fixed
+
+- Your running games stay listed in the lobby after switching between real and
+  play money (the other mode's games are marked) instead of disappearing, and
+  switching modes no longer rebuilds the page: it changes at once, the Cash tab
+  and lobby header show when Play money is on, and data refreshes quietly.
+- Turning a camera or microphone off while the browser is still asking for it,
+  or unplugging it, now releases the device and updates the others.
+- Voice chat reconnects as soon as the network returns.
+
+### Security
+
+- Stronger default protection against mass registration and abuse, per client
+  address (IPv6 per /64, and only trusted proxies' `X-Forwarded-For` is
+  believed): sign-ups are limited to 10 a minute and 30 an hour, creating
+  tables, tournaments, agent keys, WebSocket tickets, withdrawals and voice
+  sessions to 60 a minute, and a client that keeps sending bad credentials gets
+  `429` before any database lookup. New keys `server.signups_per_hour`,
+  `expensive_per_minute` and `auth_failures_per_minute`; `signups_per_minute`
+  now defaults to 10 (was 60).
+- The proof of work gets harder for an address that keeps fetching challenges
+  (every 10 per hour double it, up to 64 times), so sign-up and table-creation
+  loops pay more and more while people never notice (`[altcha] escalate_after`,
+  `max_escalation`, `escalation_window_secs`).
+- One address can no longer use up all sockets or WebSocket slots:
+  `server.max_tcp_connections_per_ip` (256), `websocket.max_connections_per_ip`
+  (32, `429 rate_limited` beyond it), `websocket.max_tickets_per_account` (8)
+  and `websocket.max_ops_per_minute` (120 per connection).
+- The rate-limit tables stay bounded when a flood sprays addresses, without
+  locking everyone else out: plain requests keep passing while sign-ups and the
+  other limited requests wait for the window to end.
+
+### Deployment
+
+- Start 0.21.0 with a new, empty database: the schema migrations were edited
+  in place. Publish `web/dist/` with web client version 0.21.0 and keep
+  previously published assets for open tabs. Review the new `[server]`,
+  `[websocket]`, `[altcha]` and `[voice]` limits in `nlh.example.toml`.
+
 ## [0.20.0] - 2026-12-16
 
 ### Added

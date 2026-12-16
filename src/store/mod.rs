@@ -30,6 +30,7 @@ mod ledger;
 mod notes;
 mod oauth;
 mod revenue;
+mod series;
 mod treasury;
 mod withdrawals;
 
@@ -64,6 +65,7 @@ pub use oauth::{
     access_token_well_formed,
 };
 pub use revenue::{AssetRevenue, RevenueKind, RevenueTotals};
+pub use series::{AmountSeries, AssetSeries, CountSeries, Period, PlayerSeries, Window};
 pub use treasury::{AssetTreasury, TreasuryReport};
 pub use withdrawals::{Withdrawal, WithdrawalStatus};
 
@@ -206,6 +208,10 @@ impl CachedSql for Connection {
 /// Prepared statements kept per connection (the store has about 100 distinct
 /// statements; rusqlite's default of 16 would thrash).
 const STATEMENT_CACHE: usize = 128;
+/// Page cache of the connection in KiB (SQLite's own default is 2 MiB).
+const PAGE_CACHE_KIB: i64 = 8 * 1024;
+/// The WAL file is truncated to at most this size after a checkpoint.
+const WAL_SIZE_LIMIT_BYTES: i64 = 64 * 1024 * 1024;
 
 /// Handle to the database; cheap to clone.
 #[derive(Clone)]
@@ -236,6 +242,11 @@ impl Store {
         }
         conn.pragma_update(None, "synchronous", "FULL")?;
         conn.pragma_update(None, "foreign_keys", true)?;
+        // Small, predictable memory on a weak host: a modest page cache,
+        // temporary tables in RAM, no memory map, and a bounded WAL file.
+        conn.pragma_update(None, "cache_size", -PAGE_CACHE_KIB)?;
+        conn.pragma_update(None, "temp_store", "MEMORY")?;
+        conn.pragma_update(None, "journal_size_limit", WAL_SIZE_LIMIT_BYTES)?;
         conn.set_prepared_statement_cache_capacity(STATEMENT_CACHE);
         migrate(&mut conn)?;
         Ok(Self {

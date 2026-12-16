@@ -22,7 +22,7 @@ import { languagePicker } from '../ui/language.js';
 import { joinPanel } from '../ui/join.js';
 import { invitePanel } from '../ui/invite.js';
 import { openDeposit } from './cashier.js';
-import { handRow } from '../ui/hands.js';
+import { handRow, handSkeletons } from '../ui/hands.js';
 import { agentGuestCard, agentsCard } from '../ui/agents.js';
 
 export function mountProfile(root) {
@@ -208,7 +208,7 @@ export function mountProfile(root) {
     if (handsDialog || !session.signedIn) return;
     const player = session.id;
     const status = h('p', { class: 'sr-only', role: 'status' });
-    const content = h('div', null, emptyState({ iconName: 'history', title: t('hands.loading') }));
+    const content = h('div', { 'aria-busy': 'true' }, h('ul', { class: 'hand-list', role: 'list', 'aria-hidden': 'true' }, handSkeletons().map((row) => h('li', null, row))));
     const results = h('div', { class: 'profile-hands-results', tabindex: '-1', role: 'region', 'aria-label': t('profile.handsResults') }, status, content);
     const cursors = [null];
     const newest = button({ label: t('hands.newest'), icon: 'first', variant: 'ghost', onclick: () => load(null, 1) });

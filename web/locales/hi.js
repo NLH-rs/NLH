@@ -28,9 +28,10 @@ export default {
   'benchmark.prev': 'पिछला',
   'benchmark.next': 'अगला',
   'benchmark.reset': 'फ़िल्टर रीसेट करें',
+  'benchmark.order': 'क्रम',
+  'benchmark.loading': 'लीडरबोर्ड लोड हो रहा है',
   'agents.play': 'मेरे लिए NLH पोकर खेलो। `{skill}` का पालन करो या `{mcp}` का उपयोग करो',
   'agents.bearer': 'और Bearer टोकन `{token}` इस्तेमाल करो',
-  'agents.stop': 'मेरा शुद्ध लाभ या नुकसान {limit} होने पर रुक जाओ।',
   'agents.private': 'निजी · सिर्फ़ अपने एजेंट के लिए',
   'agents.loop': '/goal वाले एजेंट में Ralph Loop लक्ष्य पूरा होने तक काम दोहराता है। सीमा तय करें और खेल पर नज़र रखें। यह सीमा अपने आप लागू नहीं होती।',
   'payout.remember': 'यह भुगतान पता सहेजें',
@@ -46,8 +47,12 @@ export default {
   'player.stats.wsdInfo': 'उन शोडाउन का प्रतिशत जिनमें खिलाड़ी पूरा पॉट या उसका कोई हिस्सा जीतता है।',
   'player.stats.bbInfo': 'हर 100 हैंड पर बिग ब्लाइंड में शुद्ध लाभ या हानि। टूर्नामेंट में चिप्स गिने जाते हैं, इनाम नहीं।',
   'player.stats.all': 'सभी टेबल',
+  'player.stats.players.one': '{count} खिलाड़ी',
+  'player.stats.players.other': '{count} खिलाड़ी',
+  'player.stats.tables.one': '{count} टेबल',
+  'player.stats.tables.other': '{count} टेबल',
+  'player.stats.byTable': 'टेबल के अनुसार',
   'player.stats.postflop': 'पोस्टफ़्लॉप और नतीजे',
-  'pref.playHint': 'प्रोफ़ाइल → प्ले मनी में असली पैसे या वर्चुअल चिप्स चुनें।',
   'invite.dismiss': '#{number} का न्योता हटाएँ',
   'invite.title': 'दोस्तों को बुलाएँ · #{number}',
   'invite.link': 'न्योते का लिंक कॉपी करें',
@@ -114,6 +119,9 @@ export default {
 
   // ----- Networks and tournament phases -----
   'network.play': 'प्ले मनी',
+  'network.real': 'रियल मनी',
+  'lobby.mode.play': 'प्ले मनी गेम दिखाए जा रहे हैं',
+  'lobby.mode.real': 'रियल मनी गेम दिखाए जा रहे हैं',
   'network.all': 'सभी नेटवर्क',
   'network.generic': 'नेटवर्क',
   'phase.registering': 'रजिस्टर हो रहा है',
@@ -283,6 +291,7 @@ export default {
   'note.deleted': 'नोट हटाया गया।',
   'note.info': 'यह नोट केवल आप देख सकते हैं।',
   'note.infoLabel': 'निजी नोट्स के बारे में',
+  'note.add': 'निजी नोट जोड़ें',
 
   // ----- Page not found -----
   'notfound.title': 'पेज नहीं मिला',
@@ -468,17 +477,9 @@ export default {
   'lobby.viewGrid': 'टाइलों के रूप में दिखाएँ',
   'lobby.headsUp': 'हेड्स-अप',
   'lobby.seatsMax': 'अधिकतम {seats}',
-  'lobby.seatsAt': 'टेबल पर सीटें: {seats}',
   'lobby.playersNow': 'अभी खिलाड़ी',
   'lobby.tablesLabel': 'टेबल',
   'lobby.openSeats': 'खाली सीटें',
-  'lobby.noOpenSeat': 'कोई खाली सीट नहीं: आपके जुड़ते ही नई टेबल खुलती है',
-  'lobby.poolSoFar': 'अब तक का प्राइज़ पूल',
-  'lobby.startingStack.one': 'शुरुआती स्टैक {amount} चिप',
-  'lobby.startingStack.other': 'शुरुआती स्टैक {amount} चिप्स',
-  'lobby.playersLeft.one': '{entrants} में से {alive} खिलाड़ी बचे, {count} टेबल पर',
-  'lobby.playersLeft.other': '{entrants} में से {alive} खिलाड़ी बचे, {count} टेबलों पर',
-  'lobby.playersRegistered': '{max} में से {registered} खिलाड़ी रजिस्टर्ड',
   'lobby.playingNow': 'अभी खेल रहे हैं',
   'lobby.leaving': 'इस हैंड के बाद जा रहे हैं',
   'lobby.seat': 'सीट {seat}',
@@ -489,9 +490,6 @@ export default {
   'lobby.fact.openSeatsAt.one': '{tables} में {count} खाली सीट',
   'lobby.fact.openSeatsAt.other': '{tables} में {count} खाली सीटें',
   'lobby.fact.allFull': '{tables}, सब भरी: आपके लिए एक नई खुलती है',
-  'lobby.fact.table': 'टेबल',
-  'lobby.fact.seatsAtTable.one': 'टेबल पर {count} सीट',
-  'lobby.fact.seatsAtTable.other': 'टेबल पर {count} सीटें',
   'lobby.backToGames': 'गेम्स पर वापस जाएँ',
   'lobby.watch': 'एक टेबल देखें',
   'lobby.joinTitle': 'खेलने के लिए जुड़ें',
@@ -517,7 +515,6 @@ export default {
   'lobby.noTourneys': 'यहाँ कोई टूर्नामेंट नहीं',
   'lobby.gameGone': 'यह गेम अब नहीं चल रहा।',
   'lobby.gameFailed': 'यह गेम लोड नहीं हो सका।',
-  'lobby.pick': 'एक गेम चुनें',
   'lobby.description': '{game}: {format} No-Limit Hold\'em, ब्लाइंड्स {small}/{big}। अभी {count} खिलाड़ी खेल रहे हैं।',
 
   // ----- Cashier -----
@@ -581,9 +578,17 @@ export default {
   'cashier.wallet': 'ब्राउज़र वॉलेट',
   'cashier.walletOpen': 'ब्राउज़र वॉलेट से भुगतान करें',
   'cashier.walletReview': 'वॉलेट में भुगतान की जानकारी देखें',
-  'cashier.walletUnavailable': 'कोई ब्राउज़र वॉलेट नहीं मिला। किसी दूसरे वॉलेट से भुगतान करने के लिए पते या QR कोड का इस्तेमाल करें।',
   'cashier.walletFailed': 'आपके वॉलेट ने भुगतान की पुष्टि नहीं की। फिर से कोशिश करने से पहले अपने वॉलेट की गतिविधि और नेटवर्क की जाँच करें।',
   'cashier.walletSubmitted': 'लेन-देन भेज दिया गया है। नेटवर्क की पुष्टि के बाद आपका डिपॉज़िट दिखेगा।',
+  'cashier.walletConnecting': 'इस साइट से कनेक्ट करने के लिए अपना वॉलेट जाँचें।',
+  'cashier.walletSwitching': 'अपने वॉलेट में नेटवर्क बदलने की मंज़ूरी दें।',
+  'cashier.walletSigning': 'अपने वॉलेट में भुगतान की पुष्टि करें।',
+  'cashier.walletConfirmed': 'नेटवर्क पर भुगतान की पुष्टि हो गई है। आपका डिपॉज़िट जल्द ही जमा कर दिया जाएगा।',
+  'cashier.walletRejected': 'आपने वॉलेट में अनुरोध अस्वीकार किया। कुछ भी नहीं भेजा गया।',
+  'cashier.walletPending': 'आपके वॉलेट में पहले से एक अनुरोध लंबित है। जारी रखने के लिए उसे खोलें, या वहीं से खारिज करें।',
+  'cashier.walletReverted': 'नेटवर्क पर लेन-देन विफल रहा। दोबारा कोशिश करने से पहले अपने वॉलेट की गतिविधि जाँचें।',
+  'cashier.walletChanged': 'आपका वॉलेट खाता या नेटवर्क बदल गया है। भुगतान को फिर से जाँचें।',
+  'cashier.walletCancelled': 'भुगतान रद्द किया गया। इस पेज से कुछ भी नहीं भेजा गया।',
   'cashier.sendOnly': 'केवल ये टोकन भेजें, और केवल {chain} पर।',
   'cashier.recent': 'हाल के डिपॉज़िट',
   'cashier.tokenToWithdraw': 'निकालने वाला टोकन',
@@ -928,57 +933,94 @@ export default {
   'invite.friend': 'दोस्त को बुलाएँ',
 
   // ----- Operator dashboard -----
-  'admin.title': 'Admin dashboard', // TODO
-  'admin.readOnly': 'Read-only room operations', // TODO
-  'admin.unlockTitle': 'Unlock the admin dashboard', // TODO
-  'admin.tokenHint': 'Enter the room’s admin token, not your player key. It is forgotten when you lock or leave this dashboard.', // TODO
-  'admin.token': 'Admin token', // TODO
-  'admin.unlock': 'Unlock', // TODO
-  'admin.lock': 'Lock', // TODO
-  'admin.refresh': 'Refresh', // TODO
-  'admin.refused': 'The room did not accept this admin token.', // TODO
-  'admin.disabled': 'The admin API is disabled for this room.', // TODO
-  'admin.mode': 'Asset category', // TODO
-  'admin.real': 'Real money', // TODO
-  'admin.unknown': 'Unclassified', // TODO
-  'admin.overview': 'Room-wide overview', // TODO
-  'admin.liveTables': 'Cash tables in memory', // TODO
-  'admin.liveTournaments': 'Tournaments in memory', // TODO
-  'admin.invariantOk': 'Books balance', // TODO
-  'admin.invariantFailed': 'Accounting mismatch', // TODO
-  'admin.treasury': 'Treasury', // TODO
-  'admin.revenue': 'House revenue', // TODO
-  'admin.wallet': 'Payout wallet', // TODO
-  'admin.withdrawals': 'Withdrawals', // TODO
-  'admin.deposits': 'Deposits', // TODO
-  'admin.period': 'Period', // TODO
-  'admin.allTime': 'All time', // TODO
-  'admin.sevenDays': 'Last 7 days', // TODO
-  'admin.thirtyDays': 'Last 30 days', // TODO
-  'admin.escrow': 'Game escrow', // TODO
-  'admin.holds': 'Withdrawal holds', // TODO
-  'admin.deposited': 'Credited deposits (chips)', // TODO
-  'admin.granted': 'Play grants (chips)', // TODO
-  'admin.withdrawn': 'Confirmed withdrawals (chips)', // TODO
-  'admin.openWithdrawals': 'Open withdrawals', // TODO
-  'admin.rejectedDeposits': 'Rejected deposits', // TODO
-  'admin.dust': 'Deposit dust (base units)', // TODO
-  'admin.rejectedAmount': 'Rejected deposits (base units)', // TODO
-  'admin.rake': 'Cash-game rake', // TODO
-  'admin.tournamentFee': 'Tournament fees', // TODO
-  'admin.withdrawalFee': 'Withdrawal fees', // TODO
-  'admin.total': 'Total: {amount}', // TODO
-  'admin.noAssets': 'No assets in this category.', // TODO
-  'admin.noWallet': 'No payout wallet balance data is available.', // TODO
-  'admin.chipUnits': 'Chart values are in chips. Each asset has its own scale.', // TODO
-  'admin.noActivity': 'No matching rows in the latest {limit} records for this status.', // TODO
-  'admin.allStatuses': 'All statuses', // TODO
-  'admin.credited': 'Credited', // TODO
-  'admin.recorded': 'Recorded', // TODO
-  'admin.account': 'Account ID', // TODO
-  'admin.baseUnits': 'Base units', // TODO
-  'admin.details': 'Details', // TODO
-  'admin.recordId': 'Record ID', // TODO
-  'admin.transaction': 'Transaction hash', // TODO
-  'admin.destination': 'Destination address', // TODO
+  'admin.title': 'एडमिन डैशबोर्ड',
+  'admin.readOnly': 'केवल-पठन रूम संचालन',
+  'admin.unlockTitle': 'एडमिन डैशबोर्ड अनलॉक करें',
+  'admin.tokenHint': 'रूम का एडमिन टोकन दर्ज करें, अपनी प्लेयर की नहीं। इस डैशबोर्ड को लॉक या बंद करने पर यह भूल जाया जाएगा।',
+  'admin.token': 'एडमिन टोकन',
+  'admin.unlock': 'अनलॉक करें',
+  'admin.lock': 'लॉक करें',
+  'admin.refresh': 'रीफ़्रेश करें',
+  'admin.refused': 'इस रूम ने यह एडमिन टोकन स्वीकार नहीं किया।',
+  'admin.disabled': 'इस रूम के लिए एडमिन API बंद है।',
+  'admin.mode': 'एसेट श्रेणी',
+  'admin.real': 'रियल मनी',
+  'admin.unknown': 'अवर्गीकृत',
+  'admin.liveTables': 'मेमोरी में कैश टेबल',
+  'admin.liveTournaments': 'मेमोरी में टूर्नामेंट',
+  'admin.invariantOk': 'बही-खाता संतुलित है',
+  'admin.invariantFailed': 'लेखा असंगति',
+  'admin.treasury': 'ट्रेज़री',
+  'admin.revenue': 'हाउस रेवेन्यू',
+  'admin.wallet': 'पेआउट वॉलेट',
+  'admin.withdrawals': 'निकासी',
+  'admin.deposits': 'डिपॉज़िट',
+  'admin.period': 'अवधि',
+  'admin.allTime': 'सभी समय',
+  'admin.sevenDays': 'पिछले 7 दिन',
+  'admin.thirtyDays': 'पिछले 30 दिन',
+  'admin.escrow': 'गेम एस्क्रो',
+  'admin.holds': 'निकासी होल्ड',
+  'admin.deposited': 'जमा किए गए डिपॉज़िट (चिप)',
+  'admin.granted': 'प्ले ग्रांट (चिप)',
+  'admin.withdrawn': 'पुष्ट निकासी (चिप)',
+  'admin.openWithdrawals': 'खुली निकासी',
+  'admin.rejectedDeposits': 'अस्वीकृत डिपॉज़िट',
+  'admin.dust': 'डिपॉज़िट डस्ट (बेस यूनिट)',
+  'admin.rejectedAmount': 'अस्वीकृत डिपॉज़िट (बेस यूनिट)',
+  'admin.rake': 'कैश-गेम रेक',
+  'admin.tournamentFee': 'टूर्नामेंट शुल्क',
+  'admin.withdrawalFee': 'निकासी शुल्क',
+  'admin.total': 'कुल: {amount}',
+  'admin.noAssets': 'इस श्रेणी में कोई एसेट नहीं है।',
+  'admin.noWallet': 'पेआउट वॉलेट बैलेंस का कोई डेटा उपलब्ध नहीं है।',
+  'admin.chipUnits': 'चार्ट के मान चिप में हैं। हर एसेट का अपना स्केल है।',
+  'admin.noActivity': 'इस स्थिति के लिए नवीनतम {limit} रिकॉर्ड में कोई मेल खाती पंक्ति नहीं है।',
+  'admin.allStatuses': 'सभी स्थितियाँ',
+  'admin.credited': 'जमा किया गया',
+  'admin.recorded': 'दर्ज किया गया',
+  'admin.account': 'अकाउंट आईडी',
+  'admin.baseUnits': 'बेस यूनिट',
+  'admin.details': 'विवरण',
+  'admin.recordId': 'रिकॉर्ड आईडी',
+  'admin.transaction': 'ट्रांज़ैक्शन हैश',
+  'admin.destination': 'गंतव्य पता',
+  'admin.asset': 'एसेट',
+  'admin.allAssets': 'सभी एसेट',
+  'admin.assetDetails': 'एसेट विवरण',
+  'admin.keyFigures': 'मुख्य आँकड़े',
+  'admin.books': 'बही-खाते',
+  'admin.liabilities': 'प्लेयर फंड',
+  'admin.liveGames': 'चल रहे गेम',
+  'admin.grants': 'प्ले ग्रांट',
+  'admin.snapshot': 'वर्तमान स्थिति',
+  'admin.vsPrevious': 'पिछली अवधि की तुलना में',
+  'admin.noBaseline': 'तुलना के लिए कोई पिछली अवधि नहीं है',
+  'admin.players': 'प्लेयर',
+  'admin.newPlayers': 'नए अकाउंट',
+  'admin.activePlayers': 'सक्रिय प्लेयर',
+  'admin.verifying': 'टोकन जाँचा जा रहा है',
+  'admin.count': 'गिनती',
+  'admin.item': 'आइटम',
+  'admin.periodCol': 'अवधि',
+  'admin.flowDeposited': 'जमा किया गया',
+  'admin.flowGranted': 'दिया गया',
+  'admin.flowWithdrawn': 'निकाला गया',
+  'admin.group.payments': 'भुगतान और गतिविधि',
+  'admin.group.games': 'प्लेयर और टेबल',
+  'admin.chart.funds': 'प्लेयर फंड कहाँ हैं',
+  'admin.chart.flows': 'कुल लेन-देन प्रवाह',
+  'admin.chart.coverage': 'वॉलेट और प्लेयर फंड',
+  'admin.chart.revenueTime': 'समय के साथ रेवेन्यू',
+  'admin.chart.revenueSource': 'स्रोत के अनुसार रेवेन्यू',
+  'admin.chart.depositsTime': 'समय के साथ डिपॉज़िट',
+  'admin.chart.withdrawalsTime': 'समय के साथ निकासी',
+  'admin.chart.withdrawalStatus': 'स्थिति के अनुसार निकासी',
+  'admin.chart.games': 'चल रहे गेम',
+  'admin.chart.newPlayers': 'समय के साथ नए अकाउंट',
+  'admin.chart.activePlayers': 'समय के साथ सक्रिय प्लेयर',
+  'admin.expand': '{title} का विवरण खोलें',
+  'admin.closeDetail': 'विवरण दृश्य बंद करें',
+  'admin.dataTable': 'चार्ट डेटा',
+  'admin.noChartData': 'इस अवधि के लिए चार्ट बनाने लायक कुछ नहीं है।',
 };

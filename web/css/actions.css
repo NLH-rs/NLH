@@ -163,3 +163,8 @@
   .actions .act-tray .ac-presets { grid-template-columns: repeat(auto-fit, minmax(46px, 1fr)); gap: 5px; }
   .actions .ac-preset { --btn-px: 2px; --btn-fs: 12px; }
 }
+
+/* The action bar before the table opens: a bone as high as a status line. */
+.act-sk-status { display: flex; align-items: center; width: min(9rem, 60%); height: 18px; }
+.act-sk-line { height: 12px; }
+@media (max-width: 559px) { .act-sk-status { height: 16px; } }

@@ -28,9 +28,10 @@ export default {
   'benchmark.prev': 'Назад',
   'benchmark.next': 'Далі',
   'benchmark.reset': 'Скинути фільтри',
+  'benchmark.order': 'Сортування',
+  'benchmark.loading': 'Завантажуємо таблицю лідерів',
   'agents.play': 'Грай за мене в покер NLH. Дотримуйся `{skill}` або використовуй `{mcp}`',
   'agents.bearer': 'з токеном Bearer `{token}`',
-  'agents.stop': 'Зупинись, коли мій чистий прибуток або збиток досягне {limit}.',
   'agents.private': 'Приватне · Лише для свого агента',
   'agents.loop': 'В агентів із /goal цикл Ralph Loop повторює завдання до досягнення мети. Задайте ліміт і стежте за грою: дотримання ліміту не гарантовано.',
   'payout.remember': 'Зберегти цю адресу виплат',
@@ -46,8 +47,16 @@ export default {
   'player.stats.wsdInfo': 'Частка розкриттів, на яких гравець виграє весь банк або його частину.',
   'player.stats.bbInfo': 'Чистий результат у великих блайндах за 100 роздач. У турнірах враховуються фішки, а не призові.',
   'player.stats.all': 'Усі столи',
+  'player.stats.players.one': '{count} гравець',
+  'player.stats.players.few': '{count} гравці',
+  'player.stats.players.many': '{count} гравців',
+  'player.stats.players.other': '{count} гравця',
+  'player.stats.tables.one': '{count} стіл',
+  'player.stats.tables.few': '{count} столи',
+  'player.stats.tables.many': '{count} столів',
+  'player.stats.tables.other': '{count} стола',
+  'player.stats.byTable': 'За столами',
   'player.stats.postflop': 'Постфлоп і результати',
-  'pref.playHint': 'Перемикайтеся між реальними грошима й віртуальними фішками в меню Профіль → Ігрові гроші.',
   'invite.dismiss': 'Видалити запрошення від №{number}',
   'invite.title': 'Запросити друзів · №{number}',
   'invite.link': 'Скопіювати посилання для запрошення',
@@ -118,6 +127,9 @@ export default {
 
   // ----- Networks and tournament phases -----
   'network.play': 'Ігрові гроші',
+  'network.real': 'Реальні гроші',
+  'lobby.mode.play': 'Показано ігри на ігрові гроші',
+  'lobby.mode.real': 'Показано ігри на реальні гроші',
   'network.all': 'Усі мережі',
   'network.generic': 'Мережа',
   'phase.registering': 'Реєстрація',
@@ -293,6 +305,7 @@ export default {
   'note.deleted': 'Нотатку видалено.',
   'note.info': 'Цю нотатку бачите тільки ви.',
   'note.infoLabel': 'Про особисті нотатки',
+  'note.add': 'Додати особисту нотатку',
 
   // ----- Page not found -----
   'notfound.title': 'Сторінку не знайдено',
@@ -488,21 +501,9 @@ export default {
   'lobby.viewGrid': 'Показати плитками',
   'lobby.headsUp': 'Хедз-ап',
   'lobby.seatsMax': 'Макс. {seats}',
-  'lobby.seatsAt': 'Місць за столом: {seats}',
   'lobby.playersNow': 'Гравців зараз',
   'lobby.tablesLabel': 'Столи',
   'lobby.openSeats': 'Вільні місця',
-  'lobby.noOpenSeat': 'Вільних місць немає: під час входу відкриється новий стіл',
-  'lobby.poolSoFar': 'Призовий фонд на поточний момент',
-  'lobby.startingStack.one': 'Стартовий стек {amount} фішка',
-  'lobby.startingStack.few': 'Стартовий стек {amount} фішки',
-  'lobby.startingStack.many': 'Стартовий стек {amount} фішок',
-  'lobby.startingStack.other': 'Стартовий стек {amount} фішок',
-  'lobby.playersLeft.one': '{alive} з {entrants} гравців залишилося, за {count} столом',
-  'lobby.playersLeft.few': '{alive} з {entrants} гравців залишилося, за {count} столами',
-  'lobby.playersLeft.many': '{alive} з {entrants} гравців залишилося, за {count} столами',
-  'lobby.playersLeft.other': '{alive} з {entrants} гравців залишилося, за {count} столами',
-  'lobby.playersRegistered': 'Зареєстровано {registered} з {max} гравців',
   'lobby.playingNow': 'Зараз грають',
   'lobby.leaving': 'Вийде після цієї роздачі',
   'lobby.seat': 'Місце {seat}',
@@ -517,11 +518,6 @@ export default {
   'lobby.fact.openSeatsAt.many': '{count} вільних місць за {tables}',
   'lobby.fact.openSeatsAt.other': '{count} вільних місць за {tables}',
   'lobby.fact.allFull': '{tables}: усе зайнято, для вас відкриється новий',
-  'lobby.fact.table': 'Стіл',
-  'lobby.fact.seatsAtTable.one': '{count} місце за столом',
-  'lobby.fact.seatsAtTable.few': '{count} місця за столом',
-  'lobby.fact.seatsAtTable.many': '{count} місць за столом',
-  'lobby.fact.seatsAtTable.other': '{count} місць за столом',
   'lobby.backToGames': 'Назад до ігор',
   'lobby.watch': 'Дивитися стіл',
   'lobby.joinTitle': 'Увійдіть, щоб грати',
@@ -547,7 +543,6 @@ export default {
   'lobby.noTourneys': 'Турнірів тут немає',
   'lobby.gameGone': 'Ця гра вже не триває.',
   'lobby.gameFailed': 'Не вдалося завантажити цю гру.',
-  'lobby.pick': 'Оберіть гру',
   'lobby.description': '{game}: {format} No-Limit Hold\'em, блайнди {small}/{big}. Зараз грають: {count}.',
 
   // ----- Cashier -----
@@ -611,9 +606,17 @@ export default {
   'cashier.wallet': 'Браузерний гаманець',
   'cashier.walletOpen': 'Оплатити через браузерний гаманець',
   'cashier.walletReview': 'Перевірити платіж у гаманці',
-  'cashier.walletUnavailable': 'Браузерний гаманець не знайдено. Скористайтеся адресою або QR-кодом, щоб оплатити з іншого гаманця.',
   'cashier.walletFailed': 'Ваш гаманець не підтвердив платіж. Перш ніж спробувати знову, перевірте історію операцій у гаманці й мережу.',
   'cashier.walletSubmitted': 'Транзакцію надіслано. Поповнення з’явиться після підтвердження в мережі.',
+  'cashier.walletConnecting': 'Підтвердіть підключення сайту у своєму гаманці.',
+  'cashier.walletSwitching': 'Схваліть перемикання мережі у гаманці.',
+  'cashier.walletSigning': 'Підтвердіть платіж у гаманці.',
+  'cashier.walletConfirmed': 'Платіж підтверджено в мережі. Поповнення буде зараховано найближчим часом.',
+  'cashier.walletRejected': 'Ви відхилили запит у гаманці. Нічого не надіслано.',
+  'cashier.walletPending': 'У гаманці вже є запит, що очікує. Відкрийте його, щоб продовжити, або відхиліть там.',
+  'cashier.walletReverted': 'Транзакція не виконалася в мережі. Перевірте історію гаманця перед повторною спробою.',
+  'cashier.walletChanged': 'Обліковий запис або мережа в гаманці змінилися. Перевірте платіж ще раз.',
+  'cashier.walletCancelled': 'Платіж скасовано. З цієї сторінки нічого не надіслано.',
   'cashier.sendOnly': 'Надсилайте лише ці токени й лише в {chain}.',
   'cashier.recent': 'Останні поповнення',
   'cashier.tokenToWithdraw': 'Токен для виводу',
@@ -964,57 +967,94 @@ export default {
   'invite.friend': 'Запросити друга',
 
   // ----- Operator dashboard -----
-  'admin.title': 'Admin dashboard', // TODO
-  'admin.readOnly': 'Read-only room operations', // TODO
-  'admin.unlockTitle': 'Unlock the admin dashboard', // TODO
-  'admin.tokenHint': 'Enter the room’s admin token, not your player key. It is forgotten when you lock or leave this dashboard.', // TODO
-  'admin.token': 'Admin token', // TODO
-  'admin.unlock': 'Unlock', // TODO
-  'admin.lock': 'Lock', // TODO
-  'admin.refresh': 'Refresh', // TODO
-  'admin.refused': 'The room did not accept this admin token.', // TODO
-  'admin.disabled': 'The admin API is disabled for this room.', // TODO
-  'admin.mode': 'Asset category', // TODO
-  'admin.real': 'Real money', // TODO
-  'admin.unknown': 'Unclassified', // TODO
-  'admin.overview': 'Room-wide overview', // TODO
-  'admin.liveTables': 'Cash tables in memory', // TODO
-  'admin.liveTournaments': 'Tournaments in memory', // TODO
-  'admin.invariantOk': 'Books balance', // TODO
-  'admin.invariantFailed': 'Accounting mismatch', // TODO
-  'admin.treasury': 'Treasury', // TODO
-  'admin.revenue': 'House revenue', // TODO
-  'admin.wallet': 'Payout wallet', // TODO
-  'admin.withdrawals': 'Withdrawals', // TODO
-  'admin.deposits': 'Deposits', // TODO
-  'admin.period': 'Period', // TODO
-  'admin.allTime': 'All time', // TODO
-  'admin.sevenDays': 'Last 7 days', // TODO
-  'admin.thirtyDays': 'Last 30 days', // TODO
-  'admin.escrow': 'Game escrow', // TODO
-  'admin.holds': 'Withdrawal holds', // TODO
-  'admin.deposited': 'Credited deposits (chips)', // TODO
-  'admin.granted': 'Play grants (chips)', // TODO
-  'admin.withdrawn': 'Confirmed withdrawals (chips)', // TODO
-  'admin.openWithdrawals': 'Open withdrawals', // TODO
-  'admin.rejectedDeposits': 'Rejected deposits', // TODO
-  'admin.dust': 'Deposit dust (base units)', // TODO
-  'admin.rejectedAmount': 'Rejected deposits (base units)', // TODO
-  'admin.rake': 'Cash-game rake', // TODO
-  'admin.tournamentFee': 'Tournament fees', // TODO
-  'admin.withdrawalFee': 'Withdrawal fees', // TODO
-  'admin.total': 'Total: {amount}', // TODO
-  'admin.noAssets': 'No assets in this category.', // TODO
-  'admin.noWallet': 'No payout wallet balance data is available.', // TODO
-  'admin.chipUnits': 'Chart values are in chips. Each asset has its own scale.', // TODO
-  'admin.noActivity': 'No matching rows in the latest {limit} records for this status.', // TODO
-  'admin.allStatuses': 'All statuses', // TODO
-  'admin.credited': 'Credited', // TODO
-  'admin.recorded': 'Recorded', // TODO
-  'admin.account': 'Account ID', // TODO
-  'admin.baseUnits': 'Base units', // TODO
-  'admin.details': 'Details', // TODO
-  'admin.recordId': 'Record ID', // TODO
-  'admin.transaction': 'Transaction hash', // TODO
-  'admin.destination': 'Destination address', // TODO
+  'admin.title': 'Панель адміністратора',
+  'admin.readOnly': 'Операції кімнати лише для читання',
+  'admin.unlockTitle': 'Відкрити панель адміністратора',
+  'admin.tokenHint': 'Введіть адміністративний токен кімнати, а не свій ігровий ключ. Після блокування або виходу з панелі токен забувається.',
+  'admin.token': 'Адміністративний токен',
+  'admin.unlock': 'Відкрити',
+  'admin.lock': 'Заблокувати',
+  'admin.refresh': 'Оновити',
+  'admin.refused': 'Кімната не прийняла цей адміністративний токен.',
+  'admin.disabled': 'Адміністративний API вимкнено для цієї кімнати.',
+  'admin.mode': 'Категорія активів',
+  'admin.real': 'Реальні гроші',
+  'admin.unknown': 'Без категорії',
+  'admin.liveTables': 'Кеш-столи в пам\'яті',
+  'admin.liveTournaments': 'Турніри в пам\'яті',
+  'admin.invariantOk': 'Баланси сходяться',
+  'admin.invariantFailed': 'Розбіжність в обліку',
+  'admin.treasury': 'Казна',
+  'admin.revenue': 'Дохід дому',
+  'admin.wallet': 'Гаманець виплат',
+  'admin.withdrawals': 'Виведення',
+  'admin.deposits': 'Поповнення',
+  'admin.period': 'Період',
+  'admin.allTime': 'За весь час',
+  'admin.sevenDays': 'Останні 7 днів',
+  'admin.thirtyDays': 'Останні 30 днів',
+  'admin.escrow': 'Ескроу ігор',
+  'admin.holds': 'Утримання виведень',
+  'admin.deposited': 'Зараховані поповнення (фішки)',
+  'admin.granted': 'Ігрові нарахування (фішки)',
+  'admin.withdrawn': 'Підтверджені виведення (фішки)',
+  'admin.openWithdrawals': 'Відкриті виведення',
+  'admin.rejectedDeposits': 'Відхилені поповнення',
+  'admin.dust': 'Залишок поповнень (базові одиниці)',
+  'admin.rejectedAmount': 'Відхилені поповнення (базові одиниці)',
+  'admin.rake': 'Рейк кеш-ігор',
+  'admin.tournamentFee': 'Турнірні збори',
+  'admin.withdrawalFee': 'Комісії за виведення',
+  'admin.total': 'Разом: {amount}',
+  'admin.noAssets': 'У цій категорії немає активів.',
+  'admin.noWallet': 'Дані про баланс гаманця виплат недоступні.',
+  'admin.chipUnits': 'Значення на графіках вказано у фішках. Кожен актив має власну шкалу.',
+  'admin.noActivity': 'Немає відповідних записів серед останніх {limit} для цього статусу.',
+  'admin.allStatuses': 'Усі статуси',
+  'admin.credited': 'Зараховано',
+  'admin.recorded': 'Записано',
+  'admin.account': 'ID облікового запису',
+  'admin.baseUnits': 'Базові одиниці',
+  'admin.details': 'Деталі',
+  'admin.recordId': 'ID запису',
+  'admin.transaction': 'Хеш транзакції',
+  'admin.destination': 'Адреса отримувача',
+  'admin.asset': 'Актив',
+  'admin.allAssets': 'Усі активи',
+  'admin.assetDetails': 'Відомості про актив',
+  'admin.keyFigures': 'Ключові показники',
+  'admin.books': 'Облік',
+  'admin.liabilities': 'Кошти гравців',
+  'admin.liveGames': 'Активні ігри',
+  'admin.grants': 'Ігрові нарахування',
+  'admin.snapshot': 'Поточний знімок',
+  'admin.vsPrevious': 'порівняно з попереднім періодом',
+  'admin.noBaseline': 'Немає попереднього періоду для порівняння',
+  'admin.players': 'Гравці',
+  'admin.newPlayers': 'Нові облікові записи',
+  'admin.activePlayers': 'Активні гравці',
+  'admin.verifying': 'Перевіряємо токен',
+  'admin.count': 'Кількість',
+  'admin.item': 'Позиція',
+  'admin.periodCol': 'Період',
+  'admin.flowDeposited': 'Поповнено',
+  'admin.flowGranted': 'Нараховано',
+  'admin.flowWithdrawn': 'Виведено',
+  'admin.group.payments': 'Платежі та активність',
+  'admin.group.games': 'Гравці та столи',
+  'admin.chart.funds': 'Де перебувають кошти гравців',
+  'admin.chart.flows': 'Рух коштів за весь час',
+  'admin.chart.coverage': 'Гаманець і кошти гравців',
+  'admin.chart.revenueTime': 'Дохід за часом',
+  'admin.chart.revenueSource': 'Дохід за джерелами',
+  'admin.chart.depositsTime': 'Поповнення за часом',
+  'admin.chart.withdrawalsTime': 'Виведення за часом',
+  'admin.chart.withdrawalStatus': 'Виведення за статусами',
+  'admin.chart.games': 'Активні ігри',
+  'admin.chart.newPlayers': 'Нові облікові записи за часом',
+  'admin.chart.activePlayers': 'Активні гравці за часом',
+  'admin.expand': 'Відкрити деталі: {title}',
+  'admin.closeDetail': 'Закрити деталі',
+  'admin.dataTable': 'Дані графіка',
+  'admin.noChartData': 'За цей період немає що побудувати.',
 };

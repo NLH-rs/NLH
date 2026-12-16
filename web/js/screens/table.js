@@ -27,7 +27,7 @@ import { handLabel } from '../poker/handrank.js';
 import { boardMark, buildResult, describePhase, handFull, holeMark, lastPhase, plateResult, runSequence, schedule, stateAt } from '../poker/showdown.js';
 import { roomName } from '../ui/brand.js';
 import { button, iconButton, setButton } from '../ui/button.js';
-import { amountControl, busy, confirmButton, emptyState, fail, sk, stageSkeleton, toast } from '../ui/components.js';
+import { amountControl, busy, confirmButton, emptyState, fail, sk, toast } from '../ui/components.js';
 import { hurry, yourTurn } from '../ui/feedback.js';
 import { icon } from '../ui/icons.js';
 import { inviteButton } from '../ui/invite.js';
@@ -96,6 +96,10 @@ function normalize(kind, view, tournament) {
 // The voice chat follows a player whom the tournament moves to another table:
 // what they had on is restored there (the browser keeps the permission).
 let voiceCarry = null; // { tournament, mic, cam }
+
+// The last table's shape. The placeholder felt of the next one opens with it,
+// so the seats stand where they will be once the table arrives.
+const lastShape = { count: 6, hero: false };
 
 /** Whether the room offers voice chat at this table (to its seated players) in this browser. */
 function voiceOffered(m) {
@@ -201,8 +205,8 @@ export function mountTable(root, route) {
   const paintStage = () => {
     stageView.paint();
     paintSpotlight();
-    // A moved <video> can pause; keep every camera tile playing.
-    for (const video of stage.querySelectorAll('video')) if (video.paused) video.play().catch(() => {});
+    // A moved <video> can pause; keep the camera tiles in view playing (the room pauses hidden ones).
+    for (const video of stage.querySelectorAll('video')) if (video.paused && video.srcObject && (voice?.wantsPlayback(video) ?? !document.hidden)) video.play().catch(() => {});
   };
   const actions = h('footer', { class: 'actions', 'aria-label': t('table.actions') });
   const menu = h('div', { class: 'tmenu', hidden: true, role: 'menu' });
@@ -231,6 +235,9 @@ export function mountTable(root, route) {
     const info = tableInfo(m);
     heading.textContent = info ?? t('table.label');
     stage.setAttribute('aria-label', m ? t('table.labelNamed', { name: m.name }) : t('table.label'));
+    stage.classList.toggle('stage-gone', !m && gone);
+    if (m) stage.removeAttribute('aria-busy');
+    else if (!gone) stage.setAttribute('aria-busy', 'true');
     render(
       bar,
       button({ href: back, icon: 'back', label: kind === 'cash' ? t('common.backToLobby') : t('table.backToTournament'), iconOnly: true, variant: 'secondary', class: 'tbar-back' }),
@@ -450,7 +457,9 @@ export function mountTable(root, route) {
   /** What the stage paints for the current model. */
   function buildScene() {
     const m = model;
-    if (!m) return null;
+    // A table that does not exist shows its message on a bare stage.
+    if (!m && gone) return null;
+    if (!m) return skeletonScene();
     const all = m.seats.map((_, i) => i);
     const shown = kind === 'cash' ? all : all.filter((i) => occupant(m, i));
     const { order, hero } = seatOrder(shown, (i) => i === m.you && Boolean(occupant(m, i)));
@@ -462,6 +471,8 @@ export function mountTable(root, route) {
     const boardCards = [];
     for (let i = 0; i < 5; i += 1) boardCards.push(hand?.board?.[i] !== undefined ? card(hand.board[i], `board-card${markClass(boardMark(state, hand.board[i]))}`) : cardSlot());
     const paid = hand?.finished ? state?.remaining ?? 0 : hand?.pot ?? 0;
+    lastShape.count = Math.max(2, order.length);
+    lastShape.hero = hero;
     return {
       count: order.length,
       // A new hand number is what makes the stage deal cards instead of patching.
@@ -479,6 +490,23 @@ export function mountTable(root, route) {
         if (pay) pay.dataset.pay = String(state.step);
         return [bet > 0 ? betChips(spot, fmt(bet), bet) : pay, m.button === seat && occupant(m, seat) ? dealerButton(spot) : null];
       },
+    };
+  }
+
+  /**
+   * The table before its data: the same felt, board and seat boxes the table
+   * will have (from the same layout), with bones in place of players, so
+   * nothing moves when it arrives.
+   */
+  function skeletonScene() {
+    return {
+      count: lastShape.count,
+      hero: lastShape.hero,
+      info: null,
+      board: Array.from({ length: 5 }, () => cardSlot()),
+      pot: null,
+      seat: (k, spot) => h('div', { class: `seat seat-sk${spot.hero ? ' hero' : ''}`, 'aria-hidden': 'true', vars: { x: `${spot.x}px`, y: `${spot.y}px`, w: `${spot.w}px`, h: `${spot.h}px` } }, sk('box', 'seat-sk-plate')),
+      chips: () => null,
     };
   }
 
@@ -702,7 +730,7 @@ export function mountTable(root, route) {
     actions.className = sending ? 'actions sending' : 'actions';
     const m = model;
     if (gone) return dock({ status: status('info', m ? t('table.closed') : t('table.none')), row: [action({ href: back, label: kind === 'cash' ? t('common.backToLobby') : t('table.backToTournament'), icon: 'back', variant: 'primary' })] });
-    if (!m) return dock({ status: [h('span', { class: 'spinner' }), h('span', null, t('table.opening'))], row: skeletonRow() });
+    if (!m) return dock({ status: busyStatus(t('table.opening')), row: skeletonRow() });
     if (m.you === null) return paintOutside(m);
     if (myTurn(m)) return paintTurn(m);
     if (dockMode === 'topup') return paintTopUp(m);
@@ -710,6 +738,8 @@ export function mountTable(root, route) {
   }
 
   const status = (iconName, text) => [icon(iconName), h('span', null, text)];
+  // A bone the height of a status line; the words are for screen readers only.
+  const busyStatus = (label) => h('span', { class: 'act-sk-status', role: 'status', 'aria-label': label }, sk('line', 'act-sk-line'));
   const skeletonRow = () => [sk('btn', 'act-sk'), sk('btn', 'act-sk'), sk('btn', 'act-sk')];
 
   /** Renders the dock: status line, optional inline side (wide screens) and one row. */
@@ -833,7 +863,7 @@ export function mountTable(root, route) {
       });
     }
     if (!free) return dock({ status: status('users', t('table.isFull')), row: [lobby(), action({ href: back, label: t('table.findAnother'), icon: 'search', variant: 'primary', class: 'grow' })] });
-    if (!account.value) return dock({ status: [h('span', { class: 'spinner' }), h('span', null, t('table.loadingBalance'))], row: skeletonRow() });
+    if (!account.value) return dock({ status: busyStatus(t('table.loadingBalance')), row: skeletonRow() });
     const range = m.buyIn ?? { min: m.config.min_buy_in, max: m.config.max_buy_in };
     const balance = account.balance(m.asset?.id);
     const max = Math.min(range.max, balance);
@@ -1280,7 +1310,6 @@ export function mountTable(root, route) {
   document.addEventListener('keydown', onKey);
   document.addEventListener('pointerdown', onOutside);
 
-  if (!model) render(stageView.center, stageSkeleton(t('table.opening')));
   paintBar();
   paintActions();
   rafId = requestAnimationFrame(tick);

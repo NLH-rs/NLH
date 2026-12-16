@@ -28,9 +28,10 @@ export default {
   'benchmark.prev': 'Sebelumnya',
   'benchmark.next': 'Berikutnya',
   'benchmark.reset': 'Atur ulang filter',
+  'benchmark.order': 'Urutan',
+  'benchmark.loading': 'Memuat papan peringkat',
   'agents.play': 'Mainkan poker NLH untuk saya. Ikuti `{skill}` atau gunakan `{mcp}`',
   'agents.bearer': 'dengan token Bearer `{token}`',
-  'agents.stop': 'Berhenti saat laba atau rugi bersih saya mencapai {limit}.',
   'agents.private': 'Pribadi · Hanya untuk agen sendiri',
   'agents.loop': 'Pada agen dengan /goal, Ralph Loop mengulang tugas hingga target tercapai. Tetapkan batas dan pantau permainan. Batas ini tidak diberlakukan otomatis.',
   'payout.remember': 'Simpan alamat pembayaran ini',
@@ -46,8 +47,10 @@ export default {
   'player.stats.wsdInfo': 'Persentase showdown saat pemain memenangi sebagian atau seluruh pot.',
   'player.stats.bbInfo': 'Hasil bersih dalam big blind per 100 hand. Turnamen menghitung chip, bukan hadiah.',
   'player.stats.all': 'Semua meja',
+  'player.stats.players.other': '{count} pemain',
+  'player.stats.tables.other': '{count} meja',
+  'player.stats.byTable': 'Per meja',
   'player.stats.postflop': 'Postflop & hasil',
-  'pref.playHint': 'Beralih antara uang asli dan chip virtual di Profil → Uang main.',
   'invite.dismiss': 'Hapus undangan dari #{number}',
   'invite.title': 'Undang teman · #{number}',
   'invite.link': 'Salin tautan undangan',
@@ -112,6 +115,9 @@ export default {
 
   // ----- Networks and tournament phases -----
   'network.play': 'Uang main',
+  'network.real': 'Uang asli',
+  'lobby.mode.play': 'Menampilkan permainan uang main',
+  'lobby.mode.real': 'Menampilkan permainan uang asli',
   'network.all': 'Semua jaringan',
   'network.generic': 'Jaringan',
   'phase.registering': 'Pendaftaran',
@@ -278,6 +284,7 @@ export default {
   'note.deleted': 'Catatan dihapus.',
   'note.info': 'Hanya Anda yang bisa melihat catatan ini.',
   'note.infoLabel': 'Tentang catatan pribadi',
+  'note.add': 'Tambahkan catatan pribadi',
 
   // ----- Page not found -----
   'notfound.title': 'Halaman tidak ditemukan',
@@ -458,15 +465,9 @@ export default {
   'lobby.viewGrid': 'Tampilkan sebagai kotak',
   'lobby.headsUp': 'Heads-up',
   'lobby.seatsMax': 'Maks. {seats}',
-  'lobby.seatsAt': 'Kursi di meja: {seats}',
   'lobby.playersNow': 'Pemain sekarang',
   'lobby.tablesLabel': 'Meja',
   'lobby.openSeats': 'Kursi kosong',
-  'lobby.noOpenSeat': 'Tidak ada kursi kosong: meja baru dibuka saat Anda bergabung',
-  'lobby.poolSoFar': 'Total hadiah saat ini',
-  'lobby.startingStack.other': 'Stack awal {amount} chip',
-  'lobby.playersLeft.other': '{alive} dari {entrants} pemain tersisa, di {count} meja',
-  'lobby.playersRegistered': '{registered} dari {max} pemain terdaftar',
   'lobby.playingNow': 'Sedang bermain',
   'lobby.leaving': 'Keluar setelah tangan ini',
   'lobby.seat': 'Kursi {seat}',
@@ -475,8 +476,6 @@ export default {
   'lobby.fact.buyInWhy': '{min} sampai {max} chip, {minBb} sampai {maxBb} big blind',
   'lobby.fact.openSeatsAt.other': '{count} kursi kosong di {tables}',
   'lobby.fact.allFull': '{tables}, semuanya penuh: yang baru dibuka untuk Anda',
-  'lobby.fact.table': 'Meja',
-  'lobby.fact.seatsAtTable.other': '{count} kursi di meja',
   'lobby.backToGames': 'Kembali ke game',
   'lobby.watch': 'Tonton meja',
   'lobby.joinTitle': 'Gabung untuk bermain',
@@ -502,7 +501,6 @@ export default {
   'lobby.noTourneys': 'Tidak ada turnamen di sini',
   'lobby.gameGone': 'Game ini tidak berjalan lagi.',
   'lobby.gameFailed': 'Tidak dapat memuat game ini.',
-  'lobby.pick': 'Pilih game',
   'lobby.description': '{game}: {format} No-Limit Hold\'em, blind {small}/{big}. {count} sedang bermain.',
 
   // ----- Cashier -----
@@ -566,9 +564,17 @@ export default {
   'cashier.wallet': 'Dompet browser',
   'cashier.walletOpen': 'Bayar dengan dompet browser',
   'cashier.walletReview': 'Tinjau pembayaran di dompet',
-  'cashier.walletUnavailable': 'Tidak ada dompet browser yang terdeteksi. Gunakan alamat atau kode QR untuk membayar dari dompet lain.',
   'cashier.walletFailed': 'Dompet Anda tidak mengonfirmasi pembayaran. Periksa aktivitas dompet dan jaringan sebelum mencoba lagi.',
   'cashier.walletSubmitted': 'Transaksi telah dikirim. Deposit Anda akan muncul setelah transaksi dikonfirmasi oleh jaringan.',
+  'cashier.walletConnecting': 'Periksa dompet Anda untuk menghubungkan situs ini.',
+  'cashier.walletSwitching': 'Setujui pergantian jaringan di dompet Anda.',
+  'cashier.walletSigning': 'Konfirmasi pembayaran di dompet Anda.',
+  'cashier.walletConfirmed': 'Pembayaran telah dikonfirmasi di jaringan. Deposit Anda akan segera dikreditkan.',
+  'cashier.walletRejected': 'Anda menolak permintaan di dompet Anda. Tidak ada yang dikirim.',
+  'cashier.walletPending': 'Dompet Anda sudah memiliki permintaan yang menunggu. Buka untuk melanjutkan, atau tolak di sana.',
+  'cashier.walletReverted': 'Transaksi gagal di jaringan. Periksa aktivitas dompet Anda sebelum mencoba lagi.',
+  'cashier.walletChanged': 'Akun atau jaringan dompet Anda berubah. Tinjau pembayaran ini lagi.',
+  'cashier.walletCancelled': 'Pembayaran dibatalkan. Tidak ada yang dikirim dari halaman ini.',
   'cashier.sendOnly': 'Kirim hanya token ini, dan hanya di {chain}.',
   'cashier.recent': 'Deposit terbaru',
   'cashier.tokenToWithdraw': 'Token yang ditarik',
@@ -910,57 +916,94 @@ export default {
   'invite.friend': 'Undang teman',
 
   // ----- Operator dashboard -----
-  'admin.title': 'Admin dashboard', // TODO
-  'admin.readOnly': 'Read-only room operations', // TODO
-  'admin.unlockTitle': 'Unlock the admin dashboard', // TODO
-  'admin.tokenHint': 'Enter the room’s admin token, not your player key. It is forgotten when you lock or leave this dashboard.', // TODO
-  'admin.token': 'Admin token', // TODO
-  'admin.unlock': 'Unlock', // TODO
-  'admin.lock': 'Lock', // TODO
-  'admin.refresh': 'Refresh', // TODO
-  'admin.refused': 'The room did not accept this admin token.', // TODO
-  'admin.disabled': 'The admin API is disabled for this room.', // TODO
-  'admin.mode': 'Asset category', // TODO
-  'admin.real': 'Real money', // TODO
-  'admin.unknown': 'Unclassified', // TODO
-  'admin.overview': 'Room-wide overview', // TODO
-  'admin.liveTables': 'Cash tables in memory', // TODO
-  'admin.liveTournaments': 'Tournaments in memory', // TODO
-  'admin.invariantOk': 'Books balance', // TODO
-  'admin.invariantFailed': 'Accounting mismatch', // TODO
-  'admin.treasury': 'Treasury', // TODO
-  'admin.revenue': 'House revenue', // TODO
-  'admin.wallet': 'Payout wallet', // TODO
-  'admin.withdrawals': 'Withdrawals', // TODO
-  'admin.deposits': 'Deposits', // TODO
-  'admin.period': 'Period', // TODO
-  'admin.allTime': 'All time', // TODO
-  'admin.sevenDays': 'Last 7 days', // TODO
-  'admin.thirtyDays': 'Last 30 days', // TODO
-  'admin.escrow': 'Game escrow', // TODO
-  'admin.holds': 'Withdrawal holds', // TODO
-  'admin.deposited': 'Credited deposits (chips)', // TODO
-  'admin.granted': 'Play grants (chips)', // TODO
-  'admin.withdrawn': 'Confirmed withdrawals (chips)', // TODO
-  'admin.openWithdrawals': 'Open withdrawals', // TODO
-  'admin.rejectedDeposits': 'Rejected deposits', // TODO
-  'admin.dust': 'Deposit dust (base units)', // TODO
-  'admin.rejectedAmount': 'Rejected deposits (base units)', // TODO
-  'admin.rake': 'Cash-game rake', // TODO
-  'admin.tournamentFee': 'Tournament fees', // TODO
-  'admin.withdrawalFee': 'Withdrawal fees', // TODO
-  'admin.total': 'Total: {amount}', // TODO
-  'admin.noAssets': 'No assets in this category.', // TODO
-  'admin.noWallet': 'No payout wallet balance data is available.', // TODO
-  'admin.chipUnits': 'Chart values are in chips. Each asset has its own scale.', // TODO
-  'admin.noActivity': 'No matching rows in the latest {limit} records for this status.', // TODO
-  'admin.allStatuses': 'All statuses', // TODO
-  'admin.credited': 'Credited', // TODO
-  'admin.recorded': 'Recorded', // TODO
-  'admin.account': 'Account ID', // TODO
-  'admin.baseUnits': 'Base units', // TODO
-  'admin.details': 'Details', // TODO
-  'admin.recordId': 'Record ID', // TODO
-  'admin.transaction': 'Transaction hash', // TODO
-  'admin.destination': 'Destination address', // TODO
+  'admin.title': 'Dasbor admin',
+  'admin.readOnly': 'Operasi ruang hanya-baca',
+  'admin.unlockTitle': 'Buka kunci dasbor admin',
+  'admin.tokenHint': 'Masukkan token admin ruang, bukan kunci pemain Anda. Token akan dilupakan saat Anda mengunci atau keluar dari dasbor ini.',
+  'admin.token': 'Token admin',
+  'admin.unlock': 'Buka kunci',
+  'admin.lock': 'Kunci',
+  'admin.refresh': 'Muat ulang',
+  'admin.refused': 'Ruang ini tidak menerima token admin tersebut.',
+  'admin.disabled': 'API admin dinonaktifkan untuk ruang ini.',
+  'admin.mode': 'Kategori aset',
+  'admin.real': 'Uang asli',
+  'admin.unknown': 'Tidak terklasifikasi',
+  'admin.liveTables': 'Meja tunai di memori',
+  'admin.liveTournaments': 'Turnamen di memori',
+  'admin.invariantOk': 'Pembukuan seimbang',
+  'admin.invariantFailed': 'Ketidaksesuaian akuntansi',
+  'admin.treasury': 'Kas',
+  'admin.revenue': 'Pendapatan rumah',
+  'admin.wallet': 'Dompet pembayaran',
+  'admin.withdrawals': 'Penarikan',
+  'admin.deposits': 'Deposit',
+  'admin.period': 'Periode',
+  'admin.allTime': 'Sepanjang waktu',
+  'admin.sevenDays': '7 hari terakhir',
+  'admin.thirtyDays': '30 hari terakhir',
+  'admin.escrow': 'Escrow permainan',
+  'admin.holds': 'Penahanan penarikan',
+  'admin.deposited': 'Deposit terkredit (chip)',
+  'admin.granted': 'Hibah bermain (chip)',
+  'admin.withdrawn': 'Penarikan terkonfirmasi (chip)',
+  'admin.openWithdrawals': 'Penarikan terbuka',
+  'admin.rejectedDeposits': 'Deposit ditolak',
+  'admin.dust': 'Sisa deposit (unit dasar)',
+  'admin.rejectedAmount': 'Deposit ditolak (unit dasar)',
+  'admin.rake': 'Rake permainan tunai',
+  'admin.tournamentFee': 'Biaya turnamen',
+  'admin.withdrawalFee': 'Biaya penarikan',
+  'admin.total': 'Total: {amount}',
+  'admin.noAssets': 'Tidak ada aset dalam kategori ini.',
+  'admin.noWallet': 'Data saldo dompet pembayaran tidak tersedia.',
+  'admin.chipUnits': 'Nilai grafik dalam chip. Setiap aset memiliki skala sendiri.',
+  'admin.noActivity': 'Tidak ada baris yang cocok dalam {limit} catatan terbaru untuk status ini.',
+  'admin.allStatuses': 'Semua status',
+  'admin.credited': 'Terkredit',
+  'admin.recorded': 'Tercatat',
+  'admin.account': 'ID akun',
+  'admin.baseUnits': 'Unit dasar',
+  'admin.details': 'Rincian',
+  'admin.recordId': 'ID catatan',
+  'admin.transaction': 'Hash transaksi',
+  'admin.destination': 'Alamat tujuan',
+  'admin.asset': 'Aset',
+  'admin.allAssets': 'Semua aset',
+  'admin.assetDetails': 'Rincian aset',
+  'admin.keyFigures': 'Angka utama',
+  'admin.books': 'Pembukuan',
+  'admin.liabilities': 'Dana pemain',
+  'admin.liveGames': 'Permainan aktif',
+  'admin.grants': 'Hibah bermain',
+  'admin.snapshot': 'Kondisi saat ini',
+  'admin.vsPrevious': 'dibanding periode sebelumnya',
+  'admin.noBaseline': 'Tidak ada periode sebelumnya untuk dibandingkan',
+  'admin.players': 'Pemain',
+  'admin.newPlayers': 'Akun baru',
+  'admin.activePlayers': 'Pemain aktif',
+  'admin.verifying': 'Memeriksa token',
+  'admin.count': 'Jumlah',
+  'admin.item': 'Item',
+  'admin.periodCol': 'Periode',
+  'admin.flowDeposited': 'Didepositkan',
+  'admin.flowGranted': 'Diberikan',
+  'admin.flowWithdrawn': 'Ditarik',
+  'admin.group.payments': 'Pembayaran dan aktivitas',
+  'admin.group.games': 'Pemain dan meja',
+  'admin.chart.funds': 'Posisi dana pemain',
+  'admin.chart.flows': 'Arus seumur hidup',
+  'admin.chart.coverage': 'Dompet dan dana pemain',
+  'admin.chart.revenueTime': 'Pendapatan dari waktu ke waktu',
+  'admin.chart.revenueSource': 'Pendapatan menurut sumber',
+  'admin.chart.depositsTime': 'Deposit dari waktu ke waktu',
+  'admin.chart.withdrawalsTime': 'Penarikan dari waktu ke waktu',
+  'admin.chart.withdrawalStatus': 'Penarikan menurut status',
+  'admin.chart.games': 'Permainan aktif',
+  'admin.chart.newPlayers': 'Akun baru dari waktu ke waktu',
+  'admin.chart.activePlayers': 'Pemain aktif dari waktu ke waktu',
+  'admin.expand': 'Buka {title} secara rinci',
+  'admin.closeDetail': 'Tutup tampilan rincian',
+  'admin.dataTable': 'Data grafik',
+  'admin.noChartData': 'Tidak ada yang bisa digrafikkan untuk periode ini.',
 };

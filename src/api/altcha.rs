@@ -11,16 +11,20 @@ use axum::{
     http::{StatusCode, request::Parts},
 };
 
-use super::{error::ApiError, state::AppState};
+use super::{error::ApiError, guard::ClientIp, state::AppState};
 use crate::altcha::{Challenge, HEADER, VerifyError};
 
-/// `GET /v1/altcha`: a fresh challenge to solve. Public.
-pub async fn challenge(State(state): State<AppState>) -> Result<Json<Challenge>, ApiError> {
+/// `GET /v1/altcha`: a fresh challenge to solve. Public. The work it asks
+/// grows with the number of challenges the client address fetched recently.
+pub async fn challenge(
+    State(state): State<AppState>,
+    ClientIp(client): ClientIp,
+) -> Result<Json<Challenge>, ApiError> {
     let altcha = state
         .altcha()
         .ok_or_else(|| ApiError::internal("the altcha route is mounted without altcha"))?;
     altcha
-        .challenge(state.clock().now() / 1000)
+        .challenge_for(state.clock().now() / 1000, client)
         .map(Json)
         .map_err(ApiError::internal)
 }

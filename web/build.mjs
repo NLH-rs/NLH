@@ -1,6 +1,7 @@
 // Assemble a static site with a versioned module graph. Old tabs can still
 // request their original language packs during a rolling site update.
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, normalize } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -24,7 +25,22 @@ writeFileSync(`${out}/theme-init.js`, text('theme-init.js').replaceAll('%BASE%',
 // point for deep links; never embed player details or private cards.
 const origin = new URL(process.env.NLH_WEB_ORIGIN ?? 'https://nlhe.top');
 if (!['http:', 'https:'].includes(origin.protocol)) throw new Error('Expected an HTTP(S) web origin');
-const template = text('index.html').replaceAll('%BASE%', base).replaceAll('%ORIGIN%', origin.origin);
+// Every statically imported module, found from app.js. Hinting them all lets the
+// browser fetch the whole graph in parallel instead of one import level at a time.
+const staticImport = /^\s*(?:(?:import|export)\b[^'"`;]*?\bfrom|import)\s*['"](\.[^'"]+)['"]/gm;
+function moduleGraph(entry) {
+  const seen = new Set();
+  const visit = (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    for (const [, specifier] of text(file).matchAll(staticImport)) visit(normalize(join(dirname(file), specifier)));
+  };
+  visit(entry);
+  seen.delete(entry);
+  return [...seen].sort();
+}
+const preload = moduleGraph('app.js').map((file) => `<link rel="modulepreload" href="/${base}/${file}">`).join('\n  ');
+const template = text('index.html').replaceAll('%MODULEPRELOAD%', preload).replaceAll('%BASE%', base).replaceAll('%ORIGIN%', origin.origin);
 for (const [file, title, description] of [
   ['index', "NLH | No-Limit Hold'em", 'Play cash games and tournaments or replay a hand, street by street.'],
   ['hand', 'Hand replay | NLH', "Watch this No-Limit Hold'em hand and step through the action from deal to showdown."],

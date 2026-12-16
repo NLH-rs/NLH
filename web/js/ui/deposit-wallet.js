@@ -1,51 +1,89 @@
-import { sendDeposit, watchWallets } from '../core/deposit-wallet.js';
-import { h, render } from '../core/dom.js';
+import { createWalletFlow, watchWallets } from '../core/deposit-wallet.js';
+import { h, render, s } from '../core/dom.js';
 import { chipsFromToken, tokenAmountPlain } from '../core/format.js';
 import { t } from '../core/i18n.js';
 import { button } from './button.js';
 import { tokenAmountField } from './components.js';
 
-export function depositWallet(address, needed, signal) {
+const STATUS = {
+  connecting: 'cashier.walletConnecting',
+  switching: 'cashier.walletSwitching',
+  signing: 'cashier.walletSigning',
+  submitted: 'cashier.walletSubmitted',
+  confirmed: 'cashier.walletConfirmed',
+};
+const ERRORS = {
+  rejected: 'cashier.walletRejected',
+  pending: 'cashier.walletPending',
+  reverted: 'cashier.walletReverted',
+  failed: 'cashier.walletFailed',
+};
+
+/** The picture a wallet announced (already restricted to data: images), else a generic wallet. */
+function walletMark(wallet) {
+  if (wallet.icon) return h('img', { class: 'wallet-mark', src: wallet.icon, alt: '', width: 20, height: 20, decoding: 'async', referrerpolicy: 'no-referrer' });
+  return s('svg', { class: 'wallet-mark wallet-glyph', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+    s('path', { d: 'M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3' }),
+    s('path', { d: 'M4 7.5V17a2 2 0 0 0 2 2h13a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1H6.5A2.5 2.5 0 0 1 4 5.5' }),
+    s('path', { d: 'M16 13.5h.01' }));
+}
+
+/**
+ * The browser-wallet payment. The block stays hidden until a wallet exists, and
+ * is never removed once shown. `signal` ends discovery, wallet listeners and any
+ * payment still in flight.
+ */
+export function depositWallet(needed, signal) {
+  let address = null;
   let wallets = [];
+  let selected = 0;
   let asset;
   let input;
-  let pending = false;
-  let revision = 0;
   const status = h('p', { class: 'deposit-wallet-status', role: 'status' });
-  const provider = h('select', { 'aria-label': t('cashier.wallet') });
+  const cancel = button({ label: t('common.cancel'), size: 'sm', hidden: true, onclick: () => flow.reset(t('cashier.walletCancelled')) });
   const token = h('div', { class: 'deposit-wallet-token' });
   const amount = h('div');
+  const choices = h('div', { class: 'deposit-wallet-choices', role: 'radiogroup', 'aria-label': t('cashier.wallet') });
   const fields = h('fieldset', { class: 'deposit-wallet-fields' });
   const submit = button({ label: t('cashier.walletReview'), variant: 'primary', type: 'submit' });
-  const hint = h('p', { class: 'accepts-label' }, t('cashier.walletUnavailable'));
-  const form = h('form', { onsubmit: pay }, fields);
-  fields.append(provider, token, amount, submit);
-  const element = h('details', { class: 'deposit-wallet' },
-    h('summary', null, t('cashier.walletOpen')), hint, form, status);
+  const form = h('form', { onsubmit: pay }, choices, fields, h('div', { class: 'deposit-wallet-feedback' }, status, cancel));
+  fields.append(token, amount, submit);
+  const element = h('details', { class: 'deposit-wallet', hidden: true }, h('summary', null, t('cashier.walletOpen')), form);
+  let unwatch = () => {};
+
+  const flow = createWalletFlow({ onChange: paintFlow });
+
+  function paintFlow({ status: phase, reason, notice } = flow.state) {
+    const text = phase === 'error' ? t(ERRORS[reason] ?? ERRORS.failed) : STATUS[phase] ? t(STATUS[phase]) : notice ?? '';
+    status.textContent = text;
+    status.dataset.state = phase;
+    cancel.hidden = !flow.busy;
+    if (flow.busy) element.setAttribute('aria-busy', 'true');
+    else element.removeAttribute('aria-busy');
+    ready();
+  }
 
   function ready() {
-    form.hidden = !wallets.length;
-    hint.hidden = !!wallets.length;
-    fields.disabled = pending;
-    submit.disabled = !(chipsFromToken(input?.value, asset) > 0);
+    // Only an open wallet prompt locks the form, and Cancel always releases it.
+    submit.disabled = flow.busy || !wallets.length || !(chipsFromToken(input?.value, asset) > 0);
+  }
+
+  function edited() {
+    if (flow.state.status !== 'idle') flow.reset();
+    else ready();
   }
 
   function setAsset(next, prefill) {
     asset = next;
-    input = tokenAmountField({ asset, onChange: () => {
-      status.textContent = '';
-      ready();
-    } });
+    input = tokenAmountField({ asset, onChange: edited });
     input.required = true;
     input.maxLength = 110;
     if (prefill) input.value = tokenAmountPlain(prefill, asset);
     render(amount, h('label', null, t('amount.inToken', { symbol: asset.symbol }), input));
-    status.textContent = '';
-    ready();
+    flow.reset();
   }
 
   function setNetwork(assets) {
-    revision++;
     if (assets.length > 1) {
       const select = h('select', { onchange: () => setAsset(assets[select.selectedIndex], 0) },
         assets.map((a) => h('option', { value: a.id }, a.symbol)));
@@ -56,38 +94,58 @@ export function depositWallet(address, needed, signal) {
 
   async function pay(event) {
     event.preventDefault();
-    if (pending || signal.aborted) return;
-    const wallet = wallets[provider.selectedIndex] ?? wallets[0];
+    const wallet = wallets[selected];
     const chips = chipsFromToken(input.value, asset);
-    if (!wallet || !(chips > 0)) return;
-    const start = revision;
-    const current = () => revision === start && !signal.aborted;
-    pending = true;
-    status.textContent = '';
-    element.setAttribute('aria-busy', 'true');
-    ready();
-    try {
-      if (await sendDeposit(wallet.provider, asset, address, chips, current) && !signal.aborted) {
-        if (current()) input.value = '';
-        status.textContent = t('cashier.walletSubmitted');
-      }
-    } catch {
-      if (current()) status.textContent = t('cashier.walletFailed');
-    } finally {
-      pending = false;
-      element.removeAttribute('aria-busy');
+    if (flow.busy || signal.aborted || !address || !wallet || !(chips > 0)) return;
+    if (await flow.start(wallet.provider, asset, address, chips) && !signal.aborted && input) {
+      input.value = '';
       ready();
     }
   }
 
+  // Account and network changes invalidate a review; our own network switch does not.
+  let listening = null;
+  function listen(provider) {
+    if (listening?.provider === provider) return;
+    listening?.stop();
+    listening = null;
+    if (typeof provider?.on !== 'function') return;
+    const changed = () => {
+      if (flow.state.status !== 'switching' && flow.state.status !== 'connecting') flow.reset(flow.state.status === 'idle' ? undefined : t('cashier.walletChanged'));
+    };
+    provider.on('accountsChanged', changed);
+    provider.on('chainChanged', changed);
+    listening = { provider, stop() {
+      const off = provider.removeListener ?? provider.off;
+      off?.call(provider, 'accountsChanged', changed);
+      off?.call(provider, 'chainChanged', changed);
+    } };
+  }
+
+  function paintWallets() {
+    const many = wallets.length > 1;
+    render(choices, wallets.map((wallet, index) => {
+      const name = h('span', null, wallet.name ?? t('cashier.wallet'));
+      if (!many) return h('div', { class: 'wallet-choice' }, walletMark(wallet), name);
+      const radio = h('input', { type: 'radio', name: 'deposit-wallet', value: index, checked: index === selected,
+        onchange: () => { selected = index; listen(wallet.provider); flow.reset(); paintWallets(); } });
+      return h('label', { class: 'wallet-choice' }, radio, walletMark(wallet), name);
+    }));
+    element.hidden = !wallets.length;
+    listen(wallets[selected]?.provider);
+  }
+
   watchWallets((next) => {
-    const previous = wallets[provider.selectedIndex]?.provider;
+    const previous = wallets[selected]?.provider;
     wallets = next;
-    render(provider, wallets.map((wallet, index) => h('option', { value: index }, wallet.name ?? t('cashier.wallet'))));
-    provider.hidden = wallets.length < 2;
-    provider.selectedIndex = Math.max(0, wallets.findIndex((wallet) => wallet.provider === previous));
+    selected = Math.max(0, wallets.findIndex((wallet) => wallet.provider === previous));
+    paintWallets();
     ready();
   }, signal);
+  signal.addEventListener('abort', () => {
+    listening?.stop();
+    flow.reset();
+  }, { once: true });
   ready();
-  return { element, setNetwork };
+  return { element, setNetwork, flow, setAddress(next) { address = next; } };
 }

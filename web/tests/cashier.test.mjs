@@ -399,10 +399,49 @@ test('a targeted deposit opens the browser wallet with the exact shortfall', asy
   assert.equal(form.hidden, false);
   form.dispatchEvent(new Event('submit', { cancelable: true }));
   await tick();
-  assert.deepEqual(calls.at(-1), {
+  assert.deepEqual(calls.find(({ method }) => method === 'eth_sendTransaction'), {
     method: 'eth_sendTransaction', params: [{ from, to: destination, chainId: '0xa', value: '0x46' }],
   });
   assert.equal(panel.querySelector('input').value, '');
+  assert.equal(panel.querySelector('.deposit-wallet-status').textContent, t('cashier.walletSubmitted'));
+});
+
+test('the wallet block is absent without a wallet and recovers after a rejected request', async (ctx) => {
+  const asset = { ...other, kind: 'native', decimals: 2, unit: '10' };
+  ctx.mock.method(globalThis, 'fetch', async (url) => Response.json(new URL(url).pathname === '/v1/assets' ? [asset] : {
+    address: destination, chains: [{ chain_id: 10, name: 'Optimism', assets: [asset.id] }],
+  }));
+  await loadAssets();
+  delete window.ethereum;
+  openDeposit(asset.id, 7);
+  let dialog = document.body.querySelector('dialog');
+  await tick();
+  assert.equal(dialog.querySelector('.deposit-wallet').hidden, true);
+  dialog.close();
+  let reject = true;
+  const provider = { async request({ method }) {
+    if (method === 'eth_requestAccounts' && reject) throw Object.assign(new Error('no'), { code: 4001 });
+    return ({ eth_requestAccounts: [`0x${'b'.repeat(40)}`], eth_chainId: '0xa', eth_sendTransaction: `0x${'c'.repeat(64)}` })[method];
+  } };
+  window.addEventListener('eip6963:requestProvider', () => window.dispatchEvent(new CustomEvent('eip6963:announceProvider', {
+    detail: { provider, info: { uuid: 'w', name: 'Fox', icon: 'https://evil.example/x.png', rdns: 'io.fox' } },
+  })), { once: true });
+  openDeposit(asset.id, 7);
+  dialog = document.body.querySelector('dialog');
+  ctx.after(() => dialog.close());
+  await tick();
+  const panel = dialog.querySelector('.deposit-wallet');
+  assert.equal(panel.hidden, false);
+  assert.equal(panel.querySelector('img'), undefined);
+  assert.ok(panel.querySelector('.wallet-glyph'));
+  const submit = panel.querySelector('.btn-primary');
+  panel.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }));
+  await tick();
+  assert.equal(panel.querySelector('.deposit-wallet-status').textContent, t('cashier.walletRejected'));
+  assert.equal(submit.disabled, false);
+  reject = false;
+  panel.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }));
+  await tick();
   assert.equal(panel.querySelector('.deposit-wallet-status').textContent, t('cashier.walletSubmitted'));
 });
 

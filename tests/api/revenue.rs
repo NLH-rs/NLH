@@ -513,3 +513,77 @@ async fn a_deposit_that_would_overflow_the_balance_is_recorded_as_rejected() {
     assert_eq!(t["invariant_ok"], true);
     app.assert_books();
 }
+
+#[tokio::test]
+async fn admin_series_buckets_revenue_and_players_and_validates_its_query() {
+    let app = App::play("");
+    let (a, b) = (app.signup("a").await, app.signup("b").await);
+    let table = open_table(&app, &a, &[&a, &b], 500).await;
+    play_hand(&app, &table, &[&a, &b], Style::AllIn).await;
+
+    let (s, v) = app.get("/v1/admin/series", None).await;
+    assert_error(s, &v, StatusCode::UNAUTHORIZED, "unauthorized");
+    let (s, v) = app.get("/v1/admin/series", Some(&a.token)).await;
+    assert_error(s, &v, StatusCode::UNAUTHORIZED, "unauthorized");
+    for bad in ["period=1y", "mode=fake", "asset=nope"] {
+        let (s, v) = app
+            .get(&format!("/v1/admin/series?{bad}"), Some(ADMIN_TOKEN))
+            .await;
+        assert_error(s, &v, StatusCode::UNPROCESSABLE_ENTITY, "invalid_request");
+    }
+
+    let (s, v) = app.get("/v1/admin/series?x=1", Some(ADMIN_TOKEN)).await;
+    assert_error(s, &v, StatusCode::BAD_REQUEST, "invalid_query");
+
+    let (s, v) = app.get("/v1/admin/series", Some(ADMIN_TOKEN)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["period"], "7d");
+    assert_eq!(v["bucket_ms"], 86_400_000);
+    assert_eq!(
+        v["to"].as_u64().unwrap() - v["from"].as_u64().unwrap(),
+        7 * 86_400_000
+    );
+    assert_eq!(
+        v["previous_from"].as_u64().unwrap() + 7 * 86_400_000,
+        v["from"]
+    );
+    let play = v["assets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["asset"] == "play")
+        .expect("play asset");
+    assert_eq!(play["revenue"]["total"], "30");
+    assert_eq!(play["revenue"]["previous"], "0");
+    assert_eq!(play["rake"], "30");
+    // The hand was played in the last bucket (now).
+    let buckets = play["revenue"]["buckets"].as_array().unwrap();
+    assert_eq!(buckets.len(), 7);
+    assert_eq!(buckets[6], "30");
+    assert_eq!(v["players"]["registered"], 2);
+    assert_eq!(v["players"]["new"]["total"], 2);
+    assert_eq!(v["players"]["active"]["total"], 2);
+
+    // Filters and the other periods.
+    let (_, v) = app
+        .get("/v1/admin/series?period=24h&mode=play", Some(ADMIN_TOKEN))
+        .await;
+    assert_eq!(v["bucket_ms"], 3_600_000);
+    assert_eq!(v["assets"].as_array().unwrap().len(), 1);
+    let (_, v) = app
+        .get("/v1/admin/series?period=all&asset=play", Some(ADMIN_TOKEN))
+        .await;
+    assert_eq!(v["previous_from"], v["from"]);
+    assert_eq!(v["assets"][0]["revenue"]["previous"], Value::Null);
+    assert_eq!(v["assets"][0]["revenue"]["total"], "30");
+    let (_, v) = app
+        .get("/v1/admin/series?mode=real", Some(ADMIN_TOKEN))
+        .await;
+    assert!(
+        v["assets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["asset"] != "play")
+    );
+}

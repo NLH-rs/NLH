@@ -31,6 +31,17 @@
 .mine-row { overflow-x: auto; padding-block: 3px; }
 .mine-chip { flex: none; background: var(--surface); border: 1px solid var(--line); padding: 6px 14px; border-radius: var(--r); }
 .mine-chip small { display: block; color: var(--muted); }
+.mine-chip.other { background: transparent; border-style: dashed; }
+.mine-mode { margin-inline-start: 6px; padding: 1px 6px; border-radius: var(--r-pill); font: 700 11px/1.4 var(--mono); font-style: normal; background: var(--surface-2); color: var(--text-2); }
+.mode-tag {
+  padding: 1px 8px; border: 1.5px solid var(--ink); border-radius: var(--r-pill);
+  background: var(--ink); color: var(--sun); letter-spacing: normal;
+}
+.mode-tag[hidden] { display: none; }
+/* Rows of the other mode fade in over the old ones instead of blinking. */
+@keyframes mode-swap { from { opacity: .35; } }
+.tickets.swap { animation: mode-swap .22s var(--ease); }
+@media (prefers-reduced-motion: reduce) { .tickets.swap { animation: none; } }
 .catalog-tools {
   display: grid; grid-template-columns: minmax(150px,1fr) auto 120px auto auto;
   gap: 10px; margin-bottom: 14px;

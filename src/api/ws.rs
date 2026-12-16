@@ -59,8 +59,9 @@
 //! # Limits and close codes
 //! `websocket.max_connections` caps connections (503 `capacity` on upgrade),
 //! `max_subscriptions` the topics per connection, `max_message_bytes` the size
-//! of a client frame, and `server.requests_per_minute` how many client
-//! operations one connection may send per minute. The server pings every
+//! of a client frame, and `websocket.max_ops_per_minute` how many client
+//! operations one connection may send per minute, and `max_connections_per_ip`
+//! the connections of one client address (429 `rate_limited`). The server pings every
 //! `ping_interval_secs`; a connection that sent nothing (not even a pong)
 //! after `max_missed_pongs` pings is closed at the next interval. Close codes: `1000` the client closed,
 //! `1001` the server is shutting down, `1003` a binary frame arrived (only
@@ -69,6 +70,7 @@
 
 use std::{
     collections::{BTreeMap, HashMap},
+    net::IpAddr,
     sync::{
         Arc, Mutex, OnceLock, PoisonError,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -101,6 +103,7 @@ use super::{
     accounts::Me,
     auth::{Authed, MaybeAuthed},
     error::{ApiError, ApiQuery},
+    guard::ClientIp,
     money::{DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT},
     state::AppState,
 };
@@ -141,6 +144,11 @@ struct Ticket {
 pub(super) struct WsShared {
     permits: Arc<Semaphore>,
     max_connections: usize,
+    max_per_ip: usize,
+    max_tickets_per_account: usize,
+    /// Open connections per client address; an entry exists only while it is
+    /// above zero, so the map is bounded by `max_connections`.
+    per_ip: PerIp,
     ticket_ttl_ms: u64,
     shutdown: watch::Sender<bool>,
     /// SHA-256 of the ticket -> owner. Only hashes are kept.
@@ -201,9 +209,36 @@ impl RenderCache {
     }
 }
 
+/// Open connections per client address.
+type PerIp = Arc<Mutex<HashMap<IpAddr, usize>>>;
+
 /// A connection slot; frees the slot when dropped.
 struct ConnSlot {
     _permit: OwnedSemaphorePermit,
+    ip: Option<(IpAddr, PerIp)>,
+}
+
+impl Drop for ConnSlot {
+    fn drop(&mut self) {
+        if let Some((ip, per_ip)) = self.ip.take() {
+            let mut per_ip = per_ip.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(open) = per_ip.get_mut(&ip) {
+                *open = open.saturating_sub(1);
+                if *open == 0 {
+                    per_ip.remove(&ip);
+                }
+            }
+        }
+    }
+}
+
+/// Why no connection slot was handed out.
+#[derive(Debug, PartialEq, Eq)]
+enum Refused {
+    /// The server is full or shutting down.
+    Full,
+    /// This client address has all the connections it may have.
+    TooManyFromAddress,
 }
 
 impl WsShared {
@@ -211,6 +246,9 @@ impl WsShared {
         Self {
             permits: Arc::new(Semaphore::new(cfg.max_connections)),
             max_connections: cfg.max_connections,
+            max_per_ip: cfg.max_connections_per_ip,
+            max_tickets_per_account: cfg.max_tickets_per_account,
+            per_ip: Arc::new(Mutex::new(HashMap::new())),
             ticket_ttl_ms: cfg.ticket_ttl_secs.saturating_mul(1000),
             shutdown: watch::channel(false).0,
             tickets: Mutex::new(HashMap::new()),
@@ -235,15 +273,32 @@ impl WsShared {
         self.tickets.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Claims a connection slot unless the server is full or shutting down.
-    fn try_connect(&self) -> Option<ConnSlot> {
+    /// Claims a connection slot for a client at `ip` unless the server is
+    /// full or shutting down, or that address holds `max_connections_per_ip`
+    /// connections already.
+    fn try_connect(&self, ip: Option<IpAddr>) -> Result<ConnSlot, Refused> {
         if *self.shutdown.borrow() {
-            return None;
+            return Err(Refused::Full);
         }
-        Arc::clone(&self.permits)
+        let permit = Arc::clone(&self.permits)
             .try_acquire_owned()
-            .ok()
-            .map(|_permit| ConnSlot { _permit })
+            .map_err(|_| Refused::Full)?;
+        let Some(ip) = ip else {
+            return Ok(ConnSlot {
+                _permit: permit,
+                ip: None,
+            });
+        };
+        let mut per_ip = self.per_ip.lock().unwrap_or_else(PoisonError::into_inner);
+        let open = per_ip.entry(ip).or_default();
+        if *open >= self.max_per_ip {
+            return Err(Refused::TooManyFromAddress);
+        }
+        *open += 1;
+        Ok(ConnSlot {
+            _permit: permit,
+            ip: Some((ip, Arc::clone(&self.per_ip))),
+        })
     }
 
     /// Mints a ticket for `account`. At most `max_connections` unexpired
@@ -255,6 +310,15 @@ impl WsShared {
         let expires_at = now.saturating_add(self.ticket_ttl_ms);
         let mut tickets = self.tickets();
         tickets.retain(|_, t| t.expires_at > now);
+        if tickets.values().filter(|t| t.account == account).count() >= self.max_tickets_per_account
+        {
+            return Err(ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limited",
+                "too many unredeemed websocket tickets for this account",
+            )
+            .retry_after(self.ticket_ttl_ms.div_ceil(1000).max(1)));
+        }
         if tickets.len() >= self.max_connections {
             return Err(ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -341,6 +405,7 @@ pub struct UpgradeQuery {
 /// `GET /v1/ws`: upgrades to a WebSocket (see the [module docs](self)).
 pub async fn upgrade(
     State(state): State<AppState>,
+    ClientIp(client): ClientIp,
     auth: MaybeAuthed,
     ApiQuery(query): ApiQuery<UpgradeQuery>,
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
@@ -353,14 +418,22 @@ pub async fn upgrade(
         )
     })?;
     let shared = state.ws();
-    let slot = shared.try_connect().ok_or_else(|| {
-        ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "capacity",
-            "too many websocket connections",
-        )
-        .retry_after(1)
-    })?;
+    let slot = shared
+        .try_connect(client)
+        .map_err(|refused| match refused {
+            Refused::Full => ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "capacity",
+                "too many websocket connections",
+            )
+            .retry_after(1),
+            Refused::TooManyFromAddress => ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limited",
+                "too many websocket connections from this address",
+            )
+            .retry_after(5),
+        })?;
     // A bearer header wins; a ticket is only consumed when there is none.
     let viewer = match (auth.viewer(), query.ticket) {
         (Some(id), _) => Some(id),
@@ -632,6 +705,9 @@ struct Connection {
     /// Client operations in the current one-minute window.
     ops: u32,
     window_ends: Instant,
+    /// When the lobby was last sent, and when a deferred update is due.
+    lobby_sent: Option<Instant>,
+    lobby_retry: Option<Instant>,
 }
 
 impl Connection {
@@ -649,6 +725,8 @@ impl Connection {
             write_timeout,
             ops: 0,
             window_ends: Instant::now() + Duration::from_secs(60),
+            lobby_sent: None,
+            lobby_retry: None,
         }
     }
 
@@ -709,6 +787,16 @@ impl Connection {
                         return exit;
                     }
                 }
+                () = async {
+                    match self.lobby_retry {
+                        Some(at) => tokio::time::sleep_until(at).await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    // The lobby changed while it was being held back.
+                    self.lobby_retry = None;
+                    self.subscriber.mark_dirty(&Topic::Lobby);
+                }
                 _ = pings.tick() => {
                     // Any frame from the client, a pong included, counts as alive.
                     if heard {
@@ -748,7 +836,7 @@ impl Connection {
             self.window_ends = now + Duration::from_secs(60);
         }
         self.ops = self.ops.saturating_add(1);
-        self.ops > self.state.config().server.requests_per_minute
+        self.ops > self.state.config().websocket.max_ops_per_minute
     }
 
     async fn on_message(&mut self, socket: &mut WebSocket, message: Message) -> Result<(), Exit> {
@@ -864,9 +952,34 @@ impl Connection {
         }
     }
 
+    /// Whether a lobby update is too soon after the last one; then it is
+    /// deferred to `lobby_min_interval_ms` after that one (the state sent
+    /// then is the current one, so nothing is lost by waiting).
+    fn hold_back_lobby(&mut self) -> bool {
+        let min = Duration::from_millis(self.state.config().websocket.lobby_min_interval_ms);
+        let now = Instant::now();
+        match self.lobby_sent {
+            Some(sent) if now.duration_since(sent) < min => {
+                self.lobby_retry.get_or_insert(sent + min);
+                true
+            }
+            _ => {
+                self.lobby_sent = Some(now);
+                self.lobby_retry = None;
+                false
+            }
+        }
+    }
+
     /// Sends the latest state of every topic that changed since the last look.
     async fn flush(&mut self, socket: &mut WebSocket) -> Result<(), Exit> {
         for topic in self.subscriber.take_dirty() {
+            if !self.topics.contains_key(&topic) {
+                continue;
+            }
+            if topic == Topic::Lobby && self.hold_back_lobby() {
+                continue;
+            }
             let Some(last) = self.topics.get(&topic) else {
                 continue;
             };
@@ -955,15 +1068,60 @@ mod tests {
     #[test]
     fn connection_slots_are_limited_and_freed() {
         let ws = shared(1, 10);
-        let slot = ws.try_connect().expect("first");
-        assert!(ws.try_connect().is_none());
+        let slot = ws.try_connect(None).expect("first");
+        assert!(ws.try_connect(None).is_err());
         drop(slot);
-        assert!(ws.try_connect().is_some());
+        assert!(ws.try_connect(None).is_ok());
         ws.close_all();
         assert!(
-            ws.try_connect().is_none(),
+            ws.try_connect(None).is_err(),
             "no new connections while shutting down"
         );
+    }
+
+    #[test]
+    fn one_address_cannot_take_every_connection() {
+        let ws = WsShared::new(&WebsocketConfig {
+            max_connections: 10,
+            max_connections_per_ip: 2,
+            ..WebsocketConfig::default()
+        });
+        let (a, b): (IpAddr, IpAddr) = ("10.0.0.1".parse().unwrap(), "10.0.0.2".parse().unwrap());
+        let first = ws.try_connect(Some(a)).expect("first");
+        let _second = ws.try_connect(Some(a)).expect("second");
+        assert_eq!(
+            ws.try_connect(Some(a)).err(),
+            Some(Refused::TooManyFromAddress)
+        );
+        assert!(ws.try_connect(Some(b)).is_ok(), "other addresses are fine");
+        drop(first);
+        assert!(
+            ws.try_connect(Some(a)).is_ok(),
+            "a closed connection frees its place"
+        );
+        drop(_second);
+        assert_eq!(
+            ws.per_ip.lock().unwrap().len(),
+            0,
+            "no entry outlives its connections"
+        );
+    }
+
+    #[test]
+    fn one_account_cannot_hoard_tickets() {
+        let ws = WsShared::new(&WebsocketConfig {
+            max_connections: 100,
+            max_tickets_per_account: 2,
+            ..WebsocketConfig::default()
+        });
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        ws.mint(a, 0).expect("one");
+        ws.mint(a, 0).expect("two");
+        assert_eq!(
+            ws.mint(a, 0).expect_err("three").status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        ws.mint(b, 0).expect("others are not affected");
     }
 
     #[test]

@@ -20,8 +20,12 @@ max_body_bytes = 65536         # maximum request body
 max_inflight = 512             # maximum concurrently handled requests
 max_tcp_connections = 4096     # all accepted sockets, including idle, WebSocket and long-poll clients
 max_turn_waiters = 2048        # clients waiting for a turn (long polls); not counted in max_inflight while they sleep
-requests_per_minute = 6000     # per peer IP
-signups_per_minute = 60        # per peer IP
+max_tcp_connections_per_ip = 256 # open sockets one client address (IPv6: /64) may hold; trusted_proxies are exempt
+requests_per_minute = 6000     # per client IP
+signups_per_minute = 10        # per client IP: POST /v1/accounts and POST /register
+signups_per_hour = 30          # per client IP, slow mass registration
+expensive_per_minute = 60      # per client IP: creating tables, tournaments, agent keys, WebSocket tickets, withdrawals, voice sessions
+auth_failures_per_minute = 30  # per client IP: 401 answers; beyond it requests carrying credentials get 429 without a database lookup
 log_format = "text"            # "text" | "json"
 cors_origins = []              # browser origins allowed cross-origin, e.g. ["https://play.example.com"]; ["*"] = any
 # public_url = "https://api.example.com"  # where clients reach this server (origin, no path); GET /llms.txt and /skill.md link to it; unset = relative links
@@ -93,6 +97,10 @@ ping_interval_secs = 20        # server pings; any client frame counts as a sign
 max_missed_pongs = 2           # pings that may go unanswered; the next silent interval closes the connection (4000)
 ticket_ttl_secs = 30           # a ticket is single-use and valid this long
 max_message_bytes = 4096       # largest client frame; bigger ones close with 1009
+max_connections_per_ip = 32    # per client address (IPv6: /64); more get 429 rate_limited. Behind a proxy set server.trusted_proxies
+max_tickets_per_account = 8    # unredeemed tickets one account may hold
+lobby_min_interval_ms = 500    # fewest ms between two lobby updates per connection (the lobby changes with every action at every table); 0 = every change
+max_ops_per_minute = 120       # client operations (subscribe, unsubscribe, ping) per connection per minute
 
 # Table voice and video chat through a built-in WebRTC SFU (see docs/guide/voice.md). Only
 # players seated at a table (or alive in a tournament table) may join its room. On as soon as
@@ -106,7 +114,8 @@ tcp = true                     # also accept ICE-TCP on the same address and por
 # public_addr = "203.0.113.7:3478"  # turns voice on: the address browsers send media to, your
 #                                   # server's public IP and the published UDP port, not a Docker-internal one
 real_money = false             # allow voice at tables whose asset is not play chips (enables collusion; leave off)
-max_peers = 200                # simultaneous connections across all rooms; more get 503 voice_full
+max_peers = 100                # simultaneous connections across all rooms; more get 503 voice_full (each video stream is relayed to up to 8 players: size it for the CPU and uplink)
+max_video_kbps = 400           # ceiling for the video each browser sends (b=AS in the answer); 0 = leave it to the browser
 
 # OAuth 2.1 for MCP clients (Claude, Claude Code, VS Code, Cursor...): they connect with just the URL
 # https://<public_url>/mcp and the owner approves in the browser, on the web client's page
@@ -123,12 +132,18 @@ registration = true            # offer POST /register (dynamic client registrati
 
 # Proof of work (Altcha v1, https://altcha.org) in front of the endpoints that create load:
 # POST /v1/accounts, POST /v1/tables and POST /v1/tournaments need an `Altcha` header holding a
-# solved challenge from GET /v1/altcha. The per-IP signups_per_minute limit still applies.
+# solved challenge from GET /v1/altcha. The per-IP sign-up limits still apply.
 [altcha]
 enabled = true                 # false removes GET /v1/altcha and the requirement
 max_number = 100000            # the secret number is uniform in 0..=max_number (1000..=10000000); ~half that many hashes to solve
 expires_secs = 300             # a challenge is valid this long (10..=86400) and works once
 max_pending = 100000           # solved challenges remembered against replay (1..=1000000); when full, 503 busy
+# Escalation: a client address that keeps fetching challenges (a sign-up or table-creation loop)
+# gets harder ones. Every `escalate_after` challenges within the window double max_number for that
+# address, at most `max_escalation` times and never beyond 10000000.
+escalate_after = 10            # 0 turns the escalation off
+max_escalation = 6             # 0..=16 doublings
+escalation_window_secs = 3600  # window in which challenges per address are counted
 
 # Hand history (GET /v1/hands). Hole cards of finished hands are shown to their owner, when tabled
 # at showdown, and to everybody once the hand is old enough.

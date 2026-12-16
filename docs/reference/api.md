@@ -124,6 +124,7 @@ Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent w
 | `GET /table/{id}`, `GET /tournament/{id}`, `GET /tournament/{id}/table/{n}` | none | Markdown guide to one game for an AI agent, at the paths of the web client. |
 | `GET /v1/admin/treasury` | admin | Accounting, revenue, rejected deposits, withdrawals and hot wallet. |
 | `GET /v1/admin/revenue` | admin | House revenue per asset and kind, optionally per asset or since a time. |
+| `GET /v1/admin/series` | admin | Time-bucketed revenue, deposits, withdrawals and player counts with previous-period totals. |
 | `GET /v1/admin/deposits` | admin | Deposit receipts of all accounts by status (default `rejected`). |
 | `GET /v1/admin/withdrawals` | admin | All withdrawals, optionally by status. |
 
@@ -838,6 +839,12 @@ curl -s "$BASE/v1/admin/revenue?asset=eth&since=1767225600000" -H "authorization
 ```
 
 `GET /v1/admin/revenue` returns house revenue per asset and kind, in chips as decimal strings. `asset` restricts it to one configured asset (otherwise `422 invalid_request`); `since` (Unix ms) counts only bookings made at or after that time; without `asset`, every configured asset appears, with zeros when it earned nothing. Only `asset` and `since` are accepted.
+
+```sh
+curl -s "$BASE/v1/admin/series?period=30d&mode=real" -H "authorization: Bearer $NLH_ADMIN_TOKEN"
+```
+
+`GET /v1/admin/series` returns the operator dashboard's time series, aggregated in the database. `period` is `24h` (hourly buckets), `7d` (the default) or `30d` (daily buckets), or `all` (since the first account: daily buckets, weekly beyond 90 days, no baseline); `asset` and `mode` (`real` or `play`) restrict the assets to configured ones (unknown values are `422 invalid_request`), otherwise every configured asset appears plus assets with bookings that are no longer configured. The response has `period`, `from` and `to` (first bucket's start and last bucket's exclusive end, Unix ms), `bucket_ms`, `previous_from` (the start of the previous period of the same length, equal to `from` for `all`), `assets` and `players`. Each asset has `revenue` (rake plus tournament and withdrawal fees), `deposits` (credited, in chips) and `withdrawals` (confirmed, chips sent without fees, by confirmation time), each as `{total, previous, buckets}` with chips as decimal strings, `previous` the total of the previous period (`null` for `all`) and `buckets` one sum per bucket, oldest first; `rake`, `tournament_fee` and `withdrawal_fee` split the period's revenue. `players` has `registered` (all accounts) and `new` and `active` (accounts that bought into a game; `total` is distinct accounts) as `{total, previous, buckets}` with numbers. Only `period`, `asset` and `mode` are accepted.
 
 ```sh
 curl -s "$BASE/v1/admin/deposits?status=rejected&limit=50" -H "authorization: Bearer $NLH_ADMIN_TOKEN"

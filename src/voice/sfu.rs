@@ -107,8 +107,14 @@ enum Out {
         kind: MediaKind,
     },
     /// Media of `src`, to forward: slot `slot` of [`Effects::media`] (a packet
-    /// is far larger than the other effects).
-    Media { src: usize, slot: usize },
+    /// is far larger than the other effects). `video` tells video from audio.
+    Media {
+        src: usize,
+        slot: usize,
+        video: bool,
+    },
+    /// `src` wants the video of its room again: ask for fresh keyframes.
+    VideoWanted { src: usize },
     /// A subscriber asks for a keyframe of `(src_id, mid)`.
     Keyframe { src_id: PeerId, mid: Mid },
     /// `src` changed its mic/cam state: the others' rosters change.
@@ -128,11 +134,12 @@ impl Effects {
         self.list.push(effect);
     }
 
-    fn push_media(&mut self, src: usize, data: MediaData) {
+    fn push_media(&mut self, src: usize, data: MediaData, video: bool) {
         self.media.push(data);
         self.list.push(Out::Media {
             src,
             slot: self.media.len() - 1,
+            video,
         });
     }
 }
@@ -151,6 +158,8 @@ struct Peer {
     subs: Subs,
     mic: bool,
     cam: bool,
+    /// Whether the client wants the video of the others (`video` message).
+    wants_video: bool,
     peers_dirty: bool,
     queued: bool,
     dead: bool,
@@ -178,6 +187,7 @@ impl Peer {
             subs: Subs::default(),
             mic: false,
             cam: false,
+            wants_video: true,
             peers_dirty: true,
             queued: false,
             dead: false,
@@ -400,7 +410,7 @@ impl Peer {
                 if !data.contiguous && kind == MediaKind::Video {
                     self.request_keyframe(data.mid, now);
                 }
-                out.push_media(idx, data);
+                out.push_media(idx, data, kind == MediaKind::Video);
             }
             Event::KeyframeRequest(req) => {
                 if let Some((src_id, mid)) = self.subs.source_of(req.mid) {
@@ -434,6 +444,14 @@ impl Peer {
                 if (self.mic, self.cam) != (mic, cam) {
                     (self.mic, self.cam) = (mic, cam);
                     out.push(Out::RoomChanged { src: idx });
+                }
+            }
+            Ok(ClientMsg::Video { enabled }) => {
+                if self.wants_video != enabled {
+                    self.wants_video = enabled;
+                    if enabled {
+                        out.push(Out::VideoWanted { src: idx });
+                    }
                 }
             }
             Ok(ClientMsg::Unknown) | Err(_) => {}
@@ -492,6 +510,8 @@ pub(super) struct Sfu {
     tcp_events: mpsc::Receiver<TcpEvent>,
     public: SocketAddr,
     max_peers: usize,
+    /// `voice.max_video_kbps` (0 = no cap).
+    max_video_kbps: u32,
     rx: mpsc::Receiver<Join>,
     seated: Seated,
     peers: Vec<Peer>,
@@ -504,6 +524,33 @@ pub(super) struct Sfu {
     /// Scratch for the peers whose timer fired.
     due: Vec<PeerId>,
     checking: bool,
+}
+
+/// Adds `b=AS:<kbps>` to the video sections of `sdp`, which browsers take as
+/// the ceiling for what they send. A section that already has a bandwidth line
+/// is left alone; `0` changes nothing.
+fn cap_video_bitrate(sdp: &str, kbps: u32) -> String {
+    if kbps == 0 {
+        return sdp.to_owned();
+    }
+    let mut out = String::with_capacity(sdp.len() + 16);
+    let (mut video, mut capped) = (false, false);
+    for line in sdp.split_inclusive('\n') {
+        if line.starts_with("m=") {
+            (video, capped) = (line.starts_with("m=video "), false);
+        } else if video && !capped {
+            if line.starts_with("b=") {
+                capped = true;
+            } else if line.starts_with("a=") {
+                // Attributes come after `i=`, `c=` and `b=` (RFC 4566).
+                let eol = if line.ends_with("\r\n") { "\r\n" } else { "\n" };
+                out.push_str(&format!("b=AS:{kbps}{eol}"));
+                capped = true;
+            }
+        }
+        out.push_str(line);
+    }
+    out
 }
 
 /// Queues peer `i` for a poll (once).
@@ -520,6 +567,7 @@ impl Sfu {
         listener: Option<TcpListener>,
         public: SocketAddr,
         max_peers: usize,
+        max_video_kbps: u32,
         rx: mpsc::Receiver<Join>,
         seated: Seated,
     ) -> Self {
@@ -531,6 +579,7 @@ impl Sfu {
             tcp_events,
             public,
             max_peers,
+            max_video_kbps,
             rx,
             seated,
             peers: Vec::new(),
@@ -772,11 +821,15 @@ impl Sfu {
                         }
                     }
                 }
-                Out::Media { src, slot } => {
+                Out::Media { src, slot, video } => {
                     let data = &fx.media[slot];
                     let (id, room) = (peers[src].id, peers[src].room);
                     for &j in dir.members(room) {
-                        if j != src && peers[j].forward(id, data) {
+                        // Video nobody looks at costs the most to send.
+                        if j != src
+                            && (!video || peers[j].wants_video)
+                            && peers[j].forward(id, data)
+                        {
                             enqueue(peers, queue, j);
                         }
                     }
@@ -785,6 +838,16 @@ impl Sfu {
                     if let Some(j) = dir.index_of(src_id) {
                         peers[j].request_keyframe(mid, now);
                         enqueue(peers, queue, j);
+                    }
+                }
+                Out::VideoWanted { src } => {
+                    let wanted: Vec<(PeerId, Mid)> =
+                        peers[src].subs.open_sources(MediaKind::Video).collect();
+                    for (src_id, mid) in wanted {
+                        if let Some(j) = dir.index_of(src_id) {
+                            peers[j].request_keyframe(mid, now);
+                            enqueue(peers, queue, j);
+                        }
                     }
                 }
                 Out::RoomChanged { src } => {
@@ -948,7 +1011,10 @@ impl Sfu {
             rtc.add_local_candidate(candidate);
         }
         let answer = rtc.sdp_api().accept_offer(offer).map_err(|e| invalid(&e))?;
-        Ok((rtc, answer.to_sdp_string()))
+        Ok((
+            rtc,
+            cap_video_bitrate(&answer.to_sdp_string(), self.max_video_kbps),
+        ))
     }
 
     /// Starts a seat check on the blocking pool (one at a time).
@@ -983,5 +1049,23 @@ impl Sfu {
             }
         }
         self.pump(now);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SDP: &str = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 0.0.0.0\r\na=mid:0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\na=mid:1\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\nc=IN IP4 0.0.0.0\r\na=mid:2\r\n";
+
+    #[test]
+    fn the_video_section_gets_a_bandwidth_cap_and_nothing_else_changes() {
+        let capped = cap_video_bitrate(SDP, 400);
+        assert_eq!(capped.matches("b=AS:400\r\n").count(), 1);
+        assert!(capped.contains("c=IN IP4 0.0.0.0\r\nb=AS:400\r\na=mid:1\r\n"));
+        assert_eq!(capped.replace("b=AS:400\r\n", ""), SDP);
+        assert_eq!(cap_video_bitrate(SDP, 0), SDP);
+        // Applying it twice, or to a section with a limit, adds nothing.
+        assert_eq!(cap_video_bitrate(&capped, 400), capped);
     }
 }

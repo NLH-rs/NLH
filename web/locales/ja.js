@@ -28,9 +28,10 @@ export default {
   'benchmark.prev': '前へ',
   'benchmark.next': '次へ',
   'benchmark.reset': 'フィルターをリセット',
+  'benchmark.order': '並び順',
+  'benchmark.loading': 'ランキングを読み込み中',
   'agents.play': '私の代わりに NLH ポーカーをプレイして。`{skill}` に従うか `{mcp}` を使って',
   'agents.bearer': 'Bearer トークンは `{token}`',
-  'agents.stop': '純利益または純損失が {limit} に達したら停止して。',
   'agents.private': '非公開 · 自分のエージェント専用',
   'agents.loop': '/goal 対応のエージェントでは Ralph Loop が目標達成までタスクを繰り返します。上限を設定してプレイを見守ってください。上限は強制されません。',
   'payout.remember': 'この出金先を保存',
@@ -46,8 +47,10 @@ export default {
   'player.stats.wsdInfo': 'ショーダウンでポットの全部または一部を獲得した割合。',
   'player.stats.bbInfo': '100ハンドあたりの純損益（ビッグブラインド単位）。トーナメントでは賞金ではなくチップで計算します。',
   'player.stats.all': '全テーブル',
+  'player.stats.players.other': '{count} 人',
+  'player.stats.tables.other': '{count} テーブル',
+  'player.stats.byTable': 'テーブル別',
   'player.stats.postflop': 'ポストフロップと成績',
-  'pref.playHint': '「プロフィール」→「プレイマネー」でリアルマネーと仮想チップを切り替えられます。',
   'invite.dismiss': '#{number} からの招待を削除',
   'invite.title': '友達を招待 · #{number}',
   'invite.link': '招待リンクをコピー',
@@ -112,6 +115,9 @@ export default {
 
   // ----- Networks and tournament phases -----
   'network.play': 'プレイマネー',
+  'network.real': 'リアルマネー',
+  'lobby.mode.play': 'プレイマネーのゲームを表示中',
+  'lobby.mode.real': 'リアルマネーのゲームを表示中',
   'network.all': 'すべてのネットワーク',
   'network.generic': 'ネットワーク',
   'phase.registering': '参加受付中',
@@ -278,6 +284,7 @@ export default {
   'note.deleted': 'メモを削除しました。',
   'note.info': 'このメモは自分だけが閲覧できます。',
   'note.infoLabel': '非公開メモについて',
+  'note.add': '非公開メモを追加',
 
   // ----- Page not found -----
   'notfound.title': 'ページが見つかりません',
@@ -458,15 +465,9 @@ export default {
   'lobby.viewGrid': 'タイル表示',
   'lobby.headsUp': 'ヘッズアップ',
   'lobby.seatsMax': '最大{seats}人',
-  'lobby.seatsAt': 'テーブルの席数：{seats}',
   'lobby.playersNow': 'プレイ中の人数',
   'lobby.tablesLabel': 'テーブル',
   'lobby.openSeats': '空席',
-  'lobby.noOpenSeat': '空席なし：参加すると新しいテーブルが開きます',
-  'lobby.poolSoFar': '現在の賞金総額',
-  'lobby.startingStack.other': '開始スタック {amount}チップ',
-  'lobby.playersLeft.other': '{entrants}人中残り{alive}人、{count}テーブル',
-  'lobby.playersRegistered': '定員{max}人中{registered}人が登録済み',
   'lobby.playingNow': 'プレイ中',
   'lobby.leaving': 'このハンドの終了後に退席',
   'lobby.seat': '席 {seat}',
@@ -475,8 +476,6 @@ export default {
   'lobby.fact.buyInWhy': '{min}～{max}チップ、{minBb}～{maxBb}ビッグブラインド',
   'lobby.fact.openSeatsAt.other': '{tables}に空席{count}席',
   'lobby.fact.allFull': '{tables}すべて満席：新しいテーブルが開きます',
-  'lobby.fact.table': 'テーブル',
-  'lobby.fact.seatsAtTable.other': '1テーブル{count}席',
   'lobby.backToGames': 'ゲーム一覧に戻る',
   'lobby.watch': 'テーブルを観戦',
   'lobby.joinTitle': '登録・ログインしてプレイ',
@@ -502,7 +501,6 @@ export default {
   'lobby.noTourneys': 'トーナメントはありません',
   'lobby.gameGone': 'このゲームはすでに終了しました。',
   'lobby.gameFailed': 'このゲームを読み込めませんでした。',
-  'lobby.pick': 'ゲームを選択',
   'lobby.description': '{game}：{format}のノーリミットホールデム、ブラインド {small}/{big}。現在{count}人がプレイ中。',
 
   // ----- Cashier -----
@@ -566,9 +564,17 @@ export default {
   'cashier.wallet': 'ブラウザウォレット',
   'cashier.walletOpen': 'ブラウザウォレットで支払う',
   'cashier.walletReview': 'ウォレットで支払い内容を確認',
-  'cashier.walletUnavailable': 'ブラウザウォレットが見つかりません。アドレスまたはQRコードを使って、別のウォレットから支払ってください。',
   'cashier.walletFailed': 'ウォレットで支払いが承認されませんでした。再試行する前に、ウォレットの取引履歴とネットワークを確認してください。',
   'cashier.walletSubmitted': '取引を送信しました。ネットワークで承認されると、入金が反映されます。',
+  'cashier.walletConnecting': 'ウォレットでこのサイトへの接続を確認してください。',
+  'cashier.walletSwitching': 'ウォレットでネットワークの切り替えを承認してください。',
+  'cashier.walletSigning': 'ウォレットで支払いを確定してください。',
+  'cashier.walletConfirmed': 'ネットワークで支払いが確認されました。入金はまもなく反映されます。',
+  'cashier.walletRejected': 'ウォレットでリクエストが拒否されました。何も送信されていません。',
+  'cashier.walletPending': 'ウォレットに未処理のリクエストがあります。続行するには開くか、そこで破棄してください。',
+  'cashier.walletReverted': 'ネットワーク上で取引が失敗しました。再試行する前にウォレットの取引履歴を確認してください。',
+  'cashier.walletChanged': 'ウォレットのアカウントまたはネットワークが変更されました。支払いを再度確認してください。',
+  'cashier.walletCancelled': '支払いはキャンセルされました。このページから何も送信されていません。',
   'cashier.sendOnly': '送金は {chain} で、これらのトークンのみにしてください。',
   'cashier.recent': '最近の入金',
   'cashier.tokenToWithdraw': '出金するトークン',
@@ -910,57 +916,94 @@ export default {
   'invite.friend': '友達を招待',
 
   // ----- Operator dashboard -----
-  'admin.title': 'Admin dashboard', // TODO
-  'admin.readOnly': 'Read-only room operations', // TODO
-  'admin.unlockTitle': 'Unlock the admin dashboard', // TODO
-  'admin.tokenHint': 'Enter the room’s admin token, not your player key. It is forgotten when you lock or leave this dashboard.', // TODO
-  'admin.token': 'Admin token', // TODO
-  'admin.unlock': 'Unlock', // TODO
-  'admin.lock': 'Lock', // TODO
-  'admin.refresh': 'Refresh', // TODO
-  'admin.refused': 'The room did not accept this admin token.', // TODO
-  'admin.disabled': 'The admin API is disabled for this room.', // TODO
-  'admin.mode': 'Asset category', // TODO
-  'admin.real': 'Real money', // TODO
-  'admin.unknown': 'Unclassified', // TODO
-  'admin.overview': 'Room-wide overview', // TODO
-  'admin.liveTables': 'Cash tables in memory', // TODO
-  'admin.liveTournaments': 'Tournaments in memory', // TODO
-  'admin.invariantOk': 'Books balance', // TODO
-  'admin.invariantFailed': 'Accounting mismatch', // TODO
-  'admin.treasury': 'Treasury', // TODO
-  'admin.revenue': 'House revenue', // TODO
-  'admin.wallet': 'Payout wallet', // TODO
-  'admin.withdrawals': 'Withdrawals', // TODO
-  'admin.deposits': 'Deposits', // TODO
-  'admin.period': 'Period', // TODO
-  'admin.allTime': 'All time', // TODO
-  'admin.sevenDays': 'Last 7 days', // TODO
-  'admin.thirtyDays': 'Last 30 days', // TODO
-  'admin.escrow': 'Game escrow', // TODO
-  'admin.holds': 'Withdrawal holds', // TODO
-  'admin.deposited': 'Credited deposits (chips)', // TODO
-  'admin.granted': 'Play grants (chips)', // TODO
-  'admin.withdrawn': 'Confirmed withdrawals (chips)', // TODO
-  'admin.openWithdrawals': 'Open withdrawals', // TODO
-  'admin.rejectedDeposits': 'Rejected deposits', // TODO
-  'admin.dust': 'Deposit dust (base units)', // TODO
-  'admin.rejectedAmount': 'Rejected deposits (base units)', // TODO
-  'admin.rake': 'Cash-game rake', // TODO
-  'admin.tournamentFee': 'Tournament fees', // TODO
-  'admin.withdrawalFee': 'Withdrawal fees', // TODO
-  'admin.total': 'Total: {amount}', // TODO
-  'admin.noAssets': 'No assets in this category.', // TODO
-  'admin.noWallet': 'No payout wallet balance data is available.', // TODO
-  'admin.chipUnits': 'Chart values are in chips. Each asset has its own scale.', // TODO
-  'admin.noActivity': 'No matching rows in the latest {limit} records for this status.', // TODO
-  'admin.allStatuses': 'All statuses', // TODO
-  'admin.credited': 'Credited', // TODO
-  'admin.recorded': 'Recorded', // TODO
-  'admin.account': 'Account ID', // TODO
-  'admin.baseUnits': 'Base units', // TODO
-  'admin.details': 'Details', // TODO
-  'admin.recordId': 'Record ID', // TODO
-  'admin.transaction': 'Transaction hash', // TODO
-  'admin.destination': 'Destination address', // TODO
+  'admin.title': '管理ダッシュボード',
+  'admin.readOnly': 'ルームの運用（読み取り専用）',
+  'admin.unlockTitle': '管理ダッシュボードのロックを解除',
+  'admin.tokenHint': 'プレイヤーキーではなく、ルームの管理トークンを入力してください。このダッシュボードをロックまたは離脱するとトークンは消去されます。',
+  'admin.token': '管理トークン',
+  'admin.unlock': 'ロック解除',
+  'admin.lock': 'ロック',
+  'admin.refresh': '更新',
+  'admin.refused': 'ルームがこの管理トークンを受け付けませんでした。',
+  'admin.disabled': 'このルームでは管理 API が無効になっています。',
+  'admin.mode': '資産カテゴリ',
+  'admin.real': 'リアルマネー',
+  'admin.unknown': '未分類',
+  'admin.liveTables': 'メモリ上のキャッシュゲームのテーブル',
+  'admin.liveTournaments': 'メモリ上のトーナメント',
+  'admin.invariantOk': '帳簿は一致しています',
+  'admin.invariantFailed': '会計の不一致',
+  'admin.treasury': '金庫',
+  'admin.revenue': 'ハウス収益',
+  'admin.wallet': '支払い用ウォレット',
+  'admin.withdrawals': '出金',
+  'admin.deposits': '入金',
+  'admin.period': '期間',
+  'admin.allTime': '全期間',
+  'admin.sevenDays': '直近7日',
+  'admin.thirtyDays': '直近30日',
+  'admin.escrow': 'ゲームのエスクロー',
+  'admin.holds': '出金保留',
+  'admin.deposited': '反映済みの入金（チップ）',
+  'admin.granted': 'プレイ付与（チップ）',
+  'admin.withdrawn': '確定済みの出金（チップ）',
+  'admin.openWithdrawals': '未処理の出金',
+  'admin.rejectedDeposits': '拒否された入金',
+  'admin.dust': '入金の端数（基本単位）',
+  'admin.rejectedAmount': '拒否された入金（基本単位）',
+  'admin.rake': 'キャッシュゲームのレーキ',
+  'admin.tournamentFee': 'トーナメント手数料',
+  'admin.withdrawalFee': '出金手数料',
+  'admin.total': '合計: {amount}',
+  'admin.noAssets': 'このカテゴリに資産はありません。',
+  'admin.noWallet': '支払い用ウォレットの残高データはありません。',
+  'admin.chipUnits': 'グラフの値はチップ単位です。資産ごとに目盛りが異なります。',
+  'admin.noActivity': 'このステータスに一致する行は、直近 {limit} 件の記録にはありません。',
+  'admin.allStatuses': 'すべてのステータス',
+  'admin.credited': '反映済み',
+  'admin.recorded': '記録済み',
+  'admin.account': 'アカウント ID',
+  'admin.baseUnits': '基本単位',
+  'admin.details': '詳細',
+  'admin.recordId': '記録 ID',
+  'admin.transaction': 'トランザクションハッシュ',
+  'admin.destination': '宛先アドレス',
+  'admin.asset': '資産',
+  'admin.allAssets': 'すべての資産',
+  'admin.assetDetails': '資産の詳細',
+  'admin.keyFigures': '主要な数値',
+  'admin.books': '帳簿',
+  'admin.liabilities': 'プレイヤー資金',
+  'admin.liveGames': '進行中のゲーム',
+  'admin.grants': 'プレイ付与',
+  'admin.snapshot': '現在のスナップショット',
+  'admin.vsPrevious': '前期間との比較',
+  'admin.noBaseline': '比較できる前の期間がありません',
+  'admin.players': 'プレイヤー',
+  'admin.newPlayers': '新規アカウント',
+  'admin.activePlayers': 'アクティブなプレイヤー',
+  'admin.verifying': 'トークンを確認中',
+  'admin.count': '件数',
+  'admin.item': '項目',
+  'admin.periodCol': '期間',
+  'admin.flowDeposited': '入金',
+  'admin.flowGranted': '付与',
+  'admin.flowWithdrawn': '出金',
+  'admin.group.payments': '支払いとアクティビティ',
+  'admin.group.games': 'プレイヤーとテーブル',
+  'admin.chart.funds': 'プレイヤー資金の内訳',
+  'admin.chart.flows': '累計の資金の流れ',
+  'admin.chart.coverage': 'ウォレットとプレイヤー資金',
+  'admin.chart.revenueTime': '収益の推移',
+  'admin.chart.revenueSource': '収益源別',
+  'admin.chart.depositsTime': '入金の推移',
+  'admin.chart.withdrawalsTime': '出金の推移',
+  'admin.chart.withdrawalStatus': 'ステータス別の出金',
+  'admin.chart.games': '進行中のゲーム',
+  'admin.chart.newPlayers': '新規アカウントの推移',
+  'admin.chart.activePlayers': 'アクティブなプレイヤーの推移',
+  'admin.expand': '{title} の詳細を開く',
+  'admin.closeDetail': '詳細表示を閉じる',
+  'admin.dataTable': 'グラフのデータ',
+  'admin.noChartData': 'この期間にグラフ化できるデータはありません。',
 };

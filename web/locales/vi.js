@@ -28,9 +28,10 @@ export default {
   'benchmark.prev': 'Trước',
   'benchmark.next': 'Tiếp',
   'benchmark.reset': 'Đặt lại bộ lọc',
+  'benchmark.order': 'Sắp xếp',
+  'benchmark.loading': 'Đang tải bảng xếp hạng',
   'agents.play': 'Chơi poker NLH thay tôi. Làm theo `{skill}` hoặc dùng `{mcp}`',
   'agents.bearer': 'với mã Bearer `{token}`',
-  'agents.stop': 'Dừng khi lãi hoặc lỗ ròng của tôi đạt {limit}.',
   'agents.private': 'Riêng tư · Chỉ dành cho tác nhân của bạn',
   'agents.loop': 'Với tác nhân hỗ trợ /goal, Ralph Loop lặp lại nhiệm vụ đến khi đạt mục tiêu. Đặt giới hạn và theo dõi ván chơi. Giới hạn này không được áp dụng tự động.',
   'payout.remember': 'Lưu địa chỉ nhận tiền này',
@@ -46,8 +47,10 @@ export default {
   'player.stats.wsdInfo': 'Tỷ lệ showdown thắng một phần hoặc toàn bộ pot.',
   'player.stats.bbInfo': 'Lãi lỗ ròng tính bằng big blind trên 100 ván. Giải đấu tính chip, không tính tiền thưởng.',
   'player.stats.all': 'Tất cả bàn',
+  'player.stats.players.other': '{count} người chơi',
+  'player.stats.tables.other': '{count} bàn',
+  'player.stats.byTable': 'Theo bàn',
   'player.stats.postflop': 'Postflop và kết quả',
-  'pref.playHint': 'Chuyển giữa tiền thật và chip ảo trong Hồ sơ → Tiền chơi.',
   'invite.dismiss': 'Xóa lời mời từ #{number}',
   'invite.title': 'Mời bạn bè · #{number}',
   'invite.link': 'Sao chép liên kết mời',
@@ -112,6 +115,9 @@ export default {
 
   // ----- Networks and tournament phases -----
   'network.play': 'Tiền chơi',
+  'network.real': 'Tiền thật',
+  'lobby.mode.play': 'Đang hiển thị các bàn chơi bằng tiền chơi',
+  'lobby.mode.real': 'Đang hiển thị các bàn chơi bằng tiền thật',
   'network.all': 'Tất cả mạng',
   'network.generic': 'Mạng',
   'phase.registering': 'Đang đăng ký',
@@ -278,6 +284,7 @@ export default {
   'note.deleted': 'Đã xóa ghi chú.',
   'note.info': 'Chỉ bạn xem được ghi chú này.',
   'note.infoLabel': 'Về ghi chú riêng',
+  'note.add': 'Thêm ghi chú riêng',
 
   // ----- Page not found -----
   'notfound.title': 'Không tìm thấy trang',
@@ -458,15 +465,9 @@ export default {
   'lobby.viewGrid': 'Hiển thị dạng ô',
   'lobby.headsUp': 'Heads-up',
   'lobby.seatsMax': 'Tối đa {seats}',
-  'lobby.seatsAt': 'Số ghế ở bàn: {seats}',
   'lobby.playersNow': 'Người chơi hiện tại',
   'lobby.tablesLabel': 'Bàn',
   'lobby.openSeats': 'Ghế trống',
-  'lobby.noOpenSeat': 'Không còn ghế trống: bàn mới sẽ mở khi bạn tham gia',
-  'lobby.poolSoFar': 'Tổng giải thưởng hiện tại',
-  'lobby.startingStack.other': 'Stack ban đầu {amount} chip',
-  'lobby.playersLeft.other': '{alive} trên {entrants} người chơi còn lại, tại {count} bàn',
-  'lobby.playersRegistered': '{registered} trên {max} người chơi đã đăng ký',
   'lobby.playingNow': 'Đang chơi',
   'lobby.leaving': 'Rời bàn sau ván này',
   'lobby.seat': 'Ghế {seat}',
@@ -475,8 +476,6 @@ export default {
   'lobby.fact.buyInWhy': '{min} đến {max} chip, {minBb} đến {maxBb} big blind',
   'lobby.fact.openSeatsAt.other': '{count} ghế trống tại {tables}',
   'lobby.fact.allFull': '{tables}, đã đầy hết: một bàn mới mở cho bạn',
-  'lobby.fact.table': 'Bàn',
-  'lobby.fact.seatsAtTable.other': '{count} ghế tại bàn',
   'lobby.backToGames': 'Quay lại trò chơi',
   'lobby.watch': 'Xem một bàn',
   'lobby.joinTitle': 'Tham gia để chơi',
@@ -502,7 +501,6 @@ export default {
   'lobby.noTourneys': 'Không có giải đấu nào ở đây',
   'lobby.gameGone': 'Trò chơi này không còn chạy nữa.',
   'lobby.gameFailed': 'Không tải được trò chơi này.',
-  'lobby.pick': 'Chọn trò chơi',
   'lobby.description': '{game}: {format} No-Limit Hold\'em, blind {small}/{big}. {count} đang chơi.',
 
   // ----- Cashier -----
@@ -566,9 +564,17 @@ export default {
   'cashier.wallet': 'Ví trên trình duyệt',
   'cashier.walletOpen': 'Thanh toán bằng ví trên trình duyệt',
   'cashier.walletReview': 'Kiểm tra khoản thanh toán trong ví',
-  'cashier.walletUnavailable': 'Không tìm thấy ví trên trình duyệt. Dùng địa chỉ hoặc mã QR để thanh toán từ ví khác.',
   'cashier.walletFailed': 'Ví của bạn chưa xác nhận khoản thanh toán. Kiểm tra hoạt động của ví và mạng trước khi thử lại.',
   'cashier.walletSubmitted': 'Đã gửi giao dịch. Khoản nạp của bạn sẽ hiển thị sau khi mạng xác nhận giao dịch.',
+  'cashier.walletConnecting': 'Kiểm tra ví của bạn để kết nối trang web này.',
+  'cashier.walletSwitching': 'Chấp thuận chuyển mạng trong ví của bạn.',
+  'cashier.walletSigning': 'Xác nhận khoản thanh toán trong ví của bạn.',
+  'cashier.walletConfirmed': 'Khoản thanh toán đã được xác nhận trên mạng. Tiền nạp sẽ được ghi có sớm.',
+  'cashier.walletRejected': 'Bạn đã từ chối yêu cầu trong ví. Chưa có gì được gửi đi.',
+  'cashier.walletPending': 'Ví của bạn đang có một yêu cầu chờ xử lý. Mở yêu cầu để tiếp tục hoặc bỏ qua tại đó.',
+  'cashier.walletReverted': 'Giao dịch thất bại trên mạng. Kiểm tra hoạt động trong ví trước khi thử lại.',
+  'cashier.walletChanged': 'Tài khoản hoặc mạng trong ví của bạn đã thay đổi. Hãy kiểm tra lại khoản thanh toán.',
+  'cashier.walletCancelled': 'Đã hủy thanh toán. Không có gì được gửi từ trang này.',
   'cashier.sendOnly': 'Chỉ gửi các token này, và chỉ trên {chain}.',
   'cashier.recent': 'Lần nạp gần đây',
   'cashier.tokenToWithdraw': 'Token cần rút',
@@ -910,57 +916,94 @@ export default {
   'invite.friend': 'Mời bạn bè',
 
   // ----- Operator dashboard -----
-  'admin.title': 'Admin dashboard', // TODO
-  'admin.readOnly': 'Read-only room operations', // TODO
-  'admin.unlockTitle': 'Unlock the admin dashboard', // TODO
-  'admin.tokenHint': 'Enter the room’s admin token, not your player key. It is forgotten when you lock or leave this dashboard.', // TODO
-  'admin.token': 'Admin token', // TODO
-  'admin.unlock': 'Unlock', // TODO
-  'admin.lock': 'Lock', // TODO
-  'admin.refresh': 'Refresh', // TODO
-  'admin.refused': 'The room did not accept this admin token.', // TODO
-  'admin.disabled': 'The admin API is disabled for this room.', // TODO
-  'admin.mode': 'Asset category', // TODO
-  'admin.real': 'Real money', // TODO
-  'admin.unknown': 'Unclassified', // TODO
-  'admin.overview': 'Room-wide overview', // TODO
-  'admin.liveTables': 'Cash tables in memory', // TODO
-  'admin.liveTournaments': 'Tournaments in memory', // TODO
-  'admin.invariantOk': 'Books balance', // TODO
-  'admin.invariantFailed': 'Accounting mismatch', // TODO
-  'admin.treasury': 'Treasury', // TODO
-  'admin.revenue': 'House revenue', // TODO
-  'admin.wallet': 'Payout wallet', // TODO
-  'admin.withdrawals': 'Withdrawals', // TODO
-  'admin.deposits': 'Deposits', // TODO
-  'admin.period': 'Period', // TODO
-  'admin.allTime': 'All time', // TODO
-  'admin.sevenDays': 'Last 7 days', // TODO
-  'admin.thirtyDays': 'Last 30 days', // TODO
-  'admin.escrow': 'Game escrow', // TODO
-  'admin.holds': 'Withdrawal holds', // TODO
-  'admin.deposited': 'Credited deposits (chips)', // TODO
-  'admin.granted': 'Play grants (chips)', // TODO
-  'admin.withdrawn': 'Confirmed withdrawals (chips)', // TODO
-  'admin.openWithdrawals': 'Open withdrawals', // TODO
-  'admin.rejectedDeposits': 'Rejected deposits', // TODO
-  'admin.dust': 'Deposit dust (base units)', // TODO
-  'admin.rejectedAmount': 'Rejected deposits (base units)', // TODO
-  'admin.rake': 'Cash-game rake', // TODO
-  'admin.tournamentFee': 'Tournament fees', // TODO
-  'admin.withdrawalFee': 'Withdrawal fees', // TODO
-  'admin.total': 'Total: {amount}', // TODO
-  'admin.noAssets': 'No assets in this category.', // TODO
-  'admin.noWallet': 'No payout wallet balance data is available.', // TODO
-  'admin.chipUnits': 'Chart values are in chips. Each asset has its own scale.', // TODO
-  'admin.noActivity': 'No matching rows in the latest {limit} records for this status.', // TODO
-  'admin.allStatuses': 'All statuses', // TODO
-  'admin.credited': 'Credited', // TODO
-  'admin.recorded': 'Recorded', // TODO
-  'admin.account': 'Account ID', // TODO
-  'admin.baseUnits': 'Base units', // TODO
-  'admin.details': 'Details', // TODO
-  'admin.recordId': 'Record ID', // TODO
-  'admin.transaction': 'Transaction hash', // TODO
-  'admin.destination': 'Destination address', // TODO
+  'admin.title': 'Bảng điều khiển quản trị',
+  'admin.readOnly': 'Vận hành phòng ở chế độ chỉ đọc',
+  'admin.unlockTitle': 'Mở khóa bảng điều khiển quản trị',
+  'admin.tokenHint': 'Nhập token quản trị của phòng, không phải khóa người chơi của bạn. Token sẽ bị xóa khi bạn khóa hoặc rời bảng điều khiển này.',
+  'admin.token': 'Token quản trị',
+  'admin.unlock': 'Mở khóa',
+  'admin.lock': 'Khóa',
+  'admin.refresh': 'Làm mới',
+  'admin.refused': 'Phòng không chấp nhận token quản trị này.',
+  'admin.disabled': 'API quản trị đã bị tắt cho phòng này.',
+  'admin.mode': 'Nhóm tài sản',
+  'admin.real': 'Tiền thật',
+  'admin.unknown': 'Chưa phân loại',
+  'admin.liveTables': 'Bàn tiền mặt đang hoạt động',
+  'admin.liveTournaments': 'Giải đấu đang hoạt động',
+  'admin.invariantOk': 'Sổ sách khớp',
+  'admin.invariantFailed': 'Sổ sách lệch',
+  'admin.treasury': 'Kho quỹ',
+  'admin.revenue': 'Doanh thu nhà cái',
+  'admin.wallet': 'Ví chi trả',
+  'admin.withdrawals': 'Rút tiền',
+  'admin.deposits': 'Nạp tiền',
+  'admin.period': 'Khoảng thời gian',
+  'admin.allTime': 'Toàn thời gian',
+  'admin.sevenDays': '7 ngày qua',
+  'admin.thirtyDays': '30 ngày qua',
+  'admin.escrow': 'Ký quỹ ván chơi',
+  'admin.holds': 'Tạm giữ rút tiền',
+  'admin.deposited': 'Tiền nạp đã ghi có (chip)',
+  'admin.granted': 'Chip thưởng chơi (chip)',
+  'admin.withdrawn': 'Lệnh rút đã xác nhận (chip)',
+  'admin.openWithdrawals': 'Lệnh rút đang mở',
+  'admin.rejectedDeposits': 'Tiền nạp bị từ chối',
+  'admin.dust': 'Phần lẻ tiền nạp (đơn vị cơ sở)',
+  'admin.rejectedAmount': 'Tiền nạp bị từ chối (đơn vị cơ sở)',
+  'admin.rake': 'Rake bàn tiền mặt',
+  'admin.tournamentFee': 'Phí giải đấu',
+  'admin.withdrawalFee': 'Phí rút tiền',
+  'admin.total': 'Tổng: {amount}',
+  'admin.noAssets': 'Nhóm này không có tài sản nào.',
+  'admin.noWallet': 'Chưa có dữ liệu số dư ví chi trả.',
+  'admin.chipUnits': 'Giá trị biểu đồ tính bằng chip. Mỗi tài sản có thang đo riêng.',
+  'admin.noActivity': 'Không có dòng nào khớp với trạng thái này trong {limit} bản ghi mới nhất.',
+  'admin.allStatuses': 'Tất cả trạng thái',
+  'admin.credited': 'Đã ghi có',
+  'admin.recorded': 'Đã ghi nhận',
+  'admin.account': 'ID tài khoản',
+  'admin.baseUnits': 'Đơn vị cơ sở',
+  'admin.details': 'Chi tiết',
+  'admin.recordId': 'ID bản ghi',
+  'admin.transaction': 'Mã băm giao dịch',
+  'admin.destination': 'Địa chỉ đích',
+  'admin.asset': 'Tài sản',
+  'admin.allAssets': 'Tất cả tài sản',
+  'admin.assetDetails': 'Chi tiết tài sản',
+  'admin.keyFigures': 'Số liệu chính',
+  'admin.books': 'Sổ sách',
+  'admin.liabilities': 'Tiền của người chơi',
+  'admin.liveGames': 'Ván đang chơi',
+  'admin.grants': 'Chip thưởng chơi',
+  'admin.snapshot': 'Ảnh chụp hiện tại',
+  'admin.vsPrevious': 'so với kỳ trước',
+  'admin.noBaseline': 'Không có kỳ trước để so sánh',
+  'admin.players': 'Người chơi',
+  'admin.newPlayers': 'Tài khoản mới',
+  'admin.activePlayers': 'Người chơi đang hoạt động',
+  'admin.verifying': 'Đang kiểm tra token',
+  'admin.count': 'Số lượng',
+  'admin.item': 'Mục',
+  'admin.periodCol': 'Khoảng thời gian',
+  'admin.flowDeposited': 'Đã nạp',
+  'admin.flowGranted': 'Đã thưởng',
+  'admin.flowWithdrawn': 'Đã rút',
+  'admin.group.payments': 'Thanh toán và hoạt động',
+  'admin.group.games': 'Người chơi và bàn',
+  'admin.chart.funds': 'Tiền của người chơi đang nằm ở đâu',
+  'admin.chart.flows': 'Dòng tiền tích lũy',
+  'admin.chart.coverage': 'Ví và tiền của người chơi',
+  'admin.chart.revenueTime': 'Doanh thu theo thời gian',
+  'admin.chart.revenueSource': 'Doanh thu theo nguồn',
+  'admin.chart.depositsTime': 'Nạp tiền theo thời gian',
+  'admin.chart.withdrawalsTime': 'Rút tiền theo thời gian',
+  'admin.chart.withdrawalStatus': 'Rút tiền theo trạng thái',
+  'admin.chart.games': 'Ván đang chơi',
+  'admin.chart.newPlayers': 'Tài khoản mới theo thời gian',
+  'admin.chart.activePlayers': 'Người chơi đang hoạt động theo thời gian',
+  'admin.expand': 'Mở chi tiết {title}',
+  'admin.closeDetail': 'Đóng chế độ xem chi tiết',
+  'admin.dataTable': 'Dữ liệu biểu đồ',
+  'admin.noChartData': 'Không có dữ liệu để vẽ biểu đồ trong khoảng thời gian này.',
 };

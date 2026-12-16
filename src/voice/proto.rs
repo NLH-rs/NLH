@@ -60,6 +60,13 @@ pub(super) enum ClientMsg {
         mic: bool,
         cam: bool,
     },
+    /// Whether the client wants the others' video at all (default: yes). A
+    /// client that hides the video (background tab, camera tiles off) says
+    /// `false` and the server stops forwarding video to it; `true` resumes it
+    /// with fresh keyframes.
+    Video {
+        enabled: bool,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -122,6 +129,8 @@ mod tests {
         assert_eq!(answer, ClientMsg::Answer { sdp: "x".into() });
         let other: ClientMsg = serde_json::from_str(r#"{"type":"offer","sdp":"x"}"#).unwrap();
         assert_eq!(other, ClientMsg::Unknown);
+        let video: ClientMsg = serde_json::from_str(r#"{"type":"video","enabled":false}"#).unwrap();
+        assert_eq!(video, ClientMsg::Video { enabled: false });
         assert!(serde_json::from_str::<ClientMsg>("nonsense").is_err());
     }
 }

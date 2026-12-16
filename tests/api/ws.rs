@@ -1146,3 +1146,71 @@ async fn fanout_benchmark() {
     drop(sockets);
     live.shutdown().await;
 }
+
+#[tokio::test]
+async fn lobby_updates_are_spaced_and_the_held_back_one_is_the_latest() {
+    let live = live_with(|cfg| cfg.websocket.lobby_min_interval_ms = 600).await;
+    let app = &live.app;
+    let owner = app.signup("o").await;
+    let mut ws = live.open(None).await;
+    subscribe(&mut ws, "lobby").await;
+    let create = |name: &'static str| {
+        let games = live.app.state.games();
+        let now = live.app.clock.now();
+        games
+            .create_table(
+                owner.id,
+                &CreateTable {
+                    name: name.into(),
+                    asset: "play".into(),
+                    seats: 6,
+                    small_blind: 1,
+                    big_blind: 2,
+                    min_buy_in: 40,
+                    max_buy_in: 200,
+                },
+                now,
+            )
+            .expect("table")
+    };
+    create("one");
+    let first = next(&mut ws).await;
+    assert_eq!(first["topic"], "lobby");
+    // Within the interval the next change is held back ...
+    create("two");
+    quiet(&mut ws).await;
+    // ... and then arrives once, showing everything.
+    let held = next(&mut ws).await;
+    assert_eq!(held["topic"], "lobby");
+    let names: Vec<&str> = held["data"]["tables"]
+        .as_array()
+        .expect("tables")
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(
+        names.contains(&"one") && names.contains(&"two"),
+        "{names:?}"
+    );
+}
+
+#[tokio::test]
+async fn one_address_cannot_use_every_websocket_connection() {
+    let live = live_with(|cfg| cfg.websocket.max_connections_per_ip = 2).await;
+    let first = live.open(None).await;
+    let _second = live.open(None).await;
+    let err = live.connect(None, "").await.expect_err("over the cap");
+    assert_eq!(upgrade_status(err), 429);
+    drop(first);
+    let mut again = None;
+    for _ in 0..50 {
+        match live.connect(None, "").await {
+            Ok(socket) => {
+                again = Some(socket);
+                break;
+            }
+            Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
+        }
+    }
+    assert!(again.is_some(), "the place was released");
+}

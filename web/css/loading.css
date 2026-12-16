@@ -83,13 +83,6 @@
 .sk-heading .sk-line { max-width: 18ch; }
 .sk-player .player-rate { align-items: center; }
 .sk-player .player-rate .xl { height: clamp(34px, 3.3vw, 50px); }
-@media (min-width: 960px) {
-  .sk-player:has(.note-sk) {
-    grid-template-columns: minmax(360px, 2fr) minmax(0, 3fr);
-    align-items: start;
-  }
-  .sk-player > :is(.identity, .card:has(.player-metrics)) { grid-column: 1 / -1; }
-}
 @media (max-width: 679px) {
   .sk-player .player-rate .xl { height: clamp(26px, 5vw, 34px); }
 }
@@ -162,4 +155,28 @@
 .catalog-tools .sk.format-picker { width: clamp(166px,21vw,260px); }
 @media (max-width: 820px) {
   .catalog-tools .sk.format-picker { width: 100%; }
+}
+
+/* Static shell: index.html carries the masthead and a skeleton for the route
+   (theme-init.js sets html[data-boot]) so the first paint does not wait for
+   JavaScript. It uses the mounted app's classes and so its dimensions; boot.js
+   and dock.js replace it in place. */
+.boot-catalog, .boot-page { display: none; }
+html:is([data-boot="cash"], [data-boot="tournaments"]) .boot-catalog { display: block; }
+html[data-boot="page"] .boot-page { display: grid; }
+html[data-boot="tournaments"] .boot-poster { background-image: url(../art/tournaments.svg); }
+html[data-boot="full"] #dock { display: none; }
+.boot-dock .wordmark .sk-circle { width: 44px; height: 44px; }
+.boot-dock .wordmark strong { display: block; width: 96px; }
+.boot-dock .wordmark .sk-line { height: 29px; }
+.boot-dock .tab .sk { width: 64px; }
+.boot-dock .tab-cashier .sk, .boot-dock .tab-profile .sk { width: 52px; }
+
+/* Real content replaces a skeleton with a short fade, in the space already
+   reserved for it. Only newly created nodes animate, and never from fully
+   transparent, so the swap does not flash the page background. */
+@keyframes sk-reveal { from { opacity: .35; } }
+.tickets > .ticket:not(.placeholder), .hand-list > li { animation: sk-reveal .2s var(--ease) backwards; }
+@media (prefers-reduced-motion: reduce) {
+  .tickets > .ticket:not(.placeholder), .hand-list > li { animation: none; }
 }

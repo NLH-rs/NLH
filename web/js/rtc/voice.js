@@ -19,10 +19,15 @@
 import * as api from '../core/api.js';
 import { Emitter } from '../core/emitter.js';
 import { t } from '../core/i18n.js';
+import { VideoGate } from './video-gate.js';
 
 const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
-const VIDEO = { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15, max: 20 }, facingMode: 'user' };
-const VIDEO_BITRATE = 300_000;
+// Tiles at the table are at most ~140 CSS px wide (a larger view is a one-off
+// spotlight), so 4:3 at 320x240 and 15 fps is plenty and cheap to encode.
+const VIDEO = { width: { ideal: 320 }, height: { ideal: 240 }, aspectRatio: { ideal: 4 / 3 }, frameRate: { ideal: 15, max: 20 }, facingMode: 'user' };
+const VIDEO_FALLBACK = { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15 } };
+const VIDEO_BITRATE = 250_000;
+const VIDEO_FPS = 15;
 const SPEAK_ON = 0.035; // RMS of the time-domain signal, 0..1
 const SPEAK_HOLD_MS = 350;
 const RETRIES = [1000, 3000, 8000];
@@ -110,6 +115,13 @@ export class VoiceRoom {
   #retry = 0;
   #opened = false; // the data channel has opened since join()
   #connectTimer = 0;
+  #observer = null;
+  #offscreen = new Set(); // video elements the observer reports out of view
+  #videoGate = new VideoGate({
+    wanted: () => this.wantsVideo(),
+    send: (enabled) => this.#send({ type: 'video', enabled }),
+  });
+  #pending = { mic: 0, cam: 0 }; // bumped on every request, so a stale getUserMedia is dropped
 
   /** `path`: the signalling endpoint; `me`: the local player's id. */
   constructor({ path, me }) {
@@ -119,6 +131,54 @@ export class VoiceRoom {
     // once instead of after the server's liveness timeout.
     window.addEventListener('pagehide', this.#onPageHide);
     window.addEventListener('pageshow', this.#onPageShow);
+    window.addEventListener('online', this.#onOnline);
+    document.addEventListener('visibilitychange', this.#syncPlayback);
+    if (typeof IntersectionObserver === 'function') this.#observer = new IntersectionObserver(this.#onIntersect);
+  }
+
+  /** The network is back: do not wait out the rest of a retry delay. */
+  #onOnline = () => {
+    if (!this.#wanted || this.state === 'connected' || !this.#retry) return;
+    clearTimeout(this.#retry);
+    this.#retry = 0;
+    this.#connect();
+  };
+
+  // Tiles that are hidden (a background tab, scrolled or covered away) are
+  // paused instead of decoded and painted for nobody.
+  #onIntersect = (entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (isIntersecting) this.#offscreen.delete(target);
+      else this.#offscreen.add(target);
+      this.#sync(target);
+    }
+    this.#videoGate.update();
+  };
+
+  #syncPlayback = () => {
+    for (const el of [...this.#video.values(), this.#localVideo]) if (el) this.#sync(el);
+    this.#videoGate.update();
+  };
+
+  #sync(el) {
+    if (!el.srcObject) return;
+    if (this.wantsPlayback(el)) {
+      if (el.paused) this.#play(el);
+    } else if (!el.paused) el.pause();
+  }
+
+  /** Whether a camera tile should be playing now: the page is visible and the tile is in view. */
+  wantsPlayback(el) {
+    return !document.hidden && !this.#offscreen.has(el);
+  }
+
+  /** Whether any remote camera tile can be seen now; else the server may stop sending video. */
+  wantsVideo() {
+    if (document.hidden) return false;
+    for (const [player, el] of this.#video) {
+      if (this.peers.get(player)?.cam && el.srcObject && !this.#offscreen.has(el)) return true;
+    }
+    return false;
   }
 
   #onPageHide = () => this.#pc?.close();
@@ -155,6 +215,9 @@ export class VoiceRoom {
   leave() {
     this.#wanted = false;
     clearTimeout(this.#retry);
+    this.#retry = 0;
+    this.#pending.mic += 1;
+    this.#pending.cam += 1;
     this.#opened = false;
     this.#stopTrack('mic');
     this.#stopTrack('cam');
@@ -167,18 +230,26 @@ export class VoiceRoom {
     if (on && !this.active) await this.join();
     if (on === this.mic) return;
     if (on) {
+      const ticket = ++this.#pending.mic;
       let stream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO });
       } catch (error) {
         throw new Error(deviceError(error, 'microphone'), { cause: error });
       }
+      // Turned off again, or the room left, while the browser asked: release it.
+      if (ticket !== this.#pending.mic || !this.#wanted) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
       this.#micTrack = stream.getAudioTracks()[0];
+      this.#micTrack.onended = () => this.#deviceLost('mic');
       this.#meters.get(this.#me)?.close();
       if (this.#context) this.#meters.set(this.#me, new Meter(this.#context, stream));
       await this.#audioSender?.replaceTrack(this.#micTrack);
       this.mic = true;
     } else {
+      this.#pending.mic += 1;
       this.#stopTrack('mic');
     }
     this.#announce();
@@ -190,13 +261,23 @@ export class VoiceRoom {
     if (on && !this.active) await this.join();
     if (on === this.cam) return;
     if (on) {
+      const ticket = ++this.#pending.cam;
       let stream;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: VIDEO });
+        stream = await navigator.mediaDevices.getUserMedia({ video: VIDEO }).catch((error) => {
+          // A camera that cannot do 4:3 or this frame rate still works with looser wishes.
+          if (error?.name !== 'OverconstrainedError') throw error;
+          return navigator.mediaDevices.getUserMedia({ video: VIDEO_FALLBACK });
+        });
       } catch (error) {
         throw new Error(deviceError(error, 'camera'), { cause: error });
       }
+      if (ticket !== this.#pending.cam || !this.#wanted) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
       this.#camTrack = stream.getVideoTracks()[0];
+      this.#camTrack.onended = () => this.#deviceLost('cam');
       this.#camTrack.contentHint = 'motion';
       this.#localVideo ??= this.#videoElement(true);
       this.#localVideo.srcObject = stream;
@@ -204,8 +285,17 @@ export class VoiceRoom {
       await this.#limitVideo();
       this.cam = true;
     } else {
+      this.#pending.cam += 1;
       this.#stopTrack('cam');
     }
+    this.#announce();
+    this.changed.emit();
+  }
+
+  /** Unplugged, or revoked by the browser: show the device as off and tell the others. */
+  #deviceLost(which) {
+    if (which === 'mic' ? !this.#micTrack : !this.#camTrack) return;
+    this.#stopTrack(which);
     this.#announce();
     this.changed.emit();
   }
@@ -222,6 +312,14 @@ export class VoiceRoom {
     document.removeEventListener('keydown', this.#unblock, { capture: true });
     window.removeEventListener('pagehide', this.#onPageHide);
     window.removeEventListener('pageshow', this.#onPageShow);
+    window.removeEventListener('online', this.#onOnline);
+    document.removeEventListener('visibilitychange', this.#syncPlayback);
+    this.#videoGate.cancel();
+    this.#observer?.disconnect();
+    this.#observer = null;
+    this.#offscreen.clear();
+    this.#localVideo?.remove();
+    this.#localVideo = null;
   }
 
   /**
@@ -264,6 +362,7 @@ export class VoiceRoom {
       this.#attempt = 0;
       this.#set('connected');
       this.#announce();
+      this.#videoGate.reset();
     };
     channel.onmessage = (event) => this.#onMessage(event.data);
     channel.onclose = () => {
@@ -334,6 +433,7 @@ export class VoiceRoom {
 
   #teardown() {
     clearTimeout(this.#connectTimer);
+    this.#videoGate.cancel();
     const pc = this.#pc;
     this.#pc = null;
     this.#channel = null;
@@ -349,6 +449,8 @@ export class VoiceRoom {
       }
     }
     for (const el of [...this.#audio.values(), ...this.#video.values()]) {
+      this.#observer?.unobserve(el);
+      this.#offscreen.delete(el);
       el.srcObject = null;
       el.remove();
     }
@@ -362,6 +464,7 @@ export class VoiceRoom {
 
   #stopTrack(which) {
     if (which === 'mic') {
+      if (this.#micTrack) this.#micTrack.onended = null;
       this.#micTrack?.stop();
       this.#micTrack = null;
       this.#meters.get(this.#me)?.close();
@@ -369,6 +472,7 @@ export class VoiceRoom {
       this.#audioSender?.replaceTrack(null).catch(() => {});
       this.mic = false;
     } else {
+      if (this.#camTrack) this.#camTrack.onended = null;
       this.#camTrack?.stop();
       this.#camTrack = null;
       if (this.#localVideo) this.#localVideo.srcObject = null;
@@ -383,13 +487,20 @@ export class VoiceRoom {
     if (!sender) return;
     const params = sender.getParameters();
     if (!params.encodings?.length) return;
-    params.encodings[0].maxBitrate = VIDEO_BITRATE;
-    params.encodings[0].maxFramerate = 20;
+    const [encoding] = params.encodings;
+    encoding.maxBitrate = VIDEO_BITRATE;
+    encoding.maxFramerate = VIDEO_FPS;
+    // The capture already is tile sized; never upscale or send more than that.
+    encoding.scaleResolutionDownBy = Math.max(1, encoding.scaleResolutionDownBy ?? 1);
+    params.degradationPreference = 'maintain-framerate';
     await sender.setParameters(params).catch(() => {});
   }
 
+  /** Sends `message` when the data channel is open; returns whether it was. */
   #send(message) {
-    if (this.#channel?.readyState === 'open') this.#channel.send(JSON.stringify(message));
+    if (this.#channel?.readyState !== 'open') return false;
+    this.#channel.send(JSON.stringify(message));
+    return true;
   }
 
   #announce() {
@@ -465,6 +576,8 @@ export class VoiceRoom {
       const elements = kind === 'audio' ? this.#audio : this.#video;
       for (const [player, el] of elements) {
         if (live[kind].has(player)) continue;
+        this.#observer?.unobserve(el);
+        this.#offscreen.delete(el);
         el.srcObject = null;
         el.remove();
         elements.delete(player);
@@ -475,6 +588,7 @@ export class VoiceRoom {
       }
     }
     this.#ensureMeterLoop();
+    this.#videoGate.update();
   }
 
   /**
@@ -522,6 +636,7 @@ export class VoiceRoom {
     el.playsInline = true;
     el.className = `seat-video-el${local ? ' is-local' : ''}`;
     el.setAttribute('aria-hidden', 'true');
+    this.#observer?.observe(el);
     return el;
   }
 

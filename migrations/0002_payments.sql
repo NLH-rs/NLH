@@ -75,6 +75,8 @@ CREATE UNIQUE INDEX withdrawals_nonce ON withdrawals(chain, nonce) WHERE nonce I
 CREATE INDEX withdrawals_status ON withdrawals(status, seq);
 CREATE INDEX withdrawals_chain_status ON withdrawals(chain, status, seq);
 CREATE INDEX withdrawals_account ON withdrawals(account, seq);
+-- Payouts per period for the operator dashboard (by confirmation time).
+CREATE INDEX withdrawals_confirmed ON withdrawals(updated_at) WHERE status = 'confirmed';
 
 CREATE TABLE payout_nonces (
     chain INTEGER PRIMARY KEY NOT NULL CHECK (chain > 0),

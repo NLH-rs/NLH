@@ -5,6 +5,9 @@
 
 const SAMPLES = 480;
 
+/** Seat boxes (and so camera tiles) are 4:3, height over width. */
+export const SEAT_RATIO = 0.75;
+
 function superellipse(cx, cy, a, b, n) {
   const pts = [];
   for (let i = 0; i <= SAMPLES; i += 1) {
@@ -56,6 +59,18 @@ const overlaps = (p, q, gap) =>
   Math.abs(p.x - q.x) * 2 < p.w + q.w + gap * 2 && Math.abs(p.y - q.y) * 2 < p.h + q.h + gap * 2;
 
 const boundsOf = ({ x, y, w, h }) => ({ left: x - w / 2, right: x + w / 2, top: y - h / 2, bottom: y + h / 2 });
+
+/**
+ * The camera tile of a seat: the whole reserved box for other players, so it
+ * can overlap nothing the layout kept clear (seats, board, corner controls)
+ * and every tile has the same 4:3 shape and scales with the seat. `strip` is
+ * the height at its bottom edge taken by the name and stack. The viewer's own
+ * camera lives in the avatar of their plate, inside their (larger) box.
+ */
+export function seatTile(seat) {
+  const strip = Math.max(20, Math.min(24, seat.h * 0.3));
+  return { x: seat.x, y: seat.y, w: seat.w, h: seat.h, strip };
+}
 
 /** Keep clockwise order while bringing the viewer (if present) to screen slot zero. */
 export function seatOrder(seats, isHero) {
@@ -117,7 +132,7 @@ export function layoutTable(width, height, count, { hero = true, corners = 0 } =
   let lift = 0;
   let result = null;
   for (let round = 0; round < 64; round += 1) {
-    const seatH = seatW * 0.74;
+    const seatH = seatW * SEAT_RATIO;
     const heroW = seatW * 1.3;
     const heroH = seatH * 1.75;
     // Keep the seat bounds inside the stage with their centres on the rail.

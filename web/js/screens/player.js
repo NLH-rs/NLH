@@ -6,24 +6,26 @@ import { assetLabel, fmtDateTime, fmtInt, fmtNumber, fmtPercent, shorten, tokenA
 import { t } from '../core/i18n.js';
 import { setMeta } from '../core/meta.js';
 import { loadPlayer } from '../core/players.js';
-import { combineStats } from '../core/player-stats.js';
+import { combineStats, segmentHands, tableSizes } from '../core/player-stats.js';
 import { assetById } from '../core/store.js';
 import { href } from '../core/router.js';
 import { session } from '../core/session.js';
 import { button } from '../ui/button.js';
 import { avatar, cardTitle, emptyState, errorText, sk, skeleton } from '../ui/components.js';
 import { handList, handSkeletons } from '../ui/hands.js';
-import { noteEditor } from '../ui/notes.js';
+import { icon } from '../ui/icons.js';
+import { notePopup } from '../ui/notes.js';
 import { infoTip } from '../ui/tooltip.js';
 
-function contextName(segment) {
-  const { table_id, tournament_id, table_number, asset, small_blind, big_blind, ante, dealt } = segment;
+// A table in the breakdown: what it is, then its token and stakes.
+function tableParts(segment) {
+  const { table_id, tournament_id, table_number, asset, small_blind, big_blind, ante } = segment;
   const token = assetById(asset);
   const amount = n => tournament_id ? fmtInt(n) : tokenAmount(n, token) ?? fmtInt(n);
-  const table = tournament_id ? `${t('nav.tournaments')} ${shorten(tournament_id)} · ${t('tournament.tableNumber', { table: table_number })}`
+  const title = tournament_id ? `${t('nav.tournaments')} ${shorten(tournament_id)} · ${t('tournament.tableNumber', { table: table_number })}`
     : `${t('nav.cash')} ${shorten(table_id)}`;
   const stakes = `${amount(small_blind)}/${amount(big_blind)}${ante ? ` + ${amount(ante)} ${t('table.tag.ante')}` : ''}`;
-  return `${table} · ${assetLabel(token) || asset} · ${stakes} · ${t('tournament.players')}: ${fmtInt(dealt)}`;
+  return { title, detail: `${assetLabel(token) || asset} · ${stakes}` };
 }
 
 function playerStats({ stats, segments }) {
@@ -55,32 +57,54 @@ function playerStats({ stats, segments }) {
         metric('W$SD', t('player.stats.wsdInfo'), s.wsd),
         metric('BB/100', t('player.stats.bbInfo'), s.bb_per_100)));
   }
-  const tables = h('div', { class: 'chips stats-tables', role: 'group', 'aria-label': t('lobby.fact.table') });
-  function choose(group, index) {
-    Array.from(group.children).forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
+  const sizes = tableSizes(segments);
+  const hands = x => t('player.page.handsPlayed', { count: x.bb_per_100.sample_size });
+  let size = 0;
+  let chosen = null; // the table picked from the breakdown, if any
+  const scope = h('p', { class: 'stats-scope' });
+  const current = () => chosen ? chosen.stats : size ? combineStats(segments.filter(s => s.dealt === size)) : stats;
+  const sizeLabel = n => t('player.stats.players', { count: n });
+  const tableCount = n => t('player.stats.tables', { count: n });
+
+  const sizeItems = [{ key: 0, label: t('lobby.format.any'), tables: segments.length }, ...sizes.map(x => ({ key: x.size, label: sizeLabel(x.size), tables: x.tables }))];
+  const sizeChips = h('div', { class: 'chips stats-sizes', role: 'radiogroup', 'aria-label': t('tournament.players') },
+    sizeItems.map(item => h('button', { type: 'button', class: 'chip', role: 'radio', 'data-size': item.key, 'aria-label': `${item.label}: ${tableCount(item.tables)}`,
+      onclick() { size = item.key; chosen = null; update(); } },
+    h('span', { class: 'chip-label' }, item.label), h('span', { class: 'chip-count' }, fmtInt(item.tables)))));
+
+  const list = h('ul', { class: 'stats-table-list' });
+  const summaryText = h('span', { class: 'stats-picked' });
+  const breakdown = h('details', { class: 'stats-tables' },
+    h('summary', null, icon('layers'), h('span', { class: 'stats-summary-label' }, t('player.stats.byTable')), summaryText, icon('down')), list);
+
+  function row(segment, label, detail, count) {
+    return h('li', null, h('button', { type: 'button', class: 'stats-table', 'aria-pressed': 'false',
+      onclick() { chosen = segment; update(); } },
+    h('span', { class: 'stats-table-name' }, h('strong', null, label), h('small', null, detail)),
+    h('span', { class: 'stats-table-hands' }, fmtInt(count))));
   }
-  function filter(size) {
+  function update() {
     const matches = size ? segments.filter(s => s.dealt === size) : segments;
-    const summary = size ? combineStats(matches) : stats;
+    for (const b of sizeChips.children) b.setAttribute('aria-checked', String(Number(b.dataset.size) === size));
+    render(list, [row(null, size ? sizeLabel(size) : t('player.stats.all'), tableCount(matches.length), matches.reduce((n, s) => n + segmentHands(s), 0)),
+      ...matches.map(s => { const { title, detail } = tableParts(s); return row(s, title, `${detail} · ${sizeLabel(s.dealt)}`, segmentHands(s)); })]);
+    Array.from(list.querySelectorAll('.stats-table')).forEach((b, i) => b.setAttribute('aria-pressed', String(chosen ? matches[i - 1] === chosen : i === 0)));
+    const name = chosen ? tableParts(chosen).title : size ? sizeLabel(size) : t('player.stats.all');
+    summaryText.textContent = name;
+    const summary = current();
+    render(scope, h('b', null, name), ' · ', h('span', null, hands(summary)));
     show(summary);
-    render(tables, matches.length ? [null, ...matches].map((s, i) =>
-      h('button', { type: 'button', class: 'chip', 'aria-pressed': String(!s),
-        onclick() { choose(tables, i); show(s?.stats ?? summary); } },
-      s ? contextName(s) : t('player.stats.all'))) : []);
   }
-  const sizes = [0, ...Array.from(new Set(segments.map(s => s.dealt))).sort((a, b) => a - b)];
-  const options = h('div', { class: 'chips stats-sizes', role: 'group', 'aria-label': t('tournament.players') },
-    sizes.map((size, i) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(!i),
-      onclick() { choose(options, i); filter(size); tables.scrollLeft = 0; } },
-    size ? `${t('tournament.players')}: ${fmtInt(size)}` : t('lobby.format.any'))));
-  filter(0);
+  update();
   return h('section', { class: 'card player-scorecard' },
     cardTitle('speed', t('player.stats.title'), t('player.stats.info')),
-    sizes.length > 1 ? [options, tables] : null, board);
+    segments.length > 1 ? h('div', { class: 'stats-controls' }, sizes.length > 1 ? sizeChips : null, breakdown) : null,
+    scope, board);
 }
 
+// Same blocks, classes and sizes as the loaded page, so nothing moves when it arrives.
 export function loadingPlayer(own) {
-  const section = (content) => h('section', { class: 'card' }, h('div', { class: 'sk-row sk-heading' }, sk('box'), sk('line', 'lg w-40')), content);
+  const section = (content, className = '') => h('section', { class: `card ${className}`.trim() }, h('div', { class: 'sk-row sk-heading' }, sk('box'), sk('line', 'lg w-40')), content);
   const metrics = () => Array.from({ length: 5 }, () =>
     h('div', { class: 'player-metric' },
       sk('line', 'w-60'),
@@ -88,9 +112,14 @@ export function loadingPlayer(own) {
     ),
   );
   return skeleton(t('player.page.loading'), [
-    h('section', { class: 'card identity' }, sk('circle', 'xl'), h('div', { class: 'sk-stack' }, sk('line', 'xl w-40'), sk('line', 'w-70'), sk('line', 'w-30')), own ? sk('btn') : null),
-    section(h('div', { class: 'player-board' }, sk('btn'), sk('btn'), sk('line', 'w-30'), h('div', { class: 'player-metrics' }, metrics()), sk('line', 'w-30'), h('div', { class: 'player-metrics' }, metrics()))),
-    own ? null : section(h('div', { class: 'note-sk' }, sk('box', 'note-sk-text'), sk('btn', 'note-sk-row'))),
+    h('section', { class: 'card identity' }, sk('circle', 'xl'),
+      h('div', { class: 'sk-stack' }, sk('line', 'xl w-40'), sk('line', 'w-70'), sk('line', 'w-30'), own ? null : sk('btn', 'note-pill-bone')),
+      own ? sk('btn') : null),
+    section([
+      h('div', { class: 'stats-controls' }, h('div', { class: 'chips stats-sizes' }, Array.from({ length: 4 }, () => sk('pill', 'stats-chip-sk'))), sk('btn', 'stats-summary-sk')),
+      h('p', { class: 'stats-scope' }, sk('line', 'w-50')),
+      h('div', { class: 'player-board' }, sk('line', 'w-30'), h('div', { class: 'player-metrics' }, metrics()), sk('line', 'w-30'), h('div', { class: 'player-metrics' }, metrics())),
+    ], 'player-scorecard'),
     section(h('div', { class: 'hand-list' }, handSkeletons())),
   ], 'sk-player');
 }
@@ -110,7 +139,7 @@ export function mountPlayer(root, route) {
       (player) => {
         if (!alive) return;
         const own = player.id === session.id;
-        note = own ? null : noteEditor({ player: player.id, name: player.name });
+        note = own ? null : notePopup({ player: player.id, name: player.name });
         list = handList({ player: player.id, empty: t('player.page.empty', { name: player.name }) });
         render(
           page,
@@ -118,11 +147,10 @@ export function mountPlayer(root, route) {
             'section',
             { class: 'card identity' },
             avatar(player.name, player.id, 'xl'),
-            h('div', null, h('h1', { dir: 'auto' }, player.name), h('p', { class: 'muted' }, t('player.page.memberSince', { date: fmtDateTime(player.created_at) })), h('p', { class: 'sample-size' }, t('player.page.handsPlayed', { count: player.hands_played }))),
+            h('div', null, h('h1', { dir: 'auto' }, player.name), h('p', { class: 'muted' }, t('player.page.memberSince', { date: fmtDateTime(player.created_at) })), h('p', { class: 'sample-size' }, t('player.page.handsPlayed', { count: player.hands_played })), note?.el),
             own ? button({ label: t('player.page.openProfile'), icon: 'profile', variant: 'secondary', href: href('profile'), class: 'identity-action' }) : null,
           ),
           player.stats ? playerStats(player) : null,
-          note ? h('section', { class: 'card' }, cardTitle('note', t('player.page.noteTitle'), t('player.page.noteInfo')), note.el) : null,
           h('section', { class: 'card' }, cardTitle('history', t('player.page.recent')), list.el),
         );
         setMeta({ title: player.name, description: t('player.page.description', { name: player.name, date: fmtDateTime(player.created_at), count: player.hands_played }), path: route.canonical });

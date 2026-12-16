@@ -45,9 +45,10 @@ Messages from the browser:
 ```json
 { "type": "answer", "sdp": "v=0\r\n…" }
 { "type": "state", "mic": true, "cam": false }
+{ "type": "video", "enabled": false }
 ```
 
-`answer` replies to an `offer`. `state` says whether the microphone and camera are on; the server passes it on to the others in `peers`. Unknown messages and binary messages are ignored. A message larger than 64 KiB closes the session. The browser client is [`web/js/rtc/voice.js`](https://github.com/NLH-rs/NLH/blob/main/web/js/rtc/voice.js).
+`video` says whether the browser wants to receive the others' video at all (default yes). A client that hides the video tiles, or sits in a background tab, sends `enabled: false` and the server stops forwarding video to it, which saves the most bandwidth and CPU on the relay; `enabled: true` resumes it with fresh keyframes. Audio is unaffected. `answer` replies to an `offer`. `state` says whether the microphone and camera are on; the server passes it on to the others in `peers`. Unknown messages and binary messages are ignored. A message larger than 64 KiB closes the session. The browser client is [`web/js/rtc/voice.js`](https://github.com/NLH-rs/NLH/blob/main/web/js/rtc/voice.js).
 
 ### Who may join
 
@@ -78,7 +79,8 @@ udp_bind = "0.0.0.0:3478"
 tcp = true
 public_addr = "203.0.113.7:3478"   # setting it turns voice on
 real_money = false
-max_peers = 200
+max_peers = 100
+max_video_kbps = 400
 ```
 
 | Key | Default | Description |
@@ -88,7 +90,8 @@ max_peers = 200
 | `tcp` | `true` | Also accept ICE-TCP on the same address and port as `udp_bind` (TCP `3478` by default) and advertise it as a second, lower-priority candidate. The server does not start if it cannot bind it. Set `false` if you cannot publish the TCP port. At most `2 x max_peers` TCP connections (16 per client IP) are served; a connection that carries no valid ICE packet within 20 s, or is silent for 30 s, is closed. |
 | `public_addr` | none | **Turns voice on.** The environment variable `NLH_VOICE_PUBLIC_ADDR` overrides it. The address browsers send media to: your server's **public IP** and the **published port** (UDP, and TCP when `tcp` is on), as `IP:port`. It must be an IP address, not a host name, and not `0.0.0.0` or port `0`. |
 | `real_money` | `false` | Allow voice at tables of non-play assets. |
-| `max_peers` | `200` | Simultaneous connections across all rooms, `1..=5000`. More joins get `503 voice_full`. |
+| `max_peers` | `100` | Simultaneous connections across all rooms, `1..=5000`. More joins get `503 voice_full`. Every video stream is relayed to up to eight others, so size it for the host. |
+| `max_video_kbps` | `400` | Ceiling for the video each browser sends (`b=AS` in the SDP answer), `0..=8000`; `0` leaves it to the browser. |
 
 These keys are only checked while voice is on. Without an address the log says `voice chat off: set voice.public_addr`. `nlh check-config` reports a missing or unusable `public_addr`. See [Configuration](./configuration#voice).
 
@@ -105,7 +108,7 @@ Publish the UDP and the TCP port and tell nlh the host's public address. The ima
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.20.0
+    image: ghcr.io/nlh-rs/nlh:0.21.0
     ports:
       - "127.0.0.1:8080:8080"
       - "3478:3478/udp"

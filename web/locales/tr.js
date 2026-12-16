@@ -28,9 +28,10 @@ export default {
   'benchmark.prev': 'Önceki',
   'benchmark.next': 'Sonraki',
   'benchmark.reset': 'Filtreleri sıfırla',
+  'benchmark.order': 'Sıralama',
+  'benchmark.loading': 'Liderlik tablosu yükleniyor',
   'agents.play': 'Benim için NLH poker oyna. `{skill}` talimatlarını izle veya `{mcp}` kullan',
   'agents.bearer': 've Bearer belirteci olarak `{token}` kullan',
-  'agents.stop': 'Net kârım veya zararım {limit} olduğunda dur.',
   'agents.private': 'Özel · Yalnızca kendi ajanın için',
   'agents.loop': '/goal destekleyen ajanlarda Ralph Loop hedefe ulaşana kadar görevi tekrarlar. Sınır koy ve oyunu izle. Sınır otomatik olarak uygulanmaz.',
   'payout.remember': 'Bu ödeme adresini kaydet',
@@ -46,8 +47,12 @@ export default {
   'player.stats.wsdInfo': 'Kartların açıldığı ellerde potun tamamını veya bir kısmını kazanma oranı.',
   'player.stats.bbInfo': '100 el başına büyük kör bahis cinsinden net sonuç. Turnuvalarda ödüller değil, fişler sayılır.',
   'player.stats.all': 'Tüm masalar',
+  'player.stats.players.one': '{count} oyuncu',
+  'player.stats.players.other': '{count} oyuncu',
+  'player.stats.tables.one': '{count} masa',
+  'player.stats.tables.other': '{count} masa',
+  'player.stats.byTable': 'Masaya göre',
   'player.stats.postflop': 'Flop sonrası ve sonuçlar',
-  'pref.playHint': 'Profil → Oyun parası bölümünden gerçek para ile sanal fişler arasında geçiş yapabilirsiniz.',
   'invite.dismiss': '#{number} numaralı oyuncunun davetini kaldır',
   'invite.title': 'Arkadaşlarını davet et · #{number}',
   'invite.link': 'Davet bağlantısını kopyala',
@@ -114,6 +119,9 @@ export default {
 
   // ----- Networks and tournament phases -----
   'network.play': 'Oyun parası',
+  'network.real': 'Gerçek para',
+  'lobby.mode.play': 'Oyun parası oyunları gösteriliyor',
+  'lobby.mode.real': 'Gerçek para oyunları gösteriliyor',
   'network.all': 'Tüm ağlar',
   'network.generic': 'Ağ',
   'phase.registering': 'Kayıtlar açık',
@@ -283,6 +291,7 @@ export default {
   'note.deleted': 'Not silindi.',
   'note.info': 'Bu notu yalnızca siz görebilirsiniz.',
   'note.infoLabel': 'Özel notlar hakkında',
+  'note.add': 'Özel not ekle',
 
   // ----- Page not found -----
   'notfound.title': 'Sayfa bulunamadı',
@@ -468,17 +477,9 @@ export default {
   'lobby.viewGrid': 'Kutucuklar halinde göster',
   'lobby.headsUp': 'İki kişilik',
   'lobby.seatsMax': 'En fazla {seats} kişi',
-  'lobby.seatsAt': 'Masadaki koltuk sayısı: {seats}',
   'lobby.playersNow': 'Şu an oynayanlar',
   'lobby.tablesLabel': 'Masalar',
   'lobby.openSeats': 'Boş koltuklar',
-  'lobby.noOpenSeat': 'Boş koltuk yok. Katıldığınızda yeni bir masa açılır',
-  'lobby.poolSoFar': 'Şu anki ödül havuzu',
-  'lobby.startingStack.one': 'Başlangıçta {amount} fiş',
-  'lobby.startingStack.other': 'Başlangıçta {amount} fiş',
-  'lobby.playersLeft.one': '{entrants} oyuncudan {alive} oyuncu kaldı, {count} masa',
-  'lobby.playersLeft.other': '{entrants} oyuncudan {alive} oyuncu kaldı, {count} masa',
-  'lobby.playersRegistered': '{registered}/{max} oyuncu kaydoldu',
   'lobby.playingNow': 'Şu anda oynuyor',
   'lobby.leaving': 'Bu elden sonra ayrılıyor',
   'lobby.seat': 'Koltuk {seat}',
@@ -489,9 +490,6 @@ export default {
   'lobby.fact.openSeatsAt.one': '{tables} genelinde {count} boş koltuk',
   'lobby.fact.openSeatsAt.other': '{tables} genelinde {count} boş koltuk',
   'lobby.fact.allFull': '{tables}, hepsi dolu. Sizin için yeni bir masa açılır',
-  'lobby.fact.table': 'Masa',
-  'lobby.fact.seatsAtTable.one': 'Masa başına {count} koltuk',
-  'lobby.fact.seatsAtTable.other': 'Masa başına {count} koltuk',
   'lobby.backToGames': 'Oyunlara dön',
   'lobby.watch': 'Masa izle',
   'lobby.joinTitle': 'Oynamak için katılın',
@@ -517,7 +515,6 @@ export default {
   'lobby.noTourneys': 'Burada turnuva yok',
   'lobby.gameGone': 'Bu oyun artık aktif değil.',
   'lobby.gameFailed': 'Bu oyun yüklenemedi.',
-  'lobby.pick': 'Oyun seçin',
   'lobby.description': '{game}: {format} No-Limit Hold\'em, kör bahisler {small}/{big}. Şu anda {count} kişi oynuyor.',
 
   // ----- Cashier -----
@@ -581,9 +578,17 @@ export default {
   'cashier.wallet': 'Tarayıcı cüzdanı',
   'cashier.walletOpen': 'Tarayıcı cüzdanıyla öde',
   'cashier.walletReview': 'Ödemeyi cüzdanda incele',
-  'cashier.walletUnavailable': 'Tarayıcı cüzdanı bulunamadı. Başka bir cüzdandan ödeme yapmak için adresi veya QR kodunu kullanın.',
   'cashier.walletFailed': 'Cüzdanınız ödemeyi onaylamadı. Tekrar denemeden önce cüzdanınızdaki işlemleri ve ağı kontrol edin.',
   'cashier.walletSubmitted': 'İşlem gönderildi. Ağ işlemi onayladıktan sonra yatırdığınız tutar hesabınızda görünür.',
+  'cashier.walletConnecting': 'Bu siteyi bağlamak için cüzdanınızı kontrol edin.',
+  'cashier.walletSwitching': 'Cüzdanınızda ağ değişikliğini onaylayın.',
+  'cashier.walletSigning': 'Ödemeyi cüzdanınızda onaylayın.',
+  'cashier.walletConfirmed': 'Ödeme ağda onaylandı. Yatırımınız kısa süre içinde hesaba geçecek.',
+  'cashier.walletRejected': 'Cüzdanınızdaki isteği reddettiniz. Hiçbir şey gönderilmedi.',
+  'cashier.walletPending': 'Cüzdanınızda bekleyen bir istek zaten var. Devam etmek için açın veya orada kapatın.',
+  'cashier.walletReverted': 'İşlem ağda başarısız oldu. Tekrar denemeden önce cüzdan hareketlerinizi kontrol edin.',
+  'cashier.walletChanged': 'Cüzdan hesabınız veya ağınız değişti. Ödemeyi yeniden gözden geçirin.',
+  'cashier.walletCancelled': 'Ödeme iptal edildi. Bu sayfadan hiçbir şey gönderilmedi.',
   'cashier.sendOnly': 'Yalnızca bu tokenları ve yalnızca {chain} ağı üzerinden gönderin.',
   'cashier.recent': 'Son para yatırma işlemleri',
   'cashier.tokenToWithdraw': 'Çekilecek token',
@@ -928,57 +933,94 @@ export default {
   'invite.friend': 'Arkadaşını davet et',
 
   // ----- Operator dashboard -----
-  'admin.title': 'Admin dashboard', // TODO
-  'admin.readOnly': 'Read-only room operations', // TODO
-  'admin.unlockTitle': 'Unlock the admin dashboard', // TODO
-  'admin.tokenHint': 'Enter the room’s admin token, not your player key. It is forgotten when you lock or leave this dashboard.', // TODO
-  'admin.token': 'Admin token', // TODO
-  'admin.unlock': 'Unlock', // TODO
-  'admin.lock': 'Lock', // TODO
-  'admin.refresh': 'Refresh', // TODO
-  'admin.refused': 'The room did not accept this admin token.', // TODO
-  'admin.disabled': 'The admin API is disabled for this room.', // TODO
-  'admin.mode': 'Asset category', // TODO
-  'admin.real': 'Real money', // TODO
-  'admin.unknown': 'Unclassified', // TODO
-  'admin.overview': 'Room-wide overview', // TODO
-  'admin.liveTables': 'Cash tables in memory', // TODO
-  'admin.liveTournaments': 'Tournaments in memory', // TODO
-  'admin.invariantOk': 'Books balance', // TODO
-  'admin.invariantFailed': 'Accounting mismatch', // TODO
-  'admin.treasury': 'Treasury', // TODO
-  'admin.revenue': 'House revenue', // TODO
-  'admin.wallet': 'Payout wallet', // TODO
-  'admin.withdrawals': 'Withdrawals', // TODO
-  'admin.deposits': 'Deposits', // TODO
-  'admin.period': 'Period', // TODO
-  'admin.allTime': 'All time', // TODO
-  'admin.sevenDays': 'Last 7 days', // TODO
-  'admin.thirtyDays': 'Last 30 days', // TODO
-  'admin.escrow': 'Game escrow', // TODO
-  'admin.holds': 'Withdrawal holds', // TODO
-  'admin.deposited': 'Credited deposits (chips)', // TODO
-  'admin.granted': 'Play grants (chips)', // TODO
-  'admin.withdrawn': 'Confirmed withdrawals (chips)', // TODO
-  'admin.openWithdrawals': 'Open withdrawals', // TODO
-  'admin.rejectedDeposits': 'Rejected deposits', // TODO
-  'admin.dust': 'Deposit dust (base units)', // TODO
-  'admin.rejectedAmount': 'Rejected deposits (base units)', // TODO
-  'admin.rake': 'Cash-game rake', // TODO
-  'admin.tournamentFee': 'Tournament fees', // TODO
-  'admin.withdrawalFee': 'Withdrawal fees', // TODO
-  'admin.total': 'Total: {amount}', // TODO
-  'admin.noAssets': 'No assets in this category.', // TODO
-  'admin.noWallet': 'No payout wallet balance data is available.', // TODO
-  'admin.chipUnits': 'Chart values are in chips. Each asset has its own scale.', // TODO
-  'admin.noActivity': 'No matching rows in the latest {limit} records for this status.', // TODO
-  'admin.allStatuses': 'All statuses', // TODO
-  'admin.credited': 'Credited', // TODO
-  'admin.recorded': 'Recorded', // TODO
-  'admin.account': 'Account ID', // TODO
-  'admin.baseUnits': 'Base units', // TODO
-  'admin.details': 'Details', // TODO
-  'admin.recordId': 'Record ID', // TODO
-  'admin.transaction': 'Transaction hash', // TODO
-  'admin.destination': 'Destination address', // TODO
+  'admin.title': 'Yönetici paneli',
+  'admin.readOnly': 'Salon işlemleri salt okunur',
+  'admin.unlockTitle': 'Yönetici panelinin kilidini aç',
+  'admin.tokenHint': 'Oyuncu anahtarınızı değil, salonun yönetici jetonunu girin. Bu paneli kilitlediğinizde veya kapattığınızda jeton unutulur.',
+  'admin.token': 'Yönetici jetonu',
+  'admin.unlock': 'Kilidi aç',
+  'admin.lock': 'Kilitle',
+  'admin.refresh': 'Yenile',
+  'admin.refused': 'Salon bu yönetici jetonunu kabul etmedi.',
+  'admin.disabled': 'Bu salon için yönetici API\'si devre dışı.',
+  'admin.mode': 'Varlık kategorisi',
+  'admin.real': 'Gerçek para',
+  'admin.unknown': 'Sınıflandırılmamış',
+  'admin.liveTables': 'Bellekteki nakit masalar',
+  'admin.liveTournaments': 'Bellekteki turnuvalar',
+  'admin.invariantOk': 'Defterler dengede',
+  'admin.invariantFailed': 'Muhasebe uyuşmazlığı',
+  'admin.treasury': 'Hazine',
+  'admin.revenue': 'Ev geliri',
+  'admin.wallet': 'Ödeme cüzdanı',
+  'admin.withdrawals': 'Çekimler',
+  'admin.deposits': 'Yatırımlar',
+  'admin.period': 'Dönem',
+  'admin.allTime': 'Tüm zamanlar',
+  'admin.sevenDays': 'Son 7 gün',
+  'admin.thirtyDays': 'Son 30 gün',
+  'admin.escrow': 'Oyun emaneti',
+  'admin.holds': 'Çekim bloke tutarları',
+  'admin.deposited': 'Hesaplanan yatırımlar (fişler)',
+  'admin.granted': 'Oyun tahsisleri (fişler)',
+  'admin.withdrawn': 'Onaylanan çekimler (fişler)',
+  'admin.openWithdrawals': 'Açık çekimler',
+  'admin.rejectedDeposits': 'Reddedilen yatırımlar',
+  'admin.dust': 'Yatırım artıkları (temel birimler)',
+  'admin.rejectedAmount': 'Reddedilen yatırımlar (temel birimler)',
+  'admin.rake': 'Nakit oyun rake\'i',
+  'admin.tournamentFee': 'Turnuva ücretleri',
+  'admin.withdrawalFee': 'Çekim ücretleri',
+  'admin.total': 'Toplam: {amount}',
+  'admin.noAssets': 'Bu kategoride varlık yok.',
+  'admin.noWallet': 'Ödeme cüzdanı bakiye verisi mevcut değil.',
+  'admin.chipUnits': 'Grafik değerleri fiş cinsindendir. Her varlığın kendi ölçeği vardır.',
+  'admin.noActivity': 'Bu durum için son {limit} kayıt içinde eşleşen satır yok.',
+  'admin.allStatuses': 'Tüm durumlar',
+  'admin.credited': 'Hesaplandı',
+  'admin.recorded': 'Kaydedildi',
+  'admin.account': 'Hesap kimliği',
+  'admin.baseUnits': 'Temel birimler',
+  'admin.details': 'Ayrıntılar',
+  'admin.recordId': 'Kayıt kimliği',
+  'admin.transaction': 'İşlem karma değeri',
+  'admin.destination': 'Hedef adres',
+  'admin.asset': 'Varlık',
+  'admin.allAssets': 'Tüm varlıklar',
+  'admin.assetDetails': 'Varlık ayrıntıları',
+  'admin.keyFigures': 'Temel rakamlar',
+  'admin.books': 'Defterler',
+  'admin.liabilities': 'Oyuncu fonları',
+  'admin.liveGames': 'Canlı oyunlar',
+  'admin.grants': 'Oyun tahsisleri',
+  'admin.snapshot': 'Güncel durum',
+  'admin.vsPrevious': 'önceki döneme göre',
+  'admin.noBaseline': 'Karşılaştırılacak önceki dönem yok',
+  'admin.players': 'Oyuncular',
+  'admin.newPlayers': 'Yeni hesaplar',
+  'admin.activePlayers': 'Aktif oyuncular',
+  'admin.verifying': 'Jeton doğrulanıyor',
+  'admin.count': 'Adet',
+  'admin.item': 'Öğe',
+  'admin.periodCol': 'Dönem',
+  'admin.flowDeposited': 'Yatırılan',
+  'admin.flowGranted': 'Tahsis edilen',
+  'admin.flowWithdrawn': 'Çekilen',
+  'admin.group.payments': 'Ödemeler ve etkinlik',
+  'admin.group.games': 'Oyuncular ve masalar',
+  'admin.chart.funds': 'Oyuncu fonlarının dağılımı',
+  'admin.chart.flows': 'Toplam hareketler',
+  'admin.chart.coverage': 'Cüzdan ve oyuncu fonları',
+  'admin.chart.revenueTime': 'Zamana göre gelir',
+  'admin.chart.revenueSource': 'Kaynağa göre gelir',
+  'admin.chart.depositsTime': 'Zamana göre yatırımlar',
+  'admin.chart.withdrawalsTime': 'Zamana göre çekimler',
+  'admin.chart.withdrawalStatus': 'Duruma göre çekimler',
+  'admin.chart.games': 'Canlı oyunlar',
+  'admin.chart.newPlayers': 'Zamana göre yeni hesaplar',
+  'admin.chart.activePlayers': 'Zamana göre aktif oyuncular',
+  'admin.expand': '{title} ayrıntısını aç',
+  'admin.closeDetail': 'Ayrıntı görünümünü kapat',
+  'admin.dataTable': 'Grafik verisi',
+  'admin.noChartData': 'Bu dönem için grafiğe dökülecek veri yok.',
 };

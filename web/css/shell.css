@@ -42,6 +42,7 @@
 .tab b { font: 700 11px var(--mono); background: var(--sun); color: var(--ink); border-radius: 4px; padding: 2px 5px; }
 .tab:hover, .theme-control:hover, .locale-control:hover { background: var(--surface-2); }
 .tab[aria-current] { background: var(--text); color: var(--bg); }
+.tab .mode-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
 .tab-cashier { border: 1px solid var(--line-strong); background: var(--surface-2); }
 .tab-profile { border: 2px solid var(--outline); box-shadow: 2px 2px var(--outline); max-width: 18%; flex: none; }
 .tab-profile:not([aria-current]) { background: var(--sun); color: var(--ink); }

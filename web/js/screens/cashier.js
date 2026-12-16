@@ -4,6 +4,7 @@
 // scrolls inside the page.
 
 import * as api from '../core/api.js';
+import { walletHint } from '../core/deposit-wallet.js';
 import { h, keyed, render } from '../core/dom.js';
 import { assetLabel, baseAmount, compareText, fmtInt, fmtWhen, isOnchain, networkLabel, networkName, networkOf, PLAY_NETWORK, shorten, tokenAmount, tokenAmountPlain } from '../core/format.js';
 import { hasMessage, t } from '../core/i18n.js';
@@ -125,6 +126,7 @@ function depositSkeleton(wanted, needed = 0) {
     h('div', { class: 'deposit-main' }, sk('square', 'sk-qr'),
       h('div', { class: 'deposit-info' },
         sk('line', 'lg w-40'), sk('btn', 'sk-address'), sk('btn'))),
+    walletHint() && sk('btn', 'sk-wallet'),
     h('div', { class: 'deposit-note deposit-note-sk' }, sk('line'), sk('line', 'w-80')),
   ], 'deposit-content');
 }
@@ -374,6 +376,8 @@ function paintDeposit(body, wanted, needed = 0, modal = false) {
   const wantedAsset = assetById(wanted);
   let alive = true;
   const walletDiscovery = new AbortController();
+  // Discovery starts now, during the address request, so the block is known before the first paint.
+  const wallet = depositWallet(wantedAsset ? needed : 0, walletDiscovery.signal);
 
   async function load() {
     render(slot, depositSkeleton(wanted, needed));
@@ -401,7 +405,7 @@ function paintDeposit(body, wanted, needed = 0, modal = false) {
       return;
     }
     const first = chains[0];
-    const wallet = depositWallet(info.address, wantedAsset ? needed : 0, walletDiscovery.signal);
+    wallet.setAddress(info.address);
     const chainButtons = chains.length > 1 ? chains.map((chain) =>
       h('button', { class: 'chip', type: 'button', 'aria-pressed': 'false',
         onclick: () => { if (chain !== selected) showNetwork(chain); } },

@@ -2,6 +2,8 @@
 
 Release notes are kept in the repository: see [CHANGELOG.md](https://github.com/NLH-rs/NLH/blob/main/CHANGELOG.md).
 
+0.21.0 hardens the server against connection floods and automated sign-ups, adds a time-series operator dashboard, smoother skeletons and in-place play-money switching, a restyled leaderboard, and lighter table video. Start with a fresh database: existing migrations were edited in place.
+
 0.20.0 adds browser-wallet deposits, a read-only operator dashboard, a steadier hero seat, and a [server migration runbook](../guide/migration).
 
 0.18.3 unifies the cashier screens and fixes the withdrawal actions on narrow screens. The active client is `web/`; the archived client has been removed.

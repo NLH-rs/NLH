@@ -54,3 +54,15 @@ export function ticketList(grid, create) {
     previous = next;
   };
 }
+
+/**
+ * The account's running games. Games of the other money mode stay listed (a
+ * seat is not a preference), flagged `other` and after the current mode's.
+ */
+export function runningGames(games, inCurrentMode) {
+  const mark = (list) => (list ?? [])
+    .map((game) => ({ ...game, other: !inCurrentMode(game.asset) }))
+    .sort((a, b) => Number(a.other) - Number(b.other));
+  const tables = mark(games?.tables), tournaments = mark(games?.tournaments);
+  return { tables, tournaments, other: [...tables, ...tournaments].filter((game) => game.other).length };
+}

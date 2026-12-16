@@ -28,9 +28,10 @@ export default {
   'benchmark.prev': 'قبلی',
   'benchmark.next': 'بعدی',
   'benchmark.reset': 'بازنشانی فیلترها',
+  'benchmark.order': 'ترتیب',
+  'benchmark.loading': 'در حال بارگذاری جدول رتبه‌بندی',
   'agents.play': 'برای من پوکر NLH بازی کن. از `{skill}` پیروی کن یا از `{mcp}` استفاده کن',
   'agents.bearer': 'با توکن Bearer `{token}`',
-  'agents.stop': 'وقتی سود یا زیان خالص من به {limit} رسید متوقف شو.',
   'agents.private': 'خصوصی · فقط برای عامل خودتان',
   'agents.loop': 'در عامل‌های دارای /goal، حلقه Ralph Loop کار را تا رسیدن به هدف تکرار می‌کند. سقف تعیین کنید و بازی را زیر نظر بگیرید. این سقف به‌طور خودکار اعمال نمی‌شود.',
   'payout.remember': 'ذخیره این نشانی پرداخت',
@@ -46,8 +47,12 @@ export default {
   'player.stats.wsdInfo': 'درصد شودان‌هایی که بازیکن تمام یا بخشی از پات را می‌برد.',
   'player.stats.bbInfo': 'سود یا زیان خالص به بیگ بلایند در هر ۱۰۰ دست. در تورنمنت چیپ‌ها حساب می‌شوند، نه جوایز.',
   'player.stats.all': 'همهٔ میزها',
+  'player.stats.players.one': '{count} بازیکن',
+  'player.stats.players.other': '{count} بازیکن',
+  'player.stats.tables.one': '{count} میز',
+  'player.stats.tables.other': '{count} میز',
+  'player.stats.byTable': 'بر اساس میز',
   'player.stats.postflop': 'پس از فلاپ و نتایج',
-  'pref.playHint': 'در پروفایل ← پول بازی، بین پول واقعی و چیپ مجازی جابه‌جا شوید.',
   'invite.dismiss': 'حذف دعوت از طرف #{number}',
   'invite.title': 'دعوت از دوستان · #{number}',
   'invite.link': 'کپی لینک دعوت',
@@ -114,6 +119,9 @@ export default {
 
   // ----- Networks and tournament phases -----
   'network.play': 'پول بازی',
+  'network.real': 'پول واقعی',
+  'lobby.mode.play': 'نمایش بازی‌های پول بازی',
+  'lobby.mode.real': 'نمایش بازی‌های پول واقعی',
   'network.all': 'همه شبکه‌ها',
   'network.generic': 'شبکه',
   'phase.registering': 'در حال ثبت‌نام',
@@ -283,6 +291,7 @@ export default {
   'note.deleted': 'یادداشت حذف شد.',
   'note.info': 'فقط شما می‌توانید این یادداشت را ببینید.',
   'note.infoLabel': 'درباره یادداشت‌های خصوصی',
+  'note.add': 'افزودن یادداشت خصوصی',
 
   // ----- Page not found -----
   'notfound.title': 'صفحه پیدا نشد',
@@ -468,17 +477,9 @@ export default {
   'lobby.viewGrid': 'نمایش به صورت کاشی',
   'lobby.headsUp': 'هدزآپ',
   'lobby.seatsMax': 'حداکثر {seats}',
-  'lobby.seatsAt': 'صندلی سر میز: {seats}',
   'lobby.playersNow': 'بازیکنان الان',
   'lobby.tablesLabel': 'میزها',
   'lobby.openSeats': 'صندلی‌های خالی',
-  'lobby.noOpenSeat': 'صندلی خالی نیست: با ورود شما یک میز جدید باز می‌شود',
-  'lobby.poolSoFar': 'مجموع جوایز تا الان',
-  'lobby.startingStack.one': 'استک شروع {amount} چیپ',
-  'lobby.startingStack.other': 'استک شروع {amount} چیپ',
-  'lobby.playersLeft.one': '{alive} از {entrants} بازیکن باقی‌مانده، در {count} میز',
-  'lobby.playersLeft.other': '{alive} از {entrants} بازیکن باقی‌مانده، در {count} میز',
-  'lobby.playersRegistered': '{registered} از {max} بازیکن ثبت‌نام شده',
   'lobby.playingNow': 'الان در حال بازی',
   'lobby.leaving': 'پس از این دست خارج می‌شود',
   'lobby.seat': 'صندلی {seat}',
@@ -489,9 +490,6 @@ export default {
   'lobby.fact.openSeatsAt.one': '{count} صندلی خالی در {tables}',
   'lobby.fact.openSeatsAt.other': '{count} صندلی خالی در {tables}',
   'lobby.fact.allFull': '{tables}، همه پر: یکی جدید برای شما باز می‌شود',
-  'lobby.fact.table': 'میز',
-  'lobby.fact.seatsAtTable.one': '{count} صندلی سر میز',
-  'lobby.fact.seatsAtTable.other': '{count} صندلی سر میز',
   'lobby.backToGames': 'بازگشت به بازی‌ها',
   'lobby.watch': 'تماشای یک میز',
   'lobby.joinTitle': 'برای بازی وارد شوید',
@@ -517,7 +515,6 @@ export default {
   'lobby.noTourneys': 'تورنمنتی اینجا نیست',
   'lobby.gameGone': 'این بازی دیگر اجرا نمی‌شود.',
   'lobby.gameFailed': 'بارگذاری این بازی ممکن نشد.',
-  'lobby.pick': 'یک بازی انتخاب کنید',
   'lobby.description': '{game}: {format} No-Limit Hold\'em، بلایندها {small}/{big}. الان {count} نفر در حال بازی.',
 
   // ----- Cashier -----
@@ -581,9 +578,17 @@ export default {
   'cashier.wallet': 'کیف پول مرورگر',
   'cashier.walletOpen': 'پرداخت با کیف پول مرورگر',
   'cashier.walletReview': 'بررسی پرداخت در کیف پول',
-  'cashier.walletUnavailable': 'هیچ کیف پول مرورگری شناسایی نشد. برای پرداخت از کیف پول دیگری، از نشانی یا کد QR استفاده کنید.',
   'cashier.walletFailed': 'کیف پول شما پرداخت را تأیید نکرد. پیش از تلاش دوباره، فعالیت کیف پول و شبکه را بررسی کنید.',
   'cashier.walletSubmitted': 'تراکنش ارسال شد. پس از تأیید شبکه، واریز شما نمایش داده می‌شود.',
+  'cashier.walletConnecting': 'برای اتصال این سایت، کیف پول خود را بررسی کنید.',
+  'cashier.walletSwitching': 'تغییر شبکه را در کیف پول خود تأیید کنید.',
+  'cashier.walletSigning': 'پرداخت را در کیف پول خود تأیید کنید.',
+  'cashier.walletConfirmed': 'پرداخت روی شبکه تأیید شد. واریز شما به‌زودی اعمال می‌شود.',
+  'cashier.walletRejected': 'درخواست را در کیف پول خود رد کردید. چیزی ارسال نشد.',
+  'cashier.walletPending': 'یک درخواست در کیف پول شما در انتظار است. برای ادامه آن را باز کنید یا همان‌جا رد کنید.',
+  'cashier.walletReverted': 'تراکنش روی شبکه ناموفق بود. پیش از تلاش دوباره، فعالیت کیف پول خود را بررسی کنید.',
+  'cashier.walletChanged': 'حساب یا شبکه کیف پول شما تغییر کرده است. پرداخت را دوباره بررسی کنید.',
+  'cashier.walletCancelled': 'پرداخت لغو شد. از این صفحه چیزی ارسال نشد.',
   'cashier.sendOnly': 'فقط این توکن‌ها را و فقط روی {chain} بفرستید.',
   'cashier.recent': 'واریزهای اخیر',
   'cashier.tokenToWithdraw': 'توکن برای برداشت',
@@ -928,57 +933,94 @@ export default {
   'invite.friend': 'دعوت از دوست',
 
   // ----- Operator dashboard -----
-  'admin.title': 'Admin dashboard', // TODO
-  'admin.readOnly': 'Read-only room operations', // TODO
-  'admin.unlockTitle': 'Unlock the admin dashboard', // TODO
-  'admin.tokenHint': 'Enter the room’s admin token, not your player key. It is forgotten when you lock or leave this dashboard.', // TODO
-  'admin.token': 'Admin token', // TODO
-  'admin.unlock': 'Unlock', // TODO
-  'admin.lock': 'Lock', // TODO
-  'admin.refresh': 'Refresh', // TODO
-  'admin.refused': 'The room did not accept this admin token.', // TODO
-  'admin.disabled': 'The admin API is disabled for this room.', // TODO
-  'admin.mode': 'Asset category', // TODO
-  'admin.real': 'Real money', // TODO
-  'admin.unknown': 'Unclassified', // TODO
-  'admin.overview': 'Room-wide overview', // TODO
-  'admin.liveTables': 'Cash tables in memory', // TODO
-  'admin.liveTournaments': 'Tournaments in memory', // TODO
-  'admin.invariantOk': 'Books balance', // TODO
-  'admin.invariantFailed': 'Accounting mismatch', // TODO
-  'admin.treasury': 'Treasury', // TODO
-  'admin.revenue': 'House revenue', // TODO
-  'admin.wallet': 'Payout wallet', // TODO
-  'admin.withdrawals': 'Withdrawals', // TODO
-  'admin.deposits': 'Deposits', // TODO
-  'admin.period': 'Period', // TODO
-  'admin.allTime': 'All time', // TODO
-  'admin.sevenDays': 'Last 7 days', // TODO
-  'admin.thirtyDays': 'Last 30 days', // TODO
-  'admin.escrow': 'Game escrow', // TODO
-  'admin.holds': 'Withdrawal holds', // TODO
-  'admin.deposited': 'Credited deposits (chips)', // TODO
-  'admin.granted': 'Play grants (chips)', // TODO
-  'admin.withdrawn': 'Confirmed withdrawals (chips)', // TODO
-  'admin.openWithdrawals': 'Open withdrawals', // TODO
-  'admin.rejectedDeposits': 'Rejected deposits', // TODO
-  'admin.dust': 'Deposit dust (base units)', // TODO
-  'admin.rejectedAmount': 'Rejected deposits (base units)', // TODO
-  'admin.rake': 'Cash-game rake', // TODO
-  'admin.tournamentFee': 'Tournament fees', // TODO
-  'admin.withdrawalFee': 'Withdrawal fees', // TODO
-  'admin.total': 'Total: {amount}', // TODO
-  'admin.noAssets': 'No assets in this category.', // TODO
-  'admin.noWallet': 'No payout wallet balance data is available.', // TODO
-  'admin.chipUnits': 'Chart values are in chips. Each asset has its own scale.', // TODO
-  'admin.noActivity': 'No matching rows in the latest {limit} records for this status.', // TODO
-  'admin.allStatuses': 'All statuses', // TODO
-  'admin.credited': 'Credited', // TODO
-  'admin.recorded': 'Recorded', // TODO
-  'admin.account': 'Account ID', // TODO
-  'admin.baseUnits': 'Base units', // TODO
-  'admin.details': 'Details', // TODO
-  'admin.recordId': 'Record ID', // TODO
-  'admin.transaction': 'Transaction hash', // TODO
-  'admin.destination': 'Destination address', // TODO
+  'admin.title': 'داشبورد مدیریت',
+  'admin.readOnly': 'عملیات اتاق فقط‌خواندنی',
+  'admin.unlockTitle': 'باز کردن قفل داشبورد مدیریت',
+  'admin.tokenHint': 'توکن مدیریت اتاق را وارد کنید، نه کلید بازیکن خود. با قفل کردن یا خروج از این داشبورد فراموش می‌شود.',
+  'admin.token': 'توکن مدیریت',
+  'admin.unlock': 'باز کردن قفل',
+  'admin.lock': 'قفل کردن',
+  'admin.refresh': 'به‌روزرسانی',
+  'admin.refused': 'اتاق این توکن مدیریت را نپذیرفت.',
+  'admin.disabled': 'API مدیریت برای این اتاق غیرفعال است.',
+  'admin.mode': 'دستهٔ دارایی',
+  'admin.real': 'پول واقعی',
+  'admin.unknown': 'طبقه‌بندی‌نشده',
+  'admin.liveTables': 'میزهای نقدی در حافظه',
+  'admin.liveTournaments': 'تورنمنت‌های در حافظه',
+  'admin.invariantOk': 'حساب‌ها تراز هستند',
+  'admin.invariantFailed': 'مغایرت حسابداری',
+  'admin.treasury': 'خزانه',
+  'admin.revenue': 'درآمد خانه',
+  'admin.wallet': 'کیف پول پرداخت',
+  'admin.withdrawals': 'برداشت‌ها',
+  'admin.deposits': 'واریزها',
+  'admin.period': 'دوره',
+  'admin.allTime': 'کل زمان‌ها',
+  'admin.sevenDays': '۷ روز گذشته',
+  'admin.thirtyDays': '۳۰ روز گذشته',
+  'admin.escrow': 'امانت بازی',
+  'admin.holds': 'تعلیق برداشت‌ها',
+  'admin.deposited': 'واریزهای اعتبار‌یافته (چیپ)',
+  'admin.granted': 'اعتبار بازی (چیپ)',
+  'admin.withdrawn': 'برداشت‌های تأییدشده (چیپ)',
+  'admin.openWithdrawals': 'برداشت‌های باز',
+  'admin.rejectedDeposits': 'واریزهای ردشده',
+  'admin.dust': 'باقی‌مانده واریز (واحد پایه)',
+  'admin.rejectedAmount': 'واریزهای ردشده (واحد پایه)',
+  'admin.rake': 'ریک بازی نقدی',
+  'admin.tournamentFee': 'کارمزد تورنمنت',
+  'admin.withdrawalFee': 'کارمزد برداشت',
+  'admin.total': 'جمع: {amount}',
+  'admin.noAssets': 'در این دسته دارایی‌ای وجود ندارد.',
+  'admin.noWallet': 'داده‌ای از موجودی کیف پول پرداخت در دسترس نیست.',
+  'admin.chipUnits': 'مقادیر نمودار بر حسب چیپ است. هر دارایی مقیاس جداگانه‌ای دارد.',
+  'admin.noActivity': 'در آخرین {limit} رکورد، ردیفی با این وضعیت پیدا نشد.',
+  'admin.allStatuses': 'همهٔ وضعیت‌ها',
+  'admin.credited': 'اعتبار‌یافته',
+  'admin.recorded': 'ثبت‌شده',
+  'admin.account': 'شناسهٔ حساب',
+  'admin.baseUnits': 'واحد پایه',
+  'admin.details': 'جزئیات',
+  'admin.recordId': 'شناسهٔ رکورد',
+  'admin.transaction': 'هش تراکنش',
+  'admin.destination': 'نشانی مقصد',
+  'admin.asset': 'دارایی',
+  'admin.allAssets': 'همهٔ دارایی‌ها',
+  'admin.assetDetails': 'جزئیات دارایی',
+  'admin.keyFigures': 'شاخص‌های کلیدی',
+  'admin.books': 'دفاتر',
+  'admin.liabilities': 'وجوه بازیکنان',
+  'admin.liveGames': 'بازی‌های در جریان',
+  'admin.grants': 'اعتبار بازی',
+  'admin.snapshot': 'وضعیت فعلی',
+  'admin.vsPrevious': 'نسبت به دورهٔ قبل',
+  'admin.noBaseline': 'دورهٔ قبلی برای مقایسه وجود ندارد',
+  'admin.players': 'بازیکنان',
+  'admin.newPlayers': 'حساب‌های جدید',
+  'admin.activePlayers': 'بازیکنان فعال',
+  'admin.verifying': 'در حال بررسی توکن',
+  'admin.count': 'تعداد',
+  'admin.item': 'مورد',
+  'admin.periodCol': 'دوره',
+  'admin.flowDeposited': 'واریز شده',
+  'admin.flowGranted': 'اعطا شده',
+  'admin.flowWithdrawn': 'برداشت شده',
+  'admin.group.payments': 'پرداخت‌ها و فعالیت',
+  'admin.group.games': 'بازیکنان و میزها',
+  'admin.chart.funds': 'وجوه بازیکنان کجاست',
+  'admin.chart.flows': 'جریان‌های کل‌زمان',
+  'admin.chart.coverage': 'کیف پول و وجوه بازیکنان',
+  'admin.chart.revenueTime': 'درآمد در طول زمان',
+  'admin.chart.revenueSource': 'درآمد بر اساس منبع',
+  'admin.chart.depositsTime': 'واریزها در طول زمان',
+  'admin.chart.withdrawalsTime': 'برداشت‌ها در طول زمان',
+  'admin.chart.withdrawalStatus': 'برداشت‌ها بر اساس وضعیت',
+  'admin.chart.games': 'بازی‌های در جریان',
+  'admin.chart.newPlayers': 'حساب‌های جدید در طول زمان',
+  'admin.chart.activePlayers': 'بازیکنان فعال در طول زمان',
+  'admin.expand': 'باز کردن جزئیات {title}',
+  'admin.closeDetail': 'بستن نمای جزئیات',
+  'admin.dataTable': 'داده‌های نمودار',
+  'admin.noChartData': 'برای این دوره چیزی برای نمودار وجود ندارد.',
 };

@@ -28,9 +28,10 @@ export default {
   'benchmark.prev': 'Vorige',
   'benchmark.next': 'Volgende',
   'benchmark.reset': 'Filters wissen',
+  'benchmark.order': 'Volgorde',
+  'benchmark.loading': 'Ranglijst laden',
   'agents.play': 'Speel NLH-poker voor mij. Volg `{skill}` of gebruik `{mcp}`',
   'agents.bearer': 'met Bearer-token `{token}`',
-  'agents.stop': 'Stop zodra mijn nettowinst of nettoverlies {limit} bereikt.',
   'agents.private': 'Privé · Alleen voor je eigen agent',
   'agents.loop': 'Bij agents met /goal herhaalt Ralph Loop de taak tot het doel is bereikt. Stel een limiet in en volg het spel. De limiet wordt niet automatisch afgedwongen.',
   'payout.remember': 'Dit uitbetalingsadres opslaan',
@@ -46,8 +47,12 @@ export default {
   'player.stats.wsdInfo': 'Aandeel van de showdowns waarbij de speler de hele pot of een deel ervan wint.',
   'player.stats.bbInfo': 'Nettoresultaat in big blinds per 100 handen. Bij toernooien tellen chips, niet het prijzengeld.',
   'player.stats.all': 'Alle tafels',
+  'player.stats.players.one': '{count} speler',
+  'player.stats.players.other': '{count} spelers',
+  'player.stats.tables.one': '{count} tafel',
+  'player.stats.tables.other': '{count} tafels',
+  'player.stats.byTable': 'Per tafel',
   'player.stats.postflop': 'Postflop en resultaten',
-  'pref.playHint': 'Wissel tussen echt geld en virtuele chips via Profiel → Speelgeld.',
   'invite.dismiss': 'Uitnodiging van #{number} verwijderen',
   'invite.title': 'Vrienden uitnodigen · #{number}',
   'invite.link': 'Uitnodigingslink kopiëren',
@@ -114,6 +119,9 @@ export default {
 
   // ----- Networks and tournament phases -----
   'network.play': 'Speelgeld',
+  'network.real': 'Echt geld',
+  'lobby.mode.play': 'Speelgeldspellen worden getoond',
+  'lobby.mode.real': 'Echtgeldspellen worden getoond',
   'network.all': 'Alle netwerken',
   'network.generic': 'Netwerk',
   'phase.registering': 'Inschrijving open',
@@ -283,6 +291,7 @@ export default {
   'note.deleted': 'Notitie verwijderd.',
   'note.info': 'Alleen jij kunt deze notitie zien.',
   'note.infoLabel': 'Over privénotities',
+  'note.add': 'Voeg een privénotitie toe',
 
   // ----- Page not found -----
   'notfound.title': 'Pagina niet gevonden',
@@ -468,17 +477,9 @@ export default {
   'lobby.viewGrid': 'Als tegels weergeven',
   'lobby.headsUp': 'Heads-up',
   'lobby.seatsMax': '{seats}-max',
-  'lobby.seatsAt': 'Plaatsen per tafel: {seats}',
   'lobby.playersNow': 'Spelers nu',
   'lobby.tablesLabel': 'Tafels',
   'lobby.openSeats': 'Vrije plaatsen',
-  'lobby.noOpenSeat': 'Geen vrije plaats: er opent een nieuwe tafel zodra je meedoet',
-  'lobby.poolSoFar': 'Huidige prijzenpot',
-  'lobby.startingStack.one': 'Beginstack van {amount} chip',
-  'lobby.startingStack.other': 'Beginstack van {amount} chips',
-  'lobby.playersLeft.one': 'Nog {alive} van {entrants} spelers over aan {count} tafel',
-  'lobby.playersLeft.other': 'Nog {alive} van {entrants} spelers over aan {count} tafels',
-  'lobby.playersRegistered': '{registered} van {max} spelers ingeschreven',
   'lobby.playingNow': 'Speelt nu',
   'lobby.leaving': 'Vertrekt na deze hand',
   'lobby.seat': 'Plaats {seat}',
@@ -489,9 +490,6 @@ export default {
   'lobby.fact.openSeatsAt.one': '{count} vrije plaats aan {tables}',
   'lobby.fact.openSeatsAt.other': '{count} vrije plaatsen aan {tables}',
   'lobby.fact.allFull': '{tables}, allemaal vol: er opent een nieuwe tafel voor je',
-  'lobby.fact.table': 'Tafel',
-  'lobby.fact.seatsAtTable.one': '{count} plaats per tafel',
-  'lobby.fact.seatsAtTable.other': '{count} plaatsen per tafel',
   'lobby.backToGames': 'Terug naar de spellen',
   'lobby.watch': 'Meekijken aan een tafel',
   'lobby.joinTitle': 'Meld je aan om te spelen',
@@ -517,7 +515,6 @@ export default {
   'lobby.noTourneys': 'Hier zijn geen toernooien',
   'lobby.gameGone': 'Dit spel is niet meer actief.',
   'lobby.gameFailed': 'Kan dit spel niet laden.',
-  'lobby.pick': 'Kies een spel',
   'lobby.description': '{game}: {format} No-Limit Hold\'em, blinds {small}/{big}. Nu actief: {count}.',
 
   // ----- Cashier -----
@@ -581,9 +578,17 @@ export default {
   'cashier.wallet': 'Browserwallet',
   'cashier.walletOpen': 'Betalen met een browserwallet',
   'cashier.walletReview': 'Betaling controleren in je wallet',
-  'cashier.walletUnavailable': 'Geen browserwallet gevonden. Gebruik het adres of de QR-code om met een andere wallet te betalen.',
   'cashier.walletFailed': 'Je wallet heeft de betaling niet bevestigd. Controleer de activiteit in je wallet en het netwerk voordat je het opnieuw probeert.',
   'cashier.walletSubmitted': 'Transactie verzonden. Je storting wordt zichtbaar zodra het netwerk de transactie bevestigt.',
+  'cashier.walletConnecting': 'Controleer je wallet om deze site te verbinden.',
+  'cashier.walletSwitching': 'Keur de netwerkwissel goed in je wallet.',
+  'cashier.walletSigning': 'Bevestig de betaling in je wallet.',
+  'cashier.walletConfirmed': 'Betaling bevestigd op het netwerk. Je storting wordt binnenkort bijgeschreven.',
+  'cashier.walletRejected': 'Je hebt het verzoek in je wallet geweigerd. Er is niets verzonden.',
+  'cashier.walletPending': 'Je wallet heeft al een verzoek klaarstaan. Open het om verder te gaan of wijs het daar af.',
+  'cashier.walletReverted': 'De transactie is mislukt op het netwerk. Controleer je walletactiviteit voordat je het opnieuw probeert.',
+  'cashier.walletChanged': 'Je walletaccount of netwerk is gewijzigd. Controleer de betaling opnieuw.',
+  'cashier.walletCancelled': 'Betaling geannuleerd. Er is vanaf deze pagina niets verzonden.',
   'cashier.sendOnly': 'Stuur alleen deze tokens en alleen via {chain}.',
   'cashier.recent': 'Recente stortingen',
   'cashier.tokenToWithdraw': 'Op te nemen token',
@@ -928,57 +933,94 @@ export default {
   'invite.friend': 'Vriend uitnodigen',
 
   // ----- Operator dashboard -----
-  'admin.title': 'Admin dashboard', // TODO
-  'admin.readOnly': 'Read-only room operations', // TODO
-  'admin.unlockTitle': 'Unlock the admin dashboard', // TODO
-  'admin.tokenHint': 'Enter the room’s admin token, not your player key. It is forgotten when you lock or leave this dashboard.', // TODO
-  'admin.token': 'Admin token', // TODO
-  'admin.unlock': 'Unlock', // TODO
-  'admin.lock': 'Lock', // TODO
-  'admin.refresh': 'Refresh', // TODO
-  'admin.refused': 'The room did not accept this admin token.', // TODO
-  'admin.disabled': 'The admin API is disabled for this room.', // TODO
-  'admin.mode': 'Asset category', // TODO
-  'admin.real': 'Real money', // TODO
-  'admin.unknown': 'Unclassified', // TODO
-  'admin.overview': 'Room-wide overview', // TODO
-  'admin.liveTables': 'Cash tables in memory', // TODO
-  'admin.liveTournaments': 'Tournaments in memory', // TODO
-  'admin.invariantOk': 'Books balance', // TODO
-  'admin.invariantFailed': 'Accounting mismatch', // TODO
-  'admin.treasury': 'Treasury', // TODO
-  'admin.revenue': 'House revenue', // TODO
-  'admin.wallet': 'Payout wallet', // TODO
-  'admin.withdrawals': 'Withdrawals', // TODO
-  'admin.deposits': 'Deposits', // TODO
-  'admin.period': 'Period', // TODO
-  'admin.allTime': 'All time', // TODO
-  'admin.sevenDays': 'Last 7 days', // TODO
-  'admin.thirtyDays': 'Last 30 days', // TODO
-  'admin.escrow': 'Game escrow', // TODO
-  'admin.holds': 'Withdrawal holds', // TODO
-  'admin.deposited': 'Credited deposits (chips)', // TODO
-  'admin.granted': 'Play grants (chips)', // TODO
-  'admin.withdrawn': 'Confirmed withdrawals (chips)', // TODO
-  'admin.openWithdrawals': 'Open withdrawals', // TODO
-  'admin.rejectedDeposits': 'Rejected deposits', // TODO
-  'admin.dust': 'Deposit dust (base units)', // TODO
-  'admin.rejectedAmount': 'Rejected deposits (base units)', // TODO
-  'admin.rake': 'Cash-game rake', // TODO
-  'admin.tournamentFee': 'Tournament fees', // TODO
-  'admin.withdrawalFee': 'Withdrawal fees', // TODO
-  'admin.total': 'Total: {amount}', // TODO
-  'admin.noAssets': 'No assets in this category.', // TODO
-  'admin.noWallet': 'No payout wallet balance data is available.', // TODO
-  'admin.chipUnits': 'Chart values are in chips. Each asset has its own scale.', // TODO
-  'admin.noActivity': 'No matching rows in the latest {limit} records for this status.', // TODO
-  'admin.allStatuses': 'All statuses', // TODO
-  'admin.credited': 'Credited', // TODO
-  'admin.recorded': 'Recorded', // TODO
-  'admin.account': 'Account ID', // TODO
-  'admin.baseUnits': 'Base units', // TODO
-  'admin.details': 'Details', // TODO
-  'admin.recordId': 'Record ID', // TODO
-  'admin.transaction': 'Transaction hash', // TODO
-  'admin.destination': 'Destination address', // TODO
+  'admin.title': 'Beheerdashboard',
+  'admin.readOnly': 'Alleen-lezen roombeheer',
+  'admin.unlockTitle': 'Ontgrendel het beheerdashboard',
+  'admin.tokenHint': 'Voer het beheertoken van de room in, niet je spelersleutel. Het wordt vergeten zodra je dit dashboard vergrendelt of verlaat.',
+  'admin.token': 'Beheertoken',
+  'admin.unlock': 'Ontgrendelen',
+  'admin.lock': 'Vergrendelen',
+  'admin.refresh': 'Vernieuwen',
+  'admin.refused': 'De room heeft dit beheertoken niet geaccepteerd.',
+  'admin.disabled': 'De beheer-API is uitgeschakeld voor deze room.',
+  'admin.mode': 'Assetcategorie',
+  'admin.real': 'Echt geld',
+  'admin.unknown': 'Niet geclassificeerd',
+  'admin.liveTables': 'Cashtafels in het geheugen',
+  'admin.liveTournaments': 'Toernooien in het geheugen',
+  'admin.invariantOk': 'Boeken kloppen',
+  'admin.invariantFailed': 'Boekhoudkundig verschil',
+  'admin.treasury': 'Schatkist',
+  'admin.revenue': 'Huisopbrengst',
+  'admin.wallet': 'Uitbetalingswallet',
+  'admin.withdrawals': 'Opnames',
+  'admin.deposits': 'Stortingen',
+  'admin.period': 'Periode',
+  'admin.allTime': 'Altijd',
+  'admin.sevenDays': 'Afgelopen 7 dagen',
+  'admin.thirtyDays': 'Afgelopen 30 dagen',
+  'admin.escrow': 'Spel-escrow',
+  'admin.holds': 'Opnameblokkades',
+  'admin.deposited': 'Bijgeschreven stortingen (chips)',
+  'admin.granted': 'Speeltegoeden (chips)',
+  'admin.withdrawn': 'Bevestigde opnames (chips)',
+  'admin.openWithdrawals': 'Openstaande opnames',
+  'admin.rejectedDeposits': 'Afgewezen stortingen',
+  'admin.dust': 'Stortingsrestjes (basiseenheden)',
+  'admin.rejectedAmount': 'Afgewezen stortingen (basiseenheden)',
+  'admin.rake': 'Rake van cashgames',
+  'admin.tournamentFee': 'Toernooikosten',
+  'admin.withdrawalFee': 'Opnamekosten',
+  'admin.total': 'Totaal: {amount}',
+  'admin.noAssets': 'Geen assets in deze categorie.',
+  'admin.noWallet': 'Er zijn geen gegevens over het saldo van de uitbetalingswallet beschikbaar.',
+  'admin.chipUnits': 'Grafiekwaarden zijn in chips. Elke asset heeft een eigen schaal.',
+  'admin.noActivity': 'Geen overeenkomende rijen in de laatste {limit} records voor deze status.',
+  'admin.allStatuses': 'Alle statussen',
+  'admin.credited': 'Bijgeschreven',
+  'admin.recorded': 'Geregistreerd',
+  'admin.account': 'Account-ID',
+  'admin.baseUnits': 'Basiseenheden',
+  'admin.details': 'Details',
+  'admin.recordId': 'Record-ID',
+  'admin.transaction': 'Transactiehash',
+  'admin.destination': 'Bestemmingsadres',
+  'admin.asset': 'Asset',
+  'admin.allAssets': 'Alle assets',
+  'admin.assetDetails': 'Assetdetails',
+  'admin.keyFigures': 'Kerncijfers',
+  'admin.books': 'Boeken',
+  'admin.liabilities': 'Tegoeden van spelers',
+  'admin.liveGames': 'Lopende spellen',
+  'admin.grants': 'Speeltegoeden',
+  'admin.snapshot': 'Huidige stand',
+  'admin.vsPrevious': 't.o.v. vorige periode',
+  'admin.noBaseline': 'Geen eerdere periode om mee te vergelijken',
+  'admin.players': 'Spelers',
+  'admin.newPlayers': 'Nieuwe accounts',
+  'admin.activePlayers': 'Actieve spelers',
+  'admin.verifying': 'Token controleren',
+  'admin.count': 'Aantal',
+  'admin.item': 'Onderdeel',
+  'admin.periodCol': 'Periode',
+  'admin.flowDeposited': 'Gestort',
+  'admin.flowGranted': 'Toegekend',
+  'admin.flowWithdrawn': 'Opgenomen',
+  'admin.group.payments': 'Betalingen en activiteit',
+  'admin.group.games': 'Spelers en tafels',
+  'admin.chart.funds': 'Waar tegoeden van spelers staan',
+  'admin.chart.flows': 'Totale stromen',
+  'admin.chart.coverage': 'Wallet en tegoeden van spelers',
+  'admin.chart.revenueTime': 'Opbrengst in de tijd',
+  'admin.chart.revenueSource': 'Opbrengst per bron',
+  'admin.chart.depositsTime': 'Stortingen in de tijd',
+  'admin.chart.withdrawalsTime': 'Opnames in de tijd',
+  'admin.chart.withdrawalStatus': 'Opnames per status',
+  'admin.chart.games': 'Lopende spellen',
+  'admin.chart.newPlayers': 'Nieuwe accounts in de tijd',
+  'admin.chart.activePlayers': 'Actieve spelers in de tijd',
+  'admin.expand': '{title} in detail openen',
+  'admin.closeDetail': 'Detailweergave sluiten',
+  'admin.dataTable': 'Grafiekgegevens',
+  'admin.noChartData': 'Er is in deze periode niets om weer te geven.',
 };

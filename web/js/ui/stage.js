@@ -452,7 +452,30 @@ export function createStage({ scene, label = t('table.label'), corners = 0 }) {
     }
   }
 
-  const resize = new ResizeObserver(paint);
+  // Size changes arrive in bursts (a keyboard, a rotation, the dock changing
+  // height): paint once per frame, not once per notification. The first paint
+  // is immediate so the table never appears blank.
+  let frame = 0;
+  const resize = new ResizeObserver(() => {
+    if (!painted) {
+      paint();
+      return;
+    }
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      paint();
+    });
+  });
   resize.observe(el);
-  return { el, center, paint, destroy: () => resize.disconnect() };
+  return {
+    el,
+    center,
+    paint,
+    destroy: () => {
+      resize.disconnect();
+      cancelAnimationFrame(frame);
+      frame = 0;
+    },
+  };
 }

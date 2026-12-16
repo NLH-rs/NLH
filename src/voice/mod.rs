@@ -155,7 +155,15 @@ impl Voice {
         );
         let seated: sfu::Seated =
             Arc::new(move |room, player| matches!(games.voice_asset(room, player), Ok(Some(_))));
-        let sfu = sfu::Sfu::new(socket, listener, public, self.cfg.max_peers, rx, seated);
+        let sfu = sfu::Sfu::new(
+            socket,
+            listener,
+            public,
+            self.cfg.max_peers,
+            self.cfg.max_video_kbps,
+            rx,
+            seated,
+        );
         Ok(Some(tokio::spawn(sfu.run(stop))))
     }
 

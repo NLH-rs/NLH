@@ -28,9 +28,10 @@ export default {
   'benchmark.prev': 'Nakaraan',
   'benchmark.next': 'Susunod',
   'benchmark.reset': 'I-reset ang mga filter',
+  'benchmark.order': 'Ayos',
+  'benchmark.loading': 'Niloload ang leaderboard',
   'agents.play': 'Maglaro ng NLH poker para sa akin. Sundin ang `{skill}` o gamitin ang `{mcp}`',
   'agents.bearer': 'gamit ang Bearer token na `{token}`',
-  'agents.stop': 'Huminto kapag umabot sa {limit} ang netong tubo o lugi ko.',
   'agents.private': 'Pribado · Para lang sa sarili mong ahente',
   'agents.loop': 'Sa mga ahenteng may /goal, inuulit ng Ralph Loop ang gawain hanggang makamit ang layunin. Magtakda ng limitasyon at bantayan ang laro. Hindi awtomatikong ipinapatupad ang limitasyon.',
   'payout.remember': 'I-save ang address na ito para sa payout',
@@ -46,8 +47,12 @@ export default {
   'player.stats.wsdInfo': 'Porsiyento ng mga showdown kung saan nanalo ng bahagi o kabuuan ng pot.',
   'player.stats.bbInfo': 'Netong panalo o talo sa big blinds kada 100 hand. Chips ang binibilang sa tournament, hindi premyo.',
   'player.stats.all': 'Lahat ng mesa',
+  'player.stats.players.one': '{count} manlalaro',
+  'player.stats.players.other': '{count} manlalaro',
+  'player.stats.tables.one': '{count} mesa',
+  'player.stats.tables.other': '{count} mesa',
+  'player.stats.byTable': 'Ayon sa mesa',
   'player.stats.postflop': 'Postflop at mga resulta',
-  'pref.playHint': 'Pumili ng totoong pera o virtual chips sa Profile → Play money.',
   'invite.dismiss': 'Alisin ang imbitasyon mula kay #{number}',
   'invite.title': 'Mag-imbita ng mga kaibigan · #{number}',
   'invite.link': 'Kopyahin ang invite link',
@@ -114,6 +119,9 @@ export default {
 
   // ----- Networks and tournament phases -----
   'network.play': 'Play money',
+  'network.real': 'Real money',
+  'lobby.mode.play': 'Ipinapakita ang mga laro ng play money',
+  'lobby.mode.real': 'Ipinapakita ang mga laro ng real money',
   'network.all': 'Lahat ng network',
   'network.generic': 'Network',
   'phase.registering': 'Nagre-register',
@@ -283,6 +291,7 @@ export default {
   'note.deleted': 'Nabura ang note.',
   'note.info': 'Ikaw lang ang puwedeng makakita ng note na ito.',
   'note.infoLabel': 'Tungkol sa private notes',
+  'note.add': 'Magdagdag ng pribadong tala',
 
   // ----- Page not found -----
   'notfound.title': 'Hindi nahanap ang page',
@@ -468,17 +477,9 @@ export default {
   'lobby.viewGrid': 'Ipakita bilang mga tile',
   'lobby.headsUp': 'Heads-up',
   'lobby.seatsMax': '{seats}-max',
-  'lobby.seatsAt': 'Seats sa isang table: {seats}',
   'lobby.playersNow': 'Players ngayon',
   'lobby.tablesLabel': 'Tables',
   'lobby.openSeats': 'Bakanteng seats',
-  'lobby.noOpenSeat': 'Walang bakanteng seat: magbubukas ng bagong table kapag sumali ka',
-  'lobby.poolSoFar': 'Prize pool sa ngayon',
-  'lobby.startingStack.one': 'Starting stack {amount} chip',
-  'lobby.startingStack.other': 'Starting stack {amount} chips',
-  'lobby.playersLeft.one': '{alive} sa {entrants} players ang natitira, sa {count} table',
-  'lobby.playersLeft.other': '{alive} sa {entrants} players ang natitira, sa {count} tables',
-  'lobby.playersRegistered': '{registered} sa {max} players ang nag-register',
   'lobby.playingNow': 'Naglalaro ngayon',
   'lobby.leaving': 'Aalis pagkatapos ng hand na ito',
   'lobby.seat': 'Seat {seat}',
@@ -489,9 +490,6 @@ export default {
   'lobby.fact.openSeatsAt.one': '{count} bakanteng seat sa {tables}',
   'lobby.fact.openSeatsAt.other': '{count} bakanteng seats sa {tables}',
   'lobby.fact.allFull': '{tables}, puno lahat: may bagong magbubukas para sa iyo',
-  'lobby.fact.table': 'Table',
-  'lobby.fact.seatsAtTable.one': '{count} seat sa isang table',
-  'lobby.fact.seatsAtTable.other': '{count} seats sa isang table',
   'lobby.backToGames': 'Bumalik sa games',
   'lobby.watch': 'Manood ng table',
   'lobby.joinTitle': 'Mag-join para maglaro',
@@ -517,7 +515,6 @@ export default {
   'lobby.noTourneys': 'Walang tournaments dito',
   'lobby.gameGone': 'Hindi na tumatakbo ang game na ito.',
   'lobby.gameFailed': 'Hindi na-load ang game na ito.',
-  'lobby.pick': 'Pumili ng game',
   'lobby.description': '{game}: {format} No-Limit Hold\'em, blinds {small}/{big}. {count} ang naglalaro ngayon.',
 
   // ----- Cashier -----
@@ -581,9 +578,17 @@ export default {
   'cashier.wallet': 'Wallet sa browser',
   'cashier.walletOpen': 'Magbayad gamit ang wallet sa browser',
   'cashier.walletReview': 'Suriin ang bayad sa wallet',
-  'cashier.walletUnavailable': 'Walang nakitang wallet sa browser. Gamitin ang address o QR code para magbayad mula sa ibang wallet.',
   'cashier.walletFailed': 'Hindi kinumpirma ng wallet mo ang bayad. Tingnan ang activity sa wallet mo at suriin ang network bago subukan ulit.',
   'cashier.walletSubmitted': 'Naipadala na ang transaksyon. Lalabas ang deposit mo kapag kinumpirma ito ng network.',
+  'cashier.walletConnecting': 'Tingnan ang wallet mo para ikonekta ang site na ito.',
+  'cashier.walletSwitching': 'Aprubahan ang pagpapalit ng network sa wallet mo.',
+  'cashier.walletSigning': 'Kumpirmahin ang bayad sa wallet mo.',
+  'cashier.walletConfirmed': 'Nakumpirma na ang bayad sa network. Idadagdag na ang deposit mo sa lalong madaling panahon.',
+  'cashier.walletRejected': 'Tinanggihan mo ang request sa wallet mo. Walang naipadala.',
+  'cashier.walletPending': 'May naghihintay na request sa wallet mo. Buksan ito para magpatuloy, o i-dismiss doon.',
+  'cashier.walletReverted': 'Nabigo ang transaksyon sa network. Tingnan ang wallet activity mo bago subukan ulit.',
+  'cashier.walletChanged': 'Nagbago ang wallet account o network mo. Suriin ulit ang bayad.',
+  'cashier.walletCancelled': 'Nakansela ang bayad. Walang naipadala mula sa pahinang ito.',
   'cashier.sendOnly': 'Ipadala lang ang mga token na ito, at sa {chain} lang.',
   'cashier.recent': 'Recent deposits',
   'cashier.tokenToWithdraw': 'Token na iwi-withdraw',
@@ -928,57 +933,94 @@ export default {
   'invite.friend': 'Mag-imbita ng kaibigan',
 
   // ----- Operator dashboard -----
-  'admin.title': 'Admin dashboard', // TODO
-  'admin.readOnly': 'Read-only room operations', // TODO
-  'admin.unlockTitle': 'Unlock the admin dashboard', // TODO
-  'admin.tokenHint': 'Enter the room’s admin token, not your player key. It is forgotten when you lock or leave this dashboard.', // TODO
-  'admin.token': 'Admin token', // TODO
-  'admin.unlock': 'Unlock', // TODO
-  'admin.lock': 'Lock', // TODO
-  'admin.refresh': 'Refresh', // TODO
-  'admin.refused': 'The room did not accept this admin token.', // TODO
-  'admin.disabled': 'The admin API is disabled for this room.', // TODO
-  'admin.mode': 'Asset category', // TODO
-  'admin.real': 'Real money', // TODO
-  'admin.unknown': 'Unclassified', // TODO
-  'admin.overview': 'Room-wide overview', // TODO
-  'admin.liveTables': 'Cash tables in memory', // TODO
-  'admin.liveTournaments': 'Tournaments in memory', // TODO
-  'admin.invariantOk': 'Books balance', // TODO
-  'admin.invariantFailed': 'Accounting mismatch', // TODO
-  'admin.treasury': 'Treasury', // TODO
-  'admin.revenue': 'House revenue', // TODO
-  'admin.wallet': 'Payout wallet', // TODO
-  'admin.withdrawals': 'Withdrawals', // TODO
-  'admin.deposits': 'Deposits', // TODO
-  'admin.period': 'Period', // TODO
-  'admin.allTime': 'All time', // TODO
-  'admin.sevenDays': 'Last 7 days', // TODO
-  'admin.thirtyDays': 'Last 30 days', // TODO
-  'admin.escrow': 'Game escrow', // TODO
-  'admin.holds': 'Withdrawal holds', // TODO
-  'admin.deposited': 'Credited deposits (chips)', // TODO
-  'admin.granted': 'Play grants (chips)', // TODO
-  'admin.withdrawn': 'Confirmed withdrawals (chips)', // TODO
-  'admin.openWithdrawals': 'Open withdrawals', // TODO
-  'admin.rejectedDeposits': 'Rejected deposits', // TODO
-  'admin.dust': 'Deposit dust (base units)', // TODO
-  'admin.rejectedAmount': 'Rejected deposits (base units)', // TODO
-  'admin.rake': 'Cash-game rake', // TODO
-  'admin.tournamentFee': 'Tournament fees', // TODO
-  'admin.withdrawalFee': 'Withdrawal fees', // TODO
-  'admin.total': 'Total: {amount}', // TODO
-  'admin.noAssets': 'No assets in this category.', // TODO
-  'admin.noWallet': 'No payout wallet balance data is available.', // TODO
-  'admin.chipUnits': 'Chart values are in chips. Each asset has its own scale.', // TODO
-  'admin.noActivity': 'No matching rows in the latest {limit} records for this status.', // TODO
-  'admin.allStatuses': 'All statuses', // TODO
-  'admin.credited': 'Credited', // TODO
-  'admin.recorded': 'Recorded', // TODO
-  'admin.account': 'Account ID', // TODO
-  'admin.baseUnits': 'Base units', // TODO
-  'admin.details': 'Details', // TODO
-  'admin.recordId': 'Record ID', // TODO
-  'admin.transaction': 'Transaction hash', // TODO
-  'admin.destination': 'Destination address', // TODO
+  'admin.title': 'Admin dashboard',
+  'admin.readOnly': 'Operasyon ng room na read-only',
+  'admin.unlockTitle': 'I-unlock ang admin dashboard',
+  'admin.tokenHint': 'Ilagay ang admin token ng room, hindi ang player key mo. Makakalimutan ito kapag na-lock mo o umalis ka sa dashboard na ito.',
+  'admin.token': 'Admin token',
+  'admin.unlock': 'Unlock',
+  'admin.lock': 'Lock',
+  'admin.refresh': 'I-refresh',
+  'admin.refused': 'Hindi tinanggap ng room ang admin token na ito.',
+  'admin.disabled': 'Naka-disable ang admin API para sa room na ito.',
+  'admin.mode': 'Kategorya ng asset',
+  'admin.real': 'Real money',
+  'admin.unknown': 'Hindi nauri',
+  'admin.liveTables': 'Mga cash table sa memory',
+  'admin.liveTournaments': 'Mga tournament sa memory',
+  'admin.invariantOk': 'Balanse ang mga libro',
+  'admin.invariantFailed': 'Hindi tugma ang accounting',
+  'admin.treasury': 'Treasury',
+  'admin.revenue': 'House revenue',
+  'admin.wallet': 'Payout wallet',
+  'admin.withdrawals': 'Mga withdrawal',
+  'admin.deposits': 'Mga deposit',
+  'admin.period': 'Panahon',
+  'admin.allTime': 'Lahat ng panahon',
+  'admin.sevenDays': 'Nakaraang 7 araw',
+  'admin.thirtyDays': 'Nakaraang 30 araw',
+  'admin.escrow': 'Game escrow',
+  'admin.holds': 'Mga hold sa withdrawal',
+  'admin.deposited': 'Mga na-credit na deposit (chips)',
+  'admin.granted': 'Mga play grant (chips)',
+  'admin.withdrawn': 'Mga kumpirmadong withdrawal (chips)',
+  'admin.openWithdrawals': 'Mga bukas na withdrawal',
+  'admin.rejectedDeposits': 'Mga tinanggihang deposit',
+  'admin.dust': 'Deposit dust (base units)',
+  'admin.rejectedAmount': 'Mga tinanggihang deposit (base units)',
+  'admin.rake': 'Cash-game rake',
+  'admin.tournamentFee': 'Mga bayad sa tournament',
+  'admin.withdrawalFee': 'Mga bayad sa withdrawal',
+  'admin.total': 'Kabuuan: {amount}',
+  'admin.noAssets': 'Walang asset sa kategoryang ito.',
+  'admin.noWallet': 'Walang available na datos ng balanse ng payout wallet.',
+  'admin.chipUnits': 'Nasa chips ang mga halaga sa chart. May sariling scale ang bawat asset.',
+  'admin.noActivity': 'Walang tumutugmang row sa huling {limit} na record para sa status na ito.',
+  'admin.allStatuses': 'Lahat ng status',
+  'admin.credited': 'Na-credit',
+  'admin.recorded': 'Naitala',
+  'admin.account': 'Account ID',
+  'admin.baseUnits': 'Base units',
+  'admin.details': 'Mga detalye',
+  'admin.recordId': 'Record ID',
+  'admin.transaction': 'Transaction hash',
+  'admin.destination': 'Destination address',
+  'admin.asset': 'Asset',
+  'admin.allAssets': 'Lahat ng asset',
+  'admin.assetDetails': 'Mga detalye ng asset',
+  'admin.keyFigures': 'Mga pangunahing numero',
+  'admin.books': 'Mga libro',
+  'admin.liabilities': 'Pondo ng mga player',
+  'admin.liveGames': 'Mga live na laro',
+  'admin.grants': 'Play grants',
+  'admin.snapshot': 'Kasalukuyang snapshot',
+  'admin.vsPrevious': 'kumpara sa nakaraang panahon',
+  'admin.noBaseline': 'Walang nakaraang panahong maikukumpara',
+  'admin.players': 'Mga player',
+  'admin.newPlayers': 'Mga bagong account',
+  'admin.activePlayers': 'Mga aktibong player',
+  'admin.verifying': 'Sinusuri ang token',
+  'admin.count': 'Bilang',
+  'admin.item': 'Item',
+  'admin.periodCol': 'Panahon',
+  'admin.flowDeposited': 'Na-deposit',
+  'admin.flowGranted': 'Naibigay',
+  'admin.flowWithdrawn': 'Na-withdraw',
+  'admin.group.payments': 'Mga bayad at aktibidad',
+  'admin.group.games': 'Mga player at table',
+  'admin.chart.funds': 'Nasaan ang pondo ng mga player',
+  'admin.chart.flows': 'Kabuuang daloy',
+  'admin.chart.coverage': 'Wallet at pondo ng mga player',
+  'admin.chart.revenueTime': 'Revenue sa paglipas ng panahon',
+  'admin.chart.revenueSource': 'Revenue ayon sa pinagmulan',
+  'admin.chart.depositsTime': 'Mga deposit sa paglipas ng panahon',
+  'admin.chart.withdrawalsTime': 'Mga withdrawal sa paglipas ng panahon',
+  'admin.chart.withdrawalStatus': 'Mga withdrawal ayon sa status',
+  'admin.chart.games': 'Mga live na laro',
+  'admin.chart.newPlayers': 'Mga bagong account sa paglipas ng panahon',
+  'admin.chart.activePlayers': 'Mga aktibong player sa paglipas ng panahon',
+  'admin.expand': 'Buksan nang detalyado ang {title}',
+  'admin.closeDetail': 'Isara ang detalye',
+  'admin.dataTable': 'Datos ng chart',
+  'admin.noChartData': 'Walang maipapakitang chart para sa panahong ito.',
 };

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { filterCatalog, prizePool, projectedField, ticketList } from '../js/core/catalog.js';
+import { filterCatalog, prizePool, projectedField, runningGames, ticketList } from '../js/core/catalog.js';
 
 const registering = {
   lobby: 'sit-and-go', phase: 'registering', min_entrants: 2, max_entrants: 6,
@@ -108,4 +108,17 @@ test('live catalog updates retain unchanged tickets, reorder by rank and restore
   assert.equal(doc.activeElement, children[0]);
   update([], key);
   assert.equal(children.length, 0);
+});
+
+test('running games of the other money mode stay listed, after the current mode', () => {
+  const games = {
+    tables: [{ id: 'a', asset: 'chips' }, { id: 'b', asset: 'usdc' }],
+    tournaments: [{ id: 'c', asset: 'chips' }],
+  };
+  const real = runningGames(games, asset => asset === 'usdc');
+  assert.deepEqual(real.tables.map(g => [g.id, g.other]), [['b', false], ['a', true]]);
+  assert.deepEqual(real.tournaments.map(g => [g.id, g.other]), [['c', true]]);
+  assert.equal(real.other, 2);
+  assert.equal(runningGames(games, asset => asset === 'chips').other, 1);
+  assert.deepEqual(runningGames(null, () => true), { tables: [], tournaments: [], other: 0 });
 });

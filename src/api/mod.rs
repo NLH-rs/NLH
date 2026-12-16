@@ -31,7 +31,7 @@
 //! | `GET/POST /v1/tables`, `POST /v1/tables/seat`, `GET/DELETE /v1/tables/{id}`, `.../join`, `.../rebuy`, `.../leave`, `.../actions` | mixed | cash games |
 //! | `GET/POST /v1/tournaments`, `GET /v1/tournaments/{id}`, `.../register`, `.../unregister`, `.../start`, `.../cancel`, `.../tables/{table}`, `.../tables/{table}/actions` | mixed | tournaments |
 //! | `GET /v1/ws`, `POST /v1/ws/ticket` | token, ticket or none | WebSocket push |
-//! | `GET /v1/admin/treasury`, `/revenue`, `/withdrawals`, `/deposits` | admin | operations |
+//! | `GET /v1/admin/treasury`, `/revenue`, `/series`, `/withdrawals`, `/deposits` | admin | operations |
 //!
 //! Player routes accept the account token or an agent key (`nlh_agent_...`);
 //! owner-only routes refuse agent keys with 403 `agent_key_forbidden` (see
@@ -92,6 +92,7 @@ use axum::{
 use serde_json::{Value, json};
 
 pub use error::ApiError;
+pub(crate) use guard::network_ip;
 pub use guard::{ClientIp, Guard};
 pub use state::{AppState, StartupError};
 
@@ -185,6 +186,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/admin/treasury", get(admin::treasury))
         .route("/v1/admin/withdrawals", get(admin::withdrawals))
         .route("/v1/admin/revenue", get(admin::revenue))
+        .route("/v1/admin/series", get(admin::series))
         .route("/v1/admin/deposits", get(admin::deposits));
     let app = if state.altcha().is_some() {
         app.route("/v1/altcha", get(altcha::challenge))

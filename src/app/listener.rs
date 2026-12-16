@@ -1,11 +1,12 @@
 //! Bound socket resources before HTTP parsing and request admission. An
 //! upgraded socket retains its permit until the WebSocket is dropped.
 use std::{
+    collections::HashMap,
     future::Future,
     io,
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     pin::Pin,
-    sync::Arc,
+    sync::{Arc, Mutex, PoisonError},
     task::{Context, Poll},
     time::Duration,
 };
@@ -18,12 +19,59 @@ use tokio::{
     time::{Sleep, sleep},
 };
 
-use crate::config::Config;
+use crate::{
+    api::network_ip,
+    config::{Config, IpNet},
+};
 
 pub(super) struct Limited {
     listener: TcpListener,
     slots: Arc<Semaphore>,
     idle: Duration,
+    /// Open connections per client address; an entry exists only while it is
+    /// above zero, so the map is bounded by `max_tcp_connections`.
+    per_ip: Arc<Mutex<HashMap<IpAddr, usize>>>,
+    max_per_ip: usize,
+    proxies: Vec<IpNet>,
+}
+
+/// One connection counted against its address; released on drop.
+struct IpSlot {
+    ip: IpAddr,
+    per_ip: Arc<Mutex<HashMap<IpAddr, usize>>>,
+}
+
+impl Drop for IpSlot {
+    fn drop(&mut self) {
+        let mut per_ip = self.per_ip.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(open) = per_ip.get_mut(&self.ip) {
+            *open = open.saturating_sub(1);
+            if *open == 0 {
+                per_ip.remove(&self.ip);
+            }
+        }
+    }
+}
+
+impl Limited {
+    /// Counts a connection from `peer` unless its address holds too many.
+    /// Trusted proxies carry many clients and are not counted.
+    fn admit(&self, peer: IpAddr) -> Option<Option<IpSlot>> {
+        if self.proxies.iter().any(|net| net.contains(peer)) {
+            return Some(None);
+        }
+        let ip = network_ip(peer);
+        let mut per_ip = self.per_ip.lock().unwrap_or_else(PoisonError::into_inner);
+        let open = per_ip.entry(ip).or_default();
+        if *open >= self.max_per_ip {
+            return None;
+        }
+        *open += 1;
+        Some(Some(IpSlot {
+            ip,
+            per_ip: Arc::clone(&self.per_ip),
+        }))
+    }
 }
 
 impl Limited {
@@ -42,6 +90,15 @@ impl Limited {
             listener,
             slots: Arc::new(Semaphore::new(cfg.server.max_tcp_connections)),
             idle: Duration::from_secs(heartbeat.max(poll).saturating_add(1)),
+            per_ip: Arc::new(Mutex::new(HashMap::new())),
+            max_per_ip: cfg.server.max_tcp_connections_per_ip,
+            // Validated with the configuration.
+            proxies: cfg
+                .server
+                .trusted_proxies
+                .iter()
+                .filter_map(|p| p.parse().ok())
+                .collect(),
         }
     }
 }
@@ -62,22 +119,32 @@ impl Listener for Limited {
             .acquire_owned()
             .await
             .expect("never closed");
-        let (stream, peer) = Listener::accept(&mut self.listener).await;
-        (
-            Connection {
-                stream,
-                _slot: slot,
-                idle: self.idle,
-                timer: None,
-            },
-            peer,
-        )
+        loop {
+            let (stream, peer) = Listener::accept(&mut self.listener).await;
+            let Some(ip_slot) = self.admit(peer.ip()) else {
+                // This address holds all it may: close before any parsing.
+                tracing::debug!(%peer, "connection refused: too many from this address");
+                drop(stream);
+                continue;
+            };
+            return (
+                Connection {
+                    stream,
+                    _slot: slot,
+                    _ip: ip_slot,
+                    idle: self.idle,
+                    timer: None,
+                },
+                peer,
+            );
+        }
     }
 }
 
 pub(super) struct Connection {
     pub(super) stream: TcpStream,
     _slot: OwnedSemaphorePermit,
+    _ip: Option<IpSlot>,
     idle: Duration,
     timer: Option<Pin<Box<Sleep>>>,
 }
@@ -159,5 +226,56 @@ mod tests {
         timeout(Duration::from_secs(1), listener.accept())
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn one_address_cannot_hold_every_socket() {
+        let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = tcp.local_addr().unwrap();
+        let mut cfg = Config::default();
+        cfg.server.max_tcp_connections_per_ip = 2;
+        let mut listener = Limited::new(tcp, &cfg);
+        let mut clients = Vec::new();
+        let mut held = Vec::new();
+        for _ in 0..2 {
+            clients.push(TcpStream::connect(addr).await.unwrap());
+            held.push(listener.accept().await.0);
+        }
+        // The third is accepted by the OS and closed by the listener.
+        let mut third = TcpStream::connect(addr).await.unwrap();
+        assert!(
+            timeout(Duration::from_millis(100), listener.accept())
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            third.read_u8().await.unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        // A freed place is reusable.
+        held.pop();
+        let _fourth = TcpStream::connect(addr).await.unwrap();
+        timeout(Duration::from_secs(1), listener.accept())
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn trusted_proxies_are_not_counted() {
+        let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = tcp.local_addr().unwrap();
+        let mut cfg = Config::default();
+        cfg.server.max_tcp_connections_per_ip = 1;
+        cfg.server.trusted_proxies = vec!["127.0.0.1".into()];
+        let mut listener = Limited::new(tcp, &cfg);
+        let (mut clients, mut held) = (Vec::new(), Vec::new());
+        for _ in 0..3 {
+            clients.push(TcpStream::connect(addr).await.unwrap());
+            held.push(
+                timeout(Duration::from_secs(1), listener.accept())
+                    .await
+                    .unwrap(),
+            );
+        }
     }
 }

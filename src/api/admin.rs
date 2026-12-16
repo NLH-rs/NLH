@@ -16,7 +16,8 @@ use crate::{
     chain::{ChainRpc, address::to_lower_hex},
     config::AssetKind,
     store::{
-        AssetRevenue, AssetTreasury, DepositReceipt, ReceiptStatus, Withdrawal, WithdrawalStatus,
+        AssetRevenue, AssetSeries, AssetTreasury, DepositReceipt, Period, PlayerSeries,
+        ReceiptStatus, Window, Withdrawal, WithdrawalStatus,
     },
 };
 
@@ -262,4 +263,101 @@ pub async fn deposits(
         })
         .await?;
     Ok(Json(list))
+}
+
+/// Query of `GET /v1/admin/series`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SeriesQuery {
+    /// `24h`, `7d` (the default), `30d` or `all`.
+    #[serde(default)]
+    pub period: Option<String>,
+    /// Only this configured asset.
+    #[serde(default)]
+    pub asset: Option<String>,
+    /// Only configured assets of this mode: `real` (on chain) or `play`.
+    #[serde(default)]
+    pub mode: Option<String>,
+}
+
+/// Response of `GET /v1/admin/series`.
+#[derive(Debug, Serialize)]
+pub struct SeriesReport {
+    /// The period that was applied.
+    pub period: &'static str,
+    /// Start of the first bucket (Unix ms).
+    pub from: u64,
+    /// End of the last bucket (exclusive, Unix ms).
+    pub to: u64,
+    /// Length of every bucket in ms (an hour, a day or a week).
+    pub bucket_ms: u64,
+    /// Start of the previous period (equals `from` for `all`, which has no baseline).
+    pub previous_from: u64,
+    /// Money per asset; every series has one entry per bucket.
+    pub assets: Vec<AssetSeries>,
+    /// Account counts (not split by asset).
+    pub players: PlayerSeries,
+}
+
+/// `GET /v1/admin/series?period&asset&mode`: revenue (rake and fees),
+/// credited deposits and confirmed withdrawals per asset, and registered,
+/// new and active players, in equal time buckets with the totals of the
+/// previous period for comparison. Without `asset` and `mode`, every
+/// configured asset appears, plus assets with bookings that are no longer
+/// configured. Amounts are chips as decimal strings.
+pub async fn series(
+    State(state): State<AppState>,
+    _admin: AdminAuth,
+    ApiQuery(q): ApiQuery<SeriesQuery>,
+) -> Result<Json<SeriesReport>, ApiError> {
+    let period = Period::parse(q.period.as_deref().unwrap_or("7d"))?;
+    if let Some(asset) = q.asset.as_deref()
+        && state.config().asset(asset).is_none()
+    {
+        return Err(ApiError::invalid(format!("unknown asset {asset:?}")));
+    }
+    let mode = match q.mode.as_deref() {
+        None => None,
+        Some("real") => Some(false),
+        Some("play") => Some(true),
+        Some(other) => {
+            return Err(ApiError::invalid(format!(
+                "unknown mode {other:?} (real or play)"
+            )));
+        }
+    };
+    let only = q.asset.is_some() || mode.is_some();
+    let now = state.clock().now();
+    let report = state
+        .blocking(move |s| {
+            let ids: Vec<&str> = s
+                .config()
+                .assets
+                .iter()
+                .filter(|a| q.asset.as_deref().is_none_or(|id| id == a.id))
+                .filter(|a| mode.is_none_or(|play| play == (a.kind == AssetKind::Play)))
+                .map(|a| a.id.as_str())
+                .collect();
+            s.store()
+                .with_read(|tx| {
+                    let earliest = if period == Period::All {
+                        tx.first_account_at()?
+                    } else {
+                        None
+                    };
+                    let window = Window::new(period, now, earliest);
+                    Ok(SeriesReport {
+                        period: period.as_str(),
+                        from: window.from,
+                        to: window.to,
+                        bucket_ms: window.bucket_ms,
+                        previous_from: window.previous_from(),
+                        assets: tx.asset_series(&window, &ids, only)?,
+                        players: tx.player_series(&window)?,
+                    })
+                })
+                .map_err(ApiError::from)
+        })
+        .await?;
+    Ok(Json(report))
 }

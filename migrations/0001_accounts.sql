@@ -24,6 +24,8 @@ CREATE TABLE accounts (
 ) STRICT;
 
 CREATE UNIQUE INDEX accounts_name_key ON accounts(name_key) WHERE name_key <> '';
+-- Time series of the operator dashboard: sign-ups, active players, revenue.
+CREATE INDEX accounts_created ON accounts(created_at);
 CREATE INDEX accounts_invited_by ON accounts(invited_by) WHERE invited_by IS NOT NULL;
 
 CREATE TRIGGER accounts_invite_kept BEFORE UPDATE ON accounts
@@ -72,6 +74,8 @@ CREATE TABLE journal (
 
 CREATE INDEX journal_account ON journal(account, id);
 CREATE INDEX journal_ref ON journal(ref);
+-- Players who sat down (bought in) in a period.
+CREATE INDEX journal_buy_ins ON journal(created_at, account) WHERE kind = 'game_debit';
 -- Externally triggered entries happen at most once per (kind, ref).
 CREATE UNIQUE INDEX journal_once ON journal(kind, ref, asset, account)
     WHERE kind IN ('deposit', 'play_grant', 'withdrawal_hold', 'withdrawal_refund');
@@ -122,6 +126,7 @@ CREATE TABLE revenue (
 ) STRICT;
 
 CREATE INDEX revenue_report ON revenue(asset, kind, created_at);
+CREATE INDEX revenue_time ON revenue(created_at);
 -- A tournament starts once and a withdrawal confirms once.
 CREATE UNIQUE INDEX revenue_once ON revenue(kind, ref)
     WHERE kind IN ('tournament_fee', 'withdrawal_fee');

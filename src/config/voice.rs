@@ -10,6 +10,8 @@ use super::Errs;
 /// Most peers `voice.max_peers` may allow (each costs a few hundred KiB at
 /// peak; the cap keeps a typo from exhausting memory).
 pub const MAX_VOICE_PEERS: usize = 5000;
+/// Most `voice.max_video_kbps` may allow.
+pub const MAX_VIDEO_KBPS: u32 = 8000;
 
 /// `[voice]` section.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -39,6 +41,11 @@ pub struct VoiceConfig {
     /// Most simultaneous peers (connections) across all rooms; further joins
     /// get 503 `voice_full`.
     pub max_peers: usize,
+    /// Cap on the video bitrate each browser sends, in kbit/s (`b=AS` of the
+    /// answer). Every video stream is forwarded to up to eight other players,
+    /// so this bounds the server's upstream: peers x 8 x this. `0` leaves it
+    /// to the browser.
+    pub max_video_kbps: u32,
 }
 
 impl Default for VoiceConfig {
@@ -49,7 +56,8 @@ impl Default for VoiceConfig {
             tcp: true,
             public_addr: None,
             real_money: false,
-            max_peers: 200,
+            max_peers: 100,
+            max_video_kbps: 400,
         }
     }
 }
@@ -82,6 +90,12 @@ impl VoiceConfig {
             ),
             Some(_) => {}
         }
+        if self.max_video_kbps > MAX_VIDEO_KBPS {
+            e.push(
+                "voice.max_video_kbps",
+                format!("must be at most {MAX_VIDEO_KBPS} (0 = no cap)"),
+            );
+        }
         if !(1..=MAX_VOICE_PEERS).contains(&self.max_peers) {
             e.push(
                 "voice.max_peers",
@@ -108,7 +122,7 @@ mod tests {
     fn off_without_an_address_and_needs_nothing() {
         let cfg = Config::default();
         assert!(!cfg.voice.is_on() && !cfg.voice.real_money);
-        assert_eq!(cfg.voice.max_peers, 200);
+        assert_eq!(cfg.voice.max_peers, 100);
         assert!(cfg.voice.tcp);
         assert!(errors("[voice]\nmax_peers = 0").is_empty());
         assert!(errors("[voice]\nenabled = false\nmax_peers = 0").is_empty());

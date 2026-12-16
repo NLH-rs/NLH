@@ -4,6 +4,7 @@ import { h, render } from './js/core/dom.js';
 import { localeChanged, t } from './js/core/i18n.js';
 import { refreshMeta, setMeta } from './js/core/meta.js';
 import { live } from './js/core/live.js';
+import { modeChanged } from './js/core/mode.js';
 import './js/core/prefs.js';
 import { applyRoomDocument, loadRoom, roomChanged } from './js/core/room.js';
 import { isPrivate, parse, routeChanged } from './js/core/router.js';
@@ -24,6 +25,9 @@ import { mountLobby } from './js/screens/lobby.js';
 import { mountProfile } from './js/screens/profile.js';
 import { mountTable } from './js/screens/table.js';
 import { mountTournament } from './js/screens/tournament.js';
+
+/** How long first render waits for room branding before it repaints when the branding arrives. */
+const BRANDING_GRACE_MS = 800;
 
 const SCREENS = {
   admin: mountAdmin,
@@ -109,15 +113,13 @@ async function start() {
   render(screenEl, bootSkeleton(first));
   applyRoomDocument();
   routeMeta(first);
-  // Load room branding and assets in parallel so branding cannot delay startup.
+  // Room branding, the asset catalogue and the account/live feeds all start at
+  // once. The screen waits for the assets (it cannot format money without them)
+  // and, for a short grace period, the branding, never for one after the other.
   const roomReady = loadRoom();
-  try {
-    await loadAssets();
-  } catch (error) {
-    fail(error);
-  }
-  await Promise.race([roomReady, new Promise((resolve) => setTimeout(resolve, 1500))]);
+  const assetsReady = loadAssets().catch(fail);
   startSync();
+  await Promise.all([assetsReady, Promise.race([roomReady, new Promise((resolve) => setTimeout(resolve, BRANDING_GRACE_MS))])]);
   routeChanged.on((route, info) => show(route, info));
   // A new name or logo: repaint the dock and remount the screen with it.
   roomChanged.on(() => {
@@ -148,6 +150,7 @@ async function start() {
     if (focusKey) screenEl.querySelector(`[data-focus-key="${focusKey}"]`)?.focus({ preventScroll: true });
   });
   sessionChanged.on(() => paintDock(dock, parse()));
+  modeChanged.on(() => paintDock(dock, parse()));
   account.changed.on(() => paintDock(dock, parse()));
   show(parse());
 }

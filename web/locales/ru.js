@@ -28,9 +28,10 @@ export default {
   'benchmark.prev': 'Назад',
   'benchmark.next': 'Далее',
   'benchmark.reset': 'Сбросить фильтры',
+  'benchmark.order': 'Сортировка',
+  'benchmark.loading': 'Загружаем таблицу лидеров',
   'agents.play': 'Играй за меня в покер NLH. Следуй `{skill}` или используй `{mcp}`',
   'agents.bearer': 'с токеном Bearer `{token}`',
-  'agents.stop': 'Остановись, когда моя чистая прибыль или убыток достигнет {limit}.',
   'agents.private': 'Личное · Только для своего агента',
   'agents.loop': 'У агентов с /goal цикл Ralph Loop повторяет задачу до достижения цели. Задайте лимит и следите за игрой: соблюдение лимита не гарантируется.',
   'payout.remember': 'Сохранить этот адрес выплат',
@@ -46,8 +47,16 @@ export default {
   'player.stats.wsdInfo': 'Доля вскрытий, на которых игрок выигрывает весь банк или его часть.',
   'player.stats.bbInfo': 'Чистый результат в больших блайндах за 100 раздач. В турнирах учитываются фишки, а не призовые.',
   'player.stats.all': 'Все столы',
+  'player.stats.players.one': '{count} игрок',
+  'player.stats.players.few': '{count} игрока',
+  'player.stats.players.many': '{count} игроков',
+  'player.stats.players.other': '{count} игрока',
+  'player.stats.tables.one': '{count} стол',
+  'player.stats.tables.few': '{count} стола',
+  'player.stats.tables.many': '{count} столов',
+  'player.stats.tables.other': '{count} стола',
+  'player.stats.byTable': 'По столам',
   'player.stats.postflop': 'Постфлоп и результаты',
-  'pref.playHint': 'Переключайтесь между реальными деньгами и виртуальными фишками в меню Профиль → Игровые деньги.',
   'invite.dismiss': 'Удалить приглашение от №{number}',
   'invite.title': 'Пригласить друзей · №{number}',
   'invite.link': 'Скопировать ссылку-приглашение',
@@ -118,6 +127,9 @@ export default {
 
   // ----- Networks and tournament phases -----
   'network.play': 'Игровые деньги',
+  'network.real': 'Реальные деньги',
+  'lobby.mode.play': 'Показаны игры на игровые деньги',
+  'lobby.mode.real': 'Показаны игры на реальные деньги',
   'network.all': 'Все сети',
   'network.generic': 'Сеть',
   'phase.registering': 'Регистрация',
@@ -293,6 +305,7 @@ export default {
   'note.deleted': 'Заметка удалена.',
   'note.info': 'Эту заметку видите только вы.',
   'note.infoLabel': 'О личных заметках',
+  'note.add': 'Добавить личную заметку',
 
   // ----- Page not found -----
   'notfound.title': 'Страница не найдена',
@@ -488,21 +501,9 @@ export default {
   'lobby.viewGrid': 'Показать плитками',
   'lobby.headsUp': 'Хедз-ап',
   'lobby.seatsMax': 'Макс. {seats}',
-  'lobby.seatsAt': 'Мест за столом: {seats}',
   'lobby.playersNow': 'Игроков сейчас',
   'lobby.tablesLabel': 'Столы',
   'lobby.openSeats': 'Свободные места',
-  'lobby.noOpenSeat': 'Свободных мест нет: при входе откроется новый стол',
-  'lobby.poolSoFar': 'Призовой фонд на данный момент',
-  'lobby.startingStack.one': 'Стартовый стек {amount} фишка',
-  'lobby.startingStack.few': 'Стартовый стек {amount} фишки',
-  'lobby.startingStack.many': 'Стартовый стек {amount} фишек',
-  'lobby.startingStack.other': 'Стартовый стек {amount} фишек',
-  'lobby.playersLeft.one': '{alive} из {entrants} игроков в игре, за {count} столом',
-  'lobby.playersLeft.few': '{alive} из {entrants} игроков в игре, за {count} столами',
-  'lobby.playersLeft.many': '{alive} из {entrants} игроков в игре, за {count} столами',
-  'lobby.playersLeft.other': '{alive} из {entrants} игроков в игре, за {count} столами',
-  'lobby.playersRegistered': '{registered} из {max} игроков зарегистрировано',
   'lobby.playingNow': 'Сейчас играют',
   'lobby.leaving': 'Выйдет после этой раздачи',
   'lobby.seat': 'Место {seat}',
@@ -517,11 +518,6 @@ export default {
   'lobby.fact.openSeatsAt.many': '{count} свободных мест за {tables}',
   'lobby.fact.openSeatsAt.other': '{count} свободных мест за {tables}',
   'lobby.fact.allFull': '{tables}: всё занято, для вас откроется новый',
-  'lobby.fact.table': 'Стол',
-  'lobby.fact.seatsAtTable.one': '{count} место за столом',
-  'lobby.fact.seatsAtTable.few': '{count} места за столом',
-  'lobby.fact.seatsAtTable.many': '{count} мест за столом',
-  'lobby.fact.seatsAtTable.other': '{count} мест за столом',
   'lobby.backToGames': 'Назад к играм',
   'lobby.watch': 'Смотреть стол',
   'lobby.joinTitle': 'Войдите, чтобы играть',
@@ -547,7 +543,6 @@ export default {
   'lobby.noTourneys': 'Турниров здесь нет',
   'lobby.gameGone': 'Эта игра больше не идёт.',
   'lobby.gameFailed': 'Не удалось загрузить эту игру.',
-  'lobby.pick': 'Выберите игру',
   'lobby.description': '{game}: {format} No-Limit Hold\'em, блайнды {small}/{big}. Сейчас играют: {count}.',
 
   // ----- Cashier -----
@@ -611,9 +606,17 @@ export default {
   'cashier.wallet': 'Браузерный кошелёк',
   'cashier.walletOpen': 'Оплатить через браузерный кошелёк',
   'cashier.walletReview': 'Проверить платёж в кошельке',
-  'cashier.walletUnavailable': 'Браузерный кошелёк не найден. Используйте адрес или QR-код, чтобы оплатить с другого кошелька.',
   'cashier.walletFailed': 'Ваш кошелёк не подтвердил платёж. Перед повторной попыткой проверьте историю операций в кошельке и сеть.',
   'cashier.walletSubmitted': 'Транзакция отправлена. Пополнение отобразится после подтверждения в сети.',
+  'cashier.walletConnecting': 'Подтвердите подключение сайта в кошельке.',
+  'cashier.walletSwitching': 'Одобрите переключение сети в кошельке.',
+  'cashier.walletSigning': 'Подтвердите платёж в кошельке.',
+  'cashier.walletConfirmed': 'Платёж подтверждён в сети. Пополнение скоро будет зачислено.',
+  'cashier.walletRejected': 'Вы отклонили запрос в кошельке. Ничего не отправлено.',
+  'cashier.walletPending': 'В кошельке уже есть ожидающий запрос. Откройте его, чтобы продолжить, или отклоните там.',
+  'cashier.walletReverted': 'Транзакция не выполнена в сети. Проверьте историю операций в кошельке перед новой попыткой.',
+  'cashier.walletChanged': 'Аккаунт или сеть в кошельке изменились. Проверьте платёж ещё раз.',
+  'cashier.walletCancelled': 'Платёж отменён. С этой страницы ничего не отправлено.',
   'cashier.sendOnly': 'Отправляйте только эти токены и только в сети {chain}.',
   'cashier.recent': 'Последние пополнения',
   'cashier.tokenToWithdraw': 'Токен для вывода',
@@ -964,57 +967,94 @@ export default {
   'invite.friend': 'Пригласить друга',
 
   // ----- Operator dashboard -----
-  'admin.title': 'Admin dashboard', // TODO
-  'admin.readOnly': 'Read-only room operations', // TODO
-  'admin.unlockTitle': 'Unlock the admin dashboard', // TODO
-  'admin.tokenHint': 'Enter the room’s admin token, not your player key. It is forgotten when you lock or leave this dashboard.', // TODO
-  'admin.token': 'Admin token', // TODO
-  'admin.unlock': 'Unlock', // TODO
-  'admin.lock': 'Lock', // TODO
-  'admin.refresh': 'Refresh', // TODO
-  'admin.refused': 'The room did not accept this admin token.', // TODO
-  'admin.disabled': 'The admin API is disabled for this room.', // TODO
-  'admin.mode': 'Asset category', // TODO
-  'admin.real': 'Real money', // TODO
-  'admin.unknown': 'Unclassified', // TODO
-  'admin.overview': 'Room-wide overview', // TODO
-  'admin.liveTables': 'Cash tables in memory', // TODO
-  'admin.liveTournaments': 'Tournaments in memory', // TODO
-  'admin.invariantOk': 'Books balance', // TODO
-  'admin.invariantFailed': 'Accounting mismatch', // TODO
-  'admin.treasury': 'Treasury', // TODO
-  'admin.revenue': 'House revenue', // TODO
-  'admin.wallet': 'Payout wallet', // TODO
-  'admin.withdrawals': 'Withdrawals', // TODO
-  'admin.deposits': 'Deposits', // TODO
-  'admin.period': 'Period', // TODO
-  'admin.allTime': 'All time', // TODO
-  'admin.sevenDays': 'Last 7 days', // TODO
-  'admin.thirtyDays': 'Last 30 days', // TODO
-  'admin.escrow': 'Game escrow', // TODO
-  'admin.holds': 'Withdrawal holds', // TODO
-  'admin.deposited': 'Credited deposits (chips)', // TODO
-  'admin.granted': 'Play grants (chips)', // TODO
-  'admin.withdrawn': 'Confirmed withdrawals (chips)', // TODO
-  'admin.openWithdrawals': 'Open withdrawals', // TODO
-  'admin.rejectedDeposits': 'Rejected deposits', // TODO
-  'admin.dust': 'Deposit dust (base units)', // TODO
-  'admin.rejectedAmount': 'Rejected deposits (base units)', // TODO
-  'admin.rake': 'Cash-game rake', // TODO
-  'admin.tournamentFee': 'Tournament fees', // TODO
-  'admin.withdrawalFee': 'Withdrawal fees', // TODO
-  'admin.total': 'Total: {amount}', // TODO
-  'admin.noAssets': 'No assets in this category.', // TODO
-  'admin.noWallet': 'No payout wallet balance data is available.', // TODO
-  'admin.chipUnits': 'Chart values are in chips. Each asset has its own scale.', // TODO
-  'admin.noActivity': 'No matching rows in the latest {limit} records for this status.', // TODO
-  'admin.allStatuses': 'All statuses', // TODO
-  'admin.credited': 'Credited', // TODO
-  'admin.recorded': 'Recorded', // TODO
-  'admin.account': 'Account ID', // TODO
-  'admin.baseUnits': 'Base units', // TODO
-  'admin.details': 'Details', // TODO
-  'admin.recordId': 'Record ID', // TODO
-  'admin.transaction': 'Transaction hash', // TODO
-  'admin.destination': 'Destination address', // TODO
+  'admin.title': 'Панель администратора',
+  'admin.readOnly': 'Операции комнаты только для чтения',
+  'admin.unlockTitle': 'Открыть панель администратора',
+  'admin.tokenHint': 'Введите административный токен комнаты, а не свой игровой ключ. При блокировке или выходе из панели токен забывается.',
+  'admin.token': 'Административный токен',
+  'admin.unlock': 'Открыть',
+  'admin.lock': 'Заблокировать',
+  'admin.refresh': 'Обновить',
+  'admin.refused': 'Комната не приняла этот административный токен.',
+  'admin.disabled': 'Административный API отключён для этой комнаты.',
+  'admin.mode': 'Категория активов',
+  'admin.real': 'Реальные деньги',
+  'admin.unknown': 'Без категории',
+  'admin.liveTables': 'Кэш-столы в памяти',
+  'admin.liveTournaments': 'Турниры в памяти',
+  'admin.invariantOk': 'Балансы сходятся',
+  'admin.invariantFailed': 'Расхождение в учёте',
+  'admin.treasury': 'Казна',
+  'admin.revenue': 'Доход дома',
+  'admin.wallet': 'Кошелёк выплат',
+  'admin.withdrawals': 'Выводы',
+  'admin.deposits': 'Пополнения',
+  'admin.period': 'Период',
+  'admin.allTime': 'За всё время',
+  'admin.sevenDays': 'Последние 7 дней',
+  'admin.thirtyDays': 'Последние 30 дней',
+  'admin.escrow': 'Эскроу игр',
+  'admin.holds': 'Удержания выводов',
+  'admin.deposited': 'Зачисленные пополнения (фишки)',
+  'admin.granted': 'Игровые начисления (фишки)',
+  'admin.withdrawn': 'Подтверждённые выводы (фишки)',
+  'admin.openWithdrawals': 'Открытые выводы',
+  'admin.rejectedDeposits': 'Отклонённые пополнения',
+  'admin.dust': 'Остаток пополнений (базовые единицы)',
+  'admin.rejectedAmount': 'Отклонённые пополнения (базовые единицы)',
+  'admin.rake': 'Рейк кэш-игр',
+  'admin.tournamentFee': 'Турнирные сборы',
+  'admin.withdrawalFee': 'Комиссии за вывод',
+  'admin.total': 'Итого: {amount}',
+  'admin.noAssets': 'В этой категории нет активов.',
+  'admin.noWallet': 'Данные о балансе кошелька выплат недоступны.',
+  'admin.chipUnits': 'Значения на графиках указаны в фишках. У каждого актива своя шкала.',
+  'admin.noActivity': 'Нет подходящих записей среди последних {limit} для этого статуса.',
+  'admin.allStatuses': 'Все статусы',
+  'admin.credited': 'Зачислено',
+  'admin.recorded': 'Записано',
+  'admin.account': 'ID аккаунта',
+  'admin.baseUnits': 'Базовые единицы',
+  'admin.details': 'Подробности',
+  'admin.recordId': 'ID записи',
+  'admin.transaction': 'Хеш транзакции',
+  'admin.destination': 'Адрес получателя',
+  'admin.asset': 'Актив',
+  'admin.allAssets': 'Все активы',
+  'admin.assetDetails': 'Сведения об активе',
+  'admin.keyFigures': 'Ключевые показатели',
+  'admin.books': 'Учёт',
+  'admin.liabilities': 'Средства игроков',
+  'admin.liveGames': 'Активные игры',
+  'admin.grants': 'Игровые начисления',
+  'admin.snapshot': 'Текущий срез',
+  'admin.vsPrevious': 'к предыдущему периоду',
+  'admin.noBaseline': 'Нет предыдущего периода для сравнения',
+  'admin.players': 'Игроки',
+  'admin.newPlayers': 'Новые аккаунты',
+  'admin.activePlayers': 'Активные игроки',
+  'admin.verifying': 'Проверяем токен',
+  'admin.count': 'Количество',
+  'admin.item': 'Позиция',
+  'admin.periodCol': 'Период',
+  'admin.flowDeposited': 'Пополнено',
+  'admin.flowGranted': 'Начислено',
+  'admin.flowWithdrawn': 'Выведено',
+  'admin.group.payments': 'Платежи и активность',
+  'admin.group.games': 'Игроки и столы',
+  'admin.chart.funds': 'Где находятся средства игроков',
+  'admin.chart.flows': 'Движение средств за всё время',
+  'admin.chart.coverage': 'Кошелёк и средства игроков',
+  'admin.chart.revenueTime': 'Доход по времени',
+  'admin.chart.revenueSource': 'Доход по источникам',
+  'admin.chart.depositsTime': 'Пополнения по времени',
+  'admin.chart.withdrawalsTime': 'Выводы по времени',
+  'admin.chart.withdrawalStatus': 'Выводы по статусам',
+  'admin.chart.games': 'Активные игры',
+  'admin.chart.newPlayers': 'Новые аккаунты по времени',
+  'admin.chart.activePlayers': 'Активные игроки по времени',
+  'admin.expand': 'Открыть подробности: {title}',
+  'admin.closeDetail': 'Закрыть подробности',
+  'admin.dataTable': 'Данные графика',
+  'admin.noChartData': 'За этот период нечего построить.',
 };

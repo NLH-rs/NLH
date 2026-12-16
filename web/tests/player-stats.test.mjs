@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { combineStats } from '../js/core/player-stats.js';
+import { combineStats, segmentHands, tableSizes } from '../js/core/player-stats.js';
 
 test('table size summaries weight opportunities and dealt hands independently', () => {
   const segment = (count, sample, rate, hands) => ({ stats: {
@@ -15,4 +15,15 @@ test('table size summaries weight opportunities and dealt hands independently', 
   });
   assert.equal(combineStats([first, first]).ats.rate, null);
   assert.equal(combineStats([second, segment(0, 3, 0, 30)]).ats.rate, .25);
+});
+
+test('table sizes count tables and hands per size, smallest first', () => {
+  const segment = (dealt, hands) => ({ dealt, stats: { bb_per_100: { rate: 0, sample_size: hands } } });
+  assert.deepEqual(tableSizes([segment(6, 40), segment(2, 10), segment(6, 60), segment(9, 5)]), [
+    { size: 2, tables: 1, hands: 10 },
+    { size: 6, tables: 2, hands: 100 },
+    { size: 9, tables: 1, hands: 5 },
+  ]);
+  assert.deepEqual(tableSizes([]), []);
+  assert.equal(segmentHands({ stats: {} }), 0);
 });

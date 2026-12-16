@@ -1,5 +1,6 @@
 import { h, render } from '../core/dom.js';
 import { locale, t } from '../core/i18n.js';
+import { playMoney } from '../core/mode.js';
 import { setPref } from '../core/prefs.js';
 import { roomLogo } from '../core/room.js';
 import { session } from '../core/session.js';
@@ -32,7 +33,7 @@ export function paintDock(dock, route) {
     tournaments: games?.tournaments?.length,
     cashier: account.value?.withdrawals?.filter(w => ['pending', 'signed', 'broadcast'].includes(w.status)).length,
   };
-  const key = JSON.stringify([active, badges, roomName(), roomLogo(), session.id, session.name, locale()]);
+  const key = JSON.stringify([active, badges, roomName(), roomLogo(), session.id, session.name, locale(), playMoney()]);
   if (key === dock.dataset.key) return;
   dock.dataset.key = key;
   const focus = [...dock.querySelectorAll('a,button')].indexOf(document.activeElement);
@@ -44,6 +45,7 @@ export function paintDock(dock, route) {
       'aria-current': active === name ? 'page' : null,
     }, profile && session.signedIn ? avatar(session.name, session.id, 'nav-avatar') : icon(glyph),
     h('span', null, label),
+    name === 'cash' && playMoney() ? h('i', { class: 'mode-dot', role: 'img', title: t('network.play'), 'aria-label': t('network.play') }) : null,
     badges[name] ? h('b', { 'aria-label': t('nav.active', { count: badges[name] }) }, badges[name]) : null);
   }
   render(dock, h('div', { class: 'masthead' },

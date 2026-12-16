@@ -62,15 +62,19 @@ docker run … -e NLH_PAYROOF_TOKEN_FILE=/run/secrets/payroof_token …
 | `max_inflight` | `512` | Maximum concurrently handled requests; beyond it `503 overloaded`. Must be greater than 0. |
 | `max_tcp_connections` | `4096` | Socket budget including keep-alive, WebSockets and long polls. Leave file descriptor headroom. Excess connections wait in the OS backlog; set header timeouts and per-client limits at your TLS proxy too. |
 | `max_turn_waiters` | `2048` | Maximum clients waiting for a turn at once (`GET /v1/me/turns?wait=` and the MCP tool `wait_for_turn`); beyond it `503 capacity` with `retry-after: 1`. A waiter gives its `max_inflight` slot back while it sleeps, so waiters never crowd out other requests; each costs roughly 10 to 20 KB (connection buffers and a task), so the default fits a 128 MB container. Every waiter is also an open socket: raise the process's file-descriptor limit (`ulimit -n`) above this number plus `max_inflight`. Must be greater than 0. |
-| `requests_per_minute` | `6000` | Request budget per peer IP per minute (`429 rate_limited`). Must be greater than 0. |
-| `signups_per_minute` | `60` | Account creation budget per peer IP per minute. Must be greater than 0. |
+| `max_tcp_connections_per_ip` | `256` | Sockets one client address may hold open (keep-alive and WebSockets included); further connections are closed at once. Peers in `trusted_proxies` are exempt. Must be greater than 0. |
+| `requests_per_minute` | `6000` | Request budget per client IP per minute (`429 rate_limited`). Must be greater than 0. |
+| `signups_per_minute` | `10` | Account creation (`POST /v1/accounts`, `POST /register`) budget per client IP per minute. Must be greater than 0. |
+| `signups_per_hour` | `30` | The same per hour, which stops slow mass registration from one machine. Must be greater than 0. |
+| `expensive_per_minute` | `60` | Budget per client IP per minute for requests that allocate server resources: creating tables, tournaments and agent keys, WebSocket tickets, withdrawals and voice sessions. Must be greater than 0. |
+| `auth_failures_per_minute` | `30` | Requests per client IP and minute that were answered `401`. Beyond it, requests that carry an `Authorization` header get `429` before any database lookup; anonymous requests are not affected. Must be greater than 0. |
 | `log_format` | `"text"` | `"text"` or `"json"`. |
 | `trusted_proxies` | `[]` | Reverse proxies, as IP addresses or CIDR blocks (`"172.30.53.2/32"`, `"10.0.0.0/8"`), whose `X-Forwarded-For` header names the client for rate limits. Empty: the TCP peer is the client. |
 | `cors_origins` | `[]` | Browser origins allowed to call the API cross-origin, such as `["https://play.example.com"]` (exact `scheme://host[:port]`, no path). `["*"]` allows any origin; that is safe because tokens travel in the `Authorization` header, never in cookies. Empty disables CORS, which suits a front end served from the same origin. |
 | `public_url` | unset | The origin clients reach this server at, such as `"https://api.example.com"` (no path, no trailing slash). `GET /llms.txt` and `GET /skill.md` use it for absolute links and to fill in the server address; `POST /mcp` also accepts browser requests from it. Unset: those documents link relatively. It is also the OAuth issuer (see [`[oauth]`](#oauth)). |
 | `web_url` | unset | The origin of the web client, such as `"https://play.example.com"` (no path, no trailing slash). Where an MCP client's OAuth request sends the person to approve, `{web_url}/authorize`. Needed for [`[oauth]`](#oauth). |
 
-The limits are per client address (IPv6 per /64): the TCP peer, or, for requests from a `trusted_proxies` peer, the right-most `X-Forwarded-For` entry that is not a trusted proxy; see [Deployment](./deployment#reverse-proxy-and-tls). `GET /healthz` is exempt from all limits.
+The limit tables are bounded in memory (at most 16384 addresses per window): when an address-spraying flood fills one, plain requests still pass while sign-ups and the other limited requests are refused until the window ends. The limits are per client address (IPv6 per /64): the TCP peer, or, for requests from a `trusted_proxies` peer, the right-most `X-Forwarded-For` entry that is not a trusted proxy; see [Deployment](./deployment#reverse-proxy-and-tls). `GET /healthz` is exempt from all limits.
 
 ## `[database]`
 
@@ -151,6 +155,10 @@ Push updates over `GET /v1/ws`; see the [WebSocket reference](../reference/webso
 | `max_missed_pongs` | `2` | Pings that may go unanswered; the next silent interval closes the connection with `4000`. A client that cannot take a write within `ping_interval_secs * (max_missed_pongs + 1)` is closed with `4001`. |
 | `ticket_ttl_secs` | `30` | A ticket from `POST /v1/ws/ticket` is single-use and valid this long. |
 | `max_message_bytes` | `4096` | Largest client frame; bigger ones close the connection with `1009`. |
+| `max_connections_per_ip` | `32` | Connections one client address (IPv6 per /64) may hold; more get `429 rate_limited`. Behind a proxy, set `server.trusted_proxies` so clients are told apart. |
+| `max_tickets_per_account` | `8` | Unredeemed tickets one account may hold (`429 rate_limited` beyond). |
+| `lobby_min_interval_ms` | `500` | Fewest milliseconds between two `lobby` updates on one connection. The lobby changes with every action at every table, so updates are spaced (the latest state is always sent, never a stale one); `0` sends every change. |
+| `max_ops_per_minute` | `120` | Client operations (subscribe, unsubscribe, ping) per connection per minute; beyond it the connection gets `rate_limited` errors. |
 
 Each connection may also send at most `server.requests_per_minute` operations per minute.
 
@@ -165,7 +173,8 @@ Table voice and video chat through a built-in WebRTC relay; see [Voice and video
 | `tcp` | `true` | Also listen for ICE-TCP on the same address and port, the fallback for networks that block UDP. Publish and open the TCP port too. |
 | `public_addr` | unset | **Turns voice on.** `IP:port` that browsers send media to: the server's public IP and the published UDP port (not a container address, not a host name, not `0.0.0.0`, not port 0). `NLH_VOICE_PUBLIC_ADDR` overrides it. |
 | `real_money` | `false` | Allow voice at tables whose asset is not play chips. Off, because talking enables collusion (`403 voice_not_allowed`). |
-| `max_peers` | `200` | Simultaneous connections across all rooms, `1..=5000` (`503 voice_full` beyond it). |
+| `max_peers` | `100` | Simultaneous connections across all rooms, `1..=5000` (`503 voice_full` beyond it). Every video stream is relayed to up to eight other players, so size it for the CPU and uplink of the host. |
+| `max_video_kbps` | `400` | Ceiling for the video each browser sends (`b=AS` in the SDP answer), `0..=8000`; `0` leaves it to the browser. The relay's upstream is at most peers x 8 x this. |
 
 ## `[oauth]`
 
@@ -189,6 +198,9 @@ A proof of work ([Altcha](https://altcha.org) v1) in front of the endpoints that
 | `enabled` | `true` | `false` removes `GET /v1/altcha` (404) and the requirement. |
 | `max_number` | `100000` | The secret number of a challenge is uniform in `0..=max_number`; a client needs about half that many hashes (a fraction of a second in a browser). `1000..=10000000`. |
 | `expires_secs` | `300` | A challenge is valid this long and works once. `10..=86400`. |
+| `escalate_after` | `10` | Challenges one client address may fetch per `escalation_window_secs` at the base difficulty; every further block of this many doubles `max_number` for that address (so a sign-up or table-creation loop pays more and more, while a person never notices). `0` turns it off. |
+| `max_escalation` | `6` | Most doublings, `0..=16`; the result never exceeds `10000000`. |
+| `escalation_window_secs` | `3600` | Window in which challenges per address are counted. Must be greater than 0. |
 | `max_pending` | `100000` | Solved challenges remembered to refuse replays (about 100 bytes each, dropped when they expire). When that many unexpired ones are held, the protected endpoints answer `503 busy` instead of growing the set. `1..=1000000`. |
 
 The replay memory is per process and in RAM: behind several instances a solved challenge could be replayed once per instance within `expires_secs`, so keep the budgets (`signups_per_minute`, `max_games_per_account`) in place.

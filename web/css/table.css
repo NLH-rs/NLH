@@ -622,3 +622,11 @@
 }
 .actions.turn .long-wager > :is(svg, kbd) { display: none; }
 .actions.turn .long-wager > .btn-detail { font-size: clamp(9px, calc(100cqw / (var(--digits) * .67)), 1em); }
+
+/* The table before its data: bones in the seat boxes the table will use (same
+   layout, so nothing moves on arrival), a plate-high bone at each box's foot. */
+.seat-sk { pointer-events: none; }
+.seat-sk-plate { width: 100%; height: var(--ph); border-radius: min(9px, calc(var(--ph) * .22)); }
+.seat-sk.hero { justify-content: flex-end; }
+/* A table that does not exist: only the message stands on the stage. */
+.stage-gone > :is(.felt-layer, .seats-layer, .chips-layer) { display: none; }

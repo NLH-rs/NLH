@@ -4,7 +4,7 @@ import { h, keyed, ltr, render } from '../core/dom.js';
 import { assetLabel, fmtInt, fmtNumber, isOnchain, money, networkLabel, networkName, networkOf, tokenAmount, tokenAmountPlain } from '../core/format.js';
 import { t } from '../core/i18n.js';
 import { setMeta } from '../core/meta.js';
-import { hasPlay, inMode, playMoney, setPlayMoney } from '../core/mode.js';
+import { hasPlay, inMode, modeChanged, playMoney, setPlayMoney } from '../core/mode.js';
 import { go, href } from '../core/router.js';
 import { account, allAssets, assetById, assetsChanged, loadAssets, lobbyFeed } from '../core/store.js';
 import { roomTagline } from '../ui/brand.js';
@@ -221,8 +221,9 @@ export function mountLobby(root, route) {
   let selected = route.game, data, network = 'all';
   const mine = h('div', { class: 'mine-slot' });
   const stats = h('div', { class: 'totals' });
+  const modeTag = h('span', { class: 'mode-tag', hidden: true });
   const poster = h('header', { class: `poster poster-${section}` },
-    h('div', { class: 'poster-type' }, h('p', null, roomTagline()),
+    h('div', { class: 'poster-type' }, h('p', null, roomTagline(), modeTag),
       h('h1', null, t(cash ? 'title.cashGames' : 'title.tournaments')), stats));
   const grid = h('div', { class: 'tickets' });
   const reconcile = ticketList(grid, item => ticket(item, cash));
@@ -242,11 +243,8 @@ export function mountLobby(root, route) {
     const type = formatPicker(section, filter, paint);
     const mode = hasPlay() ? h('button', {
       type: 'button', class: 'practice', 'aria-pressed': String(playMoney()),
-      onclick() {
-        setPlayMoney(!playMoney());
-        clear();
-        tools.querySelector('.practice').focus();
-      },
+      // The change is announced by `modeChanged`; nothing is rebuilt here, so focus stays put.
+      onclick() { setPlayMoney(!playMoney()); },
     }, h('i'), t('network.play')) : null;
     const view = iconButton({
       icon: compact ? 'grid' : 'list', label: t(compact ? 'lobby.viewGrid' : 'lobby.viewList'),
@@ -328,12 +326,47 @@ export function mountLobby(root, route) {
         text: t(items.length ? 'lobby.noMatches' : cash ? 'lobby.noCashInMode' : 'lobby.noTournamentsInMode'),
         action: items.length ? button({ label: t('lobby.clearFilters'), icon: 'close', collapse: false, onclick: clear }) : null }));
   }
-  function paintMine() { keyed(mine, JSON.stringify(account.value?.me?.games ?? null), mineStrip); }
+  function paintMine() { keyed(mine, JSON.stringify([playMoney(), account.value?.me?.games ?? null]), mineStrip); }
+  // Restarts the short crossfade that hides the swap of one mode's rows for the other's.
+  function fade(el) {
+    el.classList.remove('swap');
+    void el.offsetWidth;
+    el.classList.add('swap');
+  }
+  const modeStatus = h('p', { class: 'sr-only', role: 'status' });
+  board.append(modeStatus);
+  function paintMode() {
+    const play = playMoney();
+    poster.dataset.mode = play ? 'play' : 'real';
+    modeTag.hidden = !play;
+    modeTag.textContent = play ? t('network.play') : '';
+    tools.querySelector('.practice')?.setAttribute('aria-pressed', String(play));
+  }
+  let hadPlay = hasPlay();
+  // The visitor switched mode: show the other mode's games from the cached
+  // catalog at once, keep its running games listed, and refetch quietly.
+  function switchMode() {
+    network = 'all';
+    paintMode();
+    paintMine();
+    fade(grid);
+    paint();
+    modeStatus.textContent = t(playMoney() ? 'lobby.mode.play' : 'lobby.mode.real');
+    lobbyFeed().refresh()?.catch?.(() => {});
+    if (!playMoney()) loadAssets().catch(() => {});
+  }
   paintMine();
   paintTools();
+  paintMode();
   paint();
   const offAccount = account.changed.on(paintMine);
-  const offAssets = assetsChanged.on(paint);
+  const offMode = modeChanged.on(switchMode);
+  const offAssets = assetsChanged.on(() => {
+    // The play currency may appear (or go) after the first paint: the toggle follows.
+    if (hasPlay() !== hadPlay) { hadPlay = hasPlay(); paintTools(); paintMode(); }
+    paintMine();
+    paint();
+  });
   // Missing quotes can also mean the oracle is still warming up.
   let refreshing = false;
   const refresh = setInterval(async () => {
@@ -364,6 +397,6 @@ export function mountLobby(root, route) {
       sheet.update(selected, data?.games);
       return true;
     },
-    destroy() { clearInterval(refresh); offFeed(); offAccount(); offAssets(); sheet.destroy(); },
+    destroy() { clearInterval(refresh); offFeed(); offAccount(); offAssets(); offMode(); sheet.destroy(); },
   };
 }

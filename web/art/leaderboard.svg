@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 204" fill="#151619">
+  <defs>
+    <pattern id="dots" width="7" height="7" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3" r="1.4"/>
+    </pattern>
+    <path id="spark" d="M0-18Q2-2 15 0 2 2 0 18-2 2-15 0-2-2 0-18Z"/>
+    <g id="chip" stroke="#151619" stroke-width="4">
+      <ellipse cy="9" rx="38" ry="17"/>
+      <ellipse rx="38" ry="17" fill="#fffaf0"/>
+      <ellipse rx="34" ry="14" stroke-width="7" stroke-dasharray="13 12" fill="none"/>
+      <ellipse rx="23" ry="9" stroke-width="2.5" fill="currentColor"/>
+    </g>
+    <g id="head" stroke="#151619" stroke-width="4" stroke-linecap="round">
+      <circle r="17" fill="#fffaf0"/>
+      <path d="M-7-3v2m14-2v2M-6 6q6 5 12 0" fill="none" stroke-width="3.5"/>
+    </g>
+  </defs>
+  <path fill="url(#dots)" d="M12 204 118 130 6 90l150 12L98 8l104 70 56-78 18 84 112-77-48 103 112-22-92 80 82 69Z"/>
+  <circle cx="221" cy="141" r="127" fill="#9ce6ce" stroke="#151619" stroke-width="4"/>
+  <use href="#spark" x="104" y="36"/>
+  <use href="#spark" x="344" y="30"/>
+  <use href="#spark" x="40" y="126"/>
+  <use href="#spark" x="404" y="118"/>
+  <use href="#chip" transform="translate(72 70) rotate(-34) scale(.78)" color="#ffcb42"/>
+  <use href="#chip" transform="translate(372 86) rotate(38) scale(.82)" color="#c2b2fa"/>
+  <g stroke="#151619" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <!-- the three steps -->
+    <path d="M118 210V152h70v58Z" fill="#c2b2fa"/>
+    <path d="M254 210V166h68v44Z" fill="#ff644d"/>
+    <path d="M186 210V116h70v94Z" fill="#ffcb42"/>
+    <path d="M196 126h50" fill="none" stroke="#fffaf0" stroke-width="4"/>
+    <!-- 1 / 2 / 3 -->
+    <g fill="none" stroke-width="6">
+      <path d="M215 150l9-7v40"/>
+      <path d="M142 168q2-9 11-9t9 8q0 4-18 20h19"/>
+      <path d="M277 180q9-6 15 0t-8 8q11 0 9 9t-16 4"/>
+    </g>
+  </g>
+  <use href="#head" x="221" y="97"/>
+  <path d="M205 66l-4-24 13 12 7-16 7 16 13-12-4 24Z" fill="#ffcb42" stroke="#151619" stroke-width="4" stroke-linejoin="round" transform="translate(0 7)"/>
+  <use href="#head" x="153" y="133"/>
+  <use href="#head" x="288" y="147"/>
+  <!-- chip stacks on the steps -->
+  <use href="#chip" transform="translate(56 192) scale(.8)" color="#ff644d"/>
+  <use href="#chip" transform="translate(56 178) scale(.8)" color="#ff644d"/>
+  <use href="#chip" transform="translate(386 190) scale(.8)" color="#ffcb42"/>
+  <use href="#spark" transform="translate(166 70) scale(.7)" fill="#fffaf0"/>
+  <use href="#spark" transform="translate(279 80) scale(.8)" fill="#fffaf0"/>
+</svg>

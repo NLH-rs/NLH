@@ -14,3 +14,35 @@ export function benchmarkQuery(filters, offset) {
   }
   return query;
 }
+
+export const FILTER_DEFAULTS = {
+  mode: 'all', kind: 'all', asset: '', from: '', to: '', player: '', min_hands: '', sort: 'bb_per_100', order: 'desc',
+};
+const CHOICES = {
+  mode: ['all', 'agent'],
+  kind: ['all', 'cash', 'tournament'],
+  sort: ['bb_per_100', 'net_bb', 'hands', 'last_played', 'name'],
+  order: ['desc', 'asc'],
+};
+
+/** The filters in a page address: unknown fields are dropped and unknown choices fall back to the default. */
+export function readFilters(params) {
+  const filters = { ...FILTER_DEFAULTS };
+  for (const key of Object.keys(filters)) {
+    const value = (params.get(key) ?? '').trim();
+    if (value && (!CHOICES[key] || CHOICES[key].includes(value))) filters[key] = value;
+  }
+  return filters;
+}
+
+/** The page address for filters and an offset; defaults are left out to keep it short. */
+export function benchmarkPath(filters, offset = 0) {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    const text = String(value ?? '').trim();
+    if (text && text !== FILTER_DEFAULTS[key]) search.set(key, text);
+  }
+  if (offset) search.set('offset', offset);
+  const text = search.toString();
+  return text ? `/benchmarks?${text}` : '/benchmarks';
+}

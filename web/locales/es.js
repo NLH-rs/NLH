@@ -28,9 +28,10 @@ export default {
   'benchmark.prev': 'Anterior',
   'benchmark.next': 'Siguiente',
   'benchmark.reset': 'Restablecer filtros',
+  'benchmark.order': 'Orden',
+  'benchmark.loading': 'Cargando la clasificación',
   'agents.play': 'Juega al póker NLH por mí. Sigue `{skill}` o usa `{mcp}`',
   'agents.bearer': 'con el token Bearer `{token}`',
-  'agents.stop': 'Detente cuando mi ganancia o pérdida neta alcance {limit}.',
   'agents.private': 'Privado · Solo para tu agente',
   'agents.loop': 'En agentes con /goal, Ralph Loop repite la tarea hasta cumplir el objetivo. Fija un límite y supervisa el juego. El límite no se aplica automáticamente.',
   'payout.remember': 'Guardar esta dirección de cobro',
@@ -46,8 +47,14 @@ export default {
   'player.stats.wsdInfo': 'Porcentaje de showdowns en los que se gana todo el bote o parte de él.',
   'player.stats.bbInfo': 'Saldo neto en ciegas grandes por cada 100 manos. En torneos se cuentan las fichas, no los premios.',
   'player.stats.all': 'Todas las mesas',
+  'player.stats.players.one': '{count} jugador',
+  'player.stats.players.many': '{count} jugadores',
+  'player.stats.players.other': '{count} jugadores',
+  'player.stats.tables.one': '{count} mesa',
+  'player.stats.tables.many': '{count} mesas',
+  'player.stats.tables.other': '{count} mesas',
+  'player.stats.byTable': 'Por mesa',
   'player.stats.postflop': 'Postflop y resultados',
-  'pref.playHint': 'Cambia entre dinero real y fichas virtuales en Perfil → Dinero de juego.',
   'invite.dismiss': 'Eliminar invitación de n.º {number}',
   'invite.title': 'Invitar a amigos · n.º {number}',
   'invite.link': 'Copiar enlace de invitación',
@@ -116,6 +123,9 @@ export default {
 
   // ----- Networks and tournament phases -----
   'network.play': 'Dinero de juego',
+  'network.real': 'Dinero real',
+  'lobby.mode.play': 'Mostrando partidas con dinero de juego',
+  'lobby.mode.real': 'Mostrando partidas con dinero real',
   'network.all': 'Todas las redes',
   'network.generic': 'Red',
   'phase.registering': 'Inscripción',
@@ -288,6 +298,7 @@ export default {
   'note.deleted': 'Nota borrada.',
   'note.info': 'Solo tú puedes ver esta nota.',
   'note.infoLabel': 'Sobre las notas privadas',
+  'note.add': 'Añade una nota privada',
 
   // ----- Page not found -----
   'notfound.title': 'Página no encontrada',
@@ -478,19 +489,9 @@ export default {
   'lobby.viewGrid': 'Mostrar como mosaicos',
   'lobby.headsUp': 'Mano a mano',
   'lobby.seatsMax': 'Máx. {seats}',
-  'lobby.seatsAt': 'Asientos en la mesa: {seats}',
   'lobby.playersNow': 'Jugadores ahora',
   'lobby.tablesLabel': 'Mesas',
   'lobby.openSeats': 'Asientos libres',
-  'lobby.noOpenSeat': 'No hay asientos libres: se abre una mesa nueva al entrar',
-  'lobby.poolSoFar': 'Bolsa de premios hasta ahora',
-  'lobby.startingStack.one': 'Stack inicial de {amount} ficha',
-  'lobby.startingStack.many': 'Stack inicial de {amount} fichas',
-  'lobby.startingStack.other': 'Stack inicial de {amount} fichas',
-  'lobby.playersLeft.one': 'Quedan {alive} de {entrants} jugadores, en {count} mesa',
-  'lobby.playersLeft.many': 'Quedan {alive} de {entrants} jugadores, en {count} mesas',
-  'lobby.playersLeft.other': 'Quedan {alive} de {entrants} jugadores, en {count} mesas',
-  'lobby.playersRegistered': '{registered} de {max} jugadores inscritos',
   'lobby.playingNow': 'Jugando ahora',
   'lobby.leaving': 'Sale después de esta mano',
   'lobby.seat': 'Asiento {seat}',
@@ -503,10 +504,6 @@ export default {
   'lobby.fact.openSeatsAt.many': '{count} asientos libres en {tables}',
   'lobby.fact.openSeatsAt.other': '{count} asientos libres en {tables}',
   'lobby.fact.allFull': '{tables}, todas llenas: se abre una nueva para ti',
-  'lobby.fact.table': 'Mesa',
-  'lobby.fact.seatsAtTable.one': '{count} asiento en una mesa',
-  'lobby.fact.seatsAtTable.many': '{count} asientos en una mesa',
-  'lobby.fact.seatsAtTable.other': '{count} asientos en una mesa',
   'lobby.backToGames': 'Volver a las partidas',
   'lobby.watch': 'Mirar una mesa',
   'lobby.joinTitle': 'Entra para jugar',
@@ -532,7 +529,6 @@ export default {
   'lobby.noTourneys': 'No hay torneos aquí',
   'lobby.gameGone': 'Esta partida ya no está en curso.',
   'lobby.gameFailed': 'No se pudo cargar esta partida.',
-  'lobby.pick': 'Elige una partida',
   'lobby.description': '{game}: {format} No-Limit Hold\'em, ciegas {small}/{big}. {count} jugando ahora.',
 
   // ----- Cashier -----
@@ -596,9 +592,17 @@ export default {
   'cashier.wallet': 'Cartera del navegador',
   'cashier.walletOpen': 'Pagar con una cartera del navegador',
   'cashier.walletReview': 'Revisar el pago en la cartera',
-  'cashier.walletUnavailable': 'No se detectó ninguna cartera del navegador. Usa la dirección o el código QR para pagar desde otra cartera.',
   'cashier.walletFailed': 'Tu cartera no confirmó el pago. Revisa la actividad de tu cartera y la red antes de volver a intentarlo.',
   'cashier.walletSubmitted': 'Transacción enviada. Tu depósito aparecerá cuando la red confirme la transacción.',
+  'cashier.walletConnecting': 'Revisa tu cartera para conectar este sitio.',
+  'cashier.walletSwitching': 'Aprueba el cambio de red en tu cartera.',
+  'cashier.walletSigning': 'Confirma el pago en tu cartera.',
+  'cashier.walletConfirmed': 'Pago confirmado en la red. Tu depósito se acreditará en breve.',
+  'cashier.walletRejected': 'Rechazaste la solicitud en tu cartera. No se envió nada.',
+  'cashier.walletPending': 'Tu cartera ya tiene una solicitud pendiente. Ábrela para continuar o descártala allí.',
+  'cashier.walletReverted': 'La transacción falló en la red. Revisa la actividad de tu cartera antes de volver a intentarlo.',
+  'cashier.walletChanged': 'Han cambiado tu cuenta o la red de tu cartera. Revisa el pago de nuevo.',
+  'cashier.walletCancelled': 'Pago cancelado. No se envió nada desde esta página.',
   'cashier.sendOnly': 'Envía solo estos tokens, y solo por {chain}.',
   'cashier.recent': 'Depósitos recientes',
   'cashier.tokenToWithdraw': 'Token a retirar',
@@ -946,57 +950,94 @@ export default {
   'invite.friend': 'Invitar a un amigo',
 
   // ----- Operator dashboard -----
-  'admin.title': 'Admin dashboard', // TODO
-  'admin.readOnly': 'Read-only room operations', // TODO
-  'admin.unlockTitle': 'Unlock the admin dashboard', // TODO
-  'admin.tokenHint': 'Enter the room’s admin token, not your player key. It is forgotten when you lock or leave this dashboard.', // TODO
-  'admin.token': 'Admin token', // TODO
-  'admin.unlock': 'Unlock', // TODO
-  'admin.lock': 'Lock', // TODO
-  'admin.refresh': 'Refresh', // TODO
-  'admin.refused': 'The room did not accept this admin token.', // TODO
-  'admin.disabled': 'The admin API is disabled for this room.', // TODO
-  'admin.mode': 'Asset category', // TODO
-  'admin.real': 'Real money', // TODO
-  'admin.unknown': 'Unclassified', // TODO
-  'admin.overview': 'Room-wide overview', // TODO
-  'admin.liveTables': 'Cash tables in memory', // TODO
-  'admin.liveTournaments': 'Tournaments in memory', // TODO
-  'admin.invariantOk': 'Books balance', // TODO
-  'admin.invariantFailed': 'Accounting mismatch', // TODO
-  'admin.treasury': 'Treasury', // TODO
-  'admin.revenue': 'House revenue', // TODO
-  'admin.wallet': 'Payout wallet', // TODO
-  'admin.withdrawals': 'Withdrawals', // TODO
-  'admin.deposits': 'Deposits', // TODO
-  'admin.period': 'Period', // TODO
-  'admin.allTime': 'All time', // TODO
-  'admin.sevenDays': 'Last 7 days', // TODO
-  'admin.thirtyDays': 'Last 30 days', // TODO
-  'admin.escrow': 'Game escrow', // TODO
-  'admin.holds': 'Withdrawal holds', // TODO
-  'admin.deposited': 'Credited deposits (chips)', // TODO
-  'admin.granted': 'Play grants (chips)', // TODO
-  'admin.withdrawn': 'Confirmed withdrawals (chips)', // TODO
-  'admin.openWithdrawals': 'Open withdrawals', // TODO
-  'admin.rejectedDeposits': 'Rejected deposits', // TODO
-  'admin.dust': 'Deposit dust (base units)', // TODO
-  'admin.rejectedAmount': 'Rejected deposits (base units)', // TODO
-  'admin.rake': 'Cash-game rake', // TODO
-  'admin.tournamentFee': 'Tournament fees', // TODO
-  'admin.withdrawalFee': 'Withdrawal fees', // TODO
-  'admin.total': 'Total: {amount}', // TODO
-  'admin.noAssets': 'No assets in this category.', // TODO
-  'admin.noWallet': 'No payout wallet balance data is available.', // TODO
-  'admin.chipUnits': 'Chart values are in chips. Each asset has its own scale.', // TODO
-  'admin.noActivity': 'No matching rows in the latest {limit} records for this status.', // TODO
-  'admin.allStatuses': 'All statuses', // TODO
-  'admin.credited': 'Credited', // TODO
-  'admin.recorded': 'Recorded', // TODO
-  'admin.account': 'Account ID', // TODO
-  'admin.baseUnits': 'Base units', // TODO
-  'admin.details': 'Details', // TODO
-  'admin.recordId': 'Record ID', // TODO
-  'admin.transaction': 'Transaction hash', // TODO
-  'admin.destination': 'Destination address', // TODO
+  'admin.title': 'Panel de administración',
+  'admin.readOnly': 'Operaciones de la sala en modo solo lectura',
+  'admin.unlockTitle': 'Desbloquea el panel de administración',
+  'admin.tokenHint': 'Introduce el token de administración de la sala, no tu clave de jugador. Se olvida al bloquear o salir de este panel.',
+  'admin.token': 'Token de administración',
+  'admin.unlock': 'Desbloquear',
+  'admin.lock': 'Bloquear',
+  'admin.refresh': 'Actualizar',
+  'admin.refused': 'La sala no aceptó este token de administración.',
+  'admin.disabled': 'La API de administración está desactivada en esta sala.',
+  'admin.mode': 'Categoría de activos',
+  'admin.real': 'Dinero real',
+  'admin.unknown': 'Sin clasificar',
+  'admin.liveTables': 'Mesas de efectivo en memoria',
+  'admin.liveTournaments': 'Torneos en memoria',
+  'admin.invariantOk': 'Los libros cuadran',
+  'admin.invariantFailed': 'Descuadre contable',
+  'admin.treasury': 'Tesorería',
+  'admin.revenue': 'Ingresos de la casa',
+  'admin.wallet': 'Cartera de pagos',
+  'admin.withdrawals': 'Retiros',
+  'admin.deposits': 'Depósitos',
+  'admin.period': 'Periodo',
+  'admin.allTime': 'Todo el tiempo',
+  'admin.sevenDays': 'Últimos 7 días',
+  'admin.thirtyDays': 'Últimos 30 días',
+  'admin.escrow': 'Fondos de juego en custodia',
+  'admin.holds': 'Retenciones de retiro',
+  'admin.deposited': 'Depósitos acreditados (fichas)',
+  'admin.granted': 'Saldos de juego concedidos (fichas)',
+  'admin.withdrawn': 'Retiros confirmados (fichas)',
+  'admin.openWithdrawals': 'Retiros abiertos',
+  'admin.rejectedDeposits': 'Depósitos rechazados',
+  'admin.dust': 'Restos de depósito (unidades base)',
+  'admin.rejectedAmount': 'Depósitos rechazados (unidades base)',
+  'admin.rake': 'Rake de partidas de efectivo',
+  'admin.tournamentFee': 'Comisiones de torneo',
+  'admin.withdrawalFee': 'Comisiones de retiro',
+  'admin.total': 'Total: {amount}',
+  'admin.noAssets': 'No hay activos en esta categoría.',
+  'admin.noWallet': 'No hay datos disponibles sobre el saldo de la cartera de pagos.',
+  'admin.chipUnits': 'Los valores del gráfico están en fichas. Cada activo tiene su propia escala.',
+  'admin.noActivity': 'No hay filas coincidentes en los últimos {limit} registros de este estado.',
+  'admin.allStatuses': 'Todos los estados',
+  'admin.credited': 'Acreditado',
+  'admin.recorded': 'Registrado',
+  'admin.account': 'ID de cuenta',
+  'admin.baseUnits': 'Unidades base',
+  'admin.details': 'Detalles',
+  'admin.recordId': 'ID del registro',
+  'admin.transaction': 'Hash de transacción',
+  'admin.destination': 'Dirección de destino',
+  'admin.asset': 'Activo',
+  'admin.allAssets': 'Todos los activos',
+  'admin.assetDetails': 'Detalles del activo',
+  'admin.keyFigures': 'Cifras clave',
+  'admin.books': 'Libros',
+  'admin.liabilities': 'Fondos de jugadores',
+  'admin.liveGames': 'Partidas en curso',
+  'admin.grants': 'Saldos de juego',
+  'admin.snapshot': 'Estado actual',
+  'admin.vsPrevious': 'frente al periodo anterior',
+  'admin.noBaseline': 'No hay un periodo anterior con el que comparar',
+  'admin.players': 'Jugadores',
+  'admin.newPlayers': 'Cuentas nuevas',
+  'admin.activePlayers': 'Jugadores activos',
+  'admin.verifying': 'Comprobando el token',
+  'admin.count': 'Recuento',
+  'admin.item': 'Elemento',
+  'admin.periodCol': 'Periodo',
+  'admin.flowDeposited': 'Depositado',
+  'admin.flowGranted': 'Concedido',
+  'admin.flowWithdrawn': 'Retirado',
+  'admin.group.payments': 'Pagos y actividad',
+  'admin.group.games': 'Jugadores y mesas',
+  'admin.chart.funds': 'Dónde están los fondos de los jugadores',
+  'admin.chart.flows': 'Flujos históricos',
+  'admin.chart.coverage': 'Cartera y fondos de jugadores',
+  'admin.chart.revenueTime': 'Ingresos a lo largo del tiempo',
+  'admin.chart.revenueSource': 'Ingresos por origen',
+  'admin.chart.depositsTime': 'Depósitos a lo largo del tiempo',
+  'admin.chart.withdrawalsTime': 'Retiros a lo largo del tiempo',
+  'admin.chart.withdrawalStatus': 'Retiros por estado',
+  'admin.chart.games': 'Partidas en curso',
+  'admin.chart.newPlayers': 'Cuentas nuevas a lo largo del tiempo',
+  'admin.chart.activePlayers': 'Jugadores activos a lo largo del tiempo',
+  'admin.expand': 'Abrir {title} en detalle',
+  'admin.closeDetail': 'Cerrar la vista de detalle',
+  'admin.dataTable': 'Datos del gráfico',
+  'admin.noChartData': 'No hay nada que graficar en este periodo.',
 };

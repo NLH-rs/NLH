@@ -165,14 +165,28 @@ pub struct ServerConfig {
     pub max_inflight: usize,
     /// Open TCP sockets, including idle keep-alive, WebSocket and waiting clients.
     pub max_tcp_connections: usize,
+    /// Open TCP connections one client address (IPv6 per /64) may hold,
+    /// keep-alive and WebSockets included; a connection beyond it is closed
+    /// at once. Connections from `trusted_proxies` are exempt.
+    pub max_tcp_connections_per_ip: usize,
     /// Maximum clients waiting for a turn at once (`GET /v1/me/turns?wait=`
     /// and MCP `wait_for_turn`). They do not count against `max_inflight`
     /// while they sleep; beyond this number a wait is answered `503 capacity`.
     pub max_turn_waiters: usize,
     /// Per peer IP request budget.
     pub requests_per_minute: u32,
-    /// Per peer IP sign-up budget.
+    /// Per peer IP sign-up budget per minute.
     pub signups_per_minute: u32,
+    /// Per peer IP sign-up budget per hour (mass registration from one machine).
+    pub signups_per_hour: u32,
+    /// Per peer IP budget per minute for the endpoints that allocate server
+    /// resources: creating tables, tournaments, agent keys, WebSocket tickets,
+    /// withdrawals and voice sessions.
+    pub expensive_per_minute: u32,
+    /// Per peer IP budget per minute of requests that were refused for bad
+    /// credentials (401); beyond it requests carrying credentials get 429
+    /// without being checked against the database.
+    pub auth_failures_per_minute: u32,
     /// `text` or `json` logs.
     pub log_format: LogFormat,
     /// Browser origins allowed to call the API cross-origin (CORS), such as
@@ -203,9 +217,13 @@ impl Default for ServerConfig {
             max_body_bytes: 65536,
             max_inflight: 512,
             max_tcp_connections: 4096,
+            max_tcp_connections_per_ip: 256,
             max_turn_waiters: 2048,
             requests_per_minute: 6000,
-            signups_per_minute: 60,
+            signups_per_minute: 10,
+            signups_per_hour: 30,
+            expensive_per_minute: 60,
+            auth_failures_per_minute: 30,
             log_format: LogFormat::Text,
             cors_origins: Vec::new(),
             trusted_proxies: Vec::new(),
@@ -277,6 +295,15 @@ pub struct AltchaConfig {
     /// Most solved challenges remembered to refuse replays; beyond that the
     /// protected endpoints answer 503 until entries expire.
     pub max_pending: usize,
+    /// Challenges one client address may fetch per `escalation_window_secs`
+    /// at the base difficulty; every further block of this many doubles
+    /// `max_number` for that address (0 disables the escalation).
+    pub escalate_after: u32,
+    /// Most doublings of `max_number` (the result never exceeds the
+    /// [`ALTCHA_MAX_NUMBER`] cap).
+    pub max_escalation: u32,
+    /// Length of the window in which challenges per address are counted.
+    pub escalation_window_secs: u64,
 }
 
 impl Default for AltchaConfig {
@@ -286,6 +313,9 @@ impl Default for AltchaConfig {
             max_number: 100_000,
             expires_secs: 300,
             max_pending: 100_000,
+            escalate_after: 10,
+            max_escalation: 6,
+            escalation_window_secs: 3600,
         }
     }
 }
@@ -500,6 +530,18 @@ pub struct WebsocketConfig {
     pub ticket_ttl_secs: u64,
     /// Largest accepted client message in bytes.
     pub max_message_bytes: usize,
+    /// Most simultaneous connections per client address (IPv6 per /64); one
+    /// address cannot use up `max_connections` alone.
+    pub max_connections_per_ip: usize,
+    /// Most unredeemed tickets one account may hold at once.
+    pub max_tickets_per_account: usize,
+    /// Fewest milliseconds between two `lobby` updates on one connection. The
+    /// lobby changes with every action at every table; this keeps its
+    /// rendering from being rebuilt at that rate. `0` sends every change.
+    pub lobby_min_interval_ms: u64,
+    /// Most client operations (subscribe, unsubscribe, ping) one connection
+    /// may send per minute; each subscribe costs a rendering.
+    pub max_ops_per_minute: u32,
 }
 
 impl Default for WebsocketConfig {
@@ -512,6 +554,10 @@ impl Default for WebsocketConfig {
             max_missed_pongs: 2,
             ticket_ttl_secs: 30,
             max_message_bytes: 4096,
+            max_connections_per_ip: 32,
+            max_tickets_per_account: 8,
+            lobby_min_interval_ms: 500,
+            max_ops_per_minute: 120,
         }
     }
 }
@@ -1227,8 +1273,18 @@ impl Config {
             e.push("server.max_tcp_connections", "outside semaphore capacity");
         }
         e.positive("server.max_turn_waiters", s.max_turn_waiters as u64);
+        e.positive(
+            "server.max_tcp_connections_per_ip",
+            s.max_tcp_connections_per_ip as u64,
+        );
         e.positive("server.requests_per_minute", s.requests_per_minute.into());
         e.positive("server.signups_per_minute", s.signups_per_minute.into());
+        e.positive("server.signups_per_hour", s.signups_per_hour.into());
+        e.positive("server.expensive_per_minute", s.expensive_per_minute.into());
+        e.positive(
+            "server.auth_failures_per_minute",
+            s.auth_failures_per_minute.into(),
+        );
         validate_cors_origins(&s.cors_origins, e);
         if let Some(url) = &s.public_url
             && !is_origin(url)
@@ -1331,6 +1387,10 @@ impl Config {
                 format!("must be between 1 and {ALTCHA_MAX_PENDING_LIMIT}"),
             );
         }
+        if a.max_escalation > 16 {
+            e.push("altcha.max_escalation", "must be at most 16".to_owned());
+        }
+        e.positive("altcha.escalation_window_secs", a.escalation_window_secs);
         if self.history.reveal_after_secs < MIN_REVEAL_AFTER_SECS {
             e.push(
                 "history.reveal_after_secs",
@@ -1340,6 +1400,15 @@ impl Config {
         let w = &self.websocket;
         e.positive("websocket.max_connections", w.max_connections as u64);
         e.positive("websocket.max_subscriptions", w.max_subscriptions as u64);
+        e.positive(
+            "websocket.max_connections_per_ip",
+            w.max_connections_per_ip as u64,
+        );
+        e.positive("websocket.max_ops_per_minute", w.max_ops_per_minute.into());
+        e.positive(
+            "websocket.max_tickets_per_account",
+            w.max_tickets_per_account as u64,
+        );
         e.positive("websocket.ping_interval_secs", w.ping_interval_secs);
         e.positive("websocket.max_missed_pongs", w.max_missed_pongs.into());
         e.positive("websocket.ticket_ttl_secs", w.ticket_ttl_secs);
@@ -2103,8 +2172,19 @@ mod tests {
             "max_body_bytes",
             "max_inflight",
             "max_turn_waiters",
+            "max_tcp_connections_per_ip",
             "requests_per_minute",
             "signups_per_minute",
+            "signups_per_hour",
+            "expensive_per_minute",
+            "auth_failures_per_minute",
+            "escalate_after",
+            "max_escalation",
+            "escalation_window_secs",
+            "max_connections_per_ip",
+            "max_tickets_per_account",
+            "max_ops_per_minute",
+            "lobby_min_interval_ms",
             "log_format",
             "path",
             "busy_timeout_ms",

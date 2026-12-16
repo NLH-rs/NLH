@@ -34,6 +34,7 @@
 
 use std::{
     collections::{BTreeSet, HashMap},
+    net::IpAddr,
     sync::{Mutex, PoisonError},
 };
 
@@ -45,7 +46,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::config::{ALTCHA_KEY_MIN_BYTES, AltchaConfig, Secret};
+use crate::config::{ALTCHA_KEY_MIN_BYTES, ALTCHA_MAX_NUMBER, AltchaConfig, Secret};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -57,6 +58,9 @@ pub const HEADER: &str = "Altcha";
 const MAX_HEADER_BYTES: usize = 1024;
 /// Random bytes of a salt (hex encoded in the challenge).
 const SALT_BYTES: usize = 16;
+/// Client addresses whose challenge counts are remembered; beyond it the
+/// newcomers get the hardest difficulty (memory stays bounded).
+const MAX_TRACKED_CLIENTS: usize = 16_384;
 
 /// A challenge as served by `GET /v1/altcha`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -181,7 +185,13 @@ pub struct Altcha {
     max_number: u32,
     expires_secs: u64,
     capacity: usize,
+    escalate_after: u32,
+    max_escalation: u32,
+    window_secs: u64,
     spent: Mutex<Spent>,
+    /// Per client address: start of its counting window and the challenges
+    /// handed out since.
+    issued: Mutex<HashMap<IpAddr, (u64, u32)>>,
 }
 
 impl std::fmt::Debug for Altcha {
@@ -222,7 +232,11 @@ impl Altcha {
             max_number: cfg.max_number,
             expires_secs: cfg.expires_secs,
             capacity: cfg.max_pending,
+            escalate_after: cfg.escalate_after,
+            max_escalation: cfg.max_escalation,
+            window_secs: cfg.escalation_window_secs,
             spent: Mutex::new(Spent::default()),
+            issued: Mutex::new(HashMap::new()),
         })
     }
 
@@ -232,8 +246,50 @@ impl Altcha {
         mac
     }
 
-    /// A fresh challenge valid for `expires_secs` from `now_secs`.
+    /// The number of doublings of the difficulty for `client`, whose request
+    /// at `now_secs` is counted: every `escalate_after` challenges fetched in
+    /// the window double the work, up to `max_escalation` times. A client that
+    /// signs up or opens tables in a loop therefore pays more and more, while
+    /// a person who fetches the odd challenge always gets the base difficulty.
+    fn escalation(&self, client: IpAddr, now_secs: u64) -> u32 {
+        if self.escalate_after == 0 {
+            return 0;
+        }
+        let mut issued = self.issued.lock().unwrap_or_else(PoisonError::into_inner);
+        if issued.len() >= MAX_TRACKED_CLIENTS && !issued.contains_key(&client) {
+            issued.retain(|_, (start, _)| now_secs.saturating_sub(*start) < self.window_secs);
+            if issued.len() >= MAX_TRACKED_CLIENTS {
+                return self.max_escalation;
+            }
+        }
+        let entry = issued.entry(client).or_insert((now_secs, 0));
+        if now_secs.saturating_sub(entry.0) >= self.window_secs {
+            *entry = (now_secs, 0);
+        }
+        let level = (entry.1 / self.escalate_after).min(self.max_escalation);
+        entry.1 = entry.1.saturating_add(1);
+        level
+    }
+
+    /// A fresh challenge valid for `expires_secs` from `now_secs`, at the base
+    /// difficulty.
     pub fn challenge(&self, now_secs: u64) -> Result<Challenge, KeyError> {
+        self.challenge_for(now_secs, None)
+    }
+
+    /// Like [`Altcha::challenge`], with the difficulty escalated by how many
+    /// challenges `client` fetched recently (see `[altcha] escalate_after`).
+    pub fn challenge_for(
+        &self,
+        now_secs: u64,
+        client: Option<IpAddr>,
+    ) -> Result<Challenge, KeyError> {
+        let level = client.map_or(0, |ip| self.escalation(ip, now_secs));
+        let max_number = u32::try_from(
+            (u64::from(self.max_number) << level)
+                .min(u64::from(ALTCHA_MAX_NUMBER.max(self.max_number))),
+        )
+        .unwrap_or(u32::MAX);
         let mut raw = [0u8; SALT_BYTES];
         getrandom::fill(&mut raw).map_err(|_| KeyError::NoEntropy)?;
         let salt = format!(
@@ -241,13 +297,13 @@ impl Altcha {
             hex::encode(raw),
             now_secs.saturating_add(self.expires_secs)
         );
-        let number = crate::poker::rng::below(self.max_number as usize + 1) as u64;
+        let number = crate::poker::rng::below(max_number as usize + 1) as u64;
         let challenge = hex::encode(digest(&salt, number));
         let signature = hex::encode(self.sign(&challenge).finalize().into_bytes());
         Ok(Challenge {
             algorithm: ALGORITHM.to_owned(),
             challenge,
-            maxnumber: self.max_number,
+            maxnumber: max_number,
             salt,
             signature,
         })
@@ -309,8 +365,39 @@ mod tests {
             max_number,
             expires_secs: 60,
             max_pending,
+            ..AltchaConfig::default()
         };
         Altcha::new(&cfg, None).expect("altcha")
+    }
+
+    #[test]
+    fn difficulty_doubles_for_a_client_that_keeps_fetching_challenges() {
+        let cfg = AltchaConfig {
+            max_number: 1_000,
+            escalate_after: 2,
+            max_escalation: 3,
+            escalation_window_secs: 100,
+            ..AltchaConfig::default()
+        };
+        let altcha = Altcha::new(&cfg, None).expect("altcha");
+        let (a, b): (IpAddr, IpAddr) = ("10.0.0.1".parse().unwrap(), "10.0.0.2".parse().unwrap());
+        let sizes: Vec<u32> = (0..9)
+            .map(|_| altcha.challenge_for(NOW, Some(a)).unwrap().maxnumber)
+            .collect();
+        assert_eq!(
+            sizes,
+            [
+                1_000, 1_000, 2_000, 2_000, 4_000, 4_000, 8_000, 8_000, 8_000
+            ]
+        );
+        // Other addresses and anonymous callers are unaffected.
+        assert_eq!(altcha.challenge_for(NOW, Some(b)).unwrap().maxnumber, 1_000);
+        assert_eq!(altcha.challenge(NOW).unwrap().maxnumber, 1_000);
+        // The window ends: back to the base difficulty.
+        assert_eq!(
+            altcha.challenge_for(NOW + 100, Some(a)).unwrap().maxnumber,
+            1_000
+        );
     }
 
     fn solved(altcha: &Altcha, now: u64) -> (Challenge, String) {

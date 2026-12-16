@@ -28,9 +28,10 @@ export default {
   'benchmark.prev': '上一页',
   'benchmark.next': '下一页',
   'benchmark.reset': '重置筛选条件',
+  'benchmark.order': '排序',
+  'benchmark.loading': '正在加载排行榜',
   'agents.play': '替我玩 NLH 扑克。请遵循 `{skill}` 或使用 `{mcp}`',
   'agents.bearer': '并使用 Bearer 令牌 `{token}`',
-  'agents.stop': '当我的净盈利或净亏损达到 {limit} 时停止。',
   'agents.private': '私密 · 仅限自己的智能体使用',
   'agents.loop': '对于支持 /goal 的智能体，Ralph Loop 会重复任务直到达成目标。请设置限额并关注牌局，限额不会强制执行。',
   'payout.remember': '保存此收款地址',
@@ -46,8 +47,10 @@ export default {
   'player.stats.wsdInfo': '摊牌时赢得全部或部分底池的比例。',
   'player.stats.bbInfo': '每 100 手的净盈亏，以大盲注为单位。锦标赛按筹码计算，不计奖金。',
   'player.stats.all': '所有牌桌',
+  'player.stats.players.other': '{count} 名玩家',
+  'player.stats.tables.other': '{count} 张桌',
+  'player.stats.byTable': '按牌桌',
   'player.stats.postflop': '翻牌后与战绩',
-  'pref.playHint': '在「个人资料 → 游戏币」中切换真钱和虚拟筹码。',
   'invite.dismiss': '移除来自 #{number} 的邀请',
   'invite.title': '邀请好友 · #{number}',
   'invite.link': '复制邀请链接',
@@ -112,6 +115,9 @@ export default {
 
   // ----- Networks and tournament phases -----
   'network.play': '游戏币',
+  'network.real': '真钱',
+  'lobby.mode.play': '正在显示游戏币牌局',
+  'lobby.mode.real': '正在显示真钱牌局',
   'network.all': '所有网络',
   'network.generic': '网络',
   'phase.registering': '报名中',
@@ -278,6 +284,7 @@ export default {
   'note.deleted': '备注已删除。',
   'note.info': '只有你能看到这条备注。',
   'note.infoLabel': '关于私人备注',
+  'note.add': '添加私人备注',
 
   // ----- Page not found -----
   'notfound.title': '页面未找到',
@@ -458,15 +465,9 @@ export default {
   'lobby.viewGrid': '以方块显示',
   'lobby.headsUp': '单挑',
   'lobby.seatsMax': '最多 {seats} 人',
-  'lobby.seatsAt': '牌桌座位数：{seats}',
   'lobby.playersNow': '当前玩家',
   'lobby.tablesLabel': '牌桌',
   'lobby.openSeats': '空位',
-  'lobby.noOpenSeat': '没有空位：你加入时会开新桌',
-  'lobby.poolSoFar': '目前奖池',
-  'lobby.startingStack.other': '初始筹码量 {amount} 个筹码',
-  'lobby.playersLeft.other': '{entrants} 名报名玩家中剩 {alive} 名，分布在 {count} 张牌桌',
-  'lobby.playersRegistered': '{max} 个名额中已报名 {registered} 名玩家',
   'lobby.playingNow': '正在进行',
   'lobby.leaving': '本手结束后离开',
   'lobby.seat': '座位 {seat}',
@@ -475,8 +476,6 @@ export default {
   'lobby.fact.buyInWhy': '{min} 至 {max} 个筹码，即 {minBb} 至 {maxBb} 个大盲',
   'lobby.fact.openSeatsAt.other': '{tables} 有 {count} 个空位',
   'lobby.fact.allFull': '{tables}已全部满员：为你开一张新桌',
-  'lobby.fact.table': '牌桌',
-  'lobby.fact.seatsAtTable.other': '牌桌上有 {count} 个座位',
   'lobby.backToGames': '返回游戏列表',
   'lobby.watch': '观看牌桌',
   'lobby.joinTitle': '加入以游戏',
@@ -502,7 +501,6 @@ export default {
   'lobby.noTourneys': '这里没有锦标赛',
   'lobby.gameGone': '这局游戏已不再进行。',
   'lobby.gameFailed': '无法加载此游戏。',
-  'lobby.pick': '选择一局游戏',
   'lobby.description': '{game}：{format} No-Limit Hold\'em，盲注 {small}/{big}。目前 {count} 人在玩。',
 
   // ----- Cashier -----
@@ -566,9 +564,17 @@ export default {
   'cashier.wallet': '浏览器钱包',
   'cashier.walletOpen': '使用浏览器钱包支付',
   'cashier.walletReview': '在钱包中核对付款信息',
-  'cashier.walletUnavailable': '未检测到浏览器钱包。请使用地址或二维码从其他钱包支付。',
   'cashier.walletFailed': '你的钱包未确认付款。重试前，请检查钱包的交易记录和网络。',
   'cashier.walletSubmitted': '交易已提交。网络确认后，你的充值将显示在账户中。',
+  'cashier.walletConnecting': '请在钱包中确认连接此网站。',
+  'cashier.walletSwitching': '请在钱包中批准切换网络。',
+  'cashier.walletSigning': '请在钱包中确认付款。',
+  'cashier.walletConfirmed': '付款已在网络上确认，充值即将到账。',
+  'cashier.walletRejected': '你在钱包中拒绝了请求，未发送任何内容。',
+  'cashier.walletPending': '钱包中已有待处理的请求。请打开它继续，或在钱包中忽略。',
+  'cashier.walletReverted': '交易在网络上失败。请先检查钱包活动记录，再重试。',
+  'cashier.walletChanged': '你的钱包账户或网络已更改。请重新核对付款。',
+  'cashier.walletCancelled': '付款已取消。此页面未发送任何内容。',
   'cashier.sendOnly': '仅发送这些代币，且只能通过 {chain} 发送。',
   'cashier.recent': '最近的充值',
   'cashier.tokenToWithdraw': '要提取的代币',
@@ -910,57 +916,94 @@ export default {
   'invite.friend': '邀请好友',
 
   // ----- Operator dashboard -----
-  'admin.title': 'Admin dashboard', // TODO
-  'admin.readOnly': 'Read-only room operations', // TODO
-  'admin.unlockTitle': 'Unlock the admin dashboard', // TODO
-  'admin.tokenHint': 'Enter the room’s admin token, not your player key. It is forgotten when you lock or leave this dashboard.', // TODO
-  'admin.token': 'Admin token', // TODO
-  'admin.unlock': 'Unlock', // TODO
-  'admin.lock': 'Lock', // TODO
-  'admin.refresh': 'Refresh', // TODO
-  'admin.refused': 'The room did not accept this admin token.', // TODO
-  'admin.disabled': 'The admin API is disabled for this room.', // TODO
-  'admin.mode': 'Asset category', // TODO
-  'admin.real': 'Real money', // TODO
-  'admin.unknown': 'Unclassified', // TODO
-  'admin.overview': 'Room-wide overview', // TODO
-  'admin.liveTables': 'Cash tables in memory', // TODO
-  'admin.liveTournaments': 'Tournaments in memory', // TODO
-  'admin.invariantOk': 'Books balance', // TODO
-  'admin.invariantFailed': 'Accounting mismatch', // TODO
-  'admin.treasury': 'Treasury', // TODO
-  'admin.revenue': 'House revenue', // TODO
-  'admin.wallet': 'Payout wallet', // TODO
-  'admin.withdrawals': 'Withdrawals', // TODO
-  'admin.deposits': 'Deposits', // TODO
-  'admin.period': 'Period', // TODO
-  'admin.allTime': 'All time', // TODO
-  'admin.sevenDays': 'Last 7 days', // TODO
-  'admin.thirtyDays': 'Last 30 days', // TODO
-  'admin.escrow': 'Game escrow', // TODO
-  'admin.holds': 'Withdrawal holds', // TODO
-  'admin.deposited': 'Credited deposits (chips)', // TODO
-  'admin.granted': 'Play grants (chips)', // TODO
-  'admin.withdrawn': 'Confirmed withdrawals (chips)', // TODO
-  'admin.openWithdrawals': 'Open withdrawals', // TODO
-  'admin.rejectedDeposits': 'Rejected deposits', // TODO
-  'admin.dust': 'Deposit dust (base units)', // TODO
-  'admin.rejectedAmount': 'Rejected deposits (base units)', // TODO
-  'admin.rake': 'Cash-game rake', // TODO
-  'admin.tournamentFee': 'Tournament fees', // TODO
-  'admin.withdrawalFee': 'Withdrawal fees', // TODO
-  'admin.total': 'Total: {amount}', // TODO
-  'admin.noAssets': 'No assets in this category.', // TODO
-  'admin.noWallet': 'No payout wallet balance data is available.', // TODO
-  'admin.chipUnits': 'Chart values are in chips. Each asset has its own scale.', // TODO
-  'admin.noActivity': 'No matching rows in the latest {limit} records for this status.', // TODO
-  'admin.allStatuses': 'All statuses', // TODO
-  'admin.credited': 'Credited', // TODO
-  'admin.recorded': 'Recorded', // TODO
-  'admin.account': 'Account ID', // TODO
-  'admin.baseUnits': 'Base units', // TODO
-  'admin.details': 'Details', // TODO
-  'admin.recordId': 'Record ID', // TODO
-  'admin.transaction': 'Transaction hash', // TODO
-  'admin.destination': 'Destination address', // TODO
+  'admin.title': '管理面板',
+  'admin.readOnly': '房间运营（只读）',
+  'admin.unlockTitle': '解锁管理面板',
+  'admin.tokenHint': '请输入房间的管理令牌，而不是你的玩家密钥。锁定或离开此面板后，令牌会被清除。',
+  'admin.token': '管理令牌',
+  'admin.unlock': '解锁',
+  'admin.lock': '锁定',
+  'admin.refresh': '刷新',
+  'admin.refused': '房间未接受此管理令牌。',
+  'admin.disabled': '此房间已禁用管理 API。',
+  'admin.mode': '资产类别',
+  'admin.real': '真钱',
+  'admin.unknown': '未分类',
+  'admin.liveTables': '内存中的现金桌',
+  'admin.liveTournaments': '内存中的锦标赛',
+  'admin.invariantOk': '账目平衡',
+  'admin.invariantFailed': '账目不符',
+  'admin.treasury': '金库',
+  'admin.revenue': '平台收入',
+  'admin.wallet': '出款钱包',
+  'admin.withdrawals': '提现',
+  'admin.deposits': '充值',
+  'admin.period': '时段',
+  'admin.allTime': '全部时间',
+  'admin.sevenDays': '最近 7 天',
+  'admin.thirtyDays': '最近 30 天',
+  'admin.escrow': '牌局托管',
+  'admin.holds': '提现冻结',
+  'admin.deposited': '已入账充值（筹码）',
+  'admin.granted': '游戏赠予（筹码）',
+  'admin.withdrawn': '已确认提现（筹码）',
+  'admin.openWithdrawals': '待处理提现',
+  'admin.rejectedDeposits': '被拒绝的充值',
+  'admin.dust': '充值零头（基本单位）',
+  'admin.rejectedAmount': '被拒绝的充值（基本单位）',
+  'admin.rake': '现金局抽水',
+  'admin.tournamentFee': '锦标赛费用',
+  'admin.withdrawalFee': '提现手续费',
+  'admin.total': '合计：{amount}',
+  'admin.noAssets': '此类别下没有资产。',
+  'admin.noWallet': '暂无出款钱包余额数据。',
+  'admin.chipUnits': '图表数值以筹码计。每种资产使用各自的刻度。',
+  'admin.noActivity': '最近 {limit} 条记录中没有符合此状态的记录。',
+  'admin.allStatuses': '全部状态',
+  'admin.credited': '已入账',
+  'admin.recorded': '已记录',
+  'admin.account': '账户 ID',
+  'admin.baseUnits': '基本单位',
+  'admin.details': '详情',
+  'admin.recordId': '记录 ID',
+  'admin.transaction': '交易哈希',
+  'admin.destination': '目标地址',
+  'admin.asset': '资产',
+  'admin.allAssets': '全部资产',
+  'admin.assetDetails': '资产详情',
+  'admin.keyFigures': '关键数据',
+  'admin.books': '账目',
+  'admin.liabilities': '玩家资金',
+  'admin.liveGames': '进行中的牌局',
+  'admin.grants': '游戏赠予',
+  'admin.snapshot': '当前快照',
+  'admin.vsPrevious': '较上一时段',
+  'admin.noBaseline': '没有可供比较的上一时段',
+  'admin.players': '玩家',
+  'admin.newPlayers': '新增账户',
+  'admin.activePlayers': '活跃玩家',
+  'admin.verifying': '正在验证令牌',
+  'admin.count': '数量',
+  'admin.item': '项目',
+  'admin.periodCol': '时段',
+  'admin.flowDeposited': '已充值',
+  'admin.flowGranted': '已赠予',
+  'admin.flowWithdrawn': '已提现',
+  'admin.group.payments': '支付与活动',
+  'admin.group.games': '玩家与牌桌',
+  'admin.chart.funds': '玩家资金分布',
+  'admin.chart.flows': '累计资金流向',
+  'admin.chart.coverage': '钱包与玩家资金',
+  'admin.chart.revenueTime': '收入趋势',
+  'admin.chart.revenueSource': '按来源划分的收入',
+  'admin.chart.depositsTime': '充值趋势',
+  'admin.chart.withdrawalsTime': '提现趋势',
+  'admin.chart.withdrawalStatus': '按状态划分的提现',
+  'admin.chart.games': '进行中的牌局',
+  'admin.chart.newPlayers': '新增账户趋势',
+  'admin.chart.activePlayers': '活跃玩家趋势',
+  'admin.expand': '查看 {title} 详情',
+  'admin.closeDetail': '关闭详情视图',
+  'admin.dataTable': '图表数据',
+  'admin.noChartData': '此时段没有可绘制的数据。',
 };

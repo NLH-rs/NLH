@@ -1,11 +1,17 @@
 //! Admission control and response hardening.
 //!
-//! * Per client IP: `server.requests_per_minute` and
-//!   `server.signups_per_minute` in a fixed one-minute window (sign-ups and
-//!   `POST /register`, which both create records on demand; `POST /token` and
-//!   `POST /revoke` have a budget of a tenth of `requests_per_minute`, since MCP
-//!   clients of many people may share one address), answered with
-//!   429 and `retry-after`. The client is the TCP peer, unless the peer is one
+//! * Per client IP, in a fixed one-minute window: `server.requests_per_minute`
+//!   for everything, `server.signups_per_minute` (and `signups_per_hour`, in an
+//!   hourly window) for sign-ups and `POST /register`, which both create
+//!   records on demand, `server.expensive_per_minute` for the endpoints that
+//!   allocate resources (see [`Kind::of`]), and `POST /token` and
+//!   `POST /revoke` a tenth of `requests_per_minute`, since MCP clients of many
+//!   people may share one address. A client that keeps sending bad
+//!   credentials (401) is cut off after `server.auth_failures_per_minute`
+//!   failures: its requests that carry credentials are refused before any
+//!   database lookup. Refusals are 429 with `retry-after`. The state is
+//!   bounded: at most [`MAX_TRACKED_PEERS`] addresses per window; beyond that
+//!   plain requests pass untracked and the limited kinds are refused. The client is the TCP peer, unless the peer is one
 //!   of `server.trusted_proxies`: then it is the right-most `X-Forwarded-For`
 //!   entry that is not a trusted proxy itself.
 //! * At most `server.max_inflight` requests are handled at once (503 beyond).
@@ -45,9 +51,10 @@ use crate::config::{IpNet, ServerConfig};
 
 /// Length of the rate-limit window.
 const WINDOW: Duration = Duration::from_secs(60);
-/// Peers tracked per window; once reached, unknown peers are refused until the
-/// window rolls over (bounds memory under an address-spraying flood).
-const MAX_TRACKED_PEERS: usize = 8192;
+/// Peers tracked per window (bounds memory under an address-spraying flood).
+const MAX_TRACKED_PEERS: usize = 16_384;
+/// Length of the sign-up window that catches slow mass registration.
+const HOUR: Duration = Duration::from_secs(3600);
 
 /// The address of the client that sent the request, as used for rate limits
 /// (IPv6 per /64, IPv4-mapped IPv6 as IPv4), set by [`admit`]. `None` when the
@@ -107,12 +114,17 @@ pub struct Guard {
     limits: Limits,
     proxies: Vec<IpNet>,
     budget: Mutex<Budget>,
+    /// Sign-ups per hour.
+    hourly: Mutex<Budget>,
 }
 
 #[derive(Clone, Copy)]
 struct Limits {
     requests: u32,
     signups: u32,
+    signups_per_hour: u32,
+    expensive: u32,
+    auth_failures: u32,
     /// OAuth token and revocation requests.
     tokens: u32,
 }
@@ -123,6 +135,9 @@ enum Kind {
     Plain,
     Signup,
     Token,
+    /// Creates tables, tournaments, agent keys, tickets, withdrawals, voice
+    /// sessions.
+    Expensive,
 }
 
 impl Kind {
@@ -130,6 +145,12 @@ impl Kind {
         match (method, path) {
             (&Method::POST, "/v1/accounts" | "/register") => Self::Signup,
             (&Method::POST, "/token" | "/revoke") => Self::Token,
+            (
+                &Method::POST,
+                "/v1/tables" | "/v1/tournaments" | "/v1/me/agent-keys" | "/v1/ws/ticket"
+                | "/v1/withdrawals",
+            ) => Self::Expensive,
+            (&Method::POST, p) if p.ends_with("/voice") => Self::Expensive,
             _ => Self::Plain,
         }
     }
@@ -137,6 +158,7 @@ impl Kind {
 
 struct Budget {
     start: Instant,
+    window: Duration,
     peers: HashMap<IpAddr, Counts>,
 }
 
@@ -145,6 +167,8 @@ struct Counts {
     requests: u32,
     signups: u32,
     tokens: u32,
+    expensive: u32,
+    auth_failures: u32,
 }
 
 impl Guard {
@@ -157,6 +181,9 @@ impl Guard {
                 requests: cfg.requests_per_minute,
                 signups: cfg.signups_per_minute,
                 tokens: (cfg.requests_per_minute / 10).max(1),
+                signups_per_hour: cfg.signups_per_hour,
+                expensive: cfg.expensive_per_minute,
+                auth_failures: cfg.auth_failures_per_minute,
             },
             // Validated with the configuration.
             proxies: cfg
@@ -164,36 +191,60 @@ impl Guard {
                 .iter()
                 .filter_map(|p| p.parse().ok())
                 .collect(),
-            budget: Mutex::new(Budget {
-                start: Instant::now(),
-                peers: HashMap::new(),
-            }),
+            budget: Mutex::new(Budget::new(WINDOW, Instant::now())),
+            hourly: Mutex::new(Budget::new(HOUR, Instant::now())),
         })
     }
 }
 
 impl Budget {
+    fn new(window: Duration, start: Instant) -> Self {
+        Self {
+            start,
+            window,
+            peers: HashMap::new(),
+        }
+    }
+
+    /// Rolls the window over when it has ended and returns the time left.
+    fn roll(&mut self, now: Instant) -> Duration {
+        if now.saturating_duration_since(self.start) >= self.window {
+            self.start = now;
+            self.peers.clear();
+        }
+        self.window
+            .saturating_sub(now.saturating_duration_since(self.start))
+    }
+
     /// Counts one request; `Err` carries the time until the window resets.
     fn admit(
         &mut self,
         limits: Limits,
         ip: IpAddr,
         kind: Kind,
+        credentials: bool,
         now: Instant,
     ) -> Result<(), Duration> {
-        if now.saturating_duration_since(self.start) >= WINDOW {
-            self.start = now;
-            self.peers.clear();
-        }
-        let remaining = WINDOW.saturating_sub(now.saturating_duration_since(self.start));
+        let remaining = self.roll(now);
         let peer = network_ip(ip);
-        if self.peers.len() >= MAX_TRACKED_PEERS && !self.peers.contains_key(&peer) {
-            return Err(remaining);
+        let full = self.peers.len() >= MAX_TRACKED_PEERS && !self.peers.contains_key(&peer);
+        if full {
+            // An address-spraying flood fills the table. Refusing everybody
+            // would hand the flood a denial of service, so plain requests pass
+            // untracked (the in-flight cap still bounds them) while the
+            // limited kinds are refused.
+            return if kind == Kind::Plain {
+                Ok(())
+            } else {
+                Err(remaining)
+            };
         }
         let counts = self.peers.entry(peer).or_default();
         if counts.requests >= limits.requests
+            || (credentials && counts.auth_failures >= limits.auth_failures)
             || (kind == Kind::Signup && counts.signups >= limits.signups)
             || (kind == Kind::Token && counts.tokens >= limits.tokens)
+            || (kind == Kind::Expensive && counts.expensive >= limits.expensive)
         {
             return Err(remaining);
         }
@@ -202,8 +253,34 @@ impl Budget {
             Kind::Plain => {}
             Kind::Signup => counts.signups += 1,
             Kind::Token => counts.tokens += 1,
+            Kind::Expensive => counts.expensive += 1,
         }
         Ok(())
+    }
+
+    /// Counts one sign-up in the hourly window.
+    fn admit_signup(&mut self, limit: u32, ip: IpAddr, now: Instant) -> Result<(), Duration> {
+        let remaining = self.roll(now);
+        let peer = network_ip(ip);
+        if self.peers.len() >= MAX_TRACKED_PEERS && !self.peers.contains_key(&peer) {
+            return Err(remaining);
+        }
+        let counts = self.peers.entry(peer).or_default();
+        if counts.signups >= limit {
+            return Err(remaining);
+        }
+        counts.signups += 1;
+        Ok(())
+    }
+
+    /// Records a request refused for its credentials.
+    fn failed_auth(&mut self, ip: IpAddr, now: Instant) {
+        self.roll(now);
+        let peer = network_ip(ip);
+        if self.peers.len() < MAX_TRACKED_PEERS || self.peers.contains_key(&peer) {
+            let counts = self.peers.entry(peer).or_default();
+            counts.auth_failures = counts.auth_failures.saturating_add(1);
+        }
     }
 }
 
@@ -234,7 +311,7 @@ impl Guard {
     }
 }
 
-fn network_ip(ip: IpAddr) -> IpAddr {
+pub(crate) fn network_ip(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V4(_) => ip,
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or_else(
@@ -259,14 +336,25 @@ pub async fn admit(State(guard): State<Arc<Guard>>, mut request: Request, next: 
     if path == "/healthz" && matches!(*request.method(), Method::GET | Method::HEAD) {
         return next.run(request).await;
     }
+    let mut client_seen = None;
     if let Some(ConnectInfo(peer)) = request.extensions().get::<ConnectInfo<SocketAddr>>() {
         let kind = Kind::of(request.method(), path);
         let client = guard.client_ip(peer.ip(), request.headers());
-        let verdict = guard
+        let credentials = request.headers().contains_key(header::AUTHORIZATION);
+        let now = Instant::now();
+        let mut verdict = guard
             .budget
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .admit(guard.limits, client, kind, Instant::now());
+            .admit(guard.limits, client, kind, credentials, now);
+        if verdict.is_ok() && kind == Kind::Signup {
+            verdict = guard
+                .hourly
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .admit_signup(guard.limits.signups_per_hour, client, now);
+        }
+        client_seen = Some((client, credentials));
         request
             .extensions_mut()
             .insert(ClientIp(Some(network_ip(client))));
@@ -309,6 +397,15 @@ pub async fn admit(State(guard): State<Arc<Guard>>, mut request: Request, next: 
         .into_response(),
     };
     let status = response.status();
+    if status == StatusCode::UNAUTHORIZED
+        && let Some((client, true)) = client_seen
+    {
+        guard
+            .budget
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .failed_auth(client, Instant::now());
+    }
     if status.is_server_error() {
         tracing::warn!(%method, path = uri.path(), status = status.as_u16(), "request failed");
     } else {
@@ -438,6 +535,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn bad_credentials_are_counted_and_then_refused_before_the_handler() {
+        let guard = Guard::new(&ServerConfig {
+            auth_failures_per_minute: 2,
+            ..ServerConfig::default()
+        });
+        let calls = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let counted = Arc::clone(&calls);
+        let app = Router::new()
+            .route(
+                "/secret",
+                get(move || {
+                    counted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    async { StatusCode::UNAUTHORIZED }
+                }),
+            )
+            .layer(middleware::from_fn_with_state(guard, admit));
+        let ask = |token: bool| {
+            let app = app.clone();
+            async move {
+                let mut request = Request::get("/secret").extension(peer(40000));
+                if token {
+                    request = request.header(header::AUTHORIZATION, "Bearer nope");
+                }
+                app.oneshot(request.body(Body::empty()).expect("request"))
+                    .await
+                    .expect("response")
+                    .status()
+            }
+        };
+        assert_eq!(ask(true).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(ask(true).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(ask(true).await, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 2);
+        assert_eq!(
+            ask(false).await,
+            StatusCode::UNAUTHORIZED,
+            "anonymous requests still reach the handler"
+        );
+    }
+
+    #[tokio::test]
     async fn signup_and_request_budgets_use_the_tcp_peer() {
         let guard = Guard::new(&cfg(8, 5, 100, 3));
         let app = Router::new()
@@ -549,46 +687,105 @@ mod tests {
         }
     }
 
-    #[test]
-    fn window_rollover_peer_cap_and_ipv6_normalization() {
-        let limits = Limits {
+    fn limits() -> Limits {
+        Limits {
             requests: 2,
             signups: 1,
             tokens: 1,
-        };
-        let now = Instant::now();
-        let mut budget = Budget {
-            start: now,
-            peers: HashMap::new(),
-        };
-        let a: IpAddr = "10.0.0.1".parse().expect("ip");
-        assert!(budget.admit(limits, a, Kind::Plain, now).is_ok());
-        assert!(budget.admit(limits, a, Kind::Plain, now).is_ok());
-        assert_eq!(budget.admit(limits, a, Kind::Plain, now), Err(WINDOW));
-        assert!(budget.admit(limits, a, Kind::Plain, now + WINDOW).is_ok());
-
-        let mut budget = Budget {
-            start: now,
-            peers: HashMap::new(),
-        };
-        for i in 0..MAX_TRACKED_PEERS {
-            let ip = IpAddr::from((i as u32).to_be_bytes());
-            assert!(budget.admit(limits, ip, Kind::Plain, now).is_ok());
+            signups_per_hour: 2,
+            expensive: 1,
+            auth_failures: 2,
         }
-        let fresh: IpAddr = "2001:db8::1".parse().expect("ip");
-        assert_eq!(budget.admit(limits, fresh, Kind::Plain, now), Err(WINDOW));
-        assert!(
-            budget
-                .admit(limits, fresh, Kind::Plain, now + WINDOW)
-                .is_ok()
-        );
+    }
+
+    #[test]
+    fn window_rollover_and_ipv6_normalization() {
+        let now = Instant::now();
+        let mut budget = Budget::new(WINDOW, now);
+        let a: IpAddr = "10.0.0.1".parse().expect("ip");
+        let plain = |b: &mut Budget, t| b.admit(limits(), a, Kind::Plain, false, t);
+        assert!(plain(&mut budget, now).is_ok());
+        assert!(plain(&mut budget, now).is_ok());
+        assert_eq!(plain(&mut budget, now), Err(WINDOW));
+        assert!(plain(&mut budget, now + WINDOW).is_ok());
         assert_eq!(
-            network_ip(fresh),
+            network_ip("2001:db8::1".parse().expect("ip")),
             network_ip("2001:db8::4242".parse().expect("ip"))
         );
         assert_eq!(
             network_ip("::ffff:127.0.0.1".parse().expect("ip")),
             IpAddr::from([127, 0, 0, 1])
         );
+    }
+
+    #[test]
+    fn a_full_table_lets_plain_requests_pass_and_refuses_the_limited_kinds() {
+        let now = Instant::now();
+        let mut budget = Budget::new(WINDOW, now);
+        for i in 0..MAX_TRACKED_PEERS {
+            let ip = IpAddr::from((i as u32).to_be_bytes());
+            assert!(budget.admit(limits(), ip, Kind::Plain, false, now).is_ok());
+        }
+        let fresh: IpAddr = "2001:db8::1".parse().expect("ip");
+        assert!(
+            budget
+                .admit(limits(), fresh, Kind::Plain, false, now)
+                .is_ok()
+        );
+        assert_eq!(
+            budget.peers.len(),
+            MAX_TRACKED_PEERS,
+            "memory stays bounded"
+        );
+        for kind in [Kind::Signup, Kind::Token, Kind::Expensive] {
+            assert_eq!(budget.admit(limits(), fresh, kind, false, now), Err(WINDOW));
+        }
+        assert!(
+            budget
+                .admit(limits(), fresh, Kind::Signup, false, now + WINDOW)
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn expensive_requests_and_bad_credentials_have_their_own_budgets() {
+        let now = Instant::now();
+        let mut budget = Budget::new(WINDOW, now);
+        let a: IpAddr = "10.0.0.1".parse().expect("ip");
+        assert!(
+            budget
+                .admit(limits(), a, Kind::Expensive, false, now)
+                .is_ok()
+        );
+        assert_eq!(
+            budget.admit(limits(), a, Kind::Expensive, false, now),
+            Err(WINDOW)
+        );
+        let b: IpAddr = "10.0.0.2".parse().expect("ip");
+        budget.failed_auth(b, now);
+        budget.failed_auth(b, now);
+        assert_eq!(
+            budget.admit(limits(), b, Kind::Plain, true, now),
+            Err(WINDOW),
+            "credentials are refused after repeated failures"
+        );
+        assert!(
+            budget.admit(limits(), b, Kind::Plain, false, now).is_ok(),
+            "anonymous requests are not affected"
+        );
+    }
+
+    #[test]
+    fn signups_are_also_limited_per_hour() {
+        let now = Instant::now();
+        let mut hourly = Budget::new(HOUR, now);
+        let a: IpAddr = "10.0.0.1".parse().expect("ip");
+        assert!(hourly.admit_signup(2, a, now).is_ok());
+        assert!(hourly.admit_signup(2, a, now + WINDOW * 30).is_ok());
+        assert_eq!(
+            hourly.admit_signup(2, a, now + WINDOW * 31),
+            Err(WINDOW * 29)
+        );
+        assert!(hourly.admit_signup(2, a, now + HOUR).is_ok());
     }
 }

@@ -1,4 +1,5 @@
 import * as api from '../core/api.js';
+import { runningGames } from '../core/catalog.js';
 import { h, keyed, ltr, render } from '../core/dom.js';
 import { assetLabel, fmtCompact, fmtInt, isOnchain, money, tokenAmount } from '../core/format.js';
 import { t } from '../core/i18n.js';
@@ -19,10 +20,10 @@ const formatLabel = (seats) => (seats === 2 ? t('lobby.headsUp') : t('lobby.seat
 // ----- my games strip ------------------------------------------------------------------
 
 export function mineStrip() {
-  const games = account.value?.me?.games;
-  const tables = (games?.tables ?? []).filter((g) => inMode(g.asset));
-  const tourneys = (games?.tournaments ?? []).filter((g) => inMode(g.asset));
-  if (!tables.length && !tourneys.length) return null;
+  const { tables, tournaments } = runningGames(account.value?.me?.games, inMode);
+  if (!tables.length && !tournaments.length) return null;
+  // A game of the other money mode is still a seat: keep it reachable, say which mode it is in.
+  const modeNote = (game) => (game.other ? h('em', { class: 'mine-mode' }, t(assetById(game.asset)?.kind === 'play' ? 'network.play' : 'network.real')) : null);
   return h(
     'nav',
     { class: 'mine', 'aria-label': t('lobby.playingNow') },
@@ -31,14 +32,14 @@ export function mineStrip() {
       'div',
       { class: 'mine-row' },
       tables.map((tn) =>
-        h('a', { class: 'mine-chip', href: href('table', tn.id) }, tokenMark(assetById(tn.asset)), h('span', null, h('strong', null, tn.name), h('small', null, t(tn.leaving ? 'lobby.leaving' : 'lobby.seat', { seat: tn.seat + 1 }))), icon('chevron')),
+        h('a', { class: `mine-chip${tn.other ? ' other' : ''}`, href: href('table', tn.id) }, tokenMark(assetById(tn.asset)), h('span', null, h('strong', null, tn.name), h('small', null, t(tn.leaving ? 'lobby.leaving' : 'lobby.seat', { seat: tn.seat + 1 }), modeNote(tn))), icon('chevron')),
       ),
-      tourneys.map((tn) =>
+      tournaments.map((tn) =>
         h(
           'a',
-          { class: 'mine-chip', href: tn.table === null || tn.table === undefined ? href('tournament', tn.id) : href('tournament', tn.id, 'table', tn.table) },
+          { class: `mine-chip${tn.other ? ' other' : ''}`, href: tn.table === null || tn.table === undefined ? href('tournament', tn.id) : href('tournament', tn.id, 'table', tn.table) },
           icon('trophy'),
-          h('span', null, h('strong', null, tn.name), h('small', null, tn.phase === 'running' ? t('tournament.tableNumber', { table: tn.table + 1 }) : t('tournament.registered'))),
+          h('span', null, h('strong', null, tn.name), h('small', null, tn.phase === 'running' ? t('tournament.tableNumber', { table: tn.table + 1 }) : t('tournament.registered'), modeNote(tn))),
           icon('chevron'),
         ),
       ),

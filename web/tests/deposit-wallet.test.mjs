@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { depositTransaction, sendDeposit, watchWallets } from '../js/core/deposit-wallet.js';
+import { createWalletFlow, depositTransaction, safeWalletIcon, sendDeposit, waitForReceipt, walletErrorKind, watchWallets } from '../js/core/deposit-wallet.js';
 
 const recipient = `0x${'a'.repeat(40)}`;
 const sender = `0x${'b'.repeat(40)}`;
@@ -68,4 +68,128 @@ test('provider discovery deduplicates announced wallets and stops listening on c
   const fallback = new AbortController();
   watchWallets((wallets) => assert.equal(wallets[0].provider, window.ethereum), fallback.signal);
   fallback.abort();
+});
+
+const png = 'data:image/png;base64,iVBORw0KGgo=';
+
+test('wallet icons accept only inline images and announcements keep sanitized metadata', () => {
+  assert.equal(safeWalletIcon(png), png);
+  for (const bad of ['https://evil.example/x.png', 'javascript:alert(1)', 'data:text/html;base64,PHA+', 'data:image/svg+xml,<svg onload=1>', `${png}"onerror="x`, 5, null]) {
+    assert.equal(safeWalletIcon(bad), null);
+  }
+  globalThis.window = new EventTarget();
+  delete window.ethereum;
+  const provider = { request() {} };
+  const seen = [];
+  const close = new AbortController();
+  watchWallets((wallets) => seen.push(wallets), close.signal);
+  window.dispatchEvent(new CustomEvent('eip6963:announceProvider', {
+    detail: { provider, info: { uuid: 'u', name: ' Fox ', icon: 'https://x/y.png', rdns: 'io.fox' } },
+  }));
+  close.abort();
+  assert.deepEqual(seen.at(-1).map(({ name, icon, rdns }) => [name, icon, rdns]), [['Fox', null, 'io.fox']]);
+});
+
+test('a legacy provider is upgraded in place when it announces, never duplicated', () => {
+  globalThis.window = new EventTarget();
+  const provider = { request() {} };
+  window.ethereum = provider;
+  const seen = [];
+  const close = new AbortController();
+  watchWallets((wallets) => seen.push(wallets), close.signal);
+  window.dispatchEvent(new CustomEvent('eip6963:announceProvider', { detail: { provider, info: { uuid: 'u', name: 'Fox', icon: png } } }));
+  close.abort();
+  assert.deepEqual(seen.map((wallets) => wallets.map((w) => w.name)), [[undefined], ['Fox']]);
+  assert.equal(seen[1][0].icon, png);
+});
+
+test('wallet errors are classified by EIP-1193 code', () => {
+  assert.equal(walletErrorKind({ code: 4001 }), 'rejected');
+  assert.equal(walletErrorKind({ code: -32002 }), 'pending');
+  assert.equal(walletErrorKind({ error: { code: 4001 } }), 'rejected');
+  assert.equal(walletErrorKind(new Error('x')), 'failed');
+});
+
+test('receipts resolve confirmed, failed or pending without waiting forever', async () => {
+  const answers = [null, { status: 'boom' }];
+  const provider = { async request() { const next = answers.shift(); if (next === undefined) throw new Error('rpc'); return next; } };
+  const wait = async () => {};
+  assert.equal(await waitForReceipt(provider, '0x1', () => true, { wait }), 'confirmed');
+  assert.equal(await waitForReceipt({ request: async () => ({ status: '0x0' }) }, '0x1', () => true, { wait }), 'failed');
+  assert.equal(await waitForReceipt({ request: async () => null }, '0x1', () => true, { wait, interval: 10, timeout: 30 }), 'pending');
+  assert.equal(await waitForReceipt({ request: async () => null }, '0x1', () => false, { wait }), 'pending');
+});
+
+const deferred = () => {
+  let resolve; let reject;
+  const promise = new Promise((a, b) => { resolve = a; reject = b; });
+  return { promise, resolve, reject };
+};
+
+test('flow walks connecting, signing, submitted and confirmed', async () => {
+  const seen = [];
+  const receipt = deferred();
+  const flow = createWalletFlow({
+    onChange: ({ status }) => seen.push(status),
+    send: async (_p, _a, _r, _c, current, { step, onHash }) => {
+      step('connecting'); step('switching'); step('signing');
+      assert.equal(current(), true);
+      onHash(`0x${'f'.repeat(64)}`);
+      return true;
+    },
+    receipt: () => receipt.promise,
+  });
+  assert.equal(await flow.start({}, native, recipient, 1), true);
+  assert.equal(flow.busy, false);
+  receipt.resolve('confirmed');
+  await receipt.promise;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(seen, ['connecting', 'connecting', 'switching', 'signing', 'submitted', 'confirmed']);
+});
+
+test('a reverted receipt is an error', async () => {
+  const flow = createWalletFlow({
+    send: async (...args) => { args[5].onHash('0x1'); return true; },
+    receipt: async () => 'failed',
+  });
+  await flow.start({}, native, recipient, 1);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(flow.state, { status: 'error', reason: 'reverted', hash: '0x1' });
+});
+
+test('rejection and pending prompts return to a usable error state, then can retry', async () => {
+  const outcomes = [{ code: 4001 }, { code: -32002 }, null];
+  const flow = createWalletFlow({ send: async () => {
+    const next = outcomes.shift();
+    if (next) throw Object.assign(new Error('wallet'), next);
+    return true;
+  } });
+  assert.equal(await flow.start({}, native, recipient, 1), false);
+  assert.deepEqual(flow.state, { status: 'error', reason: 'rejected' });
+  assert.equal(flow.busy, false);
+  await flow.start({}, native, recipient, 1);
+  assert.equal(flow.state.reason, 'pending');
+  assert.equal(await flow.start({}, native, recipient, 1), true);
+});
+
+test('double submit is ignored, and reset abandons a stuck wallet prompt', async () => {
+  const stuck = deferred();
+  let sends = 0;
+  const flow = createWalletFlow({ send: async (_p, _a, _r, _c, current, { step }) => {
+    sends++;
+    step('signing');
+    await stuck.promise;
+    assert.equal(current(), false);
+    return true;
+  } });
+  const first = flow.start({}, native, recipient, 1);
+  assert.equal(flow.busy, true);
+  assert.equal(await flow.start({}, native, recipient, 1), false);
+  assert.equal(sends, 1);
+  flow.reset('changed');
+  assert.deepEqual(flow.state, { status: 'idle', notice: 'changed' });
+  assert.equal(flow.busy, false);
+  stuck.resolve();
+  assert.equal(await first, false);
+  assert.equal(flow.state.status, 'idle');
 });
