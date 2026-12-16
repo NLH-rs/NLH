@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-12-16
+
+### Changed
+
+- Add Heads-up, 6-max, and Full ring cash presets for every configured asset in the example: all 30 real-money chain/token combinations, alongside play chips.
+- Network chip counts now reflect the selected cash table size or tournament status, as well as search and network filters.
+- Validate cash preset coverage per asset, not just per network.
+
+### Deployment
+
+- Refresh `web/dist/` with `node web/build.mjs --check`; keep existing versioned client assets for open tabs. No database migration or configuration changes are required.
+
 ## [0.18.1] - 2026-12-16
 
 ### Changed

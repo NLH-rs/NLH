@@ -10,6 +10,24 @@ export function prizePool(item) {
   return BigInt(item.entry_fee) * BigInt(projectedField(item, item.entrants, item.lobby));
 }
 
+/** Apply non-network filters before deriving the network chips' facet counts. */
+export function filterCatalog(items, { category, selectedCategory, query, searchText, network, selectedNetwork }) {
+  const needle = query.toLowerCase();
+  const filtered = items.filter(item =>
+    (!selectedCategory || category(item) === selectedCategory) &&
+    (!needle || searchText(item).toLowerCase().includes(needle)));
+  const counts = new Map();
+  for (const item of filtered) {
+    const key = network(item);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return {
+    items: selectedNetwork === 'all' ? filtered : filtered.filter(item => network(item) === selectedNetwork),
+    counts,
+    total: filtered.length,
+  };
+}
+
 // Keep the same anchors (including keyboard focus) when other games change.
 // Signatures are local to the view, not serialized into DOM attributes.
 export function ticketList(grid, create) {

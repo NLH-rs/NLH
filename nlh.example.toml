@@ -414,6 +414,70 @@ big_blind = 20
 min_buy_in = 800
 max_buy_in = 4000
 
+# $0.30/$0.60
+[[lobby.cash]]
+name = "Ethereum ETH Heads-up 10/20"
+asset = "eth"
+seats = 2
+small_blind = 10
+big_blind = 20
+min_buy_in = 800
+max_buy_in = 4000
+rake_bps = 300
+rake_cap_big_blinds = 2
+
+# $3/$6
+[[lobby.cash]]
+name = "Ethereum ETH Full ring 100/200"
+asset = "eth"
+seats = 9
+small_blind = 100
+big_blind = 200
+min_buy_in = 8000
+max_buy_in = 40000
+
+# $0.05/$0.10
+[[lobby.cash]]
+name = "Ethereum USDC 6-max 5/10"
+asset = "usdc"
+seats = 6
+small_blind = 5
+big_blind = 10
+min_buy_in = 400
+max_buy_in = 2000
+
+# $1/$2
+[[lobby.cash]]
+name = "Ethereum USDC Full ring 100/200"
+asset = "usdc"
+seats = 9
+small_blind = 100
+big_blind = 200
+min_buy_in = 8000
+max_buy_in = 40000
+
+# $0.25/$0.50
+[[lobby.cash]]
+name = "Ethereum USDT Heads-up 25/50"
+asset = "usdt"
+seats = 2
+small_blind = 25
+big_blind = 50
+min_buy_in = 1000
+max_buy_in = 5000
+rake_bps = 300
+rake_cap_big_blinds = 2
+
+# $0.10/$0.20
+[[lobby.cash]]
+name = "Ethereum USDT 6-max 10/20"
+asset = "usdt"
+seats = 6
+small_blind = 10
+big_blind = 20
+min_buy_in = 800
+max_buy_in = 4000
+
 # $1/$2
 [[lobby.cash]]
 name = "Ethereum USDT Full ring 100/200"
@@ -437,6 +501,16 @@ max_buy_in = 50000
 rake_bps = 300
 rake_cap_big_blinds = 2
 
+# $1.50/$3
+[[lobby.cash]]
+name = "Base ETH 6-max 500/1000"
+asset = "eth-base"
+seats = 6
+small_blind = 500
+big_blind = 1000
+min_buy_in = 40000
+max_buy_in = 200000
+
 # $0.05/$0.10, micro stakes
 [[lobby.cash]]
 name = "Base USDC 6-max 5/10"
@@ -447,6 +521,18 @@ big_blind = 10
 min_buy_in = 400
 max_buy_in = 2000
 
+# $0.25/$0.50
+[[lobby.cash]]
+name = "Base USDC Heads-up 25/50"
+asset = "usdc-base"
+seats = 2
+small_blind = 25
+big_blind = 50
+min_buy_in = 1000
+max_buy_in = 5000
+rake_bps = 300
+rake_cap_big_blinds = 2
+
 # $0.30/$0.60
 [[lobby.cash]]
 name = "Base ETH Full ring 100/200"
@@ -456,6 +542,16 @@ small_blind = 100
 big_blind = 200
 min_buy_in = 8000
 max_buy_in = 40000
+
+# $0.50/$1
+[[lobby.cash]]
+name = "Base USDC Full ring 50/100"
+asset = "usdc-base"
+seats = 9
+small_blind = 50
+big_blind = 100
+min_buy_in = 4000
+max_buy_in = 20000
 
 # Polygon
 # $0.20/$0.40
@@ -470,6 +566,28 @@ max_buy_in = 20000
 rake_bps = 300
 rake_cap_big_blinds = 2
 
+# $0.50/$1
+[[lobby.cash]]
+name = "Polygon POL 6-max 250/500"
+asset = "pol"
+seats = 6
+small_blind = 250
+big_blind = 500
+min_buy_in = 20000
+max_buy_in = 100000
+
+# $0.25/$0.50
+[[lobby.cash]]
+name = "Polygon USDC Heads-up 25/50"
+asset = "usdc-pol"
+seats = 2
+small_blind = 25
+big_blind = 50
+min_buy_in = 1000
+max_buy_in = 5000
+rake_bps = 300
+rake_cap_big_blinds = 2
+
 # $0.25/$0.50
 [[lobby.cash]]
 name = "Polygon USDC 6-max 25/50"
@@ -479,6 +597,16 @@ small_blind = 25
 big_blind = 50
 min_buy_in = 2000
 max_buy_in = 10000
+
+# $1/$2
+[[lobby.cash]]
+name = "Polygon USDC Full ring 100/200"
+asset = "usdc-pol"
+seats = 9
+small_blind = 100
+big_blind = 200
+min_buy_in = 8000
+max_buy_in = 40000
 
 # $1/$2
 [[lobby.cash]]
@@ -503,6 +631,16 @@ max_buy_in = 10000
 rake_bps = 300
 rake_cap_big_blinds = 2
 
+# $0.25/$0.50
+[[lobby.cash]]
+name = "Arbitrum USDC 6-max 25/50"
+asset = "usdc-arb"
+seats = 6
+small_blind = 25
+big_blind = 50
+min_buy_in = 2000
+max_buy_in = 10000
+
 # $1.50/$3, mid stakes
 [[lobby.cash]]
 name = "Arbitrum ETH 6-max 500/1000"
@@ -512,6 +650,28 @@ small_blind = 500
 big_blind = 1000
 min_buy_in = 40000
 max_buy_in = 200000
+
+# $0.30/$0.60
+[[lobby.cash]]
+name = "Arbitrum ETH Heads-up 100/200"
+asset = "eth-arb"
+seats = 2
+small_blind = 100
+big_blind = 200
+min_buy_in = 4000
+max_buy_in = 20000
+rake_bps = 300
+rake_cap_big_blinds = 2
+
+# $3/$6
+[[lobby.cash]]
+name = "Arbitrum ETH Full ring 1000/2000"
+asset = "eth-arb"
+seats = 9
+small_blind = 1000
+big_blind = 2000
+min_buy_in = 80000
+max_buy_in = 400000
 
 # $0.10/$0.20
 [[lobby.cash]]

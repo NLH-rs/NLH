@@ -1,11 +1,62 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { prizePool, projectedField, ticketList } from '../js/core/catalog.js';
+import { filterCatalog, prizePool, projectedField, ticketList } from '../js/core/catalog.js';
 
 const registering = {
   lobby: 'sit-and-go', phase: 'registering', min_entrants: 2, max_entrants: 6,
   entry_fee: 500, fee: 50, entrants: 1, prize_pool: 500,
 };
+
+test('network chips count only the selected cash table size and search', () => {
+  const games = [
+    { chain: 'Ethereum', seats: 2, name: 'ETH heads-up' },
+    { chain: 'Ethereum', seats: 6, name: 'USDC 6-max' },
+    { chain: 'Ethereum', seats: 9, name: 'ETH full ring' },
+    { chain: 'Polygon', seats: 6, name: 'USDC 6-max' },
+    { chain: 'Polygon', seats: 9, name: 'POL full ring' },
+  ];
+  const options = {
+    category: game => game.seats === 2 ? 1 : game.seats <= 6 ? 2 : 3,
+    network: game => game.chain,
+    searchText: game => game.name,
+    selectedCategory: 3,
+    query: '',
+    selectedNetwork: 'all',
+  };
+  const all = filterCatalog(games, options);
+  assert.equal(all.total, 2);
+  assert.deepEqual([...all.counts], [['Ethereum', 1], ['Polygon', 1]]);
+  const polygon = filterCatalog(games, { ...options, selectedNetwork: 'Polygon' });
+  assert.deepEqual(polygon.items.map(g => g.name), ['POL full ring']);
+  assert.equal(polygon.total, 2);
+  assert.deepEqual([...filterCatalog(games, { ...options, query: 'ETH' }).counts], [['Ethereum', 1]]);
+});
+
+test('network chips count only tournaments in the selected status', () => {
+  const tournaments = [
+    { chain: 'Ethereum', phase: 'registering', name: 'ETH Sit&Go' },
+    { chain: 'Ethereum', phase: 'running', name: 'USDC Turbo' },
+    { chain: 'Polygon', phase: 'running', name: 'POL Full ring' },
+    { chain: 'Polygon', phase: 'finished', name: 'POL Classic' },
+  ];
+  const result = filterCatalog(tournaments, {
+    category: item => ({ registering: 1, running: 2, finished: 3 })[item.phase],
+    network: item => item.chain,
+    searchText: item => item.name,
+    selectedCategory: 2,
+    query: '',
+    selectedNetwork: 'all',
+  });
+  assert.deepEqual([...result.counts], [['Ethereum', 1], ['Polygon', 1]]);
+  assert.deepEqual(filterCatalog(tournaments, {
+    category: item => ({ registering: 1, running: 2, finished: 3 })[item.phase],
+    network: item => item.chain,
+    searchText: item => item.name,
+    selectedCategory: 2,
+    query: '',
+    selectedNetwork: 'Polygon',
+  }).items.map(item => item.name), ['POL Full ring']);
+});
 
 test('lobby prizes show the full field, excluding fees, even before the first entry', () => {
   for (const entrants of [0, 1, 5, 6]) {

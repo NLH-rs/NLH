@@ -1,4 +1,4 @@
-import { prizePool, ticketList } from '../core/catalog.js';
+import { filterCatalog, prizePool, ticketList } from '../core/catalog.js';
 import { fetchGame } from '../core/api.js';
 import { h, keyed, ltr, render } from '../core/dom.js';
 import { assetLabel, fmtInt, fmtNumber, isOnchain, money, networkLabel, networkName, networkOf, tokenAmount, tokenAmountPlain } from '../core/format.js';
@@ -276,17 +276,32 @@ export function mountLobby(root, route) {
       return;
     }
     const items = (cash ? data.games : data.tournaments).filter(item => inMode(item.asset));
-    const counts = new Map();
     const chain = item => networkOf(assetById(item.asset));
-    for (const item of items) counts.set(chain(item), (counts.get(chain(item)) ?? 0) + 1);
-    if (!counts.has(network)) network = 'all';
+    const searchText = item => {
+      const asset = assetById(item.asset);
+      const name = cash ? `${item.preset ?? ''} ${amount(item.small_blind, asset)}/${amount(item.big_blind, asset)}` : item.name;
+      return `${name} ${assetLabel(asset)}`;
+    };
+    const facetOptions = {
+      category: item => group(item, cash),
+      selectedCategory: filter.type,
+      query: filter.query,
+      searchText,
+      network: chain,
+    };
+    let catalog = filterCatalog(items, { ...facetOptions, selectedNetwork: network });
+    if (!catalog.counts.has(network)) {
+      network = 'all';
+      catalog = filterCatalog(items, { ...facetOptions, selectedNetwork: network });
+    }
+    const { items: visible, counts, total } = catalog;
     const nets = [...counts.keys()].sort();
     const active = networks.querySelector('[aria-checked="true"]');
     const restore = networks.contains(document.activeElement);
     const left = active?.parentElement.scrollLeft;
     if (keyed(networks, JSON.stringify([network, ...counts]), () => nets.length < 2 ? null : chips({
       value: network, label: t('common.network'),
-      items: [{ key: 'all', label: t('network.all'), count: items.length },
+      items: [{ key: 'all', label: t('network.all'), count: total },
         ...nets.map(key => ({ key, chain: chainOfNetwork(allAssets(), key), label: networkName(key), count: counts.get(key) }))],
       onChange(key) { network = key; paint(); },
     }))) {
@@ -301,14 +316,6 @@ export function mountLobby(root, route) {
       return Number(tokenAmountPlain(value, asset) ?? value) * (quoted ? asset.usd_price : 1);
     };
     const players = item => cash ? item.players : item.entrants;
-    const visible = items.filter(item => {
-      if (network !== 'all' && network !== chain(item)) return false;
-      if (filter.type && group(item, cash) !== filter.type) return false;
-      if (!filter.query) return true;
-      const asset = assetById(item.asset);
-      const name = cash ? `${item.preset ?? ''} ${amount(item.small_blind, asset)}/${amount(item.big_blind, asset)}` : item.name;
-      return `${name} ${assetLabel(asset)}`.toLowerCase().includes(filter.query);
-    });
     visible.sort((a, b) => (filter.sort === 'players' ? players(b) - players(a) : 0) || price(a) - price(b));
     const sum = fn => fmtInt(visible.reduce((total, item) => total + fn(item), 0));
     const totals = [cash ? sum(item => item.tables) : fmtInt(visible.length), sum(players), cash ? sum(item => item.free_seats) : null];

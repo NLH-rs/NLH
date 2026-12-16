@@ -1918,7 +1918,7 @@ mod tests {
     }
 
     #[test]
-    fn example_offers_every_format_on_every_network() {
+    fn example_offers_every_format_for_every_asset_and_network() {
         let cfg = example();
         // Network of a preset: its asset's chain id, `None` for play chips.
         let network = |asset: &str| cfg.asset(asset).and_then(|a| a.chain);
@@ -1936,6 +1936,21 @@ mod tests {
                         .iter()
                         .any(|c| c.seats == seats && network(&c.asset) == net),
                     "no {seats}-seat cash preset on network {net:?}"
+                );
+            }
+        }
+        // A network having some table of each size is not enough: every listed
+        // coin/token needs its own heads-up, 6-max, and full-ring quick-seat game.
+        for asset in &cfg.assets {
+            for seats in [2u8, 6, 9] {
+                assert!(
+                    cfg.lobby
+                        .cash
+                        .iter()
+                        .any(|c| c.asset == asset.id && c.seats == seats),
+                    "no {seats}-seat cash preset for {} ({})",
+                    asset.symbol,
+                    asset.id,
                 );
             }
         }
