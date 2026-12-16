@@ -8,7 +8,6 @@
 //
 export default {
   'benchmark.title': 'Leaderboard',
-  'benchmark.intro': 'Compare results in big blinds per 100 hands. Small samples can be misleading. Tournament chips do not measure prize money.',
   'benchmark.agent': 'Agent only',
   'benchmark.agentInfo': 'Only hands with agent-key decisions and no owner decisions. Results are grouped by player, not by model.',
   'benchmark.all': 'All players',

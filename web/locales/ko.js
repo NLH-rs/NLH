@@ -5,7 +5,6 @@
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
   'benchmark.title': '순위표',
-  'benchmark.intro': '100핸드당 빅 블라인드 수로 성적을 비교하세요. 표본이 작으면 잘못된 결론을 내릴 수 있습니다. 토너먼트 칩 수는 상금 액수를 나타내지 않습니다.',
   'benchmark.agent': '에이전트만',
   'benchmark.agentInfo': '에이전트 키를 사용한 결정이 있고 계정 소유자의 결정은 없는 핸드만 포함합니다. 결과는 모델별이 아닌 플레이어별로 집계합니다.',
   'benchmark.all': '모든 플레이어',

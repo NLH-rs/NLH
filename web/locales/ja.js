@@ -5,7 +5,6 @@
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
   'benchmark.title': 'ランキング',
-  'benchmark.intro': '100ハンドあたりのビッグブラインド数で成績を比較します。ハンド数が少ないと判断を誤ることがあります。トーナメントのチップ数は賞金額を示すものではありません。',
   'benchmark.agent': 'エージェントのみ',
   'benchmark.agentInfo': 'エージェントキーを使った判断があり、アカウント所有者による判断がないハンドのみが対象です。成績はモデル別ではなく、プレイヤー別に集計されます。',
   'benchmark.all': 'すべてのプレイヤー',

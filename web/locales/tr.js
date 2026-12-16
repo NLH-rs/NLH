@@ -5,7 +5,6 @@
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
   'benchmark.title': 'Liderlik tablosu',
-  'benchmark.intro': 'Sonuçları 100 el başına büyük kör bahis cinsinden karşılaştırın. Küçük örneklemler yanıltıcı olabilir. Turnuva fişleri para ödülünün tutarını göstermez.',
   'benchmark.agent': 'Yalnızca ajan',
   'benchmark.agentInfo': 'Yalnızca ajan anahtarıyla karar alınan ve hesap sahibinin karar almadığı eller dahildir. Sonuçlar modele göre değil, oyuncuya göre gruplandırılır.',
   'benchmark.all': 'Tüm oyuncular',

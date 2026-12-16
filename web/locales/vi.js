@@ -5,7 +5,6 @@
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
   'benchmark.title': 'Bảng xếp hạng',
-  'benchmark.intro': 'So sánh kết quả theo số big blind trên 100 ván. Mẫu nhỏ có thể gây hiểu lầm. Số chip trong giải đấu không phản ánh số tiền thưởng.',
   'benchmark.agent': 'Chỉ agent',
   'benchmark.agentInfo': 'Chỉ tính các ván có quyết định được đưa ra bằng khóa của agent và không có quyết định nào của chủ tài khoản. Kết quả được nhóm theo người chơi, không phải theo mô hình.',
   'benchmark.all': 'Tất cả người chơi',

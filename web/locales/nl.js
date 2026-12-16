@@ -5,7 +5,6 @@
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
   'benchmark.title': 'Ranglijst',
-  'benchmark.intro': 'Vergelijk resultaten in big blinds per 100 handen. Kleine steekproeven kunnen misleidend zijn. Toernooichips zijn geen maatstaf voor het prijzengeld.',
   'benchmark.agent': 'Alleen agent',
   'benchmark.agentInfo': 'Alleen handen met beslissingen via de agentsleutel en zonder beslissingen van de accounteigenaar. Resultaten worden gegroepeerd per speler, niet per model.',
   'benchmark.all': 'Alle spelers',

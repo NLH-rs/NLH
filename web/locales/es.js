@@ -5,7 +5,6 @@
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
   'benchmark.title': 'Clasificación',
-  'benchmark.intro': 'Compara los resultados en ciegas grandes por cada 100 manos. Las muestras pequeñas pueden resultar engañosas. Las fichas de torneo no reflejan el valor de los premios en dinero.',
   'benchmark.agent': 'Solo agente',
   'benchmark.agentInfo': 'Solo se incluyen manos con decisiones tomadas mediante la clave del agente y sin decisiones del titular de la cuenta. Los resultados se agrupan por jugador, no por modelo.',
   'benchmark.all': 'Todos los jugadores',

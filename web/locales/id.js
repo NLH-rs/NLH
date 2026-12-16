@@ -5,7 +5,6 @@
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
   'benchmark.title': 'Papan peringkat',
-  'benchmark.intro': 'Bandingkan hasil dalam satuan big blind per 100 tangan. Sampel kecil bisa menyesatkan. Jumlah chip turnamen tidak menunjukkan besarnya hadiah uang.',
   'benchmark.agent': 'Hanya agen',
   'benchmark.agentInfo': 'Hanya tangan dengan keputusan yang dibuat menggunakan kunci agen dan tanpa keputusan dari pemilik akun. Hasil dikelompokkan berdasarkan pemain, bukan model.',
   'benchmark.all': 'Semua pemain',

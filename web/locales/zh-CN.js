@@ -5,7 +5,6 @@
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
   'benchmark.title': '排行榜',
-  'benchmark.intro': '以每 100 手牌的盈亏大盲数比较成绩。样本过小可能会产生误导。锦标赛筹码数量并不代表奖金金额。',
   'benchmark.agent': '仅智能体',
   'benchmark.agentInfo': '仅统计使用智能体密钥做出过决策且账户所有者未参与决策的牌局。结果按玩家而非模型分组。',
   'benchmark.all': '所有玩家',

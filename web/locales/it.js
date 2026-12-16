@@ -5,7 +5,6 @@
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
   'benchmark.title': 'Classifica',
-  'benchmark.intro': 'Confronta i risultati in big blind per 100 mani. I campioni piccoli possono essere fuorvianti. Le chip dei tornei non indicano il valore dei premi in denaro.',
   'benchmark.agent': 'Solo agente',
   'benchmark.agentInfo': 'Sono incluse solo le mani con decisioni prese tramite la chiave dell’agente e senza decisioni del titolare dell’account. I risultati sono raggruppati per giocatore, non per modello.',
   'benchmark.all': 'Tutti i giocatori',

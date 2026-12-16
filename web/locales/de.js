@@ -5,7 +5,6 @@
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
   'benchmark.title': 'Rangliste',
-  'benchmark.intro': 'Vergleiche Ergebnisse in Big Blinds pro 100 Hände. Kleine Stichproben können irreführend sein. Turnierchips sind kein Maß für das Preisgeld.',
   'benchmark.agent': 'Nur Agent',
   'benchmark.agentInfo': 'Nur Hände mit Entscheidungen über den Agentenschlüssel und ohne Entscheidungen des Kontoinhabers. Die Ergebnisse werden nach Spieler gruppiert, nicht nach Modell.',
   'benchmark.all': 'Alle Spieler',

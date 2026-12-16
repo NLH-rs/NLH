@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.2] - 2026-12-17
+
+### Changed
+
+- Leaderboard filters are redesigned: a search bar with the apply and reset
+  buttons, one strip of short controls (player, games, order, *Play money*),
+  sorting, then dates and minimum hands. The explanatory paragraphs are gone.
+- The leaderboard total under the title is shown for every result, including
+  0 players.
+
 ## [0.21.1] - 2026-12-17
 
 ### Changed

@@ -1,22 +1,22 @@
 /* Leaderboard: the poster header and chip filters follow Cash and Tournaments. */
 .poster-leaderboard { background-image: url(../art/leaderboard.svg); }
 .rank-total { width: 120px; }
-.rank-explanation { font-size: 14px; color: var(--text-2); margin-block: -8px 0; }
 
-/* Filters flow as compact groups; a short group shares its row instead of owning it. */
-.rank-filters { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end; }
+/* Filters: a search bar on top, one strip of short controls, then sorting and a quiet row of narrowing fields. */
+.rank-filters { display: grid; gap: 14px; padding: 14px; }
+.rank-search { display: flex; align-items: center; gap: 8px; padding-inline-start: 12px; border: 1px solid var(--line-strong); border-radius: var(--r-pill); background: var(--surface); }
+.rank-search:focus-within { border-color: var(--fill-rim); }
+.rank-search > svg { flex: none; width: 18px; color: var(--muted); }
+.rank-search .input { flex: 1; min-width: 0; border: 0; background: none; box-shadow: none; padding-inline: 0; font-family: inherit; }
+.rank-search .btn { flex: none; }
+.rank-strip { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 20px; }
 .rank-group { display: grid; gap: 6px; min-width: 0; align-content: start; }
-.rank-assets { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; min-width: 0; max-width: 100%; }
-.rank-assets .toggle { min-height: var(--h-sm, 34px); }
-.rank-fields { flex: 1 1 100%; }
-.rank-label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--text-2); }
+.rank-label { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--text-2); }
 .rank-chips { min-width: 0; }
 .rank-chips.chips-seg { overflow-x: auto; scrollbar-width: none; }
-.rank-fields { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr auto; gap: 12px; align-items: end; }
+.rank-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding-top: 14px; border-top: 1px dashed var(--line-strong); }
 .rank-fields .field { grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 6px; }
 .rank-fields .input { min-width: 0; padding-inline: 9px; font-family: inherit; }
-.rank-actions { display: flex; align-items: center; gap: 8px; }
-.rank-actions .btn-primary { white-space: normal; min-width: 0; }
 
 /* Results: bordered rows like the hand lists, with a placeholder of identical rows. */
 .rank-results { display: grid; min-width: 0; }
@@ -63,14 +63,9 @@ a.rank-row:hover .rank-player bdi { text-decoration: underline; }
   .rank-in, .rank-out { animation: none; }
 }
 
-@media (max-width: 1040px) {
-  .rank-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .rank-fields .field:first-child, .rank-actions { grid-column: 1 / -1; }
-  .rank-actions .btn-primary { flex: 1; }
-}
 @media (max-width: 760px) {
-  .rank-filters { gap: 10px 16px; }
   .rank-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rank-fields .field:last-child { grid-column: 1 / -1; }
   .rank-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; min-height: 0; padding-inline: 12px; }
   .rank-player { grid-column: span 3; }
   .rank-metric, .rank-metric:not(:nth-child(2)) { text-align: start; font-size: 13px; }

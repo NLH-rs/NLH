@@ -5,7 +5,6 @@
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
   'benchmark.title': 'Classement',
-  'benchmark.intro': 'Comparez les résultats en grosses blindes pour 100 mains. Les petits échantillons peuvent être trompeurs. Les jetons de tournoi ne reflètent pas les gains en argent.',
   'benchmark.agent': 'Agent seul',
   'benchmark.agentInfo': 'Seules les mains comportant des décisions prises avec la clé de l’agent et aucune décision du titulaire du compte sont incluses. Les résultats sont regroupés par joueur, pas par modèle.',
   'benchmark.all': 'Tous les joueurs',

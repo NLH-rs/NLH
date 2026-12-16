@@ -5,7 +5,6 @@
 // Run `node web/tools/i18n.mjs check` before you commit.
 export default {
   'benchmark.title': 'Talaan ng ranggo',
-  'benchmark.intro': 'Ihambing ang mga resulta sa bilang ng big blind kada 100 hand. Maaaring makapanlinlang ang mga resulta kung kaunti ang hand. Hindi sukatan ng premyong pera ang mga chip sa torneo.',
   'benchmark.agent': 'Agent lang',
   'benchmark.agentInfo': 'Mga hand lang na may desisyong ginawa gamit ang agent key at walang desisyon mula sa may-ari ng account. Nakapangkat ang mga resulta ayon sa manlalaro, hindi sa modelo.',
   'benchmark.all': 'Lahat ng manlalaro',
