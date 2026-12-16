@@ -152,7 +152,7 @@ dialog.seat-sheet { padding: var(--pad); overflow: auto; overscroll-behavior: co
 .detail-title h2 { font: 900 22px/1.15 var(--headline); }
 .detail-title p, .detail-notice p { font-size: 13px; color: var(--muted); }
 .detail-title svg { width: 24px; }
-.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; margin: 0; background: var(--line-strong); border: 1px solid var(--line-strong); border-radius: 10px; }
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; margin: 0; border-radius: 10px; }
 .fact { padding: 10px; background: var(--surface-2); overflow-wrap: anywhere; border-radius: 10px; }
 .fact dt { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 800; }
 .fact dd { margin: 3px 0 0; font: 900 clamp(16px, 4vw, 20px)/1.2 var(--headline); font-variant-numeric: tabular-nums; }

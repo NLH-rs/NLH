@@ -83,7 +83,14 @@ function hide() {
 
 const triggerOf = (event) => (event.target instanceof Element ? event.target.closest('[data-tip]') : null);
 
+// Focus shows a tip only when the keyboard moved it. A script that focuses a
+// control (a dialog opening on its close button) must not raise one, and
+// touch never does; `:focus-visible` alone cannot tell these apart on mobile.
+let keyboard = false;
+
 function install() {
+  document.addEventListener('keydown', () => { keyboard = true; }, true);
+  document.addEventListener('pointerdown', () => { keyboard = false; }, true);
   document.addEventListener('pointerover', (event) => {
     if (event.pointerType === 'touch') return;
     const trigger = triggerOf(event);
@@ -101,7 +108,7 @@ function install() {
   });
   document.addEventListener('focusin', (event) => {
     const trigger = triggerOf(event);
-    if (trigger?.matches(':focus-visible')) show(trigger);
+    if (keyboard && trigger?.matches(':focus-visible')) show(trigger);
   });
   document.addEventListener('focusout', (event) => {
     const trigger = triggerOf(event);

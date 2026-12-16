@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.1] - 2026-12-17
+
+### Changed
+
+- Leaderboard filters flow as compact groups instead of one per row, with a
+  *Play money* switch in place of the play asset chip (same `asset` filter; no
+  server change). The poster no longer carries the intro paragraph, so it
+  matches the Cash and Tournaments posters in height.
+
+### Fixed
+
+- Tooltips no longer pop up on touch screens when a dialog moves focus to its
+  close button; focus shows a tip only after keyboard use.
+
 ## [0.21.0] - 2026-12-16
 
 ### Added

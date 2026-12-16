@@ -5,9 +5,10 @@ import { assetLabel, fmtDateTime, fmtInt, fmtNumber } from '../core/format.js';
 import { t } from '../core/i18n.js';
 import { go, href } from '../core/router.js';
 import { allAssets } from '../core/store.js';
+import { hasPlay } from '../core/mode.js';
 import { roomTagline } from '../ui/brand.js';
 import { button } from '../ui/button.js';
-import { avatar, chips, emptyState, errorText, sk } from '../ui/components.js';
+import { avatar, chips, emptyState, errorText, sk, toggle } from '../ui/components.js';
 import { infoTip } from '../ui/tooltip.js';
 
 const signed = n => fmtNumber(n, { maximumFractionDigits: 2, signDisplay: 'exceptZero' });
@@ -67,11 +68,15 @@ export function mountBenchmarks(host, { params }) {
   const attrs = name => ({ name, id: `rank-${name}`, class: 'input', value: filters[name] });
   const field = (name, label, props) => h('div', { class: 'field' }, h('label', { class: 'rank-label', for: `rank-${name}` }, label), h('input', { ...attrs(name), ...props }));
 
+  const play = hasPlay() ? allAssets().find(a => a.kind === 'play') : null;
+  const realAssets = allAssets().filter(a => a.kind !== 'play');
   const form = h('form', { class: 'card rank-filters' },
     group('mode', t('common.player'), [{ key: 'all', label: t('benchmark.all') }, { key: 'agent', label: t('benchmark.agent') }],
       infoTip({ label: t('benchmark.agent'), text: t('benchmark.agentInfo') })),
     group('kind', t('benchmark.games'), [{ key: 'all', label: t('benchmark.games') }, { key: 'cash', label: t('nav.cash') }, { key: 'tournament', label: t('nav.tournaments') }]),
-    allAssets().length ? group('asset', t('benchmark.assets'), [{ key: '', label: t('benchmark.assets') }, ...allAssets().map(a => ({ key: a.id, label: assetLabel(a) }))]) : null,
+    allAssets().length ? h('div', { class: 'rank-group rank-assets' },
+      group('asset', t('benchmark.assets'), [{ key: '', label: t('benchmark.assets') }, ...realAssets.map(a => ({ key: a.id, label: assetLabel(a) }))]),
+      play && toggle({ label: t('network.play'), checked: filters.asset === play.id, onChange: on => choose({ asset: on ? play.id : '' }) })) : null,
     group('sort', t('benchmark.sort'), [{ key: 'bb_per_100', label: 'BB/100' }, { key: 'net_bb', label: t('benchmark.net') },
       { key: 'hands', label: t('benchmark.hands') }, { key: 'last_played', label: t('benchmark.last') }, { key: 'name', label: t('common.player') }]),
     group('order', t('benchmark.order'), [{ key: 'desc', label: `↓ ${t('benchmark.desc')}` }, { key: 'asc', label: `↑ ${t('benchmark.asc')}` }]),
@@ -96,7 +101,8 @@ export function mountBenchmarks(host, { params }) {
   render(host, h('div', { class: 'page benchmarks' },
     h('header', { class: 'poster poster-leaderboard' },
       h('div', { class: 'poster-type' }, h('p', null, roomTagline()), h('h1', null, t('benchmark.title')),
-        h('div', { class: 'totals' }, total), h('p', { class: 'rank-intro' }, t('benchmark.intro')))),
+        h('div', { class: 'totals' }, total))),
+    h('p', { class: 'rank-explanation' }, t('benchmark.intro')),
     form, filters.mode === 'agent' && h('p', { class: 'rank-explanation' }, t('benchmark.agentInfo')), output));
 
   const { from, to } = form.elements;

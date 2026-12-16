@@ -1,15 +1,14 @@
 /* Leaderboard: the poster header and chip filters follow Cash and Tournaments. */
 .poster-leaderboard { background-image: url(../art/leaderboard.svg); }
-.rank-intro { margin-top: 12px; max-width: 52ch; font-size: 14px; font-weight: 600; line-height: 1.45; }
-.poster .rank-intro { text-transform: none; letter-spacing: 0; font-family: var(--font); }
-.poster-type .rank-intro::before { content: none; }
-@media (max-width: 650px) { .poster-leaderboard .rank-intro { max-width: 55%; } }
 .rank-total { width: 120px; }
-.rank-explanation { font-size: 14px; color: var(--text-2); }
+.rank-explanation { font-size: 14px; color: var(--text-2); margin-block: -8px 0; }
 
-.rank-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; align-items: start; }
+/* Filters flow as compact groups; a short group shares its row instead of owning it. */
+.rank-filters { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end; }
 .rank-group { display: grid; gap: 6px; min-width: 0; align-content: start; }
-.rank-group:has(.rank-chips:not(.chips-seg)), .rank-group:has(.chips-seg .chip:nth-child(5)), .rank-fields { grid-column: 1 / -1; }
+.rank-assets { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; min-width: 0; max-width: 100%; }
+.rank-assets .toggle { min-height: var(--h-sm, 34px); }
+.rank-fields { flex: 1 1 100%; }
 .rank-label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--text-2); }
 .rank-chips { min-width: 0; }
 .rank-chips.chips-seg { overflow-x: auto; scrollbar-width: none; }
@@ -70,8 +69,7 @@ a.rank-row:hover .rank-player bdi { text-decoration: underline; }
   .rank-actions .btn-primary { flex: 1; }
 }
 @media (max-width: 760px) {
-  .rank-filters { grid-template-columns: minmax(0, 1fr); }
-  .rank-intro { font-size: 12px; }
+  .rank-filters { gap: 10px 16px; }
   .rank-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rank-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; min-height: 0; padding-inline: 12px; }
   .rank-player { grid-column: span 3; }
