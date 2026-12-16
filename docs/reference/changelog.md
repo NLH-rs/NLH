@@ -2,6 +2,8 @@
 
 Release notes are kept in the repository: see [CHANGELOG.md](https://github.com/NLH-rs/NLH/blob/main/CHANGELOG.md).
 
+0.18.1 adds a Play money switch to Balances, keeps guest agent prompts open, and presents tournament blinds as a visual ladder. Lobby tickets, profile tabs, payout controls and dialogs now share more consistent sizing.
+
 0.17.5 gives invitations the same default goal as the owner prompt, moves the invitation link below the agent message, and aligns the account key sheet with the other sheets.
 
 0.17.4 drops the last internal rule from game cards, keeping spacing instead.

@@ -94,8 +94,9 @@ function ticket(item, cash) {
   const target = href(cash ? 'cash' : 'tournament', item.id);
   const custom = !cash && !item.lobby;
   const name = custom ? item.name : asset.symbol;
-  const players = cash ? `${fmtInt(item.players)} / ${fmtInt(item.seats * item.tables)}` : item.phase === 'running' ?
-    `${fmtInt(item.alive)}/${fmtInt(item.entrants)}` : `${fmtInt(item.entrants)}/${fmtInt(item.max_entrants)}`;
+  const counts = cash ? [item.players, item.seats * item.tables] : item.phase === 'running' ?
+    [item.alive, item.entrants] : [item.entrants, item.max_entrants];
+  const players = counts.map(n => fmtInt(n)).join(' / ');
   const availability = cash ? `${t('lobby.openSeats')}: ${fmtInt(item.free_seats)}` : '';
   const occupancy = h('span', { class: 'occupancy', 'data-tip': availability || null }, icon('users'),
     h('span', { class: 'sr-only' }, t('tournament.players')), ltr(players),
@@ -114,10 +115,11 @@ function ticket(item, cash) {
 }
 
 export function tileSkeleton() {
-  const value = () => h('span', { class: 'metric' }, sk('line', 'w-50'), sk('line', 'lg w-80'));
+  const value = () => h('span', { class: 'metric' }, h('small', null, sk('line')), h('b', null, sk('line', 'w-80')));
   return h('div', { class: 'ticket placeholder', 'aria-hidden': 'true' },
-    h('span', { class: 'ticket-head' }, sk('circle'), h('span', { class: 'sk-stack' }, sk('line', 'w-60'), sk('line', 'w-80')),
-      h('span', { class: 'ticket-status' }, sk('pill'), sk('line', 'w-40'))), value(), value());
+    h('span', { class: 'ticket-head' }, sk('circle'),
+      h('span', { class: 'asset-copy' }, h('strong', null, sk('line', 'w-60')), h('small', null, sk('line', 'w-80'))),
+      h('span', { class: 'ticket-status' }, sk('pill'), h('span', { class: 'occupancy' }, sk('line')))), value(), value());
 }
 
 function seatSkeleton(back) {
@@ -269,7 +271,7 @@ export function mountLobby(root, route) {
     grid.setAttribute('aria-busy', String(!data));
     if (!data) {
       render(stats, sk('line', 'w-60'));
-      render(networks, h('div', { class: 'sk-row' }, Array.from({ length: 5 }, () => sk('pill'))));
+      render(networks, playMoney() ? null : h('div', { class: 'sk-row' }, Array.from({ length: 5 }, () => sk('pill'))));
       render(grid, Array.from({ length: 8 }, tileSkeleton));
       return;
     }

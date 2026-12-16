@@ -35,7 +35,39 @@
   border-radius: var(--r-sm);
 }
 .sk-tabs .sk { width: min(70%, 96px); }
-.level-row.head .sk { --sk-base: color-mix(in srgb, var(--sun) 35%, transparent); --sk-hi: var(--sun); }
+.tourney-tabs .sk-tabs {
+  min-height: calc(var(--h-sm) + 12px);
+  height: auto;
+  gap: 2px;
+  padding: 4px;
+}
+.tourney-tabs .sk-tabs > div, .sk-structure .tourney-sheet-head > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.tourney-tabs .sk-tabs > div { width: 100%; min-height: var(--h-sm); }
+.tourney-tabs .sk-tabs .sk-line { width: min(52%, 70px); }
+.tourney-tabs .sk-tabs .sk-box, .sk-structure .tourney-sheet-head .sk-box {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 3px;
+}
+.sk-structure .tourney-sheet-head .sk {
+  --sk-base: rgb(0 0 0 / 18%);
+  --sk-hi: rgb(0 0 0 / 29%);
+}
+.sk-structure .tourney-sheet-head .sk-line { width: min(20vw, 120px); }
+.sk-structure .tourney-sheet-head > .sk-line { width: 26px; }
+.sk-structure .structure-facts > div { width: min(35%, 164px); }
+.sk-structure .tourney-rank .sk { width: 50%; }
+.sk-structure .blind-meter { background: none; }
+.sk-structure .blind-meter .sk { height: 100%; }
+@media (max-width: 539px) {
+  .tourney-tabs .sk-tabs > div { flex-direction: column; min-height: 52px; }
+}
 @media (max-width: 699px) {
   .tourney-cta .cta-actions > .sk-btn { width: 100%; }
 }
@@ -96,9 +128,16 @@
 .rlog-box .sk-row { padding: 10px; min-height: 37px; gap: 10px; }
 .rlog-box .sk.rlog-n { height: 18px; }
 
-.cashier-tabs .sk-tabs { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.cashier-tabs .sk-tabs {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  min-height: calc(var(--h) + 12px);
+  height: auto;
+  box-shadow: var(--stamp);
+}
+.withdraw.skeleton-panel .payout-checks > div { min-height: 40px; width: min(100%, 220px); }
+.withdraw .payout-checks .sk-box { flex: none; width: 18px; height: 18px; }
 @media (max-width: 539px) {
-  .cashier-tabs .sk-tabs { grid-template-columns: repeat(2,minmax(0,1fr)); height: 94px; }
+  .cashier-tabs .sk-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); min-height: 94px; }
 }
 .rscrub-row:has(> .sk) { height: 32px; }
 .rbuttons:has(> .sk) { min-height: 56px; }

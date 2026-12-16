@@ -7,11 +7,11 @@ import * as api from '../core/api.js';
 import { h, keyed, render } from '../core/dom.js';
 import { assetLabel, baseAmount, compareText, fmtInt, fmtWhen, isOnchain, networkLabel, networkName, networkOf, PLAY_NETWORK, shorten, tokenAmount, tokenAmountPlain } from '../core/format.js';
 import { hasMessage, t } from '../core/i18n.js';
-import { inMode } from '../core/mode.js';
+import { hasPlay, inMode, playMoney, setPlayMoney } from '../core/mode.js';
 import { payoutChange, validDestination } from '../core/payout.js';
 import { go, href, routeChanged } from '../core/router.js';
 import { session, sessionChanged } from '../core/session.js';
-import { account, allAssets, assetById, refreshAccount } from '../core/store.js';
+import { account, allAssets, assetById, assetsChanged, refreshAccount } from '../core/store.js';
 import { button, iconButton } from '../ui/button.js';
 import { chainOfNetwork, explorerTxUrl } from '../ui/chains.js';
 import { assetCombobox, busy, cardTitle, chips, confirmButton, copyButton, emptyState, errorText, expandableSearch, messageSlot, notify, segmented, sk, skeleton, skRow, tokenAmountField, tokenMark, VirtualList } from '../ui/components.js';
@@ -27,6 +27,7 @@ const TABS = [
   { key: 'withdraw', icon: 'withdraw' },
   { key: 'history', icon: 'history' },
 ];
+const cashierTab = (key) => TABS.some((tab) => tab.key === key) ? key : 'balances';
 const OPEN = new Set(['pending', 'signed', 'broadcast']);
 const statusText = (status) => (hasMessage(`cashier.status.${status}`) ? t(`cashier.status.${status}`) : status);
 const view = { query: '', network: 'all', hideZero: false };
@@ -36,7 +37,7 @@ const club = () => document.documentElement.hasAttribute('data-club');
 const neededChips = (value) => (/^\d+$/.test(value ?? '') && Number(value) > 0 ? Number(value) : 0);
 
 export function mountCashier(root, route) {
-  let tab = TABS.some((tb) => tb.key === route.tab) ? route.tab : 'balances';
+  let tab = cashierTab(route.tab);
   let wanted = route.params.get('asset');
   let needed = neededChips(route.params.get('chips'));
   let cleanup = [];
@@ -48,7 +49,7 @@ export function mountCashier(root, route) {
 
   function paintTabs() {
     const pending = (account.value?.withdrawals ?? []).filter((w) => OPEN.has(w.status)).length;
-    render(tabs, segmented({ label: t('cashier.sections'), className: club() ? '' : 'seg-compact', value: tab, items: TABS.map((tb) => ({ ...tb, label: t(`cashier.tab.${tb.key}`), badge: tb.key === 'history' && pending ? String(pending) : undefined })), onChange: (key) => go(href('cashier', key)) }));
+    keyed(tabs, `${tab}:${pending}`, () => segmented({ label: t('cashier.sections'), className: club() ? '' : 'seg-compact', value: tab, items: TABS.map((tb) => ({ ...tb, label: t(`cashier.tab.${tb.key}`), badge: tb.key === 'history' && pending ? String(pending) : undefined })), onChange: (key) => go(href('cashier', key)) }));
   }
 
   function paintBody() {
@@ -79,7 +80,7 @@ export function mountCashier(root, route) {
   return {
     update(next) {
       if (next.name !== 'cashier') return false;
-      tab = TABS.some((tb) => tb.key === next.tab) ? next.tab : 'balances';
+      tab = cashierTab(next.tab);
       wanted = next.params.get('asset');
       needed = neededChips(next.params.get('chips'));
       paintTabs();
@@ -98,13 +99,23 @@ export function mountCashier(root, route) {
 
 const skRows = (n, mark = 'circle') => Array.from({ length: n }, (_, i) => skRow(mark, [i % 2 ? 'w-40' : 'w-60', 'w-30']));
 
-function depositSkeleton(wanted, modal = false) {
+function balancesToolsSkeleton() {
+  const assets = allAssets();
+  const multiNetwork = !assets.length || networksOf(assets.filter((a) => inMode(a.id))).length > 1;
+  return h('div', { class: 'bal-tools' }, sk('btn', 'bt-search'),
+    multiNetwork && h('div', { class: 'chips bt-nets' }, sk('pill'), sk('pill'), sk('pill')),
+    (!assets.length || hasPlay()) && sk('btn', 'bt-mode'), sk('btn', 'bt-toggle'));
+}
+
+function depositSkeleton(wanted, modal = false, needed = 0) {
   if (club()) {
+    const assets = allAssets();
+    const multiNetwork = !assets.length || networksOf(assets.filter(isOnchain)).length > 1;
     return skeleton(t('cashier.loadingDeposit'), [
       !modal && cardTitle('deposit', t('cashier.tab.deposit')),
       wanted
-        ? h('div', { class: 'deposit-need' }, sk('circle'), sk('line', 'w-60'))
-        : h('div', { class: 'chips' }, sk('pill'), sk('pill'), sk('pill')),
+        ? h('div', { class: 'deposit-need' }, sk('circle'), h('div', { class: 'sk-stack' }, sk('line', 'w-60'), needed > 0 && sk('line', 'w-40')))
+        : multiNetwork && h('div', { class: 'chips' }, sk('pill'), sk('pill'), sk('pill')),
       h('div', { class: 'deposit-main' }, sk('square', 'sk-qr'),
         h('div', { class: 'deposit-info' },
           sk('line', 'lg w-40'), sk('btn', 'sk-address'), sk('btn'),
@@ -120,11 +131,11 @@ function depositSkeleton(wanted, modal = false) {
 function clubSkeleton(tab, wanted) {
   if (tab === 'balances') {
     const stat = () => h('div', { class: 'stat' }, sk('line', 'lg w-70'), sk('line', 'xl w-40'));
+    const count = allAssets().length ? Math.min(5, allAssets().filter((a) => inMode(a.id)).length) : 5;
     return skeleton(t('cashier.loadingBalances'), [
       h('div', { class: 'bal-summary' }, stat(), stat()),
-      h('div', { class: 'bal-tools' }, sk('btn', 'bt-search'),
-        h('div', { class: 'chips bt-nets' }, sk('pill'), sk('pill'), sk('pill')), sk('btn', 'bt-toggle')),
-      h('div', { class: 'bal-list' }, Array.from({ length: 5 }, () =>
+      balancesToolsSkeleton(),
+      h('div', { class: `bal-list${count ? '' : ' is-empty'}` }, Array.from({ length: count }, () =>
         h('div', { class: 'bal-row' }, sk('circle'),
           h('span', { class: 'bal-name' }, sk('line', 'w-40'), sk('line', 'w-60')),
           h('span', { class: 'bal-amount' }, sk('line'), sk('line', 'w-70')),
@@ -138,8 +149,9 @@ function clubSkeleton(tab, wanted) {
       sk('btn', 'lg'),
       h('div', { class: 'wd-amount' },
         h('div', { class: 'section-row' }, sk('line', 'w-30'), sk('line', 'w-40')),
-        h('div', { class: 'wd-field' }, sk('btn', 'lg token-field'), sk('btn', 'lg w-30')), h('div', { class: 'msg-sk' })),
-      h('div', { class: 'field' }, sk('line', 'w-30'), sk('btn', 'lg'), h('div', { class: 'msg-sk' })),
+        h('div', { class: 'wd-field' }, sk('btn', 'lg token-field'), sk('btn', 'lg w-30')), h('div', { class: 'wd-feedback' })),
+      h('div', { class: 'field wd-address' }, sk('line', 'w-30'), sk('btn', 'lg'), h('div', { class: 'wd-feedback' })),
+      payoutOptions(h('div', null, sk('box'), sk('line')), h('div', null, sk('box'), sk('line')), sk('btn'), sk('btn')),
       h('div', { class: 'wd-summary' },
         h('div', { class: 'wd-line' }, sk('line', 'w-20'), sk('line', 'w-30')),
         h('div', { class: 'wd-line total' }, sk('line', 'w-40'), sk('line', 'w-20'))),
@@ -156,9 +168,10 @@ function clubSkeleton(tab, wanted) {
 }
 
 export function cashierSkeleton(tab, wanted) {
+  tab = cashierTab(tab);
   if (club()) return clubSkeleton(tab, wanted);
   if (tab === 'balances') {
-    return skeleton(t('cashier.loadingBalances'), [h('div', { class: 'bal-summary' }, sk('box'), sk('box')), h('div', { class: 'bal-tools' }, sk('btn', 'bt-search'), sk('btn', 'bt-toggle'), h('div', { class: 'sk-row bt-nets' }, sk('pill'), sk('pill'), sk('pill'))), h('div', { class: 'bal-list' }, skRows(5))]);
+    return skeleton(t('cashier.loadingBalances'), [h('div', { class: 'bal-summary' }, sk('box'), sk('box')), balancesToolsSkeleton(), h('div', { class: 'bal-list' }, skRows(5))]);
   }
   if (tab === 'deposit') return h('div', { class: 'card' }, depositSkeleton());
   if (tab === 'withdraw') {
@@ -174,9 +187,7 @@ function networksOf(assets) {
 }
 
 function paintBalances(body) {
-  const assets = allAssets().filter((a) => inMode(a.id));
-  const names = networksOf(assets);
-  if (!names.includes(view.network)) view.network = 'all';
+  let assets;
   const summary = h('div', { class: 'bal-summary' });
   const tools = h('div', { class: 'bal-tools' });
   const list = new VirtualList({
@@ -214,27 +225,47 @@ function paintBalances(body) {
 
   // The search keeps its element (and focus) while the chips around it repaint.
   const search = expandableSearch({ placeholder: t('cashier.searchPlaceholder'), label: t('cashier.searchLabel'), value: view.query, onInput: (q) => ((view.query = q), list.setItems(rows())) });
-  let nets = null;
-  let hide = null;
+  const nets = h('div', { class: 'bt-nets' });
+  const mode = h('button', {
+    type: 'button', class: 'practice bt-mode',
+    onclick() {
+      setPlayMoney(!playMoney());
+      view.network = 'all';
+      search.input.value = view.query = '';
+      search.close();
+      paintAssets();
+    },
+  }, h('i', { 'aria-hidden': 'true' }), t('network.play'));
+  const hide = iconButton({
+    icon: 'eye',
+    label: t('cashier.hideEmpty'),
+    variant: 'secondary',
+    class: 'bt-toggle',
+    'aria-pressed': String(view.hideZero),
+    onclick: () => {
+      view.hideZero = !view.hideZero;
+      hide.setAttribute('aria-pressed', String(view.hideZero));
+      list.setItems(rows());
+    },
+  });
+
   function paintTools() {
-    const next = names.length > 1 ? chips({ label: t('common.network'), className: 'bt-nets chips-compact', value: view.network, items: [{ key: 'all', label: t('network.all'), chain: 'all' }, ...names.map((n) => ({ key: n, label: networkName(n), chain: chainOfNetwork(assets, n) }))], onChange: (k) => ((view.network = k), paintTools(), list.setItems(rows())) }) : h('span', { class: 'bt-nets' });
-    if (nets) nets.replaceWith(next);
-    nets = next;
-    if (!hide) {
-      hide = iconButton({
-        icon: 'eye',
-        label: t('cashier.hideEmpty'),
-        variant: 'secondary',
-        class: 'bt-toggle',
-        'aria-pressed': String(view.hideZero),
-        onclick: () => {
-          view.hideZero = !view.hideZero;
-          hide.setAttribute('aria-pressed', String(view.hideZero));
-          list.setItems(rows());
-        },
-      });
-    }
-    if (!tools.firstChild) render(tools, search.el, nets, hide);
+    const names = networksOf(assets);
+    if (!names.includes(view.network)) view.network = 'all';
+    render(nets, names.length > 1 ? chips({
+      label: t('common.network'), className: 'chips-compact', value: view.network,
+      items: [{ key: 'all', label: t('network.all'), chain: 'all' }, ...names.map((n) => ({ key: n, label: networkName(n), chain: chainOfNetwork(assets, n) }))],
+      onChange(k) {
+        const left = nets.firstChild.scrollLeft;
+        view.network = k;
+        paintTools();
+        nets.firstChild.scrollLeft = left;
+        nets.querySelector('[aria-checked="true"]').focus({ preventScroll: true });
+        list.setItems(rows());
+      },
+    }) : null);
+    mode.hidden = !hasPlay();
+    mode.setAttribute('aria-pressed', String(playMoney()));
   }
 
   function paintSummary() {
@@ -248,16 +279,24 @@ function paintBalances(body) {
     );
   }
 
+  function paintAssets() {
+    assets = allAssets().filter((a) => inMode(a.id));
+    paintTools();
+    paintSummary();
+    list.setItems(rows());
+  }
+
+  render(tools, search.el, nets, mode, hide);
   render(body, summary, tools, list.el);
-  paintTools();
-  paintSummary();
-  list.setItems(rows());
-  const off = account.changed.on(() => {
+  paintAssets();
+  const offAccount = account.changed.on(() => {
     paintSummary();
     list.setItems(rows());
   });
+  const offAssets = assetsChanged.on(paintAssets);
   return () => {
-    off();
+    offAccount();
+    offAssets();
     list.destroy();
   };
 }
@@ -303,7 +342,7 @@ function paintDeposit(body, wanted, needed = 0, modal = false) {
     render(body, emptyState({ iconName: 'cash', title: t('cashier.playOnlyDeposit') }));
     return () => {};
   }
-  const loading = () => depositSkeleton(wanted, modal);
+  const loading = () => depositSkeleton(wanted, modal, needed);
   const card = h('div', { class: 'card deposit' }, loading());
   const recent = modal ? null : h('div', { class: 'recent' });
   render(body, card, recent);
@@ -373,13 +412,19 @@ function paintDeposit(body, wanted, needed = 0, modal = false) {
 
 // ----- withdraw ---------------------------------------------------------------------
 
+function payoutOptions(remember, auto, save, clear) {
+  return h('div', { class: 'payout-options' },
+    h('div', { class: 'payout-checks' }, remember, auto),
+    h('div', { class: 'payout-actions' }, save, clear));
+}
+
 function paintWithdraw(body, wanted) {
   const assets = allAssets().filter(isOnchain);
   if (!assets.length) {
     render(body, emptyState({ iconName: 'cash', title: t('cashier.playOnlyWithdraw') }));
     return () => {};
   }
-  let asset = assetById(wanted) ?? assets.find((a) => account.balance(a.id) > 0) ?? assets[0];
+  let asset = assets.find((a) => a.id === wanted) ?? assets.find((a) => account.balance(a.id) > 0) ?? assets[0];
   let chipsWanted = null;
   const form = h('form', { class: 'card withdraw', novalidate: true });
   const pending = h('div', { class: 'pending' });
@@ -397,7 +442,7 @@ function paintWithdraw(body, wanted) {
   const auto = h('input', { type: 'checkbox', autocomplete: 'off' });
   const save = button({ label: t('profile.payout.save'), icon: 'check', collapse: false, onclick: () => apply(false) });
   const clear = confirmButton({
-    label: t('payout.forget'), confirmLabel: t('payout.confirmForget'), icon: 'trash', collapse: false,
+    label: t('payout.forget'), confirmLabel: t('payout.confirmForget'), icon: 'trash', collapse: false, class: 'payout-clear',
     onConfirm: () => apply(false, true),
   });
   let pendingRequest = false;
@@ -412,8 +457,8 @@ function paintWithdraw(body, wanted) {
   function showOptions() {
     auto.disabled = !remember.checked;
     if (!remember.checked) auto.checked = false;
-    save.hidden = !remember.checked || (address.value.trim() === saved.address && auto.checked === saved.auto_withdraw);
-    clear.hidden = !saved.address || address.value.trim() !== saved.address;
+    save.disabled = pendingRequest || !remember.checked || (address.value.trim() === saved.address && auto.checked === saved.auto_withdraw);
+    clear.inert = !saved.address || address.value.trim() !== saved.address;
   }
   address.addEventListener('input', () => { addressMsg.clear(); resetConsent(); });
   remember.addEventListener('change', showOptions);
@@ -428,8 +473,9 @@ function paintWithdraw(body, wanted) {
     const max = Math.min(asset.max_withdrawal ?? balance, Math.max(0, balance - (asset.withdrawal_fee ?? 0)));
     render(
       amountSlot,
-      h('div', { class: 'section-row' }, h('label', { for: 'wd-amount' }, t('amount.inToken', { symbol: asset.symbol })), h('span', { class: 'muted' }, t('tournament.balance', { amount: `${tokenAmount(balance, asset)} ${asset.symbol}` })), amountMsg.el),
+      h('div', { class: 'section-row' }, h('label', { for: 'wd-amount' }, t('amount.inToken', { symbol: asset.symbol })), h('span', { class: 'muted' }, t('tournament.balance', { amount: `${tokenAmount(balance, asset)} ${asset.symbol}` }))),
       h('div', { class: 'wd-field' }, field, button({ label: t('lobby.presetMax'), icon: 'bolt', variant: 'secondary', size: 'lg', collapse: false, onclick: () => ((field.value = tokenAmountPlain(max, asset)), (chipsWanted = max), paintSummary()) })),
+      h('div', { class: 'wd-feedback' }, amountMsg.el),
     );
     chipsWanted = null;
     paintSummary();
@@ -460,8 +506,8 @@ function paintWithdraw(body, wanted) {
     cardTitle('withdraw', t('cashier.tab.withdraw')),
     picker.el,
     amountSlot,
-    h('div', { class: 'field' }, h('label', { for: 'wd-address' }, t('cashier.toAddress'), infoTip({ text: t('cashier.toAddressInfo'), label: t('cashier.toAddressLabel') })), address, addressMsg.el),
-    h('div', { class: 'payout-options' },
+    h('div', { class: 'field wd-address' }, h('label', { for: 'wd-address' }, t('cashier.toAddress'), infoTip({ text: t('cashier.toAddressInfo'), label: t('cashier.toAddressLabel') })), address, h('div', { class: 'wd-feedback' }, addressMsg.el)),
+    payoutOptions(
       h('div', null, h('label', null, remember, ' ', t('payout.remember')), infoTip({ text: t('profile.payout.addressInfo'), label: t('profile.payout.address') })),
       h('div', null, h('label', null, auto, ' ', t('profile.payout.auto')), infoTip({ text: t('profile.payout.autoHint'), label: t('profile.payout.auto') })),
       save, clear),
@@ -516,6 +562,8 @@ function paintWithdraw(body, wanted) {
       });
     } finally {
       form.inert = pendingRequest = false;
+      // busy() reenables the initiating button; restore the actual dirty state.
+      showOptions();
       paintSummary();
     }
   }

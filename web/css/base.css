@@ -257,8 +257,8 @@ hr { border: 0; border-top: 1px solid var(--line-2); margin: var(--sp-2) 0; }
 
 /* Pills */
 .pill { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: var(--r-pill); font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: .04em; text-transform: uppercase; background: var(--surface-3); color: var(--text-2); white-space: nowrap; }
-.pill > svg.icon { width: 12px; height: 12px; margin-inline-end: 4px; }
-.pill-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pill > svg.icon { width: 12px; height: 12px; }
+.pill-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-inline-start: 4px; }
 .pill-registering, .pill-confirmed { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
 .pill-running, .pill-broadcast, .pill-signed, .pill-pending { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
 .pill-failed, .pill-cancelled { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
@@ -267,7 +267,7 @@ hr { border: 0; border-top: 1px solid var(--line-2); margin: var(--sp-2) 0; }
 .avatar { --hue: 40; display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; flex: none; font: 750 13px/1 var(--font-display); letter-spacing: .02em; color: #fff; background: linear-gradient(145deg, hsl(var(--hue) 55% 52%), hsl(calc(var(--hue) + 40) 60% 30%)); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .18); text-shadow: 0 1px 1px rgba(0, 0, 0, .35); }
 .avatar.lg { width: 44px; height: 44px; font-size: 16px; }
 .avatar.xl { width: 64px; height: 64px; font-size: 22px; }
-.token-mark { --hue: 200; position: relative; display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; flex: none; background: radial-gradient(circle at 30% 25%, hsl(var(--hue) 70% 62%), hsl(var(--hue) 65% 34%)); color: #fff; font: 800 10px/1 var(--font-display); letter-spacing: .02em; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .25); }
+.token-mark { --hue: 200; position: relative; display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; flex: none; background: radial-gradient(circle at 30% 25%, hsl(var(--hue) 70% 62%), hsl(var(--hue) 65% 34%)); color: #fff; font: 800 10px/1 var(--font-display); letter-spacing: .02em; }
 .token-mark.lg { width: 48px; height: 48px; font-size: 13px; }
 /* Network logos (js/ui/chains.js): inline, or as the badge on a token mark. */
 svg.chain-logo { width: 18px; height: 18px; flex: none; }

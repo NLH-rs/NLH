@@ -16,13 +16,13 @@ import { card } from '../poker/cards.js';
 import { brandMark, roomName } from '../ui/brand.js';
 import { accentPicker } from '../ui/accent.js';
 import { button, iconButton } from '../ui/button.js';
-import { avatar, busy, cardTitle, confirmButton, copyButton, emptyState, errorText, segmented, sk, toggle } from '../ui/components.js';
+import { avatar, busy, cardTitle, confirmButton, copyButton, emptyState, errorText, segmented, sk, skeleton, toggle } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { languagePicker } from '../ui/language.js';
 import { joinPanel } from '../ui/join.js';
 import { invitePanel } from '../ui/invite.js';
 import { openDeposit } from './cashier.js';
-import { handRow, handSkeletons } from '../ui/hands.js';
+import { handRow } from '../ui/hands.js';
 import { agentGuestCard, agentsCard } from '../ui/agents.js';
 
 export function mountProfile(root) {
@@ -35,10 +35,10 @@ export function mountProfile(root) {
   let keyButton = null;
   let agents = null;
   let guest = null;
-  let invitation = null;
+  let inviteSlot = null;
+  let inviteNumber;
   let notes = null;
   let memberSince = null;
-  let inviteChoice = null;
 
   function practice() {
     return hasPlay() ? toggle({ label: t('network.play'), checked: playMoney(), onChange(value) {
@@ -50,7 +50,7 @@ export function mountProfile(root) {
   // Only the currency set affects the prompts. A price tick is not a reason
   // to discard someone's edited goal or to reload their credentials.
   const modeKey = () => JSON.stringify([playMoney(), allAssets().map(a => [a.id, a.kind, a.symbol])]);
-  let lastMode = modeKey();
+  let lastMode;
   function syncMode() {
     const next = modeKey();
     if (next === lastMode) return;
@@ -61,47 +61,68 @@ export function mountProfile(root) {
       guest = nextGuest;
     }
     agents?.refreshPrompt();
-    if (invitation) {
-      const updated = invitePanel();
-      if (!updated) return;
-      updated.hidden = invitation.hidden;
-      invitation.replaceWith(updated);
-      invitation = updated;
-    }
+    if (inviteNumber) render(inviteSlot, invitePanel());
   }
 
   function workspace() {
-    agents = agentsCard();
-    const own = button({ label: t('agents.title'), icon: 'agent', collapse: false, onclick: () => select(false) });
-    inviteChoice = button({ label: t('invite.friend'), icon: 'share', collapse: false, disabled: true, onclick: () => select(true) });
-    function select(friend) {
-      own.setAttribute('aria-pressed', String(!friend));
-      inviteChoice.setAttribute('aria-pressed', String(friend));
-      agents.el.hidden = friend;
-      if (invitation) invitation.hidden = !friend;
+    // The tab already names the tool. Put the privacy warning in the same
+    // heading slot as the invitation number, including while keys load.
+    agents = agentsCard({ privateHeading: true });
+    let selected = 0;
+    const tabs = h('div', { class: 'segmented audience', role: 'tablist', 'aria-label': t('nav.profile') });
+    const panels = [
+      ['agent', 'agents.title', agents.el],
+      ['share', 'invite.friend', h('section', { class: 'invitation' },
+        cardTitle('share', t('invite.friend')),
+        skeleton(t('common.loading'), [sk('btn'), sk('box'), sk('btn')], 'agent-prompt'),
+        sk('btn', 'invite-link-sk'))],
+    ].map(([glyph, label, content], i) => {
+      const id = `profile-audience-${glyph}`;
+      tabs.append(h('button', {
+        type: 'button', role: 'tab', id: `${id}-tab`, 'aria-controls': id, onclick: () => select(i),
+      }, icon(glyph), h('span', null, t(label))));
+      return h('div', { role: 'tabpanel', id, 'aria-labelledby': `${id}-tab`, tabindex: '0' }, content);
+    });
+    inviteSlot = panels[1];
+    function select(index) {
+      selected = index;
+      panels.forEach((panel, i) => {
+        panel.hidden = i !== selected;
+        tabs.children[i].tabIndex = i === selected ? 0 : -1;
+        tabs.children[i].setAttribute('aria-selected', String(i === selected));
+      });
     }
-    select(false);
+    tabs.addEventListener('keydown', (event) => {
+      const step = document.documentElement.dir === 'rtl' ? -1 : 1;
+      const next = { ArrowRight: selected + step, ArrowLeft: selected - step, Home: 0, End: panels.length - 1 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      select((next + panels.length) % panels.length);
+      tabs.children[selected].focus();
+    });
+    select(0);
     return h('section', { class: 'card workspace' },
-      h('div', { class: 'workspace-tools' }, h('div', { class: 'audience', role: 'group', 'aria-label': t('agents.messageLabel') }, own, inviteChoice), practice()), agents.el);
+      h('div', { class: 'workspace-tools' }, tabs, practice()), panels);
   }
 
   function hydrate(data) {
-    if (!data?.me || !agents) return;
+    if (!agents || !data?.me || data.me.id !== session.id) return;
     if (memberSince) {
       memberSince.replaceWith(since(data.me));
       memberSince = null;
     }
-    if (!invitation && data.me.invite_number) {
-      invitation = invitePanel();
-      invitation.hidden = true;
-      agents.el.after(invitation);
-      inviteChoice.disabled = false;
-    }
+    const number = data.me.invite_number || null;
+    if (number === inviteNumber) return;
+    inviteNumber = number;
+    render(inviteSlot, invitePanel() ?? h('section', { class: 'invitation' },
+      cardTitle('share', t('invite.friend')), h('p', { class: 'muted' }, t('error.fallback'))));
   }
 
   function paint() {
     if (handsDialog && handsDialog.player !== session.id) closeHands(false);
-    agents = invitation = guest = notes = memberSince = null;
+    agents = inviteSlot = guest = notes = memberSince = null;
+    inviteNumber = undefined;
+    lastMode = modeKey();
     const [links, foot] = about();
     const sections = [];
     if (!session.signedIn) {
@@ -109,10 +130,10 @@ export function mountProfile(root) {
       sections.push(h('section', { class: 'welcome' },
         h('div', { class: 'welcome-art' }, brandMark(), h('h1', null, t('profile.welcome', { room: roomName() })),
           room.description ? h('p', null, room.description) : null), joinPanel({ autofocus: false })),
-        h('details', { class: 'card guest-agent' }, h('summary', null, icon('agent'), t('agents.guest.title'), icon('down')), guest));
+        guest);
     } else {
       handsButton = button({ label: t('profile.hands'), icon: 'history', class: 'profile-hands-open', collapse: false, 'aria-haspopup': 'dialog', onclick: openHands });
-      memberSince = sk('line', 'profile-since-sk');
+      memberSince = h('p', { class: 'profile-since', 'aria-busy': 'true' }, sk('line', 'profile-since-sk'));
       notes = h('div', { class: 'profile-notes' }, notesCard());
       sections.push(identity(memberSince), workspace(), notes);
     }
@@ -122,11 +143,11 @@ export function mountProfile(root) {
 
   function since(me) {
     const date = new Intl.DateTimeFormat(locale(), { dateStyle: 'medium' }).format(me.created_at);
-    return h('p', { class: 'muted' }, t('profile.since', { date }));
+    return h('p', { class: 'muted profile-since' }, t('profile.since', { date }));
   }
 
   function identity(memberSince) {
-    const deposit = allAssets().some(isOnchain) ? button({ label: t('cashier.tab.deposit'), icon: 'deposit', variant: 'primary', class: 'identity-deposit', 'aria-haspopup': 'dialog', onclick: () => openDeposit() }) : null;
+    const deposit = allAssets().some(isOnchain) ? button({ label: t('cashier.tab.deposit'), icon: 'deposit', variant: 'primary', class: 'identity-deposit', collapse: false, 'aria-haspopup': 'dialog', onclick: () => openDeposit() }) : null;
     keyButton = button({ label: t('profile.key.title'), icon: 'key', class: 'key-open', 'aria-haspopup': 'dialog', collapse: false, onclick: openKey });
     return h(
       'section',
@@ -187,13 +208,13 @@ export function mountProfile(root) {
     if (handsDialog || !session.signedIn) return;
     const player = session.id;
     const status = h('p', { class: 'sr-only', role: 'status' });
-    const content = h('div');
+    const content = h('div', null, emptyState({ iconName: 'history', title: t('hands.loading') }));
     const results = h('div', { class: 'profile-hands-results', tabindex: '-1', role: 'region', 'aria-label': t('profile.handsResults') }, status, content);
     const cursors = [null];
     const newest = button({ label: t('hands.newest'), icon: 'first', variant: 'ghost', onclick: () => load(null, 1) });
     const newer = button({ label: t('hands.newer'), icon: 'arrow_left', variant: 'ghost', disabled: true });
     const older = button({ label: t('hands.older'), icon: 'arrow_right', variant: 'ghost', disabled: true });
-    const footer = h('footer', null, newest, newer, older);
+    const footer = h('footer', { hidden: true }, newest, newer, older);
     const dialog = h(
       'dialog',
       {
@@ -225,17 +246,18 @@ export function mountProfile(root) {
       newer.onclick = null;
       older.onclick = null;
       status.textContent = t('hands.loading');
-      render(content, h('div', { class: 'hand-list', 'aria-hidden': 'true' }, handSkeletons()));
+      // Keep the previous page in place while fetching the next cursor.
+      content.inert = true;
+      content.setAttribute('aria-busy', 'true');
       try {
         const { hands, next } = await api.fetchHands({ player, before });
         if (handsDialog !== opened) return;
         // Paging means nothing until there is a page to leave.
-        footer.hidden = number === 1 && !hands.length;
+        footer.hidden = number === 1 && !next;
         if (hands.length) {
           render(content, h('ul', { class: 'hand-list', role: 'list' }, hands.map((hand) => h('li', null, handRow(hand, player)))));
           status.textContent = t('hands.page', { page: number, count: hands.length });
         } else {
-          // The placeholder goes in every outcome: an empty page says so in its place.
           status.textContent = t(before ? 'hands.noOlder' : 'hands.none');
           render(content, emptyState({ iconName: 'history', title: t(before ? 'hands.noOlderTitle' : 'hands.noneTitle') }));
         }
@@ -248,6 +270,8 @@ export function mountProfile(root) {
         status.textContent = t('hands.loadFailedStatus', { error: errorText(error) });
         render(content, emptyState({ iconName: 'warning', title: t('hands.loadFailed'), text: errorText(error), action: button({ label: t('common.tryAgain'), icon: 'refresh', variant: 'primary', collapse: false, onclick: () => load(before, number) }) }));
       }
+      content.inert = false;
+      content.removeAttribute('aria-busy');
       newest.disabled = newer.disabled = number === 1;
       if (number > 1) newer.onclick = () => load(cursors[number - 2], number - 1);
     }

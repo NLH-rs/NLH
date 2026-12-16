@@ -3,14 +3,17 @@ html[data-club] .page.profile {
   --pad: clamp(12px, 1.6vw, 18px);
   --gap: 12px;
   --page-w: 1024px;
+  --prompt-font: 13px;
+  --prompt-leading: 1.55;
+  --prompt-inset: 10px;
+  --prompt-goal-min: 60px;
   gap: 16px;
   padding-block-start: clamp(14px, 2vw, 24px);
 }
-.profile :is(.profile-stack, .profile-columns) { gap: 16px; }
-.profile .card > h2 { font-size: 18px; padding-block-end: 9px; }
-.profile .card > h2 > svg:first-child { width: 26px; height: 26px; padding: 3px; }
+.profile .profile-columns { gap: 16px; }
+.profile :is(.card, .invitation) > h2 { font-size: 18px; padding-block-end: 9px; overflow-wrap: anywhere; }
+.profile :is(.card, .invitation) > h2 > svg:first-child { width: 26px; height: 26px; padding: 3px; }
 .profile .identity h1 { font-size: clamp(21px, 2vw, 26px); overflow-wrap: anywhere; }
-.profile .profile-stack:empty { display: none; }
 .profile .identity-head { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .profile .identity-head h1 { min-width: 0; }
 .profile .identity-stats {
@@ -20,7 +23,6 @@ html[data-club] .page.profile {
 }
 .profile .identity-stats::after { content: ""; position: absolute; inset: -7px; }
 .profile .identity-stats:hover { color: var(--text); }
-.key-dialog-body { padding: var(--pad); overflow: auto; overscroll-behavior: contain; }
 .key-dialog .key-card { display: grid; gap: 12px; min-width: 0; }
 .key-dialog .key-card p { margin: 0; line-height: 1.45; }
 .key-dialog .key-card .key-reveal { min-width: 0; }
@@ -28,13 +30,13 @@ html[data-club] .page.profile {
 .key-dialog .key-actions { display: grid; gap: 8px; }
 .key-dialog .key-actions .btn { min-width: 0; min-height: var(--h); padding: 7px 10px; line-height: 1.2; white-space: normal; }
 .key-dialog .btn-label { overflow-wrap: anywhere; }
-.profile .agent-private { color: var(--text); overflow-wrap: anywhere; }
 .profile .agent-prompt { gap: 10px; }
 .profile .prompt-goal {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 4px 12px;
+  gap: 4px 8px;
+  min-block-size: var(--prompt-goal-min);
   padding: 8px 12px;
   border-radius: var(--r-sm);
   background: var(--surface-2);
@@ -48,10 +50,13 @@ html[data-club] .page.profile {
   font-weight: 750;
   overflow-wrap: anywhere;
 }
-.profile .prompt-goal label:first-child { cursor: pointer; font-family: var(--mono); }
+.profile .prompt-goal label { cursor: pointer; font-family: var(--mono); }
 .profile .prompt-goal [type="checkbox"] { cursor: pointer; }
 .profile .prompt-goal .input { width: 7rem; min-width: 0; font-variant-numeric: tabular-nums; }
+.profile .goal-value { justify-self: end; max-inline-size: 100%; }
+.profile .goal-value .goal-token { width: auto; max-width: min(45%, 9rem); padding-inline: 6px; }
 .profile .prompt-goal .input[aria-invalid="true"] { border-color: var(--danger); }
+.profile .prompt-goal .field-error { grid-column: 1 / -1; color: var(--danger); text-align: end; }
 .profile .agent-prompt p { margin: 0; line-height: 1.5; }
 .profile .agent-fold[open] .agent-fold:not([open]) > summary > svg { rotate: none; }
 .profile .agents :is(.agent-keys li, .snippet-head) { flex-wrap: wrap; overflow-wrap: anywhere; }
@@ -67,7 +72,6 @@ html[data-club] .page.profile {
 .profile .profile-actions .btn { min-width: 0; min-height: var(--h); }
 .profile .profile-actions .identity-deposit { grid-column: 1 / -1; }
 .profile .profile-actions .profile-hands-open { justify-content: center; }
-.profile .profile-hands-open > svg:last-child { display: none; }
 .profile :is(.key-value, .input.mono) { direction: ltr; unicode-bidi: isolate; }
 .profile .btn-label, .profile .agent-fold summary { overflow-wrap: anywhere; }
 .profile :is(.profile-actions, .row-actions) .btn,
@@ -79,6 +83,7 @@ html[data-club] .page.profile {
 .profile .row-actions .btn { flex-basis: 9rem; }
 .profile .welcome {
   padding: 0; gap: 0; overflow: clip; align-items: stretch;
+  border: 2px solid var(--ink); border-radius: var(--r); box-shadow: var(--stamp);
   grid-template-columns: minmax(0, 1fr) minmax(360px, 1fr);
 }
 .profile .welcome::before, .profile-notes:empty { display: none; }
@@ -88,43 +93,47 @@ html[data-club] .page.profile {
   background-image: radial-gradient(#12131524 1px, transparent 1.5px);
   background-size: 10px 10px; border-inline-end: 2px solid var(--ink);
 }
-.profile .welcome h1 { font: 1000 clamp(36px, 5vw, 66px)/1 var(--headline); }
+.profile .welcome h1 { font: 1000 clamp(32px, 4.5vw, 60px)/1 var(--headline); }
 .profile .welcome .welcome-art p { color: inherit; max-width: 36ch; }
 .profile .welcome .brand-mark { width: 64px; height: 64px; rotate: -8deg; }
 .profile .welcome .join { align-self: center; padding: clamp(18px, 3.2vw, 40px); }
-.profile :is(.guest-agent, .language-settings) > summary {
+.profile .language-settings > summary {
   display: flex; align-items: center; gap: 10px; font-weight: 780; cursor: pointer; min-height: 40px;
 }
 .profile summary::-webkit-details-marker { display: none; }
 .profile summary > svg:last-child { margin-inline-start: auto; }
 .profile details[open] > summary > svg:last-child { rotate: 180deg; }
-.profile :is(.guest-agent, .workspace) > .agents, .workspace .invitation {
+.profile .workspace [role="tabpanel"] > :is(.agents, .invitation) {
   display: grid; gap: 10px; grid-template-columns: minmax(0,1fr); padding: 0; border: none;
   background: none; box-shadow: none; backdrop-filter: none;
 }
 .workspace-tools, .prefs-head, .prefs-head h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .workspace-tools, .prefs-head { justify-content: space-between; }
 .workspace-tools { border-bottom: 1px solid var(--line); padding-block-end: 12px; }
-.workspace .audience { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; max-width: 100%; }
-.audience .btn { white-space: normal; padding: 6px 12px; min-height: 44px; line-height: 1.2; }
-.audience .btn[aria-pressed=true] { color: var(--bg); background: var(--text); }
-.profile .workspace :is(.agents, .invitation) > h2 { font-size: 14px; border: none; padding: 0; }
-.profile .workspace .agents > h2 > :not(.info-tip) { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
-.profile .workspace .agents > h2 { grid-area: 1 / 1; justify-self: end; z-index: 1; }
-.profile .workspace .agents > .agent-private { grid-area: 1 / 1; align-self: center; padding-inline-end: 40px; }
-.profile .workspace .agents { grid-template-rows: minmax(32px,auto); }
-.profile .agent-prompt.skeleton-panel { grid-template-rows: 60px 140px var(--h); }
-.profile .agent-prompt.skeleton-panel .sk { height: 100%; width: 100%; }
-.profile .agent-quote {
-  font: 600 14px/1.6 var(--mono); text-align: start; overflow-wrap: anywhere; white-space: pre-wrap;
-  height: 10em; overflow-y: auto; padding: 14px; border: 1px solid var(--line-strong);
-  border-inline-start: 5px solid var(--sun); border-radius: var(--r-sm); background: var(--surface-2);
+.workspace .audience { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); border-radius: var(--r-btn); }
+.workspace .audience [role="tab"] {
+  min-width: 0; min-height: var(--h); padding: 6px 12px;
+  border-radius: var(--r-btn-sm); white-space: normal; overflow-wrap: anywhere; line-height: 1.2;
 }
-.profile .agent-prompt { grid-template-columns: minmax(0,1fr); }
-.profile .prompt-goal { position: relative; justify-content: flex-start; }
-.profile .goal-value { margin-inline-start: auto; }
-.profile .prompt-goal .goal-token { width: auto; max-width: 9rem; padding-inline: 6px; }
-.profile .prompt-goal .field-error { position: absolute; inset-inline-end: 10px; bottom: 92%; padding: 4px 8px; color: var(--danger); background: var(--surface-solid); border: 1px solid; border-radius: var(--r-sm); }
+.workspace .audience svg { flex: none; }
+.profile .workspace :is(.agents, .invitation) > h2 {
+  display: flex; align-items: center; gap: 8px; min-block-size: 32px; min-width: 0; border: 0; padding: 0;
+  font: 750 15px/1.3 var(--font);
+}
+.profile .invitation > h2 > svg:first-child { flex: none; border: 2px solid; color: var(--ink); background: var(--sun); }
+.profile .workspace h2 .info-tip { margin-inline-start: auto; }
+.profile .agent-prompt.skeleton-panel {
+  grid-template-rows: var(--prompt-goal-min) calc(4 * var(--prompt-font) * var(--prompt-leading) + 2 * var(--prompt-inset) + 2px) var(--h);
+}
+.profile .agent-prompt.skeleton-panel .sk { height: 100%; width: 100%; }
+.profile .invite-link-sk { height: var(--h); width: 100%; }
+.profile .agent-quote {
+  font: 500 var(--prompt-font)/var(--prompt-leading) var(--mono);
+  text-align: start; overflow-wrap: anywhere; white-space: pre-wrap;
+  max-block-size: calc(6lh + 2 * var(--prompt-inset) + 2px);
+  overflow: auto; padding: var(--prompt-inset) 12px; border: 1px solid var(--line-strong);
+  border-inline-start: 4px solid var(--sun); border-radius: var(--r-sm); background: var(--surface-2);
+}
 .profile .agent-fold summary { min-height: 44px; }
 .profile .agent-fold + .agent-fold { margin-block-start: -10px; }
 .profile .prefs { display: grid; gap: 12px; margin-block-start: 10px; }
@@ -140,14 +149,16 @@ html[data-club] .page.profile {
   .profile .welcome h1 { font-size: clamp(25px,6vw,36px); }
   .profile .welcome .brand-mark { width: 44px; height: 44px; }
   .workspace .audience, .workspace-tools .toggle { width: 100%; }
-  .audience .btn { padding: 5px 6px; font-size: 13px; min-height: 46px; }
-  .profile .agent-quote { height: 13em; font-size: 13px; }
+  .workspace .audience [role="tab"] { padding-inline: 6px; }
+  .profile .workspace :is(.agents, .invitation) > h2 { min-block-size: 2lh; }
+  .profile .agent-quote { max-block-size: calc(8lh + 2 * var(--prompt-inset) + 2px); }
 }
 @media (max-width: 480px) {
-  .profile .prompt-goal { gap: 4px; padding-inline: 6px; }
+  html[data-club] .page.profile { --prompt-goal-min: 104px; }
+  .profile .prompt-goal { grid-template-columns: auto minmax(0, 1fr); }
+  .profile .prompt-goal > .info-tip { justify-self: start; }
   .profile .prompt-goal :is(label, .goal-value) { gap: 4px; }
-  .profile .prompt-goal .input { width: 5.5rem; padding-inline: 4px; }
-  .profile .goal-value { flex: 1 1 100%; }
+  .profile .goal-value { grid-column: 1 / -1; justify-self: stretch; }
   .profile .goal-value input.input { flex: 1; }
 }
 .profile .prefs .card { gap: 10px; }
@@ -173,14 +184,15 @@ html[data-club] .page.profile {
 .profile-foot .page-foot { text-align: start; }
 .profile-foot .profile-signout { min-height: var(--h); flex: none; max-width: 50%; }
 
-.profile .profile-since-sk { width: min(100%, 16rem); height: 14px; margin-block: 3px; }
+.profile .identity .profile-since { min-height: 1.35em; margin: 0; line-height: 1.35; }
+.profile .profile-since-sk { display: block; width: min(100%, 16rem); height: 1em; }
 .profile .agents .sk-btn { border-radius: var(--r-btn); }
 @media (max-width: 800px) {
   .profile .identity { grid-template-columns: auto minmax(0, 1fr); }
   .profile .identity > .profile-actions { grid-column: 1 / -1; width: 100%; }
   .profile .identity .avatar { width: 48px; height: 48px; }
   .profile .profile-actions .btn:not(.identity-deposit) { min-height: 52px; }
-  .profile .identity :is(p, .profile-since-sk) { font-size: 13px; line-height: 1.35; min-height: 2.7em; margin: 0; }
+  .profile .identity .profile-since { font-size: 13px; min-height: 2.7em; }
 }
 @media (max-width: 380px) {
   .profile .profile-actions .btn > svg { display: none; }

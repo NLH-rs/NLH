@@ -19,6 +19,6 @@
 .token-mark .tm-chain, .token-mark.lg .tm-chain {
   background: #fff; width: 51%; height: 51%; inset-inline-end: -13%; bottom: -9%;
 }
-.ticket-head .token-mark { width: 42px; height: 42px; }
+.ticket-head :is(.token-mark, .sk-circle) { width: 42px; height: 42px; }
 .mine-chip .token-mark { width: 28px; height: 28px; font-size: 8px; }
 .accept .token-mark { margin-inline-end: 3px; }

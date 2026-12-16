@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-16
+
+### Changed
+
+- Switch between real and play balances in the cashier using the same preference as the lobby. Payout actions stay in place when auto-withdraw changes.
+- Visitors can copy the agent registration prompt without signing up. Profile tabs align private and invitation prompts and support keyboard navigation.
+- Cash and tournament tickets share a layout with matching loading states. Tournament details pair a visual blind ladder with a payout breakdown and player roster.
+- Club dialogs share a responsive width. My hands fits the empty state and keeps the current page visible while the next page loads.
+
+### Deployment
+
+- Publish `web2/dist/` after `node web2/build.mjs --check`. Keep existing versioned assets for open tabs. No database migration or configuration change is needed from 0.17.5.
+
 ## [0.17.5] - 2026-12-15
 
 ### Changed

@@ -98,7 +98,7 @@ function fold(id, title, count, open, content, info = null) {
 }
 
 /** The card. It keeps its own state, so mount it once and re-insert the same element. */
-export function agentsCard() {
+export function agentsCard({ privateHeading = false } = {}) {
   const el = h('section', { class: 'card agents', 'aria-labelledby': 'agents-title' });
   let keys = null; // null while loading, else the list
   let max = 0; // most keys the owner may create (the default key is extra)
@@ -182,7 +182,7 @@ export function agentsCard() {
     if (keys === null) return skeleton(t('agents.loadingMessage'), [sk('line', 'w-40'), sk('box'), sk('btn')]);
     if (!fallback) return h('div', { class: 'agent-prompt' }, emptyState({ iconName: 'warning', title: t('agents.loadKeyFailed'), text: loadError, action: retryButton() }));
     editor ??= promptBox({ token: fallback.token });
-    return [h('strong', { class: 'small agent-private' }, t('agents.private')), editor];
+    return privateHeading ? editor : [h('strong', { class: 'small agent-private' }, t('agents.private')), editor];
   }
 
   function paint() {
@@ -190,7 +190,7 @@ export function agentsCard() {
     const count = keys === null ? null : String(keys.length);
     render(
       el,
-      agentsTitle('agent', t('agents.title'), t('agents.info')),
+      agentsTitle('agent', t(privateHeading ? 'agents.private' : 'agents.title'), t('agents.info')),
       prompt(),
       fold('keys', t('agents.keys'), count, open, [revealedKey(), keyList(), keys && !loadError ? createForm(full) : null]),
       fallback ? fold('help', t('common.moreInfo'), null, open, guides(fallback.token, oauth).map(([title, intro, blocks], i) => fold(`guide-${i}`, title, null, open, blocks.map(([label, text]) => snippet(label, text)), intro))) : null,

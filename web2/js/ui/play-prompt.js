@@ -8,6 +8,8 @@ import { inMode, playMoney } from '../core/mode.js';
 import { infoTip } from './tooltip.js';
 import { copyButton } from './components.js';
 
+let promptId = 0;
+
 export function promptBox({ invitation, token, label = t('agents.copyMessage') }) {
   const addresses = promptAddresses(room.web_url || API_ORIGIN, API_ORIGIN, invitation);
   const symbols = [...new Set(allAssets().filter(a => inMode(a.id)).map(a => a.symbol))];
@@ -25,8 +27,8 @@ export function promptBox({ invitation, token, label = t('agents.copyMessage') }
     update();
   });
   const warning = infoTip({ text: t('agents.loop'), label: t('common.about', { topic: '/goal' }) });
-  const error = h('p', { class: 'field-error', role: 'status' });
-  const quote = h('pre', { class: 'agent-quote', tabindex: '0', 'aria-label': t('agents.messageLabel') });
+  const error = h('p', { class: 'field-error', id: `goal-error-${++promptId}`, role: 'status' });
+  const quote = h('pre', { class: 'agent-quote', tabindex: '0', role: 'region', 'aria-label': t('agents.messageLabel') });
   const copy = copyButton(() => quote.textContent, label, { variant: 'primary', block: true, collapse: false });
   function update() {
     limit.disabled = !goal.checked;
@@ -35,16 +37,26 @@ export function promptBox({ invitation, token, label = t('agents.copyMessage') }
     copy.disabled = goal.checked && (!limit.validity.valid || limit.valueAsNumber <= 0);
     const amountLabel = t('amount.inToken', { symbol: currency.value });
     limit.setAttribute('aria-label', amountLabel);
-    limit.setAttribute('aria-invalid', String(copy.disabled));
+    if (copy.disabled) {
+      limit.setAttribute('aria-invalid', 'true');
+      limit.setAttribute('aria-errormessage', error.id);
+    } else {
+      limit.removeAttribute('aria-invalid');
+      limit.removeAttribute('aria-errormessage');
+    }
     error.hidden = !copy.disabled;
     error.textContent = copy.disabled ? `${amountLabel} > 0` : '';
-    quote.textContent = playPrompt(t, addresses, { token, limit: goal.checked ? amount : null });
+    const message = playPrompt(t, addresses, { token, limit: goal.checked ? amount : null });
+    if (quote.textContent !== message) {
+      quote.textContent = message;
+      quote.scrollTop = 0;
+    }
   }
   goal.addEventListener('change', update);
   limit.addEventListener('input', update);
   update();
   return h('div', { class: 'agent-prompt' },
-    initial ? h('div', { class: 'prompt-goal row-actions', role: 'group', 'aria-label': '/goal' },
+    initial ? h('div', { class: 'prompt-goal', role: 'group', 'aria-label': '/goal' },
       h('label', { class: 'check', dir: 'ltr' }, goal, ' /goal'),
       warning, h('div', { class: 'goal-value', dir: 'ltr' }, '± ', limit, currency), error) : null,
     quote, copy);
