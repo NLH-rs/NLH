@@ -1,19 +1,11 @@
 /* One reading order: entry or prompt, preferences, room links. */
 .page.profile {
-  --pad: clamp(12px, 1.6vw, 18px);
-  --gap: 12px;
-  --page-w: 1024px;
   --prompt-font: 13px;
   --prompt-leading: 1.55;
   --prompt-inset: 10px;
   --prompt-goal-min: 60px;
-  gap: 16px;
-  padding-block-start: clamp(14px, 2vw, 24px);
 }
-.profile .profile-columns { gap: 16px; }
-.profile :is(.card, .invitation) > h2 { font-size: 18px; padding-block-end: 9px; overflow-wrap: anywhere; }
-.profile :is(.card, .invitation) > h2 > svg:first-child { width: 26px; height: 26px; padding: 3px; }
-.profile .identity h1 { font-size: clamp(21px, 2vw, 26px); overflow-wrap: anywhere; }
+.profile .profile-columns { gap: var(--page-gap); }
 .profile .identity-head { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .profile .identity-head h1 { min-width: 0; }
 .profile .identity-stats {

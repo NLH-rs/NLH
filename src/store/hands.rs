@@ -10,6 +10,7 @@ use crate::poker::engine::{HandRecord, LoggedAction, LoggedKind, Street};
 /// One dealt-in player's public contribution to the lifetime counters.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct HandPlayer {
+    pub(crate) agent_only: bool,
     player: String,
     vpip: bool,
     pfr: bool,
@@ -304,9 +305,6 @@ fn counters(conn: &Connection, player: &str, context: &str) -> Result<PlayerStat
 // The empty key is the lifetime rollup. Both updates run under the same
 // immediate transaction as the hand, including during schema upgrades.
 fn record_stats(conn: &Connection, hand: &HandRow, player: &HandPlayer) -> Result<()> {
-    if player.big_blind == 0 {
-        return Err(StoreError::Invariant("zero big blind".into()));
-    }
     let context = serde_json::to_string(&StatsContext {
         table_id: hand.game.clone(),
         tournament_id: hand.tournament.clone(),
@@ -334,16 +332,32 @@ fn record_stats(conn: &Connection, hand: &HandRow, player: &HandPlayer) -> Resul
     Ok(())
 }
 
-pub(super) fn backfill_stats(conn: &Connection) -> Result<()> {
+fn record_players(conn: &Connection, hand: &HandRow, update_stats: bool) -> Result<()> {
+    for p in &hand.players {
+        if p.big_blind == 0 {
+            return Err(StoreError::Invariant("zero big blind".into()));
+        }
+        let inserted = conn.execute_cached(
+            "INSERT INTO hand_players (hand, player, ended_at, asset, tournament, agent_only, net_bb)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT DO NOTHING",
+            params![hand.id, p.player, to_i64(hand.ended_at)?, hand.asset,
+                    hand.tournament.is_some(), p.agent_only, p.net as f64 / p.big_blind as f64],
+        )?;
+        if inserted != 0 && update_stats {
+            record_stats(conn, hand, p)?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn backfill_players(conn: &Connection, rebuild_stats: bool) -> Result<()> {
     let mut stmt = conn.prepare_cached("SELECT detail FROM hands")?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
         let stored: crate::history::StoredHand =
             serde_json::from_str(&row.get::<_, String>(0)?).map_err(invalid_stats)?;
         let hand = stored.to_row().map_err(invalid_stats)?;
-        for player in &hand.players {
-            record_stats(conn, &hand, player)?;
-        }
+        record_players(conn, &hand, rebuild_stats)?;
     }
     Ok(())
 }
@@ -367,17 +381,7 @@ impl Tx<'_> {
                 hand.detail,
             ],
         )?;
-        for player in &hand.players {
-            let inserted = self.conn().execute_cached(
-                "INSERT OR IGNORE INTO hand_players (hand, player, ended_at) VALUES (?1, ?2, ?3)",
-                params![hand.id, player.player, to_i64(hand.ended_at)?],
-            )?;
-            if inserted == 0 {
-                continue;
-            }
-            record_stats(self.conn(), hand, player)?;
-        }
-        Ok(())
+        record_players(self.conn(), hand, true)
     }
 
     /// The JSON document of one hand.

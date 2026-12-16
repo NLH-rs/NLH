@@ -44,6 +44,11 @@ class Node extends EventTarget {
     this.parentNode.children = this.parentNode.children.filter((child) => child !== this);
     this.parentNode = null;
   }
+  replaceWith(next) {
+    next.parentNode = this.parentNode;
+    this.parentNode.children[this.parentNode.children.indexOf(this)] = next;
+    this.parentNode = null;
+  }
   showModal() { this.open = true; }
   close() {
     if (!this.open) return;
@@ -59,6 +64,7 @@ class Node extends EventTarget {
   click() { if (!this.disabled) this.dispatchEvent(new Event('click')); }
   querySelector(selector) { return this.querySelectorAll(selector)[0]; }
   querySelectorAll(selector) {
+    if (selector === ':scope > svg.icon') return this.children.filter((n) => n.tag === 'svg' && n.classList.contains('icon'));
     const attr = selector.match(/^\[([\w-]+)="([^"]+)"\]$/);
     const matches = (node) => attr ? node.getAttribute(attr[1]) === attr[2]
       : selector[0] === '.' ? node.classList.contains(selector.slice(1)) : node.tag === selector;
@@ -288,6 +294,7 @@ test('deposit retries in the same sheet and keeps targeted routes and dialogs on
   assert.equal(root.querySelector('.deposit-need').querySelector('p').textContent,
     t('cashier.sendAsset', { asset: 'ETH', chain: 'Optimism' }) + t('cashier.depositNeeded', { amount: '20 ETH' }));
   assert.equal(root.querySelector('.chips'), undefined);
+  assert.equal(root.querySelector('select'), undefined);
 
   screen.update(route('deposit', { asset: 'not-listed' }));
   await tick();
@@ -300,6 +307,7 @@ test('deposit retries in the same sheet and keeps targeted routes and dialogs on
   assert.equal(dialog.querySelector('.deposit-content').getAttribute('aria-busy'), 'true');
   await tick();
   assert.match(dialog.querySelector('.deposit-need').textContent, /USDC.*Ethereum.*7 USDC/);
+  assert.equal(dialog.querySelector('select'), undefined);
   dialog.querySelector(`[aria-label="${t('cashier.closeDeposit')}"]`).click();
   assert.equal(document.body.querySelector('dialog'), undefined);
 
@@ -310,6 +318,76 @@ test('deposit retries in the same sheet and keeps targeted routes and dialogs on
   await tick();
   assert.equal(document.body.querySelector('dialog'), undefined);
   assert.equal(loading.querySelector('.address'), undefined);
+});
+
+test('generic deposit switches networks in place and copies the full address with local feedback', async (ctx) => {
+  const info = { address: destination, chains: [
+    { chain_id: 1, name: 'Ethereum', assets: [real.id, other.id] },
+    { chain_id: 2, name: 'Unsupported', assets: [play.id] },
+    { chain_id: 10, name: 'Optimism', assets: [other.id] },
+  ] };
+  ctx.mock.method(globalThis, 'fetch', async (url) => Response.json(new URL(url).pathname === '/v1/assets' ? [real, other, play] : info));
+  await loadAssets();
+  openDeposit();
+  const dialog = document.body.querySelector('dialog');
+  ctx.after(() => dialog.close());
+  await tick();
+  const picker = dialog.querySelector('select');
+  assert.equal(picker.parentNode.tag, 'label');
+  assert.match(picker.parentNode.textContent, /Network/);
+  assert.deepEqual(picker.children.map((option) => option.textContent), ['Ethereum', 'Optimism']);
+  assert.equal(dialog.querySelector('.accept-row').textContent, 'USDC');
+  picker.focus();
+  picker.selectedIndex = 1;
+  picker.dispatchEvent(new Event('change'));
+  assert.equal(dialog.querySelector('select'), document.activeElement);
+  assert.equal(dialog.querySelector('.accept-row').textContent, 'ETH');
+  assert.equal(dialog.querySelector('.qr').getAttribute('aria-label'), t('cashier.qr', { chain: 'Optimism' }));
+  assert.match(dialog.querySelector('.deposit-note').textContent, /Optimism/);
+  assert.equal(dialog.querySelector('.address').getAttribute('dir'), 'ltr');
+  assert.equal(dialog.querySelector('.address').textContent, destination);
+
+  const writes = [];
+  const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+    async writeText(value) {
+      writes.push(value);
+      if (writes.length === 1) throw new Error('denied');
+    },
+  } });
+  ctx.after(() => {
+    if (previous) Object.defineProperty(navigator, 'clipboard', previous);
+    else delete navigator.clipboard;
+  });
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const copy = dialog.querySelector('.copy');
+  copy.click();
+  await tick();
+  assert.equal(dialog.querySelector('[role="status"]').textContent, t('common.copyBlocked'));
+  copy.click();
+  await tick();
+  assert.deepEqual(writes, [destination, destination]);
+  assert.equal(dialog.querySelector('[role="status"]').textContent, '');
+  assert.equal(copy.textContent, t('common.copied'));
+  ctx.mock.timers.tick(2000);
+  assert.equal(copy.textContent, t('cashier.copyAddress'));
+});
+
+test('deposit never offers a QR or copy action for an invalid destination or a mismatched network', async (ctx) => {
+  const info = { address: destination, chains: [{ chain_id: 10, name: 'Optimism', assets: [real.id] }] };
+  ctx.mock.method(globalThis, 'fetch', async (url) => Response.json(new URL(url).pathname === '/v1/assets' ? [real] : info));
+  await loadAssets();
+  for (const address of [destination, '0x123', `0x${'0'.repeat(40)}`]) {
+    info.address = address;
+    openDeposit(real.id);
+    const dialog = document.body.querySelector('dialog');
+    await tick();
+    assert.equal(dialog.querySelector('.empty').textContent, t('cashier.depositUnavailable'));
+    assert.equal(dialog.querySelector('.qr'), undefined);
+    assert.equal(dialog.querySelector('.copy'), undefined);
+    dialog.close();
+    info.chains[0].chain_id = 1;
+  }
 });
 
 test('history renders transaction rows on direct load and on a same-screen route change', async (ctx) => {

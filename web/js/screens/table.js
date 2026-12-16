@@ -12,7 +12,7 @@
 
 import * as api from '../core/api.js';
 import { h, render, vars } from '../core/dom.js';
-import { fmtInt, money } from '../core/format.js';
+import { assetLabel, fmtInt, money } from '../core/format.js';
 import { felts, prefs, prefsChanged, setPref } from '../core/prefs.js';
 import { go, href } from '../core/router.js';
 import { hasMessage, listFormat, t } from '../core/i18n.js';
@@ -849,7 +849,7 @@ export function mountTable(root, route) {
       return dock({
         status: status('info', t('table.buyInStarts', { amount: money(range.min, m.asset, { mode: 'coin' }) })),
         meta: t('table.balance', { amount: money(balance, m.asset, { mode: 'coin' }) }),
-        row: [lobby(), m.asset?.unit ? action({ 'aria-haspopup': 'dialog', onclick: () => openDeposit(m.asset.id, range.min - balance), label: t('table.deposit', { symbol: m.asset.symbol }), icon: 'deposit', variant: 'primary', class: 'grow' }) : null],
+        row: [lobby(), m.asset?.unit ? action({ 'aria-haspopup': 'dialog', 'aria-description': assetLabel(m.asset), onclick: () => openDeposit(m.asset.id, range.min - balance), label: t('table.deposit', { symbol: m.asset.symbol }), icon: 'deposit', variant: 'primary', class: 'grow' }) : null],
       });
     }
     const wide = WIDE.matches;
@@ -909,7 +909,7 @@ export function mountTable(root, route) {
       const full = s.stack >= m.config.max_buy_in;
       const deposit = !full && m.asset?.unit ? action({
         label: t('table.deposit', { symbol: m.asset.symbol }), icon: 'deposit', variant: 'primary', class: 'grow',
-        'aria-haspopup': 'dialog', onclick: () => openDeposit(m.asset.id, minAdd - balance),
+        'aria-haspopup': 'dialog', 'aria-description': assetLabel(m.asset), onclick: () => openDeposit(m.asset.id, minAdd - balance),
       }) : null;
       return dock({ status: status('info', full ? t('table.stackMax') : t('table.noBalance')), meta, row: [cancel, deposit] });
     }

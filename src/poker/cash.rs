@@ -294,6 +294,14 @@ impl CashTable {
         self.hand_live
     }
 
+    pub(crate) fn live_players(&self) -> impl Iterator<Item = Uuid> + '_ {
+        self.dealt
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|_| self.hand_live)
+    }
+
     /// The player whose turn it is.
     pub fn actor(&self) -> Option<Uuid> {
         if !self.hand_live {

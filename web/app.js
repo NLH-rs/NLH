@@ -14,6 +14,7 @@ import { bootSkeleton } from './js/ui/boot.js';
 import { paintDock } from './js/ui/dock.js';
 import { icon } from './js/ui/icons.js';
 import { mountAuthorize } from './js/screens/authorize.js';
+import { mountBenchmarks } from './js/screens/benchmarks.js';
 import { mountCashier } from './js/screens/cashier.js';
 import { mountHand } from './js/screens/hand.js';
 import { mountNotFound } from './js/screens/notfound.js';
@@ -24,6 +25,7 @@ import { mountTable } from './js/screens/table.js';
 import { mountTournament } from './js/screens/tournament.js';
 
 const SCREENS = {
+  benchmarks: mountBenchmarks,
   lobby: mountLobby,
   tournament: mountTournament,
   table: mountTable,
@@ -42,7 +44,7 @@ const IMMERSIVE = new Set(['table', 'tournament-table', 'hand']);
 /** Screens that are one step of a flow started elsewhere: no navigation dock, but they scroll. */
 const FOCUSED = new Set(['authorize']);
 
-const PAGE_TITLES = { tournament: 'title.tournament', table: 'title.table', 'tournament-table': 'title.tournamentTable', hand: 'title.hand', player: 'title.player', cashier: 'title.cashier', profile: 'title.profile', notfound: 'title.notFound', authorize: 'title.authorize' };
+const PAGE_TITLES = { benchmarks: 'benchmark.title', tournament: 'title.tournament', table: 'title.table', 'tournament-table': 'title.tournamentTable', hand: 'title.hand', player: 'title.player', cashier: 'title.cashier', profile: 'title.profile', notfound: 'title.notFound', authorize: 'title.authorize' };
 
 /** The route's title, description and canonical link, until its screen knows more. */
 function routeMeta(route) {

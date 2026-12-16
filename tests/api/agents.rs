@@ -57,6 +57,81 @@ fn actor_first<'a>(view: &Value, a: &'a Player, b: &'a Player) -> (&'a Player, &
 }
 
 #[tokio::test]
+async fn benchmarks_use_accepted_decisions_not_the_seat_mark() {
+    let app = App::play("");
+    let a = app.signup("Alice").await;
+    let b = app.signup("Bob").await;
+    let id = heads_up(&app, &a, &b).await;
+    let view = table(&app, &id, None).await;
+    let (first, other) = actor_first(&view, &a, &b);
+    let (_, first_key) = agent_key(&app, first, "first").await;
+    let (_, other_key) = agent_key(&app, other, "other").await;
+    let actions = format!("/v1/tables/{id}/actions");
+    for (token, action) in [
+        (&first.token, json!({"type":"call"})),
+        (&other_key, json!({"type":"raise","to":6})),
+        (&first_key, json!({"type":"fold"})),
+    ] {
+        let v = table(&app, &id, None).await;
+        let (s, reply) = app
+            .post(
+                &actions,
+                token,
+                json!({"revision":v["revision"],"action":action}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{reply}");
+    }
+    // Both seats now have agent marks. Neither player acts in the next
+    // hand: the small blind times out and the big blind gets a walk.
+    app.tick(1_000);
+    app.tick(10_001);
+    let (s, v) = app.get("/v1/benchmarks?mode=agent", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        v,
+        json!({"total":1,"players":[{
+            "id":other.id,"name":other.name,"hands":1,"net_bb":1.0,
+            "bb_per_100":100.0,"last_played":START
+        }]})
+    );
+    let (_, all) = app
+        .get(
+            "/v1/benchmarks?min_hands=2&sort=name&order=asc&limit=1",
+            None,
+        )
+        .await;
+    assert_eq!(all["total"], 2, "{all}");
+    assert_eq!(all["players"][0]["name"], "Alice");
+    assert_eq!(all["players"][0]["last_played"], START + 11_001);
+    let (_, beyond) = app.get("/v1/benchmarks?offset=2", None).await;
+    assert_eq!(beyond, json!({"total":2,"players":[]}));
+    for player in ["aLiCe".to_owned(), a.id.to_string()] {
+        let (_, page) = app
+            .get(
+                &format!(
+                    "/v1/benchmarks?from={START}&to={}&kind=cash&asset=play&player={player}",
+                    START + 11_001
+                ),
+                None,
+            )
+            .await;
+        assert_eq!(page["total"], 1, "{page}");
+        assert_eq!(page["players"][0]["id"], a.id.to_string());
+        assert_eq!(page["players"][0]["hands"], 1);
+    }
+    for filter in [
+        "kind=tournament",
+        "min_hands=3",
+        "player=nobody",
+        "asset=other",
+    ] {
+        let (_, page) = app.get(&format!("/v1/benchmarks?{filter}"), None).await;
+        assert_eq!(page, json!({"total":0,"players":[]}));
+    }
+}
+
+#[tokio::test]
 async fn agent_key_lifecycle_and_last_use() {
     let app = App::play("");
     let alice = app.signup("alice").await;

@@ -13,6 +13,7 @@
 //! | `GET /v1/altcha` | none | proof-of-work challenge (when `[altcha]` is enabled) |
 //! | `POST /v1/accounts` | none, `Altcha` header | sign up |
 //! | `GET /v1/players/{id}` | none | a player's public profile (by id or name) |
+//! | `GET /v1/benchmarks` | none | player rankings over finished hands |
 //! | `GET /v1/me`, `POST /v1/me/token`, `PUT /v1/me/payout` | player (token rotation and payout: owner only) | account |
 //! | `GET/POST /v1/me/agent-keys`, `GET /v1/me/agent-keys/default`, `DELETE /v1/me/agent-keys/{id}` | owner only | scoped keys for AI agents |
 //! | `GET /v1/me/turns?wait=` | player | long poll: seats that are to act |
@@ -138,6 +139,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/me/agent-keys/{id}", delete(agents::revoke))
         .route("/v1/me/turns", get(turns::get))
         .route("/v1/players/{id}", get(players::get))
+        .route("/v1/benchmarks", get(players::benchmarks))
         .route("/v1/hands", get(hands::list))
         .route("/v1/hands/{id}", get(hands::get))
         .route("/v1/deposit-address", get(money::deposit_address))

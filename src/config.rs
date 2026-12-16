@@ -1097,7 +1097,7 @@ impl Errs {
     }
 }
 
-fn valid_asset_id(id: &str) -> bool {
+pub(crate) fn valid_asset_id(id: &str) -> bool {
     (1..=16).contains(&id.len())
         && id
             .bytes()

@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-16
+
+### Added
+
+- Public `/v1/benchmarks` API and a localized leaderboard with date, player,
+  game, asset, sample-size and agent-only filters. Compare net big blinds,
+  BB/100 and hands played, or open a player's profile.
+- Finished hands now record whether a player's decisions came exclusively
+  from agent credentials. Older hands still count in all-player results.
+
+### Changed
+
+- Unified page and dialog sizing, spacing and navigation across screen sizes.
+- Deposits show the selected network, supported tokens and a single-line
+  address with inline copy feedback. Game deposits lock the required asset
+  and network and never substitute another route.
+
 ## [0.18.3] - 2026-12-16
 
 ### Changed

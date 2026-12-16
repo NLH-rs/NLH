@@ -12,7 +12,6 @@
   --r-btn-sm: 6px;
   --r-btn-lg: 10px;
   --dock-h: 0px;
-  --page-w: 1280px;
   --pad: clamp(14px, 2vw, 24px);
   --gutter: clamp(13px, 4vw, 64px);
   --stamp: 3px 3px 0 var(--ink);

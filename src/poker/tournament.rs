@@ -560,6 +560,14 @@ impl Tournament {
             .is_some_and(|i| self.entrants[i].place.is_none())
     }
 
+    pub(crate) fn live_players(&self) -> impl Iterator<Item = Uuid> + '_ {
+        self.tables
+            .iter()
+            .filter(|t| t.hand_live)
+            .flat_map(|t| t.dealt.iter().flatten())
+            .map(|&i| self.entrants[i].player)
+    }
+
     /// Registration is at `max_entrants`.
     pub fn is_full(&self) -> bool {
         self.entrants.len() >= self.config.max_entrants

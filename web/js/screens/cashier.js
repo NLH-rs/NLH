@@ -12,9 +12,9 @@ import { payoutChange, validDestination } from '../core/payout.js';
 import { go, href, routeChanged } from '../core/router.js';
 import { session, sessionChanged } from '../core/session.js';
 import { account, allAssets, assetById, assetsChanged, refreshAccount } from '../core/store.js';
-import { button, iconButton } from '../ui/button.js';
-import { chainOfNetwork, explorerTxUrl } from '../ui/chains.js';
-import { assetCombobox, busy, cardTitle, chips, confirmButton, copyButton, emptyState, errorText, expandableSearch, messageSlot, notify, segmented, sk, skeleton, tokenAmountField, tokenMark, VirtualList } from '../ui/components.js';
+import { button, iconButton, setButton } from '../ui/button.js';
+import { chainLogo, chainOfNetwork, explorerTxUrl } from '../ui/chains.js';
+import { assetCombobox, busy, cardTitle, chips, confirmButton, emptyState, errorText, expandableSearch, messageSlot, notify, segmented, sk, skeleton, tokenAmountField, tokenMark, VirtualList } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
 import { qrSvg } from '../ui/qr.js';
@@ -34,7 +34,7 @@ const statusText = (status) => (hasMessage(`cashier.status.${status}`) ? t(`cash
 const view = { query: '', network: 'all', hideZero: false };
 
 /** The chips a deposit should bring to join a game (`?chips=`): a positive whole number, else 0. */
-const neededChips = (value) => (/^\d+$/.test(value ?? '') && Number(value) > 0 ? Number(value) : 0);
+const neededChips = (value) => (/^\d+$/.test(value ?? '') && Number.isSafeInteger(Number(value)) ? Number(value) : 0);
 
 export function mountCashier(root, route) {
   let tab = cashierTab(route.tab);
@@ -116,18 +116,14 @@ function balancesToolsSkeleton() {
 }
 
 function depositSkeleton(wanted, needed = 0) {
-  const assets = allAssets();
-  const onchain = assets.filter(isOnchain);
-  const networkCount = assets.length ? networksOf(onchain).length : 2;
   return skeleton(t('cashier.loadingDeposit'), [
     wanted
       ? h('div', { class: 'deposit-need' }, sk('circle'), h('div', { class: 'sk-stack' }, sk('line', 'w-60'), needed > 0 && sk('line', 'w-40')))
-      : networkCount > 1 && h('div', { class: 'chips' }, Array.from({ length: Math.min(networkCount, 3) }, () => sk('pill'))),
+      : [sk('btn'), h('div', { class: 'accepts' }, sk('line', 'w-60'),
+          h('div', { class: 'accept-row' }, sk('pill'), sk('pill')))],
     h('div', { class: 'deposit-main' }, sk('square', 'sk-qr'),
       h('div', { class: 'deposit-info' },
-        sk('line', 'lg w-40'), sk('btn', 'sk-address'), sk('btn'),
-        !wanted && h('div', { class: 'accepts' }, sk('line', 'w-60'),
-          h('div', { class: 'accept-row' }, sk('pill'), sk('pill'))))),
+        sk('line', 'lg w-40'), sk('btn', 'sk-address'), sk('btn'))),
     h('div', { class: 'deposit-note deposit-note-sk' }, sk('line'), sk('line', 'w-80')),
   ], 'deposit-content');
 }
@@ -339,6 +335,31 @@ export function openDeposit(assetId = null, chipsNeeded = 0) {
   show();
 }
 
+// Feedback must live inside the dialog: a page toast is inert behind it.
+function depositCopy(address) {
+  const label = t('cashier.copyAddress');
+  const feedback = h('div', { class: 'deposit-feedback', role: 'status' });
+  const copy = button({ label, icon: 'copy', variant: 'primary', block: true, class: 'copy', 'aria-live': 'polite' });
+  let reset;
+  copy.addEventListener('click', async () => {
+    if (copy.getAttribute('aria-busy') === 'true') return;
+    clearTimeout(reset);
+    copy.setAttribute('aria-busy', 'true');
+    feedback.textContent = '';
+    try {
+      await navigator.clipboard.writeText(address);
+      setButton(copy, { icon: 'check', label: t('common.copied') });
+      reset = setTimeout(() => setButton(copy, { icon: 'copy', label }), 1800);
+    } catch {
+      setButton(copy, { icon: 'copy', label });
+      feedback.textContent = t('common.copyBlocked');
+    } finally {
+      copy.setAttribute('aria-busy', 'false');
+    }
+  });
+  return [copy, feedback];
+}
+
 function paintDeposit(body, wanted, needed = 0, modal = false) {
   const onchain = allAssets().filter(isOnchain);
   const card = depositCard(null, modal);
@@ -350,15 +371,13 @@ function paintDeposit(body, wanted, needed = 0, modal = false) {
     return () => {};
   }
   const wantedAsset = assetById(wanted);
-  let info;
-  let chainId;
   let alive = true;
 
   async function load() {
     render(slot, depositSkeleton(wanted, needed));
     try {
-      info = await api.get('/v1/deposit-address');
-      if (alive) paint();
+      const info = await api.get('/v1/deposit-address');
+      if (alive) paint(info);
     } catch (error) {
       if (alive) renderContent(emptyState({ iconName: 'info', title: t('cashier.depositUnavailable'), text: errorText(error), action: button({ label: t('common.tryAgain'), icon: 'refresh', variant: 'primary', collapse: false, onclick: load }) }));
     }
@@ -368,35 +387,51 @@ function paintDeposit(body, wanted, needed = 0, modal = false) {
     render(slot, h('div', { class: 'deposit-content' }, children));
   }
 
-  function paint() {
+  function paint(info) {
     // A game needs one particular token on one network. Never silently
     // substitute a different chain when that token isn't accepting deposits.
-    const chains = info.chains.filter((c) => c.assets.some((id) => isOnchain(assetById(id))));
-    const chain = wanted ? chains.find((c) => c.assets.includes(wanted)) : chains.find((c) => c.chain_id === chainId) ?? chains[0];
-    const assets = (chain?.assets ?? []).map(assetById).filter(isOnchain);
-    if (!assets.length || (wanted && !assets.includes(wantedAsset))) {
+    const chains = info.chains.map((chain) => ({
+      ...chain,
+      assets: chain.assets.map(assetById).filter((asset) => isOnchain(asset) && asset.chain_id === chain.chain_id),
+    })).filter(({ assets }) => wanted ? assets.includes(wantedAsset) : assets.length);
+    if (!chains.length || typeof info.address !== 'string' || !validDestination(info.address) || /^0x0+$/.test(info.address)) {
       renderContent(emptyState({ iconName: 'info', title: t('cashier.depositUnavailable') }));
       return;
     }
-    renderContent(
-      // Coming from a game that needs more: the token and the amount to send, above the address.
-      wantedAsset ? h('div', { class: 'deposit-need' }, tokenMark(wantedAsset), h('p', null, t('cashier.sendAsset', { asset: wantedAsset.symbol, chain: chain.name }), needed > 0 ? h('span', null, t('cashier.depositNeeded', { amount: `${tokenAmount(needed, wantedAsset)} ${wantedAsset.symbol}` })) : null)) : null,
-      !wanted && chains.length > 1 ? chips({ label: t('common.network'), value: chain.chain_id, items: chains.map((c) => ({ key: c.chain_id, label: c.name, chain: c.chain_id })), onChange: (k) => ((chainId = k), paint()) }) : null,
-      h(
-        'div',
-        { class: 'deposit-main' },
-        h('div', { class: 'qr-frame' }, qrSvg(info.address, t('cashier.qr', { chain: chain.name }))),
-        h(
-          'div',
-          { class: 'deposit-info' },
-          h('strong', null, t('cashier.addressLabel', { chain: chain.name })),
+    const first = chains[0];
+    const logo = h('span', { class: 'deposit-logo' });
+    const select = chains.length > 1 && !wanted
+      ? h('select', { onchange: (event) => showNetwork(chains[event.target.selectedIndex]) },
+          chains.map((c) => h('option', { value: c.chain_id }, c.name)))
+      : null;
+    const network = wantedAsset
+      ? h('div', { class: 'deposit-need' }, tokenMark(wantedAsset),
+          h('p', null, t('cashier.sendAsset', { asset: wantedAsset.symbol, chain: first.name }),
+            needed > 0 && h('span', null, t('cashier.depositNeeded', { amount: `${tokenAmount(needed, wantedAsset)} ${wantedAsset.symbol}` }))))
+      : h(select ? 'label' : 'div', { class: 'deposit-network' }, t('common.network'), logo, select ?? h('strong', null, first.name));
+    const accepts = h('div', { class: 'accepts', 'aria-live': 'polite' });
+    const title = h('strong');
+    const qr = qrSvg(info.address, t('cashier.qr', { chain: first.name }));
+    const note = h('p', { class: 'deposit-note accepts-label' });
+    // The address is shared. Keep the native picker, QR and copy control mounted.
+    function showNetwork({ name, assets, chain_id }) {
+      if (!wantedAsset) {
+        render(logo, chainLogo(chain_id));
+        render(accepts, h('p', { class: 'accepts-label' }, t('cashier.sendOnly', { chain: name })),
+          h('div', { class: 'accept-row' }, assets.map((a) => h('span', { class: 'accept' }, tokenMark(a), h('bdi', null, a.symbol)))));
+      }
+      title.textContent = t('cashier.addressLabel', { chain: name });
+      qr.setAttribute('aria-label', t('cashier.qr', { chain: name }));
+      note.textContent = t('cashier.depositInfo', { chain: name });
+    }
+    showNetwork(first);
+    renderContent(network, !wantedAsset && accepts,
+      h('div', { class: 'deposit-main' },
+        h('div', { class: 'qr-frame' }, qr),
+        h('div', { class: 'deposit-info' }, title,
           h('code', { class: 'address', tabindex: '0', dir: 'ltr' }, info.address),
-          copyButton(info.address, t('cashier.copyAddress'), { variant: 'primary', block: true }),
-          !wanted ? h('div', { class: 'accepts' }, h('p', { class: 'accepts-label' }, t('cashier.sendOnly', { chain: chain.name })), h('div', { class: 'accept-row' }, assets.map((a) => h('span', { class: 'accept' }, tokenMark(a), a.symbol)))) : null,
-        ),
-      ),
-      h('p', { class: 'deposit-note accepts-label' }, t('cashier.depositInfo', { chain: chain.name })),
-    );
+          depositCopy(info.address))),
+      note);
   }
 
   function paintRecent() {

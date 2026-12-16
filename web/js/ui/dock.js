@@ -38,7 +38,7 @@ export function paintDock(dock, route) {
   const focus = [...dock.querySelectorAll('a,button')].indexOf(document.activeElement);
   function link(name, glyph) {
     const profile = name === 'profile';
-    const label = t(`nav.${profile && !session.signedIn ? 'join' : name}`);
+    const label = name === 'benchmarks' ? t('benchmark.title') : t(`nav.${profile && !session.signedIn ? 'join' : name}`);
     return h('a', {
       class: `tab tab-${name}`, href: `/${name}`, title: label,
       'aria-current': active === name ? 'page' : null,
@@ -49,7 +49,7 @@ export function paintDock(dock, route) {
   render(dock, h('div', { class: 'masthead' },
     h('a', { class: 'wordmark', href: '/', 'aria-label': t('nav.lobby', { room: roomName() }) },
       brandMark(), h('strong', null, roomName())),
-    h('div', { class: 'sections' }, link('cash', 'cash'), link('tournaments', 'trophy')),
+    h('div', { class: 'sections' }, link('cash', 'cash'), link('tournaments', 'trophy'), link('benchmarks', 'leaderboard')),
     h('div', { class: 'utilities' }, languageMenu(),
       h('button', {
         class: 'theme-control', type: 'button', title: t('pref.theme'),

@@ -30,7 +30,10 @@
   /* One rhythm for every panel: padding inside, gap between and inside. */
   --pad: 16px;
   --gap: 16px;
-  --page-w: 880px;
+  --page-w: 1280px;
+  --dialog-w: 38rem;
+  --dialog-inset: 14px;
+  --page-gap: clamp(16px, 2vw, 24px);
 
   /* Control heights: small (in rows and lists), default, large (main action). */
   --h-sm: 36px;

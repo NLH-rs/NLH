@@ -1,0 +1,45 @@
+.benchmark-head p { margin-top: 8px; color: var(--text-2); }
+.rank-explanation { font-size: 14px; color: var(--text-2); }
+.rank-filters {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px;
+}
+.rank-filters .field { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.rank-label, .rank-pages, .rank-actions, .rank-player { display: flex; align-items: center; gap: 8px; }
+.rank-label { font-size: 13px; font-weight: 700; color: var(--text-2); }
+.rank-filters .input { min-width: 0; padding-inline: 9px; font-family: inherit; }
+.rank-actions .btn-primary { flex: 1; white-space: normal; min-width: 0; padding-inline: 8px; }
+.rank-results { grid-template-columns: minmax(0, 1fr); }
+.rank-list { list-style: none; margin: 0; padding: 0; }
+.rank-list li + li { border-block-start: 1px solid var(--line); }
+.rank-row {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr 1fr 1.5fr;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 6px;
+  border-radius: var(--r-sm);
+  font-variant-numeric: tabular-nums;
+}
+.rank-row:hover, .rank-row:focus-visible { background: var(--surface-2); }
+.rank-row:hover .rank-player bdi { text-decoration: underline; }
+.rank-player { font-weight: 750; }
+.rank-player b { color: var(--muted); min-width: 3ch; font-size: 13px; }
+.rank-player .avatar { width: 32px; height: 32px; font-size: 13px; }
+.rank-metric { display: grid; text-align: end; font-size: 15px; gap: 3px; }
+.rank-metric strong { font: 900 19px/1.2 var(--headline); justify-self: end; }
+.rank-metric small { color: var(--muted); font-size: 12px; }
+.rank-pages { justify-content: space-between; font-size: 14px; }
+@media (max-width: 1040px) {
+  .rank-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rank-actions { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .rank-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rank-filters .field:has(#rank-asset, #rank-player, #rank-min_hands) { grid-column: 1 / -1; }
+  .rank-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding-inline: 0; }
+  .rank-player { grid-column: span 2; }
+  .rank-metric:not(:nth-child(2)) { text-align: start; font-size: 13px; }
+  .rank-metric bdi { justify-self: start; }
+}

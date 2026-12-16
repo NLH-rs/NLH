@@ -1,8 +1,4 @@
 /* Club stationery. The shell owns scrolling, safe areas and the masthead. */
-:is(.cashier, .profile, .tourney-page, .player-page, .auth-page) {
-  gap: clamp(16px, 2vw, 24px);
-  overflow-wrap: anywhere;
-}
 :is(.tourney-hero, .join-dialog, .cta-card, .tourney-sheet, .ttable,
     .bal-summary, .bal-list, .welcome, .auth-card, dialog) {
   background: var(--surface-solid);
@@ -28,12 +24,12 @@
   background: var(--sun);
 }
 :is(.profile, .player-page, .cashier) .card > h2 .info-tip { margin-inline-start: auto; }
-:is(.cashier-head, .th-title, .identity, .welcome, .auth-client) h1 {
+:is(.cashier-head, .th-title, .identity, .welcome, .auth-client, .benchmark-head) h1 {
   font: 1000 clamp(26px, 4vw, 44px)/1.07 var(--headline);
   overflow-wrap: anywhere;
 }
-:is(.cashier-head, .th-title, .identity, .welcome, .auth-client) h1:dir(ltr) { letter-spacing: -.035em; }
-:is(.cashier-head, .welcome) h1 { text-transform: uppercase; }
+:is(.cashier-head, .th-title, .identity, .welcome, .auth-client, .benchmark-head) h1:dir(ltr) { letter-spacing: -.035em; }
+:is(.cashier-head, .welcome, .benchmark-head) h1 { text-transform: uppercase; }
 :is(.th-top, .cashier-head, .cta-card, .player-row, .ttable, .bal-row, .tx, .deposit-need, .auth-player, .auth-client) {
   display: flex;
   align-items: center;
@@ -365,7 +361,7 @@
 .cashier-body :is(.deposit-content, .cashier-ledger) .empty,
 .cashier-body > .card > .empty { min-height: 195px; }
 .deposit-content .empty, .cashier-ledger .empty { background: none; border: 0; box-shadow: none; backdrop-filter: none; }
-.cashier-body .card > .join { width: min(100%, 540px); justify-self: center; }
+.cashier-body .card > .join { width: min(100%, var(--dialog-w)); justify-self: center; }
 .cashier-body .card > :is(.join, .combobox) { min-width: 0; }
 .bal-summary .stat:first-child { background: var(--sun); color: var(--ink); }
 .bal-summary .stat:first-child .info-tip { color: inherit; }
@@ -393,18 +389,6 @@
   gap: 12px;
   grid-template-columns: minmax(0, 1fr);
 }
-.deposit { container: cashier-deposit / inline-size; }
-.deposit-main { align-items: start; gap: clamp(18px, 3vw, 32px); }
-.deposit .chips { flex-wrap: wrap; gap: 6px; }
-.deposit-info > strong { font: 850 17px/1.25 var(--headline); }
-.deposit .address { display: flex; align-items: center; font-size: clamp(14px, 1.5vw, 17px); }
-.deposit :is(.address, .sk-address) { min-height: 52px; }
-.deposit-note { border-block-start: 1px solid var(--line); padding-block-start: 12px; }
-.qr-frame, .sk-qr { width: min(216px, 68%); justify-self: center; }
-.qr-frame { padding: 12px; border: 2px solid var(--ink); box-shadow: 5px 5px var(--sun); background: #fff; }
-.qr { display: block; width: 100%; height: auto; }
-.qr-bg { fill: #fff; }
-.qr-fg { fill: var(--ink); }
 .address, .agent-quote, .key-reveal.compact, .wd-summary {
   padding: 12px;
   border: 1px dashed var(--text);
@@ -412,7 +396,6 @@
   overflow-wrap: anywhere;
 }
 .address, .agent-quote { margin: 0; font: 13px/1.5 var(--mono); user-select: all; }
-.accepts { display: grid; gap: 8px; margin-block-start: 4px; }
 .accepts-label { margin: 0; line-height: 1.45; }
 .deposit-need, .auth-player { padding: 12px; background: var(--surface-2); border-inline-start: 6px solid var(--sun); }
 .deposit-need p { margin: 0; font-weight: 800; }
@@ -571,8 +554,8 @@
 .agent-fold summary:focus-visible, .agent-quote:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .auth-page { min-height: 100%; align-content: center; justify-items: center; }
 .auth-page > .auth-card {
-  width: min(100%, 500px);
-  padding: clamp(14px, 3vw, 24px);
+  width: min(100%, var(--dialog-w));
+  padding: var(--pad);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 18px;
@@ -645,11 +628,6 @@
 
 /* Native modal sheets keep their title and actions outside the scrollport. */
 dialog {
-  position: fixed;
-  inset: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
-  margin: auto;
-  width: min(38rem, calc(100vw - 28px - var(--safe-l) - var(--safe-r)));
-  max-height: calc(100dvh - 28px - var(--safe-t) - var(--safe-b));
   padding: 0;
   overflow: hidden;
   overflow-wrap: anywhere;
@@ -692,10 +670,6 @@ dialog > header .btn, .detail-head .btn { color: inherit; --btn-bg-hover: rgb(0 
 
 @media (min-width: 480px) {
   .bal-actions { min-width: 80px; }
-}
-@container cashier-deposit (min-width: 480px) {
-  .deposit-main { grid-template-columns: minmax(0, 216px) minmax(0, 1fr); }
-  .qr-frame, .sk-qr { width: 100%; }
 }
 @media (min-width: 700px) {
   .th-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }

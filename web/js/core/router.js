@@ -11,6 +11,7 @@
 //   /table/<id>                 a cash table
 //   /hand/<id>                  a hand replay
 //   /player/<id>                a player
+//   /benchmarks                 player leaderboard
 //   /cashier[/<tab>]            balances, deposit, withdraw, history
 //   /profile                    account and settings
 //   /authorize?request=<id>     an AI agent asks to connect (OAuth consent)
@@ -39,6 +40,8 @@ export function parse(location_ = location) {
   const notFound = { ...base, name: 'notfound', canonical: null };
   if (rest.length) return notFound;
   switch (head) {
+    case 'benchmarks':
+      return a === undefined ? { ...base, name: head, canonical: href(head) } : notFound;
     case 'cash':
       return b === undefined ? lobby('cash', a ?? null) : notFound;
     case 'tournaments':

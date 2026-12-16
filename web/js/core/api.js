@@ -97,6 +97,7 @@ export function fetchHands({ table, tournament, player, before, limit = 20 } = {
 
 export const fetchHand = (id) => get(`/v1/hands/${encodeURIComponent(id)}`);
 export const fetchPlayer = (id) => get(`/v1/players/${encodeURIComponent(id)}`, { auth: false });
+export const fetchBenchmarks = (query) => get(`/v1/benchmarks?${query}`, { auth: false });
 export const fetchGame = (id) => get(`/v1/games/${encodeURIComponent(id)}`);
 
 export const fetchTable = (id) => get(`/v1/tables/${encodeURIComponent(id)}`);

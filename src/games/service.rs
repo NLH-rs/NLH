@@ -180,6 +180,11 @@ impl Games {
                     // Nothing has been played since the restart, so the table
                     // shows no result of the previous run.
                     entry.table.clear_finished_hand();
+                    // An old snapshot cannot rule out prior owner decisions.
+                    // Exclude only hands already in flight at the upgrade.
+                    entry.meta.agent_only.get_or_insert_with(|| {
+                        entry.table.live_players().map(|id| (id, false)).collect()
+                    });
                     entry.settle(now);
                     reg.cash.insert(id, entry);
                 }
@@ -194,6 +199,13 @@ impl Games {
                         pending_hands: Vec::new(),
                     };
                     entry.tournament.clear_finished_hands();
+                    entry.meta.agent_only.get_or_insert_with(|| {
+                        entry
+                            .tournament
+                            .live_players()
+                            .map(|id| (id, false))
+                            .collect()
+                    });
                     entry.stamp_tables();
                     reg.tournaments.insert(id, entry);
                 }
@@ -559,6 +571,7 @@ impl Games {
                 names: BTreeMap::new(),
                 ended_at: None,
                 agents: BTreeSet::new(),
+                agent_only: Some(BTreeMap::new()),
             },
             table,
             revision: 1,
@@ -588,6 +601,7 @@ impl Games {
                 names: BTreeMap::new(),
                 ended_at: None,
                 agents: BTreeSet::new(),
+                agent_only: Some(BTreeMap::new()),
             },
             tournament,
             revision: 1,
@@ -991,7 +1005,7 @@ impl Games {
                 }
                 let outs = e.table.act(player, req.action.clone(), now)?;
                 moves.extend(Move::cash_outs(outs));
-                e.meta.set_control(player, by);
+                e.meta.accepted_action(player, by);
                 Ok(())
             },
             |reg, e| self.detail(reg, e, Some(player), now),
@@ -1414,7 +1428,7 @@ impl Games {
                     });
                 }
                 let update = e.tournament.act(table, player, req.action.clone(), now)?;
-                e.meta.set_control(player, by);
+                e.meta.accepted_action(player, by);
                 if let Some(prizes) = update.settlement {
                     moves.extend(Move::prizes(prizes));
                 }

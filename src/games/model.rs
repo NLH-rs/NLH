@@ -41,6 +41,10 @@ pub(super) struct Meta {
     /// `agent: true` on their seat). Persisted with the snapshot.
     #[serde(default)]
     pub agents: BTreeSet<Uuid>,
+    /// One live hand per player, even in a multi-table tournament. Absent
+    /// until a decision; false once the owner has acted in this hand.
+    #[serde(default)]
+    pub agent_only: Option<BTreeMap<Uuid, bool>>,
 }
 
 /// Who is behind an action: the account owner (full token) or an AI agent
@@ -54,6 +58,15 @@ pub enum Control {
 }
 
 impl Meta {
+    pub fn accepted_action(&mut self, player: Uuid, by: Control) {
+        self.set_control(player, by);
+        *self
+            .agent_only
+            .get_or_insert_default()
+            .entry(player)
+            .or_insert(true) &= by == Control::Agent;
+    }
+
     /// Records who made a player's latest action.
     pub fn set_control(&mut self, player: Uuid, by: Control) {
         match by {
@@ -140,8 +153,9 @@ impl CashEntry {
             asset: &self.meta.asset,
         };
         for hand in self.table.take_completed() {
-            self.pending_hands
-                .push(StoredHand::new(origin, hand, &self.meta.names));
+            let mut stored = StoredHand::new(origin, hand, &self.meta.names);
+            stored.take_decisions(self.meta.agent_only.get_or_insert_default());
+            self.pending_hands.push(stored);
         }
         let table = &self.table;
         self.meta.names.retain(|player, _| table.contains(*player));
@@ -164,8 +178,9 @@ impl TournamentEntry {
             asset: &self.meta.asset,
         };
         for hand in self.tournament.take_completed() {
-            self.pending_hands
-                .push(StoredHand::new(origin, hand, &self.meta.names));
+            let mut stored = StoredHand::new(origin, hand, &self.meta.names);
+            stored.take_decisions(self.meta.agent_only.get_or_insert_default());
+            self.pending_hands.push(stored);
         }
         self.stamp_tables();
         let tournament = &self.tournament;

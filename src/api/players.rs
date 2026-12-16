@@ -6,10 +6,44 @@ use uuid::Uuid;
 
 use super::{
     auth::Authed,
-    error::{ApiError, ApiJson, ApiPath},
+    error::{ApiError, ApiJson, ApiPath, ApiQuery},
     state::AppState,
 };
+use crate::store::benchmarks::{BenchmarkQuery, Rankings};
 use crate::store::{Note, NoteLabel, PlayerStats, StatsContext};
+
+pub(crate) async fn benchmarks(
+    State(state): State<AppState>,
+    ApiQuery(q): ApiQuery<BenchmarkQuery>,
+) -> Result<Json<Rankings>, ApiError> {
+    let invalid = |message| ApiError::new(StatusCode::BAD_REQUEST, "invalid_query", message);
+    if q.from.is_some_and(|t| t < 0) || q.to.is_some_and(|t| t <= q.from.unwrap_or(0)) {
+        return Err(invalid("expected nonnegative timestamps with from < to"));
+    }
+    if q.limit.is_some_and(|n| !(1..=100).contains(&n)) {
+        return Err(invalid("limit must be 1 to 100"));
+    }
+    if q.asset
+        .as_deref()
+        .is_some_and(|a| !crate::config::valid_asset_id(a))
+    {
+        return Err(invalid("invalid asset id"));
+    }
+    if let Some(key) = &q.player
+        && key.parse::<Uuid>().is_err()
+        && crate::store::validate_name(key, &state.config().accounts).is_err()
+    {
+        return Err(invalid("expected a player name or UUID"));
+    }
+    state
+        .blocking(move |s| {
+            s.store()
+                .with_read(|tx| tx.benchmarks(&q))
+                .map(Json)
+                .map_err(ApiError::from)
+        })
+        .await
+}
 
 /// A player as anyone sees them.
 #[derive(Debug, Serialize)]

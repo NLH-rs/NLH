@@ -265,7 +265,7 @@ export function mountTournament(root, route) {
         const short = balance < cost;
         return ctaCard(
           { iconName: 'seat', title: t('tournament.seatsOpen'), text: t('tournament.balance', { amount: money(balance, asset, { mode: 'coin', compact: true }) }), tone: short ? 'warn' : null, info: short ? t('tournament.shortInfo', { cost: money(cost, asset, { mode: 'coin' }), balance: money(balance, asset, { mode: 'coin' }) }) : null },
-          short && asset?.unit ? button({ label: t('tournament.deposit'), icon: 'deposit', variant: 'primary', collapse: false, 'aria-haspopup': 'dialog', onclick: () => openDeposit(data.asset, cost - balance) }) : register,
+          short && asset?.unit ? button({ label: t('tournament.deposit'), detail: asset.symbol, icon: 'deposit', variant: 'primary', collapse: false, 'aria-haspopup': 'dialog', 'aria-description': assetLabel(asset), onclick: () => openDeposit(data.asset, cost - balance) }) : register,
         );
       });
       return;

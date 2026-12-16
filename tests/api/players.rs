@@ -16,6 +16,30 @@ async fn put_note(app: &App, who: &Player, about: &str, body: Value) -> (StatusC
 }
 
 #[tokio::test]
+async fn benchmark_filters_are_strict() {
+    let app = App::play("");
+    for query in [
+        "from=-1",
+        "from=5&to=5",
+        "to=bad",
+        "player=",
+        "asset=!",
+        "sort=profit",
+        "order=down",
+        "mode=bot",
+        "kind=game",
+        "limit=0",
+        "limit=101",
+        "offset=-1",
+        "min_hands=-1",
+        "unknown=1",
+    ] {
+        let (s, body) = app.get(&format!("/v1/benchmarks?{query}"), None).await;
+        assert_error(s, &body, StatusCode::BAD_REQUEST, "invalid_query");
+    }
+}
+
+#[tokio::test]
 async fn names_are_unique_whatever_their_case_or_spacing() {
     let app = App::play("");
     app.signup("Alice  Smith").await;

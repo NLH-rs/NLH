@@ -131,7 +131,7 @@ export function gameDetail(g, { onClose }) {
       render(
         action,
         isOnchain(asset)
-          ? button({ label: t('lobby.deposit', { symbol: asset.symbol }), icon: 'deposit', variant: 'primary', size: 'lg', collapse: false, 'aria-haspopup': 'dialog', onclick: () => openDeposit(g.asset, g.min_buy_in - balance), class: 'detail-main' })
+          ? button({ label: t('lobby.deposit', { symbol: asset.symbol }), icon: 'deposit', variant: 'primary', size: 'lg', collapse: false, 'aria-haspopup': 'dialog', 'aria-description': assetLabel(asset), onclick: () => openDeposit(g.asset, g.min_buy_in - balance), class: 'detail-main' })
           : button({ label: t('lobby.takeSeat'), icon: 'seat', variant: 'primary', size: 'lg', disabled: true, class: 'detail-main' }),
         watchButton(),
       );

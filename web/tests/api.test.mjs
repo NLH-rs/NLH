@@ -7,6 +7,15 @@ globalThis.localStorage = { getItem: (key) => key === 'nlh.api' ? 'https://other
 const api = await import('../js/core/api.js');
 const { API_ORIGIN } = await import('../config.js');
 
+test('public leaderboard never sends the session token', async (t) => {
+  api.setToken('session');
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ total: 0, players: [] }));
+  await api.fetchBenchmarks(new URLSearchParams({ mode: 'agent' }));
+  const [url, options] = fetch.mock.calls[0].arguments;
+  assert.equal(url, `${API_ORIGIN}/v1/benchmarks?mode=agent`);
+  assert.equal(options.headers.authorization, undefined);
+});
+
 test('links and stored overrides cannot redirect authenticated requests', async (t) => {
   api.setToken('session');
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({}));

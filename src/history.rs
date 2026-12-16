@@ -55,6 +55,9 @@ pub struct HandOrigin<'a> {
 /// One player of a stored hand.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct StoredPlayer {
+    /// At least one accepted agent decision and no owner decisions.
+    #[serde(default)]
+    pub agent_only: bool,
     /// Seat index.
     pub seat: usize,
     /// Account id.
@@ -104,6 +107,7 @@ impl StoredHand {
             .filter_map(|(seat, player)| {
                 let player = (*player)?;
                 Some(StoredPlayer {
+                    agent_only: false,
                     seat,
                     player,
                     name: names.get(&player).cloned().unwrap_or_default(),
@@ -124,6 +128,12 @@ impl StoredHand {
         }
     }
 
+    pub(crate) fn take_decisions(&mut self, decisions: &mut BTreeMap<Uuid, bool>) {
+        for p in &mut self.players {
+            p.agent_only = decisions.remove(&p.player).unwrap_or_default();
+        }
+    }
+
     /// The row the store keeps for this hand.
     pub fn to_row(&self) -> Result<HandRow, serde_json::Error> {
         Ok(HandRow {
@@ -138,7 +148,12 @@ impl StoredHand {
             players: self
                 .players
                 .iter()
-                .map(|p| HandPlayer::from_record(p.player.to_string(), p.seat, &self.record))
+                .map(|p| {
+                    let mut facts =
+                        HandPlayer::from_record(p.player.to_string(), p.seat, &self.record);
+                    facts.agent_only = p.agent_only;
+                    facts
+                })
                 .collect(),
             detail: serde_json::to_string(self)?,
         })
@@ -574,11 +589,13 @@ mod tests {
             ended_at: 2_000,
             players: vec![
                 StoredPlayer {
+                    agent_only: false,
                     seat: 0,
                     player: A,
                     name: "ann".into(),
                 },
                 StoredPlayer {
+                    agent_only: false,
                     seat: 2,
                     player: B,
                     name: "bob".into(),
@@ -666,6 +683,16 @@ mod tests {
                 .unwrap();
             assert_eq!(segments.len(), 1);
             assert_eq!(segments[0].1, stats);
+            let facts: (f64, bool) = store
+                .with_read(|tx| {
+                    Ok(tx.conn().query_row(
+                        "SELECT net_bb, agent_only FROM hand_players WHERE player = ?",
+                        [A.to_string()],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )?)
+                })
+                .unwrap();
+            assert_eq!(facts, (3.5, false));
         }
     }
 

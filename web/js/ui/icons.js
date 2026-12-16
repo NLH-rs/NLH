@@ -18,6 +18,7 @@ const dot = (cx, cy, r = 1.5) => ({ d: `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r
 const TABLE = 'M6.35 8h11.3a4 4 0 0 1 0 8H6.35a4 4 0 0 1 0-8z';
 
 const ICONS = {
+  leaderboard: ['M3 20h18', 'M5 16v-5h3v5', 'M10.5 16V4h3v12', 'M16 16V8h3v8'],
   // Money
   withdraw: ['M12 15V3.5', 'm7.5 8 4.5-4.5L16.5 8', 'M3.5 15v3.5a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2V15'],
   deposit: ['M12 3.5V15', 'm7.5 10.5 4.5 4.5 4.5-4.5', 'M3.5 15v3.5a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2V15'],

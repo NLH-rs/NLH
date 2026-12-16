@@ -23,6 +23,7 @@
 
 mod accounts;
 mod agent_keys;
+pub(crate) mod benchmarks;
 mod deposits;
 mod hands;
 mod ledger;
@@ -83,6 +84,10 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     (
         "0004_player_segments",
         include_str!("../../migrations/0004_player_segments.sql"),
+    ),
+    (
+        "0005_benchmarks",
+        include_str!("../../migrations/0005_benchmarks.sql"),
     ),
 ];
 
@@ -321,11 +326,13 @@ fn migrate(conn: &mut Connection) -> Result<()> {
             "legacy ledger: back it up and configure a fresh database for this release".into(),
         ));
     }
+    let mut rebuild_stats = false;
     for (name, sql) in &MIGRATIONS[applied..] {
         tx.execute_batch(sql)
             .map_err(|e| StoreError::Setup(format!("migration {name}: {e}")))?;
-        if *name == "0004_player_segments" {
-            hands::backfill_stats(&tx)?;
+        rebuild_stats |= *name == "0004_player_segments";
+        if *name == "0005_benchmarks" {
+            hands::backfill_players(&tx, rebuild_stats)?;
         }
         tracing::info!(migration = name, "applied database migration");
     }
