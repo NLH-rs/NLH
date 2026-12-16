@@ -55,6 +55,14 @@ export function feltPath(cx, cy, a, b, n, steps = 96) {
 const overlaps = (p, q, gap) =>
   Math.abs(p.x - q.x) * 2 < p.w + q.w + gap * 2 && Math.abs(p.y - q.y) * 2 < p.h + q.h + gap * 2;
 
+const boundsOf = ({ x, y, w, h }) => ({ left: x - w / 2, right: x + w / 2, top: y - h / 2, bottom: y + h / 2 });
+
+/** Keep clockwise order while bringing the viewer (if present) to screen slot zero. */
+export function seatOrder(seats, isHero) {
+  const start = seats.findIndex(isHero);
+  return { order: start > 0 ? [...seats.slice(start), ...seats.slice(0, start)] : seats, hero: start >= 0 };
+}
+
 /** Place a box as close as possible to its preferred top left, without covering the blockers. */
 export function placeHandLabel(label, bounds, blockers, gap = 3) {
   const minX = bounds.left + gap;
@@ -169,6 +177,18 @@ export function layoutTable(width, height, count, { hero = true, corners = 0 } =
     while (reach > edge && hits(reach)) reach -= 2;
     seat.bet = { x: seat.x + ux * reach, y: seat.y + uy * reach };
     seat.button = { x: seat.x + ux * reach * 0.78 - uy * seat.w * 0.4, y: seat.y + uy * reach * 0.78 + ux * seat.w * 0.4 };
+  }
+  if (seats[0].hero) {
+    // The normal dealer anchor can land under the hero's full card faces.
+    // Nudge it just far enough to clear the seat, board and a compact wager.
+    const seat = seats[0];
+    const d = 22;
+    const button = placeHandLabel(
+      { ...boundsOf({ ...seat.button, w: d, h: d }), width: d, height: d },
+      { left: 0, right: width, top: 0, bottom: height },
+      [...seats.map(boundsOf), ...reserved.map(boundsOf), boardBox, boundsOf({ ...seat.bet, w: 80, h: 26 })],
+    );
+    if (button) seat.button = { x: button.x + d / 2, y: button.y + d / 2 };
   }
   return result;
 }

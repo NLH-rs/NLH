@@ -36,7 +36,8 @@ import { noteDot, seatNote } from './notes.js';
  * `tag`: what the seat just did or is, as a kind (`fold`, `allin`, `nexthand`...; the text is `table.tag.<kind>`).
  * `winner`: true (won a pot) or 'now' (wins the pot on show).
  */
-export function playerSeat({ spot, id, name, stack, label, hero = false, acting = false, folded = false, winner = false, result = null, marks = [], sittingOut = false, showdown = false, cards = null, tag = null, handLabel = '', timer = null, onOpen = null, video = null, voice = null, speaking = false, agent = false, stackTitle = null, onVideo = null }) {
+export function playerSeat({ spot, id, name, stack, label, acting = false, folded = false, winner = false, result = null, marks = [], sittingOut = false, showdown = false, cards = null, tag = null, handLabel = '', timer = null, onOpen = null, video = null, voice = null, speaking = false, agent = false, stackTitle = null, onVideo = null }) {
+  const { hero } = spot;
   const classes = ['seat', hero && 'hero', acting && 'acting', folded && 'folded', winner && 'winner', winner === 'now' && 'winner-now', result && `has-result result-${result.kind}`, sittingOut && 'sitting-out', showdown && 'showdown', video && 'has-video', speaking && 'speaking', voice && 'voiced'].filter(Boolean).join(' ');
   const note = noteOf(id);
   const plate = h(
@@ -58,8 +59,8 @@ export function playerSeat({ spot, id, name, stack, label, hero = false, acting 
     { class: classes, vars: { x: `${spot.x}px`, y: `${spot.y}px`, w: `${spot.w}px`, h: `${spot.h}px` }, role: 'group', 'aria-label': label, dataset: { player: id } },
     video && !hero ? h('button', { type: 'button', class: 'seat-video', 'aria-label': t('table.seat.cameraLarge', { name }), onclick: onVideo }, video) : null,
     cards ? h('div', { class: `seat-cards${hero ? ' hero-cards' : ''}` }, cards.map((c, i) => card(c, `hole${marks[i] ? ` is-${marks[i]}` : ''}`))) : null,
+    tag ? h('span', { class: `seat-tag tag-${tag}`, title: hero ? t(`table.tag.${tag}`) : null }, t(`table.tag.${tag}`)) : null,
     plate,
-    tag ? h('span', { class: `seat-tag tag-${tag}` }, t(`table.tag.${tag}`)) : null,
     handLabel ? h('span', { class: 'seat-hand' }, handLabel) : null,
     note ? seatNote(plate, note) : null,
   );
@@ -122,7 +123,7 @@ export function fitSeatHands(stage, seats, chips, center) {
   const bounds = stage.getBoundingClientRect();
   const blockers = [
     ...Array.from(chips.children).filter((el) => !el.dataset.ghost).map(pillBounds),
-    ...Array.from(seats.querySelectorAll('.seat-plate, .seat-cards .pcard, .seat-empty'), (el) => el.getBoundingClientRect()),
+    ...Array.from(seats.querySelectorAll('.seat-plate, .seat-cards .pcard, .seat-empty, .seat-video'), (el) => el.getBoundingClientRect()),
     ...Array.from(seats.querySelectorAll('.seat-tag'), pillBounds),
     ...Array.from(center.querySelectorAll('.board, .pot-line:not(:empty)'), pillBounds),
   ];

@@ -22,6 +22,7 @@ import { session, sessionChanged } from '../core/session.js';
 import { account, assetById, refreshAccount, tableFeed, tournamentFeed, tournamentTableFeed } from '../core/store.js';
 import { preActionType, raisePresets, shoveOnly } from '../poker/betting.js';
 import { card, cardSlot } from '../poker/cards.js';
+import { seatOrder } from '../poker/geometry.js';
 import { handLabel } from '../poker/handrank.js';
 import { boardMark, buildResult, describePhase, handFull, holeMark, lastPhase, plateResult, runSequence, schedule, stateAt } from '../poker/showdown.js';
 import { roomName } from '../ui/brand.js';
@@ -446,20 +447,13 @@ export function mountTable(root, route) {
     if (restoreFocus) bar.querySelector('.tbar-menu')?.focus();
   }
 
-  /** Seat indices in screen order: the viewer (or seat 0) at the bottom, then clockwise. */
-  function seatOrder(m) {
-    const all = m.seats.map((_, i) => i);
-    const shown = kind === 'cash' ? all : all.filter((i) => occupant(m, i));
-    const anchor = m.you ?? (kind === 'cash' ? 0 : shown[0] ?? 0);
-    const start = Math.max(0, shown.indexOf(anchor));
-    return [...shown.slice(start), ...shown.slice(0, start)];
-  }
-
   /** What the stage paints for the current model. */
   function buildScene() {
     const m = model;
     if (!m) return null;
-    const order = seatOrder(m);
+    const all = m.seats.map((_, i) => i);
+    const shown = kind === 'cash' ? all : all.filter((i) => occupant(m, i));
+    const { order, hero } = seatOrder(shown, (i) => i === m.you && Boolean(occupant(m, i)));
     const fmt = (chips) => money(chips, m.asset, { mode: prefs.amounts, bigBlind: m.config.big_blind, compact: true });
     const { bets, collected } = wagers(m);
     const hand = m.hand;
@@ -472,8 +466,7 @@ export function mountTable(root, route) {
       count: order.length,
       // A new hand number is what makes the stage deal cards instead of patching.
       round: hand ? `${m.handNumber}` : 'none',
-      hero: m.you !== null,
-      live: Boolean(hand && !hand.finished),
+      hero,
       info: tableInfo(m),
       board: showBoard ? boardCards : null,
       pot: paid ? h('span', { class: 'pot', title: !hand.finished && collected !== hand.pot ? t('table.inMiddle', { amount: fmt(collected) }) : null }, chipStack(paid), h('small', null, t('table.pot')), fmt(paid)) : null,
@@ -501,7 +494,7 @@ export function mountTable(root, route) {
         'button',
         {
           type: 'button',
-          class: `seat seat-empty${chosenSeat === seat ? ' chosen' : ''}${spot.hero ? ' hero-spot' : ''}`,
+          class: `seat seat-empty${chosenSeat === seat ? ' chosen' : ''}`,
           vars: base,
           'aria-label': canSit ? t('table.sitAt', { number: seat + 1 }) : t('table.seatFree', { number: seat + 1 }),
           onclick: () => {
@@ -516,7 +509,7 @@ export function mountTable(root, route) {
       );
     }
     const p = playerOf(m, seat);
-    const hero = m.you === seat;
+    const { hero } = spot;
     const acting = m.hand && !m.hand.finished && m.hand.actor === seat;
     const folded = Boolean(p?.occupied && p.folded);
     // A finished hand clears `in_hand`; whoever was dealt in (occupied) still has their cards on show.
@@ -544,7 +537,6 @@ export function mountTable(root, route) {
       stack: fmt(stack),
       stackTitle: t('amount.chips', { count: stack }),
       label: listFormat({ style: 'narrow', type: 'unit' }).format([hero ? t('table.seat.you', { name }) : name, t('amount.chips', { count: stack }), acting ? t('table.seat.toAct') : null, tag ? t(`table.tag.${tag}`) : null, made || null].filter(Boolean)),
-      hero,
       acting,
       folded,
       winner: shown?.kind === 'now' ? 'now' : shown?.kind === 'won',

@@ -15,6 +15,7 @@ import { account, allAssets, assetById, assetsChanged, refreshAccount } from '..
 import { button, iconButton, setButton } from '../ui/button.js';
 import { chainLogo, chainOfNetwork, explorerTxUrl } from '../ui/chains.js';
 import { assetCombobox, busy, cardTitle, chips, confirmButton, emptyState, errorText, expandableSearch, messageSlot, notify, segmented, sk, skeleton, tokenAmountField, tokenMark, VirtualList } from '../ui/components.js';
+import { depositWallet } from '../ui/deposit-wallet.js';
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
 import { qrSvg } from '../ui/qr.js';
@@ -372,6 +373,7 @@ function paintDeposit(body, wanted, needed = 0, modal = false) {
   }
   const wantedAsset = assetById(wanted);
   let alive = true;
+  const walletDiscovery = new AbortController();
 
   async function load() {
     render(slot, depositSkeleton(wanted, needed));
@@ -399,24 +401,30 @@ function paintDeposit(body, wanted, needed = 0, modal = false) {
       return;
     }
     const first = chains[0];
-    const logo = h('span', { class: 'deposit-logo' });
-    const select = chains.length > 1 && !wanted
-      ? h('select', { onchange: (event) => showNetwork(chains[event.target.selectedIndex]) },
-          chains.map((c) => h('option', { value: c.chain_id }, c.name)))
-      : null;
+    const wallet = depositWallet(info.address, wantedAsset ? needed : 0, walletDiscovery.signal);
+    const chainButtons = chains.length > 1 ? chains.map((chain) =>
+      h('button', { class: 'chip', type: 'button', 'aria-pressed': 'false',
+        onclick: () => { if (chain !== selected) showNetwork(chain); } },
+      chainLogo(chain.chain_id), h('span', null, chain.name))) : [];
+    let selected;
     const network = wantedAsset
       ? h('div', { class: 'deposit-need' }, tokenMark(wantedAsset),
           h('p', null, t('cashier.sendAsset', { asset: wantedAsset.symbol, chain: first.name }),
             needed > 0 && h('span', null, t('cashier.depositNeeded', { amount: `${tokenAmount(needed, wantedAsset)} ${wantedAsset.symbol}` }))))
-      : h(select ? 'label' : 'div', { class: 'deposit-network' }, t('common.network'), logo, select ?? h('strong', null, first.name));
+      : h('div', { class: 'deposit-network' }, h('strong', null, t('common.network')),
+          chainButtons.length ? h('div', { class: 'deposit-chains', role: 'group', 'aria-label': t('common.network') }, chainButtons)
+            : h('span', { class: 'chip' }, chainLogo(first.chain_id), first.name));
     const accepts = h('div', { class: 'accepts', 'aria-live': 'polite' });
     const title = h('strong');
     const qr = qrSvg(info.address, t('cashier.qr', { chain: first.name }));
     const note = h('p', { class: 'deposit-note accepts-label' });
-    // The address is shared. Keep the native picker, QR and copy control mounted.
-    function showNetwork({ name, assets, chain_id }) {
+    // The address is shared. Keep the network buttons, QR and copy control mounted.
+    function showNetwork(chain) {
+      const { name, assets } = chain;
+      selected = chain;
+      chainButtons.forEach((control, index) => control.setAttribute('aria-pressed', String(chains[index] === chain)));
+      wallet.setNetwork(wantedAsset ? [wantedAsset] : assets);
       if (!wantedAsset) {
-        render(logo, chainLogo(chain_id));
         render(accepts, h('p', { class: 'accepts-label' }, t('cashier.sendOnly', { chain: name })),
           h('div', { class: 'accept-row' }, assets.map((a) => h('span', { class: 'accept' }, tokenMark(a), h('bdi', null, a.symbol)))));
       }
@@ -431,6 +439,7 @@ function paintDeposit(body, wanted, needed = 0, modal = false) {
         h('div', { class: 'deposit-info' }, title,
           h('code', { class: 'address', tabindex: '0', dir: 'ltr' }, info.address),
           depositCopy(info.address))),
+      wallet.element,
       note);
   }
 
@@ -442,11 +451,15 @@ function paintDeposit(body, wanted, needed = 0, modal = false) {
   }
 
   load();
-  if (modal) return () => { alive = false; };
+  function close() {
+    alive = false;
+    walletDiscovery.abort();
+  }
+  if (modal) return close;
   paintRecent();
   const off = account.changed.on(paintRecent);
   return () => {
-    alive = false;
+    close();
     off();
   };
 }

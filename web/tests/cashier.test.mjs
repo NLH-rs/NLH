@@ -58,6 +58,7 @@ class Node extends EventTarget {
   setAttribute(key, value) { this.attrs.set(key, value); }
   hasAttribute(key) { return this.attrs.has(key); }
   getAttribute(key) { return this.attrs.get(key) ?? null; }
+  removeAttribute(key) { this.attrs.delete(key); }
   toggleAttribute(key, on) { on ? this.attrs.set(key, '') : this.attrs.delete(key); }
   closest() { return null; }
   focus() { document.activeElement = this; }
@@ -294,7 +295,7 @@ test('deposit retries in the same sheet and keeps targeted routes and dialogs on
   assert.equal(root.querySelector('.deposit-need').querySelector('p').textContent,
     t('cashier.sendAsset', { asset: 'ETH', chain: 'Optimism' }) + t('cashier.depositNeeded', { amount: '20 ETH' }));
   assert.equal(root.querySelector('.chips'), undefined);
-  assert.equal(root.querySelector('select'), undefined);
+  assert.equal(root.querySelector('.deposit-chains'), undefined);
 
   screen.update(route('deposit', { asset: 'not-listed' }));
   await tick();
@@ -307,7 +308,7 @@ test('deposit retries in the same sheet and keeps targeted routes and dialogs on
   assert.equal(dialog.querySelector('.deposit-content').getAttribute('aria-busy'), 'true');
   await tick();
   assert.match(dialog.querySelector('.deposit-need').textContent, /USDC.*Ethereum.*7 USDC/);
-  assert.equal(dialog.querySelector('select'), undefined);
+  assert.equal(dialog.querySelector('.deposit-chains'), undefined);
   dialog.querySelector(`[aria-label="${t('cashier.closeDeposit')}"]`).click();
   assert.equal(document.body.querySelector('dialog'), undefined);
 
@@ -332,15 +333,16 @@ test('generic deposit switches networks in place and copies the full address wit
   const dialog = document.body.querySelector('dialog');
   ctx.after(() => dialog.close());
   await tick();
-  const picker = dialog.querySelector('select');
-  assert.equal(picker.parentNode.tag, 'label');
-  assert.match(picker.parentNode.textContent, /Network/);
+  const picker = dialog.querySelector('.deposit-chains');
+  assert.equal(picker.getAttribute('aria-label'), t('common.network'));
   assert.deepEqual(picker.children.map((option) => option.textContent), ['Ethereum', 'Optimism']);
+  assert.equal(picker.children[0].getAttribute('aria-pressed'), 'true');
   assert.equal(dialog.querySelector('.accept-row').textContent, 'USDC');
-  picker.focus();
-  picker.selectedIndex = 1;
-  picker.dispatchEvent(new Event('change'));
-  assert.equal(dialog.querySelector('select'), document.activeElement);
+  picker.children[1].focus();
+  picker.children[1].click();
+  assert.equal(document.activeElement, picker.children[1]);
+  assert.equal(picker.children[0].getAttribute('aria-pressed'), 'false');
+  assert.equal(picker.children[1].getAttribute('aria-pressed'), 'true');
   assert.equal(dialog.querySelector('.accept-row').textContent, 'ETH');
   assert.equal(dialog.querySelector('.qr').getAttribute('aria-label'), t('cashier.qr', { chain: 'Optimism' }));
   assert.match(dialog.querySelector('.deposit-note').textContent, /Optimism/);
@@ -371,6 +373,37 @@ test('generic deposit switches networks in place and copies the full address wit
   assert.equal(copy.textContent, t('common.copied'));
   ctx.mock.timers.tick(2000);
   assert.equal(copy.textContent, t('cashier.copyAddress'));
+});
+
+test('a targeted deposit opens the browser wallet with the exact shortfall', async (ctx) => {
+  const asset = { ...other, kind: 'native', decimals: 2, unit: '10' };
+  const from = `0x${'b'.repeat(40)}`;
+  const calls = [];
+  window.ethereum = { async request(request) {
+    calls.push(request);
+    return ({ eth_requestAccounts: [from], eth_chainId: '0xa', eth_sendTransaction: `0x${'c'.repeat(64)}` })[request.method];
+  } };
+  ctx.after(() => { delete window.ethereum; });
+  ctx.mock.method(globalThis, 'fetch', async (url) => Response.json(new URL(url).pathname === '/v1/assets' ? [asset] : {
+    address: destination, chains: [{ chain_id: 10, name: 'Optimism', assets: [asset.id] }],
+  }));
+  await loadAssets();
+  openDeposit(asset.id, 7);
+  const dialog = document.body.querySelector('dialog');
+  ctx.after(() => dialog.close());
+  await tick();
+  assert.equal(calls.length, 0);
+  const panel = dialog.querySelector('.deposit-wallet');
+  assert.equal(panel.querySelector('input').value, '0.7');
+  const form = panel.querySelector('form');
+  assert.equal(form.hidden, false);
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  await tick();
+  assert.deepEqual(calls.at(-1), {
+    method: 'eth_sendTransaction', params: [{ from, to: destination, chainId: '0xa', value: '0x46' }],
+  });
+  assert.equal(panel.querySelector('input').value, '');
+  assert.equal(panel.querySelector('.deposit-wallet-status').textContent, t('cashier.walletSubmitted'));
 });
 
 test('deposit never offers a QR or copy action for an invalid destination or a mismatched network', async (ctx) => {

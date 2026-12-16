@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-16
+
+### Added
+
+- Browser-wallet deposits for native coins and ERC-20 tokens, with manual
+  address and QR payments still available.
+- A read-only operator dashboard at `/admin`, with treasury and revenue
+  charts, payment activity, and separate real-money and play-money views.
+- A server migration runbook for preserving the ledger and minimizing downtime.
+
+### Changed
+
+- Deposit networks use compact buttons, and tournament pages open on Payouts.
+- The hero seat stays anchored with the camera on or off, and felt branding
+  is less prominent.
+- Documentation now shares the poker room’s light and dark styles.
+
 ## [0.19.0] - 2026-12-16
 
 ### Added

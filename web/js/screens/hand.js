@@ -16,6 +16,7 @@ import { absolute, hasNavigated, href } from '../core/router.js';
 import { session, sessionChanged } from '../core/session.js';
 import { assetById } from '../core/store.js';
 import { card, cardSlot, cardText } from '../poker/cards.js';
+import { seatOrder } from '../poker/geometry.js';
 import { boardMark, buildResult, describePhase, handFull, holeMark, plateResult, runSequence, schedule as pace, stateAt } from '../poker/showdown.js';
 import { listFormat, t } from '../core/i18n.js';
 import { buildReplay, holeCards } from '../poker/replay.js';
@@ -180,25 +181,22 @@ export function mountHand(root, route) {
   function buildScene() {
     if (!replay) return null;
     const frame = replay.frames[index];
-    const dealt = replay.seats;
-    const mine = dealt.findIndex((s) => s.player === me());
-    const start = Math.max(0, mine);
-    const order = [...dealt.slice(start), ...dealt.slice(0, start)];
+    const viewer = me();
+    const { order, hero } = seatOrder(replay.seats, (seat) => seat.player === viewer);
     const finished = frame.kind === 'result' ? frame.result : null;
     const state = finished && result ? stateAt(result, showdown?.index === frame.index ? showdown.phase : result.steps.length) : null;
     // Only cards dealt after the last painted frame animate in.
     const board = Array.from({ length: 5 }, (_, i) => (frame.board[i] === undefined ? cardSlot() : card(frame.board[i], `${i >= shownBoard ? 'board-card' : 'board-card still'}${markClass(state && boardMark(state, frame.board[i]))}`)));
     return {
       count: order.length,
-      hero: mine >= 0,
-      live: frame.kind !== 'result',
+      hero,
       board,
       pot: (state ? state.remaining : frame.pot) ? h('span', { class: 'pot' }, chipStack(state ? state.remaining : frame.pot), h('small', null, t('table.pot')), fmtShort(state ? state.remaining : frame.pot)) : null,
       seat: (k, spot) => {
         const entry = order[k];
         const st = frame.seats[entry.seat];
-        const hero = entry.player === me();
-        const cards = holeCards(hand, entry, frame, me());
+        const { hero } = spot;
+        const cards = holeCards(hand, entry, frame, viewer);
         const faceUp = Boolean(cards && cards[0] !== null);
         const shown = state?.seats.get(entry.seat) ?? null;
         let tag = TAGS[st.last] ?? null;
@@ -211,7 +209,6 @@ export function mountHand(root, route) {
           stack: fmtShort(st.stack),
           stackTitle: t('amount.chips', { count: st.stack }),
           label: listFormat({ style: 'narrow', type: 'unit' }).format([hero ? t('table.seat.you', { name: entry.name }) : entry.name, t('amount.chips', { count: st.stack }), tag ? t(`table.tag.${tag}`) : null].filter(Boolean)),
-          hero,
           acting: frame.actor === entry.seat && frame.kind === 'action',
           folded: st.folded,
           winner: shown?.kind === 'now' ? 'now' : shown?.kind === 'won',

@@ -1,8 +1,26 @@
 # Deployment
 
+## Operator dashboard
+
+Open `/admin` on the web client and enter the server's `NLH_ADMIN_TOKEN`.
+Use a strong, randomly generated token and HTTPS (or a private tunnel). The
+dashboard keeps the token in memory until you lock it, leave the page, or
+reload. It uses the configured API origin and only makes GET requests to
+`/v1/admin/treasury`, `/v1/admin/withdrawals`, `/v1/admin/revenue`, and
+`/v1/admin/deposits`. It does not need a player account.
+
+If the browser and API use different origins, permit the web client's origin
+in `server.cors_origins`. Configure the proxy to forward GET and CORS OPTIONS
+for those four paths, keep any other admin paths blocked, and return
+`Cache-Control: no-store` for admin responses. Do not log authorization headers.
+If the admin API is private, open the dashboard from a trusted web deployment
+that can reach that private API; you do not need to publish admin endpoints.
+
+Already running a room? See [Upgrades and migration](./migration) for a single-writer cutover, including backups, player downtime and payment reconciliation.
+
 ## The image
 
-`ghcr.io/nlh-rs/nlh:0.8.0` (also tagged `latest`; each release publishes `X.Y.Z` and `latest` for `linux/amd64` and `linux/arm64`) is built `FROM scratch`: one static musl binary at `/usr/local/bin/nlh` plus two directories, about 14 MB and roughly 2 MiB of resident memory when idle. There is no shell, no `curl` and no CA bundle (outbound HTTPS uses compiled-in roots).
+`ghcr.io/nlh-rs/nlh:0.20.0` (also tagged `latest`; each release publishes `X.Y.Z` and `latest` for `linux/amd64` and `linux/arm64`) is built `FROM scratch`: one static musl binary at `/usr/local/bin/nlh` plus two directories, about 14 MB and roughly 2 MiB of resident memory when idle. There is no shell, no `curl` and no CA bundle (outbound HTTPS uses compiled-in roots).
 
 * Runs as user `65532:65532`. `/data` is the working directory and a `VOLUME`, owned by that user, so a fresh **named** volume inherits the right ownership. For a bind mount, `chown 65532:65532` the directory.
 * `NLH_BIND=0.0.0.0:8080` is preset and port 8080 is exposed, as are `3478/udp` and `3478/tcp` for [voice chat](./voice) (nothing listens there until voice has a public address). Without `NLH_CONFIG` the built-in defaults serve play chips and keep the database in `/data/nlh.sqlite`.
@@ -12,7 +30,7 @@
 Quick start with play chips:
 
 ```sh
-docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.8.0
+docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.20.0
 ```
 
 ## Docker Compose
@@ -22,7 +40,7 @@ A hardened service with a config file, a named volume on `/data` and secrets fro
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.8.0
+    image: ghcr.io/nlh-rs/nlh:0.20.0
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]

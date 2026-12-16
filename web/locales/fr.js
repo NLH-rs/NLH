@@ -1,4 +1,8 @@
-// Français (fr). Formes plurielles CLDR : one, many, other.
+// Français (fr). Translate the text on each line that ends with "// TODO", then delete the
+// "// TODO". Keep the keys, the {placeholders} and the one-key-per-line layout.
+// Plural keys come in this language's forms: one, many, other (CLDR). Poker notation (BB, blinds
+// such as 1/2, card ranks) and brand or room names stay as they are.
+// Run `node web/tools/i18n.mjs check` before you commit.
 export default {
   'benchmark.title': 'Classement',
   'benchmark.intro': 'Comparez les résultats en grosses blindes pour 100 mains. Les petits échantillons peuvent être trompeurs. Les jetons de tournoi ne reflètent pas les gains en argent.',
@@ -49,6 +53,7 @@ export default {
   'invite.link': 'Copier le lien d’invitation',
   'invite.prompt': 'Copier le texte d’invitation',
   'invite.split': 'Lorsque vos amis s’inscrivent via votre lien, ils récupèrent {friend} de leurs commissions et frais de tournoi en argent réel et vous en recevez {inviter}. Les récompenses sont arrondies au jeton inférieur.',
+  // ----- Common words and controls -----
   'common.about': 'À propos de {topic}',
   'common.moreInfo': 'Plus d’informations',
   'common.copy': 'Copier',
@@ -61,6 +66,8 @@ export default {
   'common.network': 'Réseau',
   'common.you': 'Vous',
   'common.player': 'Joueur',
+
+  // ----- Errors. `error.<code>` is the text for the API error code <code>; an unknown code shows the server's own message. -----
   'error.fallback': 'Une erreur est survenue.',
   'error.network': 'Impossible de joindre la salle. Vérifiez votre connexion.',
   'error.insufficient_funds': 'Solde insuffisant.',
@@ -84,6 +91,8 @@ export default {
   'error.player_not_found': 'Ce joueur n’existe pas.',
   'error.agent_keys_limit': 'Limite de clés d’agent atteinte. Révoquez-en une dans Profil.',
   'error.request': 'Échec de la requête ({status}).',
+
+  // ----- Amounts -----
   'amount.label': 'Montant',
   'amount.less': 'Moins',
   'amount.more': 'Plus',
@@ -98,10 +107,14 @@ export default {
   'amount.chipsAndToken.many': '{count} jetons ({token} {symbol})',
   'amount.chipsAndToken.other': '{count} jetons ({token} {symbol})',
   'amount.playChips': 'Jetons virtuels',
+
+  // ----- Token chooser -----
   'combo.label': 'Token',
   'combo.placeholder': 'Rechercher un token ou un réseau',
   'combo.empty': 'Aucun token ne correspond.',
   'combo.choose': 'Choisir un token',
+
+  // ----- Networks and tournament phases -----
   'network.play': 'Argent fictif',
   'network.all': 'Tous les réseaux',
   'network.generic': 'Réseau',
@@ -109,7 +122,11 @@ export default {
   'phase.running': 'En cours',
   'phase.finished': 'Terminé',
   'phase.cancelled': 'Annulé',
+
+  // ----- Time -----
   'time.today': 'Aujourd’hui, {time}',
+
+  // ----- App shell -----
   'a11y.skip': 'Aller au contenu',
   'nav.main': 'Principal',
   'nav.cash': 'Cash game',
@@ -123,6 +140,8 @@ export default {
   'net.reconnecting': 'Reconnexion en cours. Les mises à jour peuvent être retardées.',
   'boot.lobby': 'Ouverture du lobby',
   'boot.table': 'Ouverture de la table',
+
+  // ----- Page titles and search-engine descriptions -----
   'title.cashGames': 'Cash games',
   'title.cashGame': 'Cash game',
   'title.tournaments': 'Tournois',
@@ -138,6 +157,8 @@ export default {
   'meta.default': 'Cash games et tournois de No-Limit Hold’em en jetons virtuels et en cryptomonnaies sur de nombreux réseaux.',
   'meta.cash': 'Cash games de No-Limit Hold’em : choisissez vos limites et installez-vous en quelques secondes.',
   'meta.tournaments': 'Tournois de poker freezeout, du sit and go en tête-à-tête aux tournois multitables.',
+
+  // ----- Profile -----
   'profile.welcome': 'Bienvenue sur {room}',
   'profile.since': 'En jeu depuis le {date}',
   'profile.hands': 'Mes mains',
@@ -160,6 +181,8 @@ export default {
   'profile.payout.saved': 'Paramètres de versement enregistrés.',
   'about.title': 'À propos de {room}',
   'about.foot': '{room} fonctionne sur NLH | {api}',
+
+  // ----- Look and feel -----
   'pref.title': 'Apparence',
   'pref.language': 'Langue',
   'pref.languageFailed': 'Impossible de charger cette langue. Vérifiez votre connexion.',
@@ -199,6 +222,8 @@ export default {
   'accent.slate': 'Ardoise',
   'accent.custom': 'Couleur d’accentuation personnalisée',
   'accent.customTip': 'Couleur personnalisée',
+
+  // ----- Hand history -----
   'hands.newest': 'Les plus récentes',
   'hands.newer': 'Plus récentes',
   'hands.older': 'Plus anciennes',
@@ -219,6 +244,8 @@ export default {
   'hands.detail': '{when} | {blinds} | Pot {pot}',
   'hands.board': 'Tableau',
   'hands.noWin': 'Aucun gain',
+
+  // ----- Player pane and page -----
   'player.handsPlayed': 'Mains jouées',
   'player.memberSince': 'Membre depuis le',
   'player.ai': 'IA',
@@ -240,6 +267,8 @@ export default {
   'player.page.description.one': '{name} sur NLH : membre depuis le {date}, {count} main jouée.',
   'player.page.description.many': '{name} sur NLH : membre depuis le {date}, {count} mains jouées.',
   'player.page.description.other': '{name} sur NLH : membre depuis le {date}, {count} mains jouées.',
+
+  // ----- Private notes -----
   'note.private': 'Note privée',
   'note.privateLabel': 'Note privée : {label}',
   'note.label.none': 'Sans couleur',
@@ -259,9 +288,13 @@ export default {
   'note.deleted': 'Note supprimée.',
   'note.info': 'Vous seul pouvez voir cette note.',
   'note.infoLabel': 'À propos des notes privées',
+
+  // ----- Page not found -----
   'notfound.title': 'Page introuvable',
   'notfound.text': 'Il n’y a rien à l’adresse {path}.',
   'common.backToLobby': 'Retour au lobby',
+
+  // ----- Join (sign up and sign in) -----
   'join.intro': 'Choisissez un pseudo pour jouer. Ni adresse e-mail ni mot de passe : votre appareil conserve une clé privée.',
   'join.namePlaceholder': 'Votre nom à la table',
   'join.name': 'Pseudo',
@@ -280,6 +313,9 @@ export default {
   'join.copyKey': 'Copier la clé',
   'join.stored': 'J’ai mis la clé en lieu sûr',
   'join.continue': 'Continuer',
+
+  // ----- AI agents -----
+  // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
   'agents.title': 'Votre agent IA',
   'agents.info': 'Le message contient votre clé d’agent par défaut. L’agent joue pour vous, mais il ne peut jamais retirer de fonds ni modifier les paramètres de versement. Un badge IA indique ses places.',
   'agents.guest.title': 'Laisser jouer un agent IA',
@@ -325,6 +361,8 @@ export default {
   'agents.codex': 'Codex (~/.codex/config.toml)',
   'agents.cursor': 'Cursor (.cursor/mcp.json) et autres configurations JSON',
   'agents.environment': 'Environnement',
+
+  // ----- Connecting an AI agent (OAuth consent page) -----
   'auth.can.play': 'S’installer aux tables de cash game, jouer, recaver et quitter la table',
   'auth.can.tournaments': 'Participer à des tournois, consulter l’historique des mains et prendre des notes sur les joueurs',
   'auth.cannot.withdraw': 'Retirer des fonds ou modifier votre adresse de versement',
@@ -356,6 +394,8 @@ export default {
   'auth.deny': 'Refuser',
   'auth.allow': 'Autoriser',
   'auth.playingAs': 'Pseudo utilisé',
+
+  // ----- Tournament page -----
   'tournament.all': 'Tous les tournois',
   'tournament.loading': 'Chargement du tournoi',
   'tournament.closed': 'Ce tournoi est clos',
@@ -428,6 +468,8 @@ export default {
   'tournament.description.running': '{name} : freezeout de No-Limit Hold’em en cours, {entrants} joueurs sur {max}.',
   'tournament.description.finished': '{name} : freezeout de No-Limit Hold’em terminé, {entrants} joueurs sur {max}.',
   'tournament.description.cancelled': '{name} : freezeout de No-Limit Hold’em annulé, {entrants} joueurs sur {max}.',
+
+  // ----- Lobby -----
   'lobby.format.any': 'Toutes les tailles de table',
   'lobby.format.hu': 'Tête-à-tête',
   'lobby.format.short': '3 à 6 joueurs',
@@ -492,6 +534,8 @@ export default {
   'lobby.gameFailed': 'Impossible de charger cette partie.',
   'lobby.pick': 'Choisir une partie',
   'lobby.description': '{game} : No-Limit Hold’em {format}, blindes {small}/{big}. En jeu : {count}.',
+
+  // ----- Cashier -----
   'cashier.sections': 'Rubriques de la caisse',
   'cashier.tab.balances': 'Soldes',
   'cashier.tab.deposit': 'Dépôt',
@@ -549,6 +593,12 @@ export default {
   'player.stats.aggression': 'Agressivité',
   'player.stats.aggressionInfo': 'Proportion de mises et de relances parmi toutes les actions postflop : miser, relancer, suivre ou se coucher. Les checks ne comptent pas.',
   'cashier.copyAddress': 'Copier l’adresse',
+  'cashier.wallet': 'Portefeuille de navigateur',
+  'cashier.walletOpen': 'Payer avec un portefeuille de navigateur',
+  'cashier.walletReview': 'Vérifier le paiement dans le portefeuille',
+  'cashier.walletUnavailable': 'Aucun portefeuille de navigateur détecté. Utilisez l’adresse ou le code QR pour payer depuis un autre portefeuille.',
+  'cashier.walletFailed': 'Votre portefeuille n’a pas confirmé le paiement. Vérifiez l’activité de votre portefeuille et le réseau avant de réessayer.',
+  'cashier.walletSubmitted': 'Transaction envoyée. Votre dépôt apparaîtra dès que le réseau aura confirmé la transaction.',
   'cashier.sendOnly': 'Envoyez uniquement ces tokens, et uniquement sur {chain}.',
   'cashier.recent': 'Dépôts récents',
   'cashier.tokenToWithdraw': 'Token à retirer',
@@ -572,6 +622,8 @@ export default {
   'cashier.cancelled': 'Retrait annulé et remboursé.',
   'cashier.to': 'Vers {address}',
   'cashier.noTransactions': 'Aucune transaction pour le moment',
+
+  // ----- Voice and video (the messages the table menu shows) -----
   'voice.unreachable': 'Impossible de joindre le serveur vocal depuis ce réseau. Un VPN ou un pare-feu bloque peut-être l’accès. Le chat vocal est indisponible, mais le jeu fonctionne normalement.',
   'voice.disconnected': 'Chat vocal déconnecté.',
   'voice.microphone.blocked': 'L’accès au micro est bloqué. Autorisez-le dans les paramètres du site de votre navigateur.',
@@ -582,6 +634,8 @@ export default {
   'voice.camera.missing': 'Aucune caméra détectée.',
   'voice.camera.busy': 'Une autre application utilise la caméra.',
   'voice.camera.failed': 'Impossible d’activer la caméra.',
+
+  // ----- Table and replay (poker table, showdown, hand replay) -----
   'table.pot': 'Pot',
   'table.inMiddle': '{amount} au centre',
   'table.winner': 'Gagnant',
@@ -888,5 +942,61 @@ export default {
   'table.seat.micOn': 'Micro activé',
   'table.seat.micOff': 'Micro coupé',
   'table.seat.cameraLarge': 'Agrandir la caméra de {name}',
+  // ----- end of table and replay -----
   'invite.friend': 'Inviter un ami',
+
+  // ----- Operator dashboard -----
+  'admin.title': 'Admin dashboard', // TODO
+  'admin.readOnly': 'Read-only room operations', // TODO
+  'admin.unlockTitle': 'Unlock the admin dashboard', // TODO
+  'admin.tokenHint': 'Enter the room’s admin token, not your player key. It is forgotten when you lock or leave this dashboard.', // TODO
+  'admin.token': 'Admin token', // TODO
+  'admin.unlock': 'Unlock', // TODO
+  'admin.lock': 'Lock', // TODO
+  'admin.refresh': 'Refresh', // TODO
+  'admin.refused': 'The room did not accept this admin token.', // TODO
+  'admin.disabled': 'The admin API is disabled for this room.', // TODO
+  'admin.mode': 'Asset category', // TODO
+  'admin.real': 'Real money', // TODO
+  'admin.unknown': 'Unclassified', // TODO
+  'admin.overview': 'Room-wide overview', // TODO
+  'admin.liveTables': 'Cash tables in memory', // TODO
+  'admin.liveTournaments': 'Tournaments in memory', // TODO
+  'admin.invariantOk': 'Books balance', // TODO
+  'admin.invariantFailed': 'Accounting mismatch', // TODO
+  'admin.treasury': 'Treasury', // TODO
+  'admin.revenue': 'House revenue', // TODO
+  'admin.wallet': 'Payout wallet', // TODO
+  'admin.withdrawals': 'Withdrawals', // TODO
+  'admin.deposits': 'Deposits', // TODO
+  'admin.period': 'Period', // TODO
+  'admin.allTime': 'All time', // TODO
+  'admin.sevenDays': 'Last 7 days', // TODO
+  'admin.thirtyDays': 'Last 30 days', // TODO
+  'admin.escrow': 'Game escrow', // TODO
+  'admin.holds': 'Withdrawal holds', // TODO
+  'admin.deposited': 'Credited deposits (chips)', // TODO
+  'admin.granted': 'Play grants (chips)', // TODO
+  'admin.withdrawn': 'Confirmed withdrawals (chips)', // TODO
+  'admin.openWithdrawals': 'Open withdrawals', // TODO
+  'admin.rejectedDeposits': 'Rejected deposits', // TODO
+  'admin.dust': 'Deposit dust (base units)', // TODO
+  'admin.rejectedAmount': 'Rejected deposits (base units)', // TODO
+  'admin.rake': 'Cash-game rake', // TODO
+  'admin.tournamentFee': 'Tournament fees', // TODO
+  'admin.withdrawalFee': 'Withdrawal fees', // TODO
+  'admin.total': 'Total: {amount}', // TODO
+  'admin.noAssets': 'No assets in this category.', // TODO
+  'admin.noWallet': 'No payout wallet balance data is available.', // TODO
+  'admin.chipUnits': 'Chart values are in chips. Each asset has its own scale.', // TODO
+  'admin.noActivity': 'No matching rows in the latest {limit} records for this status.', // TODO
+  'admin.allStatuses': 'All statuses', // TODO
+  'admin.credited': 'Credited', // TODO
+  'admin.recorded': 'Recorded', // TODO
+  'admin.account': 'Account ID', // TODO
+  'admin.baseUnits': 'Base units', // TODO
+  'admin.details': 'Details', // TODO
+  'admin.recordId': 'Record ID', // TODO
+  'admin.transaction': 'Transaction hash', // TODO
+  'admin.destination': 'Destination address', // TODO
 };

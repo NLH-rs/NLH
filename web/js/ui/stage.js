@@ -11,7 +11,6 @@
 //   board   five card elements (or slots), or null for no board. A card
 //           marked `is-win` or `is-dim` (the showdown) changes in place
 //   pot     the pot element, or null
-//   live    a hand is in progress (dims the brand)
 //   info    the table's own line under the brand (name, stakes, size), or
 //           null for the engine credit
 // }
@@ -357,8 +356,6 @@ export function createStage({ scene, label = t('table.label'), corners = 0 }) {
     }
     const hadPot = Boolean(potSig);
     potSig = nextPot;
-    el.classList.toggle('hand-on', Boolean(s.live));
-
     const slots = geo.seats.slice(0, count);
     const seatItems = [];
     const chipItems = [];

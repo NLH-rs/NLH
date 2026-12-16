@@ -13,6 +13,7 @@ import { fail } from './js/ui/components.js';
 import { bootSkeleton } from './js/ui/boot.js';
 import { paintDock } from './js/ui/dock.js';
 import { icon } from './js/ui/icons.js';
+import { mountAdmin } from './js/screens/admin.js';
 import { mountAuthorize } from './js/screens/authorize.js';
 import { mountBenchmarks } from './js/screens/benchmarks.js';
 import { mountCashier } from './js/screens/cashier.js';
@@ -25,6 +26,7 @@ import { mountTable } from './js/screens/table.js';
 import { mountTournament } from './js/screens/tournament.js';
 
 const SCREENS = {
+  admin: mountAdmin,
   benchmarks: mountBenchmarks,
   lobby: mountLobby,
   tournament: mountTournament,
@@ -44,7 +46,7 @@ const IMMERSIVE = new Set(['table', 'tournament-table', 'hand']);
 /** Screens that are one step of a flow started elsewhere: no navigation dock, but they scroll. */
 const FOCUSED = new Set(['authorize']);
 
-const PAGE_TITLES = { benchmarks: 'benchmark.title', tournament: 'title.tournament', table: 'title.table', 'tournament-table': 'title.tournamentTable', hand: 'title.hand', player: 'title.player', cashier: 'title.cashier', profile: 'title.profile', notfound: 'title.notFound', authorize: 'title.authorize' };
+const PAGE_TITLES = { admin: 'admin.title', benchmarks: 'benchmark.title', tournament: 'title.tournament', table: 'title.table', 'tournament-table': 'title.tournamentTable', hand: 'title.hand', player: 'title.player', cashier: 'title.cashier', profile: 'title.profile', notfound: 'title.notFound', authorize: 'title.authorize' };
 
 /** The route's title, description and canonical link, until its screen knows more. */
 function routeMeta(route) {
@@ -121,6 +123,9 @@ async function start() {
   roomChanged.on(() => {
     refreshMeta();
     paintDock(dock, parse());
+    // The operator screen doesn't use room branding. A late branding reply
+    // must not interrupt token entry or discard an unlocked dashboard.
+    if (current?.name === 'admin') return;
     if (current) {
       current.screen.destroy?.();
       current = null;

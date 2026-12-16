@@ -115,8 +115,7 @@
    name and site, then the table's short line (name, size). Its unit (--u) is
    fitted in JS to the free area between the seats, so it never runs past the
    rail on short or narrow screens. */
-.felt-brand { --u: 10px; position: absolute; left: var(--x); top: var(--y); translate: -50% -50%; display: grid; justify-items: center; gap: calc(var(--u) * .45); pointer-events: none; opacity: .1; color: #fff; text-align: center; white-space: nowrap; transition: opacity .3s; }
-.stage:not(.hand-on) .felt-brand { opacity: .34; }
+.felt-brand { --u: 10px; position: absolute; left: var(--x); top: var(--y); translate: -50% -50%; display: grid; justify-items: center; gap: calc(var(--u) * .45); pointer-events: none; opacity: .1; color: #fff; text-align: center; white-space: nowrap; }
 .felt-brand.measuring { visibility: hidden; }
 .felt-brand .brand-mark { width: calc(var(--u) * 6.4); height: calc(var(--u) * 6.4); object-fit: contain; }
 .felt-brand .bm-frame { fill: none; stroke: rgba(255, 255, 255, .85); }
@@ -300,11 +299,15 @@
 .timer { position: absolute; left: 0; bottom: 0; height: 3px; width: calc(var(--left, 1) * 100%); background: var(--ok); border-radius: 0 2px 2px 0; transition: width .25s linear; }
 .timer.low { background: var(--danger); }
 
-/* The hero: big cards stand above the same plate. */
+/* The hero: the full faces, action tag and plate all fit in the reserved
+   box. Unlike other seats the cards don't tuck behind the tag or plate. */
 .seat.hero { --ph: clamp(32px, calc(var(--h) * .32), 50px); }
-.seat.hero .seat-cards { position: relative; top: auto; right: auto; --cw: min(calc(var(--w) * .42), calc((var(--h) - var(--ph)) * .66)); margin-bottom: calc(var(--cw) * -.2); z-index: 0; gap: 3px; }
+.seat.hero:has(.seat-tag) { --tag-room: 17px; }
+.seat.hero .seat-plate { flex: none; }
+.seat.hero .seat-cards { position: relative; top: auto; right: auto; flex: none; --cw: min(calc(var(--w) * .42), calc((var(--h) - var(--ph) - var(--tag-room, 0px) - 4px) * .66)); margin-bottom: 4px; gap: 3px; }
 .seat.hero .seat-cards .pcard:first-child { rotate: -4deg; }
 .seat.hero .seat-cards .pcard:last-child { rotate: 4deg; margin-left: 0; }
+.seat.hero .seat-tag { position: static; flex: none; translate: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; margin-bottom: 2px; }
 .seat.hero .seat-hand { top: auto; bottom: calc(100% + 2px); }
 .seat.hero.folded .seat-cards { opacity: .85; }
 
@@ -361,10 +364,19 @@
 .seat.winner-now.has-video:not(.hero) .seat-video { border-color: #80efb7; box-shadow: 0 0 0 2px #80efb7; }
 /* The hero's camera: the avatar's circle, inside the plate. */
 .seat-cam { display: block; width: 100%; height: 100%; border-radius: 50%; overflow: hidden; pointer-events: none; background: #05070c; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .22); animation: cam-in .2s var(--ease); }
-@container (max-width: 100px) {
-  .seat.hero.has-video .seat-avatar { display: block; }
-  .seat.hero.has-video .seat-plate { --slot: calc(var(--ph) - 4px); justify-content: flex-start; padding-block: 3px; padding-inline: 3px 5px; }
-  .seat.hero.has-video .seat-info { text-align: start; }
+@container (max-width: 120px) {
+  /* Keep the same two rows with or without a camera. Only the name/short
+     result gives up space to the thumbnail and mic; the amount uses the
+     full width below them. */
+  .seat.hero .seat-plate { --pad: 8px; --slot: 0px; --voice: 0px; padding: 2px 4px; }
+  .seat.hero :is(.seat-info, .seat-result) { text-align: center; }
+  .seat.hero .seat-stack { --chars: calc(var(--vc, 5) + var(--uc, 0)); }
+  .seat.hero .seat-unit { display: inline; }
+  .seat.hero .seat-avatar { display: block; position: absolute; inset-inline-start: 4px; top: 3px; width: 13px; height: 13px; }
+  .seat.hero .seat-avatar .avatar { font-size: 7px; }
+  .seat.hero :is(.seat-name, .rs-hand) { margin-inline: 14px; }
+  .seat.hero .seat-voice { position: absolute; top: 3px; inset-inline-end: 5px; width: 10px; height: 10px; margin: 0; }
+  .seat.hero .seat-voice svg { width: 10px; height: 10px; }
 }
 @keyframes cam-in { from { opacity: 0; } }
 .seat-video:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }

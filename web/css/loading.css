@@ -41,7 +41,7 @@
   gap: 2px;
   padding: 4px;
 }
-.tourney-tabs .sk-tabs > div, .sk-structure .tourney-sheet-head > div {
+.tourney-tabs .sk-tabs > div, .sk-payouts .tourney-sheet-head > div {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -49,22 +49,20 @@
 }
 .tourney-tabs .sk-tabs > div { width: 100%; min-height: var(--h-sm); }
 .tourney-tabs .sk-tabs .sk-line { width: min(52%, 70px); }
-.tourney-tabs .sk-tabs .sk-box, .sk-structure .tourney-sheet-head .sk-box {
+.tourney-tabs .sk-tabs .sk-box, .sk-payouts .tourney-sheet-head .sk-box {
   width: 16px;
   height: 16px;
   flex: none;
   border-radius: 3px;
 }
-.sk-structure .tourney-sheet-head .sk {
+.sk-payouts .tourney-sheet-head .sk {
   --sk-base: rgb(0 0 0 / 18%);
   --sk-hi: rgb(0 0 0 / 29%);
 }
-.sk-structure .tourney-sheet-head .sk-line { width: min(20vw, 120px); }
-.sk-structure .tourney-sheet-head > .sk-line { width: 26px; }
-.sk-structure .structure-facts > div { width: min(35%, 164px); }
-.sk-structure .tourney-rank .sk { width: 50%; }
-.sk-structure .blind-meter { background: none; }
-.sk-structure .blind-meter .sk { height: 100%; }
+.sk-payouts .tourney-sheet-head .sk-line { width: min(20vw, 120px); }
+.sk-payouts .tourney-sheet-head > .sk-line { width: 26px; }
+.sk-payouts .payout-summary > .sk-line { width: min(20%, 90px); }
+.sk-payouts .tourney-rank .sk { width: 50%; }
 @media (max-width: 539px) {
   .tourney-tabs .sk-tabs > div { flex-direction: column; min-height: 52px; }
 }

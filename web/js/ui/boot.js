@@ -25,9 +25,9 @@ export function bootSkeleton(route) {
         block('network-strip', block('sk-row', Array.from({ length: 5 }, () => sk('pill')))),
         block('tickets', Array.from({ length: 8 }, tileSkeleton)));
     case 'tournament': {
-      const { header, action, tabs, levels } = tournamentSkeleton();
+      const { header, action, tabs, payouts } = tournamentSkeleton();
       return wrap('page tourney-page', block('tourney-hero', header), block('tourney-cta', action),
-        block('tourney-tabs', tabs), block('tourney-body', levels));
+        block('tourney-tabs', tabs), block('tourney-body', payouts));
     }
     case 'cashier':
       return wrap('page cashier', block('cashier-head', h('h1', null, t('title.cashier')), block('cashier-tabs', tabs(4))),

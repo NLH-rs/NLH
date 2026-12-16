@@ -3,32 +3,34 @@ import { defineConfig } from 'vitepress'
 // Single place to change the repository URL.
 const REPO_URL = 'https://github.com/NLH-rs/NLH'
 const DESCRIPTION =
-  'nlh is a crypto No-Limit Hold\'em server in Rust: cash tables, multi-table tournaments, native-coin (ETH, POL, BNB) and ERC-20 bankrolls on several EVM chains via Payroof, hot-wallet payouts. One static binary, SQLite.'
+  'Play No-Limit Hold’em cash games and tournaments, connect an agent, or host your own poker room with NLH, a Rust server with a SQLite ledger.'
 
 export default defineConfig({
-  title: 'nlh',
+  title: 'NLH',
   description: DESCRIPTION,
   lang: 'en-US',
   base: process.env.DOCS_BASE || '/',
   cleanUrls: true,
   lastUpdated: true,
   head: [
-    ['meta', { name: 'theme-color', content: '#0b6b3a' }],
+    ['meta', { name: 'theme-color', content: '#f5f3eb', media: '(prefers-color-scheme: light)' }],
+    ['meta', { name: 'theme-color', content: '#17171b', media: '(prefers-color-scheme: dark)' }],
     ['meta', { property: 'og:type', content: 'website' }],
-    ['meta', { property: 'og:title', content: 'nlh: crypto No-Limit Hold\'em server' }],
+    ['meta', { property: 'og:title', content: 'NLH · No-Limit Hold’em' }],
     ['meta', { property: 'og:description', content: DESCRIPTION }],
-    ['meta', { property: 'og:site_name', content: 'nlh' }],
+    ['meta', { property: 'og:site_name', content: 'NLH' }],
     ['meta', { name: 'twitter:card', content: 'summary' }],
     ['link', { rel: 'icon', type: 'image/svg+xml', href: `${process.env.DOCS_BASE || '/'}logo.svg` }],
   ],
   themeConfig: {
     logo: '/logo.svg',
-    siteTitle: 'nlh',
+    siteTitle: 'NLH',
     search: { provider: 'local' },
     nav: [
       { text: 'Guide', link: '/guide/getting-started', activeMatch: '/guide/' },
       { text: 'API', link: '/reference/api', activeMatch: '/reference/' },
       { text: 'Changelog', link: '/reference/changelog' },
+      { text: 'Play', link: 'https://nlhe.top/' },
     ],
     sidebar: [
       {
@@ -42,6 +44,7 @@ export default defineConfig({
           { text: 'AI agents', link: '/guide/agents' },
           { text: 'Voice and video chat', link: '/guide/voice' },
           { text: 'Deployment', link: '/guide/deployment' },
+          { text: 'Upgrades and migration', link: '/guide/migration' },
           { text: 'Testing', link: '/guide/testing' },
         ],
       },

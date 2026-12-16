@@ -13,6 +13,7 @@
 //   /player/<id>                a player
 //   /benchmarks                 player leaderboard
 //   /cashier[/<tab>]            balances, deposit, withdraw, history
+//   /admin                      read-only operator dashboard
 //   /profile                    account and settings
 //   /authorize?request=<id>     an AI agent asks to connect (OAuth consent)
 //   anything else               the "not found" screen (also for an <id>
@@ -23,7 +24,7 @@ import { Emitter } from './emitter.js';
 export const routeChanged = new Emitter();
 
 /** Private pages: not for search engines. */
-const PRIVATE = new Set(['cashier', 'profile', 'authorize']);
+const PRIVATE = new Set(['cashier', 'profile', 'authorize', 'admin']);
 
 /** Tables, tournaments and hands are named by UUIDs; anything else cannot exist. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -61,6 +62,8 @@ export function parse(location_ = location) {
       return c === undefined && b === undefined ? { ...base, name: 'cashier', tab: a ?? 'balances', canonical: null } : notFound;
     case 'profile':
       return a === undefined ? { ...base, name: 'profile', canonical: null } : notFound;
+    case 'admin':
+      return a === undefined ? { ...base, name: 'admin', canonical: null } : notFound;
     case 'authorize':
       return a === undefined ? { ...base, name: 'authorize', canonical: null } : notFound;
     default:

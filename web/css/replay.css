@@ -4,7 +4,6 @@
 
 /* The seat plate is a button (tap a name to open the player). */
 button.seat-plate { text-align: start; cursor: pointer; font: inherit; }
-button.seat-plate:hover .seat-name { text-decoration: underline; }
 .seat button.seat-plate:focus-visible { outline: 2px solid var(--sun); outline-offset: 2px; }
 .tag-sb, .tag-bb { color: var(--muted); }
 

@@ -103,19 +103,23 @@ function mount(context) {
   return root;
 }
 
-test('loading uses the blind diagram, then keyboard tabs and live updates retain controls', context => {
+test('payouts are selected on load; keyboard tabs and live updates retain controls', context => {
   const root = mount(context);
-  assert.equal(root.querySelectorAll('.sk-structure').length, 1);
-  assert.equal(root.querySelectorAll('.blind-step').length, 5);
+  assert.equal(root.querySelectorAll('.sk-payouts').length, 1);
   feed.deliver(state());
-  assert.equal(root.querySelector('.sk-structure'), null);
-  const steps = root.querySelectorAll('.blind-step');
-  assert.equal(steps.length, 2);
-  assert.match(steps[0].textContent, /2 \/ 4/);
+  assert.equal(root.querySelector('.sk-payouts'), null);
   const structure = root.querySelector('#tourney-tab-overview');
   const payouts = root.querySelector('#tourney-tab-payouts');
   const tabs = root.querySelector('[role="tablist"]');
-  structure.focus();
+  assert.equal(payouts.getAttribute('aria-selected'), 'true');
+  payouts.focus();
+  const previous = new Event('keydown', { cancelable: true });
+  Object.defineProperty(previous, 'key', { value: 'ArrowLeft' });
+  tabs.dispatchEvent(previous);
+  assert.equal(document.activeElement, structure);
+  const steps = root.querySelectorAll('.blind-step');
+  assert.equal(steps.length, 2);
+  assert.match(steps[0].textContent, /2 \/ 4/);
   const next = new Event('keydown', { cancelable: true });
   Object.defineProperty(next, 'key', { value: 'ArrowRight' });
   tabs.dispatchEvent(next);
@@ -137,8 +141,8 @@ test('loading uses the blind diagram, then keyboard tabs and live updates retain
   tables.click();
   feed.deliver(state({ phase: 'finished', prize_pool: 303 }));
   assert.equal(tables.hidden, true);
-  assert.equal(document.activeElement, structure);
-  assert.equal(structure.getAttribute('aria-selected'), 'true');
+  assert.equal(document.activeElement, payouts);
+  assert.equal(payouts.getAttribute('aria-selected'), 'true');
 });
 
 test('players preserve their list through tab switches, unchanged pushes, and recovery', context => {

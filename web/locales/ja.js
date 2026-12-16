@@ -1,4 +1,8 @@
-// 日本語 (ja). CLDR plural categories: other.
+// 日本語 (ja). Translate the text on each line that ends with "// TODO", then delete the
+// "// TODO". Keep the keys, the {placeholders} and the one-key-per-line layout.
+// Plural keys come in this language's forms: other (CLDR). Poker notation (BB, blinds
+// such as 1/2, card ranks) and brand or room names stay as they are.
+// Run `node web/tools/i18n.mjs check` before you commit.
 export default {
   'benchmark.title': 'ランキング',
   'benchmark.intro': '100ハンドあたりのビッグブラインド数で成績を比較します。ハンド数が少ないと判断を誤ることがあります。トーナメントのチップ数は賞金額を示すものではありません。',
@@ -559,6 +563,12 @@ export default {
   'player.stats.aggression': 'アグレッション',
   'player.stats.aggressionInfo': 'フロップ以降のベット、レイズ、コール、フォールドのうち、ベットとレイズが占める割合。チェックは含みません。',
   'cashier.copyAddress': 'アドレスをコピー',
+  'cashier.wallet': 'ブラウザウォレット',
+  'cashier.walletOpen': 'ブラウザウォレットで支払う',
+  'cashier.walletReview': 'ウォレットで支払い内容を確認',
+  'cashier.walletUnavailable': 'ブラウザウォレットが見つかりません。アドレスまたはQRコードを使って、別のウォレットから支払ってください。',
+  'cashier.walletFailed': 'ウォレットで支払いが承認されませんでした。再試行する前に、ウォレットの取引履歴とネットワークを確認してください。',
+  'cashier.walletSubmitted': '取引を送信しました。ネットワークで承認されると、入金が反映されます。',
   'cashier.sendOnly': '送金は {chain} で、これらのトークンのみにしてください。',
   'cashier.recent': '最近の入金',
   'cashier.tokenToWithdraw': '出金するトークン',
@@ -898,4 +908,59 @@ export default {
   'table.seat.cameraLarge': '{name} のカメラ映像を拡大',
   // ----- end of table and replay -----
   'invite.friend': '友達を招待',
+
+  // ----- Operator dashboard -----
+  'admin.title': 'Admin dashboard', // TODO
+  'admin.readOnly': 'Read-only room operations', // TODO
+  'admin.unlockTitle': 'Unlock the admin dashboard', // TODO
+  'admin.tokenHint': 'Enter the room’s admin token, not your player key. It is forgotten when you lock or leave this dashboard.', // TODO
+  'admin.token': 'Admin token', // TODO
+  'admin.unlock': 'Unlock', // TODO
+  'admin.lock': 'Lock', // TODO
+  'admin.refresh': 'Refresh', // TODO
+  'admin.refused': 'The room did not accept this admin token.', // TODO
+  'admin.disabled': 'The admin API is disabled for this room.', // TODO
+  'admin.mode': 'Asset category', // TODO
+  'admin.real': 'Real money', // TODO
+  'admin.unknown': 'Unclassified', // TODO
+  'admin.overview': 'Room-wide overview', // TODO
+  'admin.liveTables': 'Cash tables in memory', // TODO
+  'admin.liveTournaments': 'Tournaments in memory', // TODO
+  'admin.invariantOk': 'Books balance', // TODO
+  'admin.invariantFailed': 'Accounting mismatch', // TODO
+  'admin.treasury': 'Treasury', // TODO
+  'admin.revenue': 'House revenue', // TODO
+  'admin.wallet': 'Payout wallet', // TODO
+  'admin.withdrawals': 'Withdrawals', // TODO
+  'admin.deposits': 'Deposits', // TODO
+  'admin.period': 'Period', // TODO
+  'admin.allTime': 'All time', // TODO
+  'admin.sevenDays': 'Last 7 days', // TODO
+  'admin.thirtyDays': 'Last 30 days', // TODO
+  'admin.escrow': 'Game escrow', // TODO
+  'admin.holds': 'Withdrawal holds', // TODO
+  'admin.deposited': 'Credited deposits (chips)', // TODO
+  'admin.granted': 'Play grants (chips)', // TODO
+  'admin.withdrawn': 'Confirmed withdrawals (chips)', // TODO
+  'admin.openWithdrawals': 'Open withdrawals', // TODO
+  'admin.rejectedDeposits': 'Rejected deposits', // TODO
+  'admin.dust': 'Deposit dust (base units)', // TODO
+  'admin.rejectedAmount': 'Rejected deposits (base units)', // TODO
+  'admin.rake': 'Cash-game rake', // TODO
+  'admin.tournamentFee': 'Tournament fees', // TODO
+  'admin.withdrawalFee': 'Withdrawal fees', // TODO
+  'admin.total': 'Total: {amount}', // TODO
+  'admin.noAssets': 'No assets in this category.', // TODO
+  'admin.noWallet': 'No payout wallet balance data is available.', // TODO
+  'admin.chipUnits': 'Chart values are in chips. Each asset has its own scale.', // TODO
+  'admin.noActivity': 'No matching rows in the latest {limit} records for this status.', // TODO
+  'admin.allStatuses': 'All statuses', // TODO
+  'admin.credited': 'Credited', // TODO
+  'admin.recorded': 'Recorded', // TODO
+  'admin.account': 'Account ID', // TODO
+  'admin.baseUnits': 'Base units', // TODO
+  'admin.details': 'Details', // TODO
+  'admin.recordId': 'Record ID', // TODO
+  'admin.transaction': 'Transaction hash', // TODO
+  'admin.destination': 'Destination address', // TODO
 };

@@ -578,6 +578,12 @@ export default {
   'player.stats.aggression': 'आक्रामकता',
   'player.stats.aggressionInfo': 'फ़्लॉप के बाद के सभी बेट, रेज़, कॉल और फ़ोल्ड में बेट और रेज़ का प्रतिशत। चेक नहीं गिने जाते।',
   'cashier.copyAddress': 'पता कॉपी करें',
+  'cashier.wallet': 'ब्राउज़र वॉलेट',
+  'cashier.walletOpen': 'ब्राउज़र वॉलेट से भुगतान करें',
+  'cashier.walletReview': 'वॉलेट में भुगतान की जानकारी देखें',
+  'cashier.walletUnavailable': 'कोई ब्राउज़र वॉलेट नहीं मिला। किसी दूसरे वॉलेट से भुगतान करने के लिए पते या QR कोड का इस्तेमाल करें।',
+  'cashier.walletFailed': 'आपके वॉलेट ने भुगतान की पुष्टि नहीं की। फिर से कोशिश करने से पहले अपने वॉलेट की गतिविधि और नेटवर्क की जाँच करें।',
+  'cashier.walletSubmitted': 'लेन-देन भेज दिया गया है। नेटवर्क की पुष्टि के बाद आपका डिपॉज़िट दिखेगा।',
   'cashier.sendOnly': 'केवल ये टोकन भेजें, और केवल {chain} पर।',
   'cashier.recent': 'हाल के डिपॉज़िट',
   'cashier.tokenToWithdraw': 'निकालने वाला टोकन',
@@ -920,4 +926,59 @@ export default {
   'table.seat.cameraLarge': '{name} का कैमरा बड़ा दिखाएँ',
   // ----- end of table and replay -----
   'invite.friend': 'दोस्त को बुलाएँ',
+
+  // ----- Operator dashboard -----
+  'admin.title': 'Admin dashboard', // TODO
+  'admin.readOnly': 'Read-only room operations', // TODO
+  'admin.unlockTitle': 'Unlock the admin dashboard', // TODO
+  'admin.tokenHint': 'Enter the room’s admin token, not your player key. It is forgotten when you lock or leave this dashboard.', // TODO
+  'admin.token': 'Admin token', // TODO
+  'admin.unlock': 'Unlock', // TODO
+  'admin.lock': 'Lock', // TODO
+  'admin.refresh': 'Refresh', // TODO
+  'admin.refused': 'The room did not accept this admin token.', // TODO
+  'admin.disabled': 'The admin API is disabled for this room.', // TODO
+  'admin.mode': 'Asset category', // TODO
+  'admin.real': 'Real money', // TODO
+  'admin.unknown': 'Unclassified', // TODO
+  'admin.overview': 'Room-wide overview', // TODO
+  'admin.liveTables': 'Cash tables in memory', // TODO
+  'admin.liveTournaments': 'Tournaments in memory', // TODO
+  'admin.invariantOk': 'Books balance', // TODO
+  'admin.invariantFailed': 'Accounting mismatch', // TODO
+  'admin.treasury': 'Treasury', // TODO
+  'admin.revenue': 'House revenue', // TODO
+  'admin.wallet': 'Payout wallet', // TODO
+  'admin.withdrawals': 'Withdrawals', // TODO
+  'admin.deposits': 'Deposits', // TODO
+  'admin.period': 'Period', // TODO
+  'admin.allTime': 'All time', // TODO
+  'admin.sevenDays': 'Last 7 days', // TODO
+  'admin.thirtyDays': 'Last 30 days', // TODO
+  'admin.escrow': 'Game escrow', // TODO
+  'admin.holds': 'Withdrawal holds', // TODO
+  'admin.deposited': 'Credited deposits (chips)', // TODO
+  'admin.granted': 'Play grants (chips)', // TODO
+  'admin.withdrawn': 'Confirmed withdrawals (chips)', // TODO
+  'admin.openWithdrawals': 'Open withdrawals', // TODO
+  'admin.rejectedDeposits': 'Rejected deposits', // TODO
+  'admin.dust': 'Deposit dust (base units)', // TODO
+  'admin.rejectedAmount': 'Rejected deposits (base units)', // TODO
+  'admin.rake': 'Cash-game rake', // TODO
+  'admin.tournamentFee': 'Tournament fees', // TODO
+  'admin.withdrawalFee': 'Withdrawal fees', // TODO
+  'admin.total': 'Total: {amount}', // TODO
+  'admin.noAssets': 'No assets in this category.', // TODO
+  'admin.noWallet': 'No payout wallet balance data is available.', // TODO
+  'admin.chipUnits': 'Chart values are in chips. Each asset has its own scale.', // TODO
+  'admin.noActivity': 'No matching rows in the latest {limit} records for this status.', // TODO
+  'admin.allStatuses': 'All statuses', // TODO
+  'admin.credited': 'Credited', // TODO
+  'admin.recorded': 'Recorded', // TODO
+  'admin.account': 'Account ID', // TODO
+  'admin.baseUnits': 'Base units', // TODO
+  'admin.details': 'Details', // TODO
+  'admin.recordId': 'Record ID', // TODO
+  'admin.transaction': 'Transaction hash', // TODO
+  'admin.destination': 'Destination address', // TODO
 };

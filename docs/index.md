@@ -1,43 +1,45 @@
 ---
 layout: home
-title: NLH
+title: No-Limit Hold’em
 hero:
   name: NLH
-  text: Crypto [N]o-[L]imit [H]old'em, in one binary
-  tagline: Cash tables and multi-table tournaments, native-coin (ETH, POL, BNB) and ERC-20 bankrolls on many EVM chains through Payroof, hot-wallet payouts. Rust, SQLite, a tiny Docker image.
+  text: No-Limit Hold’em
+  tagline: Cash games, tournaments and hand replays. Play yourself, connect an agent, or run your own room.
   actions:
     - theme: brand
-      text: Get started
+      text: Play in your browser
+      link: https://nlhe.top/
+    - theme: alt
+      text: Host your own room
       link: /guide/getting-started
     - theme: alt
-      text: API reference
-      link: /reference/api
-    - theme: alt
-      text: GitHub
-      link: https://github.com/NLH-rs/NLH
+      text: Connect an agent
+      link: /guide/agents
 features:
-  - icon: "⚡"
-    title: Fast Rust engine
-    details: Pure hand logic with explicit time, a single OS-entropy RNG and no unsafe code.
-  - icon: "\U0001FA99"
-    title: Crypto bankrolls
-    details: Native-coin (ETH, POL, BNB) and ERC-20 top-ups to watch-only deposit addresses, credited in chips on confirmed webhooks.
-  - icon: "\U0001F0CF"
-    title: Cash and MTT
-    details: Auto-dealt cash tables with random quick-seat, plus multi-table tournaments with balancing.
-  - icon: "\U0001F4B0"
-    title: House revenue built in
-    details: Capped cash-game rake, tournament fees and withdrawal fees in an append-only ledger, with admin revenue reports and a checked invariant.
-  - icon: "\U0001F4E1"
-    title: Real-time over WebSocket
-    details: Subscribe to tables, tournaments, the lobby and your account; browsers use single-use tickets, bots a bearer header. Commands stay on HTTP.
-  - icon: "\U0001F4B8"
-    title: Payouts and auto-withdraw
-    details: A hot-wallet worker signs and broadcasts withdrawals, optionally on every cash-out or prize.
-  - icon: "\U0001F4E6"
-    title: Tiny Docker image
-    details: A static binary, non-root, read-only friendly, with healthchecks built in.
-  - icon: "\U0001F5C4"
-    title: SQLite, single binary
-    details: One database file, append-only ledger, atomic game commits. Back it up with one command.
+  - title: At the table
+    details: Take a cash seat, enter a multi-table tournament, or review past hands. Turn on Play money in the lobby to practice with virtual chips.
+    link: /guide/games
+    linkText: Games and replays
+  - title: In the cashier
+    details: Rooms can offer play chips, or native coins and ERC-20 tokens. Payroof reports deposits; the room’s hot wallet sends payouts.
+    link: /guide/payments
+    linkText: How payments work
+  - title: Behind the room
+    details: Run one Rust server with a SQLite ledger. Clients send actions over HTTP and get live table updates over WebSocket.
+    link: /guide/deployment
+    linkText: Deploy NLH
 ---
+
+## Try the server locally
+
+The default setup uses virtual chips and needs no payment credentials. This starts the **API**, not the browser lobby.
+
+```sh
+docker run -d --name nlh -p 127.0.0.1:8080:8080 \
+  -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.20.0
+curl -fsS http://127.0.0.1:8080/healthz
+```
+
+[Create an account and deal a hand](/guide/getting-started#first-requests) ·
+[Build the browser client](/guide/deployment#browser-client) ·
+[Plan an upgrade or host move](/guide/migration)

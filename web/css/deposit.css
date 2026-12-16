@@ -6,17 +6,37 @@
 .deposit .sk-address { min-height: 52px; }
 .deposit-note { border-block-start: 1px solid var(--line); padding-block-start: 12px; }
 .deposit .deposit-network {
-  display: grid;
-  grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
   font-size: 14px;
   font-weight: 750;
   overflow-wrap: anywhere;
 }
-.deposit-logo { display: flex; }
-.deposit-logo svg.chain-logo { width: 24px; height: 24px; }
-.deposit-network select {
+.deposit-chains { display: flex; flex-wrap: wrap; gap: 6px; }
+.deposit-network .chip { min-height: 36px; max-width: 100%; white-space: normal; text-align: start; }
+.deposit-network .chip[aria-pressed="true"] { background: var(--sel-bg); color: var(--accent-text); border-color: var(--accent); }
+.deposit-wallet {
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+.deposit-wallet > summary { min-height: 32px; align-content: center; font-weight: 800; cursor: pointer; }
+.deposit-wallet-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 10px;
+  align-items: end;
+  min-inline-size: 0;
+  border: 0;
+  margin: 0;
+  padding: 8px 0 0;
+}
+.deposit-wallet-token:empty, .deposit-wallet-status:empty { display: none; }
+.deposit-wallet label { display: grid; gap: 4px; font-size: 13px; font-weight: 750; }
+.deposit-wallet :is(select, input) {
   min-width: 0;
   width: 100%;
   min-height: var(--h);
@@ -26,8 +46,8 @@
   background-color: var(--surface-2);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
-  cursor: pointer;
 }
+.deposit-wallet p { margin: 6px 0 0; }
 .deposit .accepts { display: grid; gap: 8px; margin: 0; }
 .deposit .accepts > p { color: var(--text); font-weight: 700; }
 .deposit :is(.accept, .deposit-need p) { min-width: 0; overflow-wrap: anywhere; }

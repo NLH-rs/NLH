@@ -46,11 +46,11 @@ export function tournamentSkeleton() {
     action: h('div', { class: 'cta-card' }, sk('circle'), h('div', { class: 'cta-text' }, sk('line', 'w-40'), sk('line', 'w-70')), h('div', { class: 'cta-actions' }, sk('btn'))),
     tabs: h('div', { class: 'sk-tabs tourney-tab-rail', 'aria-hidden': 'true' },
       Array.from({ length: 3 }, () => h('div', null, sk('box'), sk('line')))),
-    levels: h('div', { class: 'tourney-sheet tourney-structure sk-structure', 'aria-hidden': 'true' },
+    payouts: h('div', { class: 'tourney-sheet tourney-payouts sk-payouts', 'aria-hidden': 'true' },
       h('header', { class: 'tourney-sheet-head' }, h('div', null, sk('box'), sk('line')), sk('line')),
-      h('div', { class: 'structure-facts' }, h('div', null, sk('line')), h('div', null, sk('line'))),
-      levelPath(Array.from({ length: 5 }, () => h('li', { class: 'blind-step' },
-        h('span', { class: 'tourney-rank' }, sk('line')), sk('line', 'w-50'), h('span', { class: 'blind-meter' }, sk('line', 'w-60')))))),
+      h('div', { class: 'payout-summary' }, h('div', null, sk('line', 'w-40')), sk('line', 'w-20')),
+      h('ol', { class: 'payouts' }, Array.from({ length: 3 }, () => h('li', { class: 'payout' },
+        h('span', { class: 'tourney-rank' }, sk('line')), sk('line', 'w-50'), sk('line', 'w-60'))))),
   };
 }
 
@@ -93,7 +93,7 @@ export function mountTournament(root, route) {
   const feed = tournamentFeed(id);
   let data = null;
   let payouts = null;
-  let tab = 'overview';
+  let tab = 'payouts';
   let wasRunning = null;
   let inviteNumber = null;
   let hands = null;
@@ -289,7 +289,7 @@ export function mountTournament(root, route) {
       : key === 'hands' ? tn.phase === 'running' || tn.phase === 'finished' : true;
     const active = root.ownerDocument.activeElement;
     const restoreFocus = !available(tab) && (tabsEl.contains(active) || body.contains(active));
-    if (!available(tab)) tab = 'overview';
+    if (!available(tab)) tab = 'payouts';
     if (!tabsEl.contains(tabList)) {
       render(tabsEl, tabList);
       render(body, views.map(({ panel }) => panel));
@@ -472,7 +472,7 @@ export function mountTournament(root, route) {
     render(hero, loading.header);
     render(cta, loading.action);
     render(tabsEl, loading.tabs);
-    render(body, loading.levels);
+    render(body, loading.payouts);
   }
 
   return {
