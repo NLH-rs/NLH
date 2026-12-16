@@ -29,6 +29,12 @@ in sync when adding a language.
 
 ## Interaction checks
 
+Check `/cashier/balances`, `/cashier/deposit`, `/cashier/withdraw`, and
+`/cashier/history` on a narrow and a wide viewport. With a delayed account
+response, each route should show a loading state before its content. On
+withdrawal, test saving and forgetting a payout address separately from
+sending a withdrawal, including with a right-to-left language.
+
 Profile keeps the private agent prompt and the invitation separate. Only the
 private prompt may contain an agent key. When changing money modes, check
 both previews and both clipboard actions, including after switching back.

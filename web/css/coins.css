@@ -4,7 +4,6 @@
   width: 38px; height: 38px; isolation: isolate; color: var(--ink);
   border: 1.5px solid var(--ink);
   background: repeating-conic-gradient(from -10deg, var(--ink) 0deg 20deg, #fff9e9 20deg 45deg);
-  box-shadow: 0 2px var(--ink), 0 0 0 1px #ffffff55;
 }
 .token-mark::before {
   content: ""; position: absolute; inset: 6%; border-radius: 50%;

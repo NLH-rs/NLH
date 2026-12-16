@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.18.3] - 2026-12-16
+
+### Changed
+
+- Unify balances, deposits, withdrawals, and transaction history in the cashier, including their loading states.
+- Make withdrawal actions predictable and usable at narrow screen widths.
+
+### Removed
+
+- Remove the archived browser client in `old/`. The active browser and native client remains in `web/`.
+
+### Deployment
+
+- Publish `web/dist/` with web client version 0.18.4. Keep previously published assets for open tabs. No database migration or configuration change is required.
+
 ## [0.18.2] - 2026-12-16
 
 ### Changed

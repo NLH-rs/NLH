@@ -2,6 +2,8 @@
 
 Release notes are kept in the repository: see [CHANGELOG.md](https://github.com/NLH-rs/NLH/blob/main/CHANGELOG.md).
 
+0.18.3 unifies the cashier screens and fixes the withdrawal actions on narrow screens. The active client is `web/`; the archived client has been removed.
+
 0.18.2 completes the example's cash-table size matrix for every configured coin and token, and makes network counts respect the selected table size or tournament status.
 
 0.17.5 gives invitations the same default goal as the owner prompt, moves the invitation link below the agent message, and aligns the account key sheet with the other sheets.

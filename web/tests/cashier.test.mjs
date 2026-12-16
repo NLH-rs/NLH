@@ -25,8 +25,31 @@ class Node extends EventTarget {
 
   constructor(tag) { super(); this.tag = tag; }
   get firstChild() { return this.children[0]; }
-  append(...children) { this.children.push(...children); }
-  replaceChildren(...children) { this.children = children; }
+  get id() { return this.getAttribute('id') ?? ''; }
+  set id(value) { this.setAttribute('id', value); }
+  append(...children) {
+    for (const child of children) {
+      if (child instanceof Node) child.parentNode = this;
+      this.children.push(child);
+    }
+  }
+  replaceChildren(...children) {
+    for (const child of this.children) if (child instanceof Node) child.parentNode = null;
+    this.children = [];
+    this.append(...children);
+  }
+  contains(node) { return node === this || this.children.some((child) => child instanceof Node && child.contains(node)); }
+  remove() {
+    if (!this.parentNode) return;
+    this.parentNode.children = this.parentNode.children.filter((child) => child !== this);
+    this.parentNode = null;
+  }
+  showModal() { this.open = true; }
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    this.dispatchEvent(new Event('close'));
+  }
   setAttribute(key, value) { this.attrs.set(key, value); }
   hasAttribute(key) { return this.attrs.has(key); }
   getAttribute(key) { return this.attrs.get(key) ?? null; }
@@ -53,14 +76,17 @@ globalThis.history = {};
 globalThis.location = new URL('https://room.test/cashier/balances');
 globalThis.localStorage = { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) };
 globalThis.document = Object.assign(new EventTarget(), {
+  body: new Node('body'),
   documentElement: new Node('html'),
   createElement: (tag) => new Node(tag),
   createElementNS: (_, tag) => new Node(tag),
   getElementById: () => toasts,
 });
 globalThis.ResizeObserver = class { observe() {} };
-const { mountCashier } = await import('../js/screens/cashier.js');
+const { mountCashier, openDeposit } = await import('../js/screens/cashier.js');
 const { playMoney, setPlayMoney } = await import('../js/core/mode.js');
+const { parse, routeChanged } = await import('../js/core/router.js');
+const { session } = await import('../js/core/session.js');
 const { account, loadAssets } = await import('../js/core/store.js');
 const { t } = await import('../js/core/i18n.js');
 
@@ -69,6 +95,7 @@ const other = { ...real, id: 'eth', symbol: 'ETH', chain_id: 10, chain: 'Optimis
 const play = { id: 'play', symbol: 'PLAY', kind: 'play' };
 const destination = `0x${'a'.repeat(40)}`;
 const route = (tab, params) => ({ name: 'cashier', tab, params: new URLSearchParams(params) });
+const tick = () => new Promise(setImmediate);
 
 test('Balances switches the lobby mode, summary and rows in place', async (ctx) => {
   let assets = [real, other, play];
@@ -116,7 +143,7 @@ test('Balances switches the lobby mode, summary and rows in place', async (ctx) 
   assert.equal(row(), 'USDC');
 });
 
-test('withdrawal Save stays in its slot and becomes disabled again after saving automation', async (ctx) => {
+test('withdrawal payout actions keep their slots through loading, saving and forgetting', async (ctx) => {
   ctx.mock.timers.enable({ apis: ['setTimeout'] });
   const requests = [];
   ctx.mock.method(globalThis, 'fetch', async (url, { method, body }) => {
@@ -132,22 +159,192 @@ test('withdrawal Save stays in its slot and becomes disabled again after saving 
   ctx.after(() => screen.destroy());
   assert.equal(root.querySelector('.payout-actions').children.length, 2);
   assert.equal(root.querySelectorAll('.wd-feedback').length, 2);
+  assert.equal(root.querySelector('.wd-fields').children.length, 2);
   account.value = { me: { balances: { usdc: 100 }, payout_address: destination, auto_withdraw: false } };
   account.changed.emit(account.value);
   assert.match(root.querySelector('.cb-current').textContent, /USDC/);
   const actions = root.querySelector('.payout-actions');
-  const [save] = actions.children;
-  const [, auto] = root.querySelector('.payout-checks').querySelectorAll('input');
+  const [save, clear] = actions.children;
+  const [remember, auto] = root.querySelector('.payout-checks').querySelectorAll('input');
   assert.equal(save.hidden, false);
   assert.equal(save.disabled, true);
+  assert.equal(clear.disabled, false);
+  assert.equal(save.getAttribute('type'), 'button');
+  assert.equal(clear.getAttribute('type'), 'button');
   auto.checked = true;
   auto.dispatchEvent(new Event('change'));
   assert.equal(save, actions.firstChild);
   assert.equal(save.hidden, false);
   assert.equal(save.disabled, false);
   save.click();
-  await new Promise(setImmediate);
+  await tick();
   assert.deepEqual(requests, [['/v1/me/payout', 'PUT', { address: destination, auto_withdraw: true }]]);
   assert.equal(save.disabled, true);
   assert.equal(save.hidden, false);
+
+  const address = root.querySelector('.wd-address').querySelector('input');
+  address.value = 'invalid';
+  address.dispatchEvent(new Event('input'));
+  assert.equal(clear.disabled, true);
+  assert.equal(auto.checked, false);
+  remember.checked = true;
+  remember.dispatchEvent(new Event('change'));
+  save.click();
+  assert.equal(address.getAttribute('aria-invalid'), 'true');
+  assert.equal(document.activeElement, address);
+  assert.equal(requests.length, 1);
+  address.value = destination;
+  address.dispatchEvent(new Event('input'));
+  assert.equal(address.getAttribute('aria-invalid'), 'false');
+
+  clear.click();
+  assert.equal(clear.querySelector('.btn-label').textContent, t('payout.confirmForget'));
+  assert.equal(requests.length, 1);
+  clear.click();
+  await tick();
+  assert.deepEqual(requests[1], ['/v1/me/payout', 'PUT', { address: null, auto_withdraw: false }]);
+  assert.equal(root.querySelector('.payout-actions'), actions);
+  assert.deepEqual(actions.children, [save, clear]);
+  assert.equal(clear.disabled, true);
+  assert.equal(clear.hidden, false);
+  assert.equal(auto.disabled, true);
+  assert.equal(auto.checked, false);
+});
+
+test('cashier tabs keep a labelled panel and handle guest and play-only routes', async (ctx) => {
+  ctx.mock.method(globalThis, 'fetch', async (url) => {
+    assert.equal(new URL(url).pathname, '/v1/assets');
+    return Response.json([play]);
+  });
+  await loadAssets();
+  account.value = { me: { balances: {} } };
+  session.signOut();
+  ctx.after(() => session.adopt({ token: 'test-member', id: 'member' }));
+  const root = new Node('div');
+  const screen = mountCashier(root, parse(new URL('/cashier', location)));
+  ctx.after(() => screen.destroy());
+  const panel = root.querySelector('[role="tabpanel"]');
+  assert.equal(panel.getAttribute('aria-labelledby'), 'cashier-tab-balances');
+  root.querySelector('[aria-selected="true"]').focus();
+  for (const tab of ['deposit', 'withdraw', 'history']) {
+    screen.update(route(tab));
+    const selected = root.querySelector('[aria-selected="true"]');
+    assert.equal(selected.id, `cashier-tab-${tab}`);
+    assert.equal(selected.getAttribute('aria-controls'), panel.id);
+    assert.equal(panel.getAttribute('aria-labelledby'), selected.id);
+    assert.equal(document.activeElement, selected);
+    assert.ok(panel.querySelector('.join'));
+  }
+
+  const dialogOpen = () => document.body.querySelector('dialog');
+  openDeposit();
+  assert.ok(dialogOpen().querySelector('.join'));
+  dialogOpen().close();
+  assert.equal(dialogOpen(), undefined);
+
+  session.adopt({ token: 'test-member', id: 'member' });
+  assert.equal(panel.querySelector('h2').textContent, t('cashier.tab.history'));
+  assert.equal(panel.querySelector('.empty').textContent, t('cashier.noTransactions'));
+  for (const [tab, key] of [['deposit', 'playOnlyDeposit'], ['withdraw', 'playOnlyWithdraw']]) {
+    screen.update(route(tab));
+    assert.equal(panel.querySelector('h2').textContent, t(`cashier.tab.${tab}`));
+    assert.equal(panel.querySelector('.empty').textContent, t(`cashier.${key}`));
+  }
+});
+
+test('deposit retries in the same sheet and keeps targeted routes and dialogs on the requested network', async (ctx) => {
+  const info = { address: destination, chains: [
+    { chain_id: 1, name: 'Ethereum', assets: [real.id] },
+    { chain_id: 10, name: 'Optimism', assets: [other.id] },
+  ] };
+  let attempts = 0;
+  let resolveLast;
+  ctx.mock.method(globalThis, 'fetch', async (url) => {
+    const { pathname } = new URL(url);
+    if (pathname === '/v1/assets') return Response.json([real, other, play]);
+    assert.equal(pathname, '/v1/deposit-address');
+    if (++attempts === 1) return Response.json({ message: 'Please retry' }, { status: 503 });
+    if (attempts === 5) return new Promise((resolve) => { resolveLast = resolve; });
+    return Response.json(info);
+  });
+  await loadAssets();
+  account.value = null;
+  const root = new Node('div');
+  const screen = mountCashier(root, route('deposit', { asset: other.id, chips: '20' }));
+  ctx.after(() => screen.destroy());
+  assert.equal(root.querySelector('.deposit-need').querySelectorAll('.sk-line').length, 2);
+  assert.equal(attempts, 0);
+  account.value = { me: { balances: {} } };
+  account.changed.emit(account.value);
+  const heading = root.querySelector('h2');
+  assert.equal(root.querySelector('.deposit-content').getAttribute('aria-busy'), 'true');
+  await tick();
+  assert.equal(root.querySelector('.empty').querySelector('p').textContent, 'Please retry');
+  root.querySelector('.empty').querySelector('button').click();
+  assert.equal(root.querySelector('.deposit-content').getAttribute('aria-busy'), 'true');
+  await tick();
+  assert.equal(root.querySelector('h2'), heading);
+  assert.equal(root.querySelector('.address').textContent, destination);
+  assert.equal(root.querySelector('.deposit-need').querySelector('p').textContent,
+    t('cashier.sendAsset', { asset: 'ETH', chain: 'Optimism' }) + t('cashier.depositNeeded', { amount: '20 ETH' }));
+  assert.equal(root.querySelector('.chips'), undefined);
+
+  screen.update(route('deposit', { asset: 'not-listed' }));
+  await tick();
+  assert.equal(root.querySelector('.empty').textContent, t('cashier.depositUnavailable'));
+  assert.equal(root.querySelector('.address'), undefined);
+
+  openDeposit(real.id, 7);
+  const dialog = document.body.querySelector('dialog');
+  assert.equal(dialog.querySelectorAll('h2').length, 1);
+  assert.equal(dialog.querySelector('.deposit-content').getAttribute('aria-busy'), 'true');
+  await tick();
+  assert.match(dialog.querySelector('.deposit-need').textContent, /USDC.*Ethereum.*7 USDC/);
+  dialog.querySelector(`[aria-label="${t('cashier.closeDeposit')}"]`).click();
+  assert.equal(document.body.querySelector('dialog'), undefined);
+
+  openDeposit(other.id);
+  const loading = document.body.querySelector('dialog');
+  routeChanged.emit(route('history'));
+  resolveLast(Response.json(info));
+  await tick();
+  assert.equal(document.body.querySelector('dialog'), undefined);
+  assert.equal(loading.querySelector('.address'), undefined);
+});
+
+test('history renders transaction rows on direct load and on a same-screen route change', async (ctx) => {
+  ctx.mock.method(globalThis, 'fetch', async () => Response.json([real, other]));
+  await loadAssets();
+  const historyRoute = parse(new URL('/cashier/history', location));
+  const root = new Node('div');
+  account.value = null;
+  const screen = mountCashier(root, historyRoute);
+  ctx.after(() => screen.destroy());
+  assert.equal(root.querySelector('.cashier-ledger').getAttribute('aria-busy'), 'true');
+
+  const at = Date.now();
+  const withdrawal = { id: 'withdrawal-1', asset: other.id, amount: '10', address: destination, status: 'pending', chain_id: 10, tx_hash: null, created_at: at };
+  account.value = { me: { balances: {} }, withdrawals: [withdrawal],
+    deposits: [{ transfer: 'transfer-1', asset: real.id, amount: '20', chips: 20, status: 'credited', created_at: at - 1000 }] };
+  account.changed.emit(account.value);
+  const rows = () => root.querySelector('.history').querySelectorAll('li');
+  const assertRows = () => {
+    assert.deepEqual(rows().map((row) => row.querySelector('strong').textContent), ['10 ETH', '20 USDC']);
+    assert.equal(rows()[1].querySelector('.pill').textContent, '+20');
+  };
+  assertRows();
+  assert.equal(rows()[0].querySelector('.pill').textContent, t('cashier.status.pending'));
+  assert.ok(rows()[0].querySelector('button')); // Cancellation is still available.
+  assert.equal(root.querySelector('.seg-badge').textContent, '1');
+
+  screen.update(route('balances'));
+  assert.equal(root.querySelector('.history'), undefined);
+  screen.update(historyRoute);
+  assertRows();
+  account.value.withdrawals = [{ ...withdrawal, status: 'confirmed' }];
+  account.changed.emit(account.value);
+  assertRows();
+  assert.equal(rows()[0].querySelector('.pill').textContent, t('cashier.status.confirmed'));
+  assert.equal(rows()[0].querySelector('button'), undefined);
+  assert.equal(root.querySelector('.seg-badge'), undefined);
 });
