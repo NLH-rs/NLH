@@ -126,7 +126,6 @@ test('withdrawal Save stays in its slot and becomes disabled again after saving 
     return Response.json({});
   });
   await loadAssets();
-  document.documentElement.setAttribute('data-club', '');
   account.value = null;
   const root = new Node('div');
   const screen = mountCashier(root, route('withdraw', { asset: 'play' }));

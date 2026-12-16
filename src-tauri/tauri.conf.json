@@ -2,7 +2,9 @@
   "productName": "NLH",
   "identifier": "io.github.nlhrs.nlh",
   "build": {
-    "frontendDist": "../web"
+    "beforeDevCommand": { "script": "node ../web/build.mjs", "wait": true },
+    "beforeBuildCommand": "node ../web/build.mjs",
+    "frontendDist": "../web/dist"
   },
   "app": {
     "windows": [

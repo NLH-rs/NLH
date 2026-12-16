@@ -71,7 +71,6 @@ export function handList({ table, tournament, player, focus = player, empty = t(
   let generation = 0;
   let destroyed = false;
 
-  const skeleton = () => Array.from({ length: 4 }, () => h('div', { class: 'hand-row sk-hand', 'aria-hidden': 'true' }, h('span', { class: 'hr-main' }, sk('line', 'w-50'), sk('line', 'w-70')), sk('box')));
 
   /** `silent`: refresh in place, without the placeholder (the list is already showing). */
   async function load(first, { silent = false } = {}) {
@@ -80,7 +79,7 @@ export function handList({ table, tournament, player, focus = player, empty = t(
       cursor = null;
     } else if (first) {
       cursor = null;
-      render(list, document.documentElement.hasAttribute('data-club') ? handSkeletons() : skeleton());
+      render(list, handSkeletons());
       render(more);
     } else {
       render(more, button({ label: t('hands.showMore'), icon: 'down', variant: 'secondary', block: true, class: 'is-busy', disabled: true }));

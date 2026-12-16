@@ -135,7 +135,7 @@ Check the log for `voice chat listening (UDP and TCP)`. Voice is limited to play
 
 ## Browser client
 
-The repository's `web/` directory is a static browser client (account, wallet, lobby, live tables and tournaments) with no build step. Serve it from its own origin, point `web/config.js` at the API origin, allow the site in `server.cors_origins` and send a strict Content-Security-Policy whose `connect-src` names the API (`https://` and `wss://`). [web/README.md](https://github.com/NLH-rs/NLH/blob/main/web/README.md) has a Caddy example.
+Set the API origin in `web/config.js`, then run `node web/build.mjs --check` from the repository root with Node 24 or newer. Serve **`web/dist/`**, not the source directory, from its own origin. Allow the site in `server.cors_origins` and send a strict Content-Security-Policy whose `connect-src` names the API (`https://` and `wss://`). [web/README.md](https://github.com/NLH-rs/NLH/blob/main/web/README.md) covers Caddy routing and versioned assets.
 
 ## Backups
 

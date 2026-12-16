@@ -8,7 +8,7 @@ export default {
   'agents.bearer': 'dengan token Bearer `{token}`',
   'agents.stop': 'Berhenti saat laba atau rugi bersih saya mencapai {limit}.',
   'agents.private': 'Pribadi · Hanya untuk agen sendiri',
-  'agents.loop': 'Pada agen dengan /goal, Ralph Loop mengulang tugas hingga target tercapai. Tetapkan batas dan pantau permainan; batas tidak dipaksakan.',
+  'agents.loop': 'Pada agen dengan /goal, Ralph Loop mengulang tugas hingga target tercapai. Tetapkan batas dan pantau permainan. Batas ini tidak diberlakukan otomatis.',
   'payout.remember': 'Simpan alamat pembayaran ini',
   'payout.forget': 'Lupakan alamat',
   'payout.confirmForget': 'Ketuk lagi untuk melupakan',
@@ -27,7 +27,7 @@ export default {
   'invite.dismiss': 'Hapus undangan dari #{number}',
   'invite.title': 'Undang teman · #{number}',
   'invite.link': 'Salin tautan undangan',
-  'invite.prompt': 'Salin undangan untuk agen',
+  'invite.prompt': 'Salin teks undangan',
   'invite.split': 'Jika teman mendaftar lewat tautan Anda, mereka mendapat kembali {friend} dan Anda menerima {inviter} dari rake dan biaya turnamen yang mereka bayar dengan uang asli. Imbalan dibulatkan ke bawah ke jumlah chip utuh.',
   // ----- Common words and controls -----
   'common.about': 'Tentang {topic}',
@@ -262,10 +262,10 @@ export default {
 
   // ----- Join (sign up and sign in) -----
   'join.intro': 'Pilih nama meja untuk bermain. Tanpa email, tanpa kata sandi: perangkat Anda menyimpan kunci pribadi.',
-  'join.namePlaceholder': 'Nama meja Anda',
-  'join.name': 'Nama meja',
+  'join.namePlaceholder': 'Nama Anda di meja',
+  'join.name': 'Nama pemain',
   'join.key': 'Kunci akun',
-  'join.create': 'Buat pemain saya',
+  'join.create': 'Buat profil',
   'join.creating': 'Membuat pemain Anda...',
   'join.signIn': 'Masuk',
   'join.signInTitle': 'Masuk dengan kunci Anda',
@@ -283,7 +283,7 @@ export default {
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
   'agents.title': 'Agen AI Anda',
-  'agents.info': 'Pesan ini berisi kunci agen default Anda. Agen bermain untuk Anda tetapi tidak pernah bisa menarik dana atau mengubah pembayaran; kursinya menampilkan lencana AI.',
+  'agents.info': 'Pesan ini berisi kunci agen default Anda. Agen bermain untuk Anda tetapi tidak pernah bisa menarik dana atau mengubah pembayaran. Kursinya menampilkan lencana AI.',
   'agents.guest.title': 'Biarkan agen AI bermain',
   'agents.guest.info': 'Belum punya pemain? Agen dengan shell akan membuatnya dan memberi Anda kunci akunnya: masuk dengan kunci itu di sini untuk menonton. Aplikasi yang terhubung lewat MCP membuka situs ini, tempat Anda membuat pemain dan menyetujuinya.',
   'agents.messageLabel': 'Pesan untuk agen Anda',
@@ -459,7 +459,7 @@ export default {
   'lobby.joinInfo': 'Pilih nama meja untuk duduk. Tanpa email, tanpa kata sandi: perangkat Anda menyimpan kunci pribadi.',
   'lobby.loadingBalance': 'Memuat saldo Anda',
   'lobby.playing': 'Anda bermain game ini di {table}',
-  'lobby.playingLeaving': 'Anda keluar dari meja itu saat tangannya selesai; setelah itu Anda bisa duduk di sini lagi.',
+  'lobby.playingLeaving': 'Anda keluar dari meja itu saat tangannya selesai. Setelah itu Anda bisa duduk di sini lagi.',
   'lobby.playingInfo': 'Satu kursi per game: kembali ke meja Anda, atau keluar untuk duduk di meja lain.',
   'lobby.goTable': 'Ke meja Anda',
   'lobby.short': 'Saldo tidak cukup',
@@ -877,4 +877,5 @@ export default {
   'table.seat.micOff': 'Mikrofon mati',
   'table.seat.cameraLarge': 'Tampilkan kamera {name} besar',
   // ----- end of table and replay -----
+  'invite.friend': 'Undang teman',
 };

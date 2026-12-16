@@ -32,10 +32,11 @@ export class Feed {
   /** Offers a newer state and returns whether it was accepted. */
   offer(data) {
     if (data == null) return false;
+    if (!this.gated && !this.gone && this.value && JSON.stringify(data) === JSON.stringify(this.value)) return false;
     if (this.gated) {
       const revision = Number(data.revision);
       if (revision < this.revision) return false;
-      if (revision === this.revision && this.value !== null && JSON.stringify(data) === JSON.stringify(this.value)) return false;
+      if (!this.gone && revision === this.revision && this.value !== null && JSON.stringify(data) === JSON.stringify(this.value)) return false;
       this.revision = revision;
     }
     this.value = data;
@@ -108,7 +109,9 @@ let assets = [];
 let assetIndex = new Map();
 
 export async function loadAssets() {
-  assets = await api.get('/v1/assets');
+  const next = await api.get('/v1/assets');
+  if (JSON.stringify(next) === JSON.stringify(assets)) return;
+  assets = next;
   assetIndex = new Map(assets.map((a) => [a.id, a]));
   assetsChanged.emit(assets);
 }

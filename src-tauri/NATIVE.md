@@ -1,7 +1,8 @@
 # NLH native clients
 
-This is a client, not a bundled poker server. Tauri embeds `../web` as
-static files. It uses the same API, WebSocket connection and browser storage
+This is a client, not a bundled poker server. Tauri builds the default client
+with `node ../web/build.mjs` before development and packaging, then embeds
+`../web/dist/`. It uses the same API, WebSocket connection and browser storage
 as the website, but in a separate WebView profile. There is no JS bridge
 dependency, native command or plugin to configure.
 

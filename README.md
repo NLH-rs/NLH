@@ -42,7 +42,7 @@ docker run -d --name nlh -p 127.0.0.1:8080:8080 \
 curl http://127.0.0.1:8080/healthz
 ```
 
-The default server has no scheduled games. Configure presets in [nlh.example.toml](nlh.example.toml), then [build and serve the web client](web2/README.md) with your API origin. Set `[room] play_money_default = true` for a practice-first room. To offer only real games, omit play assets and their presets.
+The default server has no scheduled games. Configure presets in [nlh.example.toml](nlh.example.toml), then [build and serve the web client](web/README.md) with your API origin. Set `[room] play_money_default = true` for a practice-first room. To offer only real games, omit play assets and their presets.
 
 **Upgrading:** Keep your existing 0.15.1 database. Upgrades from before 0.15.1 require a fresh database: back up the old ledger and reconcile outstanding funds before switching. Run one instance per database, keep secrets out of TOML, terminate TLS at a trusted proxy and restrict admin endpoints. Configure payments separately before accepting funds.
 

@@ -35,7 +35,7 @@
   // or Urdu) and its messages start downloading while the app's modules load. js/core/i18n.js
   // does the rest, and negotiates a language for a visitor who never chose one. The codes
   // are those of LOCALES in i18n.js (1: written right to left); tools/i18n.mjs check compares.
-  var languages = { en: 0, vi: 0, 'pt-BR': 0, id: 0, 'zh-CN': 0, fa: 1, hi: 0, ur: 1, uk: 0, ru: 0, es: 0, tl: 0, bn: 0 };
+  var languages = { de: 0, fr: 0, it: 0, ja: 0, ko: 0, nl: 0, tr: 0, en: 0, vi: 0, 'pt-BR': 0, id: 0, 'zh-CN': 0, fa: 1, hi: 0, ur: 1, uk: 0, ru: 0, es: 0, tl: 0, bn: 0 };
   var lang = read('lang');
   if (lang && Object.prototype.hasOwnProperty.call(languages, lang)) {
     root.lang = lang;
@@ -43,7 +43,7 @@
     if (lang !== 'en') {
       var preload = document.createElement('link');
       preload.rel = 'modulepreload';
-      preload.href = '/locales/' + lang + '.js';
+      preload.href = '/%BASE%/locales/' + lang + '.js';
       document.head.appendChild(preload);
     }
   }

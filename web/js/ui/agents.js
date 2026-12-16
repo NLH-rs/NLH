@@ -98,7 +98,7 @@ function fold(id, title, count, open, content, info = null) {
 }
 
 /** The card. It keeps its own state, so mount it once and re-insert the same element. */
-export function agentsCard({ privateHeading = false } = {}) {
+export function agentsCard() {
   const el = h('section', { class: 'card agents', 'aria-labelledby': 'agents-title' });
   let keys = null; // null while loading, else the list
   let max = 0; // most keys the owner may create (the default key is extra)
@@ -176,13 +176,12 @@ export function agentsCard({ privateHeading = false } = {}) {
     button({ label: t('common.tryAgain'), icon: 'refresh', variant: 'primary', collapse: false, onclick: () => ((keys = null), paint(), load()) });
 
   function prompt() {
-    if (keys === null && document.documentElement.hasAttribute('data-club')) {
+    if (keys === null) {
       return skeleton(t('agents.loadingMessage'), [sk('btn'), sk('box'), sk('line', 'w-50')], 'agent-prompt');
     }
-    if (keys === null) return skeleton(t('agents.loadingMessage'), [sk('line', 'w-40'), sk('box'), sk('btn')]);
     if (!fallback) return h('div', { class: 'agent-prompt' }, emptyState({ iconName: 'warning', title: t('agents.loadKeyFailed'), text: loadError, action: retryButton() }));
     editor ??= promptBox({ token: fallback.token });
-    return privateHeading ? editor : [h('strong', { class: 'small agent-private' }, t('agents.private')), editor];
+    return editor;
   }
 
   function paint() {
@@ -190,7 +189,7 @@ export function agentsCard({ privateHeading = false } = {}) {
     const count = keys === null ? null : String(keys.length);
     render(
       el,
-      agentsTitle('agent', t(privateHeading ? 'agents.private' : 'agents.title'), t('agents.info')),
+      agentsTitle('agent', t('agents.private'), t('agents.info')),
       prompt(),
       fold('keys', t('agents.keys'), count, open, [revealedKey(), keyList(), keys && !loadError ? createForm(full) : null]),
       fallback ? fold('help', t('common.moreInfo'), null, open, guides(fallback.token, oauth).map(([title, intro, blocks], i) => fold(`guide-${i}`, title, null, open, blocks.map(([label, text]) => snippet(label, text)), intro))) : null,
@@ -204,11 +203,10 @@ export function agentsCard({ privateHeading = false } = {}) {
   }
 
   function keyList() {
-    if (keys === null && document.documentElement.hasAttribute('data-club')) {
+    if (keys === null) {
       const name = h('span', { class: 'ak-main' }, sk('line', 'w-40'), sk('line', 'w-70'));
       return skeleton(t('agents.loadingKeys'), h('ul', { class: 'agent-keys', 'aria-hidden': 'true' }, h('li', null, name, sk('btn', 'sk-reset'))));
     }
-    if (keys === null) return skeleton(t('agents.loadingKeys'), [sk('line', 'w-60'), sk('line', 'w-40')]);
     if (loadError) return emptyState({ iconName: 'warning', title: t('agents.loadKeysFailed'), text: loadError, action: retryButton() });
     if (!keys.length) return h('p', { class: 'muted small' }, t('agents.none'));
     return h(

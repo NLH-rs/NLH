@@ -26,6 +26,13 @@ import { Emitter } from './emitter.js';
  * Latin digits in every language (see `NUMBERING`).
  */
 export const LOCALES = [
+  { code: 'de', name: 'Deutsch', dir: 'ltr', intl: 'de' },
+  { code: 'fr', name: 'Français', dir: 'ltr', intl: 'fr' },
+  { code: 'it', name: 'Italiano', dir: 'ltr', intl: 'it' },
+  { code: 'ja', name: '日本語', dir: 'ltr', intl: 'ja' },
+  { code: 'ko', name: '한국어', dir: 'ltr', intl: 'ko' },
+  { code: 'nl', name: 'Nederlands', dir: 'ltr', intl: 'nl' },
+  { code: 'tr', name: 'Türkçe', dir: 'ltr', intl: 'tr' },
   { code: 'en', name: 'English', dir: 'ltr', intl: 'en' },
   { code: 'vi', name: 'Tiếng Việt', dir: 'ltr', intl: 'vi' },
   { code: 'pt-BR', name: 'Português (Brasil)', dir: 'ltr', intl: 'pt-BR' },

@@ -92,14 +92,12 @@ export function mountHand(root, route) {
   render(root, screen);
   render(stageView.center, stageSkeleton(t('replay.opening')));
   screen.classList.add('loading');
-  if (document.documentElement.hasAttribute('data-club')) {
-    render(title, sk('line'), sk('line'));
-    render(caption, sk('line'));
-    const rows = ['w-60', 'w-40', 'w-70', 'w-50', 'w-60', 'w-40'].map((width) =>
-      h('div', { class: 'sk-row' }, sk('line', 'rlog-n'), sk('line', width)));
-    render(side_, h('div', { class: 'pane-bar' }, sk('line', 'w-40')),
-      h('div', { class: 'rlog-box' }, h('div', { class: 'rlog-street' }, sk('line', 'w-30')), rows));
-  }
+  render(title, sk('line'), sk('line'));
+  render(caption, sk('line'));
+  const rows = ['w-60', 'w-40', 'w-70', 'w-50', 'w-60', 'w-40'].map((width) =>
+    h('div', { class: 'sk-row' }, sk('line', 'rlog-n'), sk('line', width)));
+  render(side_, h('div', { class: 'pane-bar' }, sk('line', 'w-40')),
+    h('div', { class: 'rlog-box' }, h('div', { class: 'rlog-street' }, sk('line', 'w-30')), rows));
 
   // ----- words -----
 

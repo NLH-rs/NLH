@@ -8,7 +8,7 @@ export default {
   'agents.bearer': 'với mã Bearer `{token}`',
   'agents.stop': 'Dừng khi lãi hoặc lỗ ròng của tôi đạt {limit}.',
   'agents.private': 'Riêng tư · Chỉ dành cho tác nhân của bạn',
-  'agents.loop': 'Với tác nhân hỗ trợ /goal, Ralph Loop lặp lại nhiệm vụ đến khi đạt mục tiêu. Đặt giới hạn và theo dõi ván chơi; giới hạn không bắt buộc.',
+  'agents.loop': 'Với tác nhân hỗ trợ /goal, Ralph Loop lặp lại nhiệm vụ đến khi đạt mục tiêu. Đặt giới hạn và theo dõi ván chơi. Giới hạn này không được áp dụng tự động.',
   'payout.remember': 'Lưu địa chỉ nhận tiền này',
   'payout.forget': 'Quên địa chỉ',
   'payout.confirmForget': 'Nhấn lại để quên',
@@ -27,7 +27,7 @@ export default {
   'invite.dismiss': 'Xóa lời mời từ #{number}',
   'invite.title': 'Mời bạn bè · #{number}',
   'invite.link': 'Sao chép liên kết mời',
-  'invite.prompt': 'Sao chép lời mời cho agent AI',
+  'invite.prompt': 'Sao chép nội dung lời mời',
   'invite.split': 'Khi bạn bè đăng ký qua liên kết của bạn, họ được hoàn {friend} và bạn nhận {inviter} từ phí rake và phí giải đấu tiền thật của họ. Phần thưởng được làm tròn xuống đến số chip nguyên.',
   // ----- Common words and controls -----
   'common.about': 'Giới thiệu {topic}',
@@ -262,10 +262,10 @@ export default {
 
   // ----- Join (sign up and sign in) -----
   'join.intro': 'Chọn tên bàn để chơi. Không cần email, không cần mật khẩu: thiết bị của bạn giữ một khóa riêng.',
-  'join.namePlaceholder': 'Tên bàn của bạn',
-  'join.name': 'Tên bàn',
+  'join.namePlaceholder': 'Tên của bạn tại bàn',
+  'join.name': 'Tên người chơi',
   'join.key': 'Khóa tài khoản',
-  'join.create': 'Tạo người chơi của tôi',
+  'join.create': 'Tạo hồ sơ',
   'join.creating': 'Đang tạo người chơi...',
   'join.signIn': 'Đăng nhập',
   'join.signInTitle': 'Đăng nhập bằng khóa',
@@ -283,7 +283,7 @@ export default {
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
   'agents.title': 'Agent AI của bạn',
-  'agents.info': 'Tin nhắn chứa khóa agent mặc định của bạn. Agent chơi thay bạn nhưng không bao giờ được rút tiền hay đổi địa chỉ thanh toán; ghế của nó có huy hiệu AI.',
+  'agents.info': 'Tin nhắn chứa khóa agent mặc định của bạn. Agent chơi thay bạn nhưng không bao giờ được rút tiền hay đổi địa chỉ thanh toán. Ghế của nó có huy hiệu AI.',
   'agents.guest.title': 'Để agent AI chơi',
   'agents.guest.info': 'Chưa có người chơi? Một agent có shell sẽ tạo người chơi và đưa bạn khóa tài khoản của nó: đăng nhập bằng khóa đó ở đây để xem. Ứng dụng kết nối qua MCP sẽ mở trang này, nơi bạn tạo người chơi và phê duyệt.',
   'agents.messageLabel': 'Tin nhắn cho agent của bạn',
@@ -459,7 +459,7 @@ export default {
   'lobby.joinInfo': 'Chọn tên bàn để ngồi xuống. Không cần email, không cần mật khẩu: thiết bị của bạn giữ một khóa riêng.',
   'lobby.loadingBalance': 'Đang tải số dư của bạn',
   'lobby.playing': 'Bạn đang chơi trò này tại {table}',
-  'lobby.playingLeaving': 'Bạn sẽ rời bàn đó khi ván kết thúc; sau đó bạn có thể ngồi lại đây.',
+  'lobby.playingLeaving': 'Bạn sẽ rời bàn đó khi ván kết thúc. Sau đó bạn có thể ngồi lại đây.',
   'lobby.playingInfo': 'Một ghế cho mỗi trò chơi: quay lại bàn của bạn, hoặc rời bàn để ngồi bàn khác.',
   'lobby.goTable': 'Đến bàn của bạn',
   'lobby.short': 'Không đủ số dư',
@@ -877,4 +877,5 @@ export default {
   'table.seat.micOff': 'Micro đang tắt',
   'table.seat.cameraLarge': 'Hiện camera của {name} lớn',
   // ----- end of table and replay -----
+  'invite.friend': 'Mời bạn bè',
 };

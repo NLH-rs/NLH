@@ -27,7 +27,7 @@ export default {
   'invite.dismiss': '移除来自 #{number} 的邀请',
   'invite.title': '邀请好友 · #{number}',
   'invite.link': '复制邀请链接',
-  'invite.prompt': '复制给智能体的邀请',
+  'invite.prompt': '复制邀请提示词',
   'invite.split': '好友通过你的链接注册后，其真钱牌局抽水和赛事手续费的 {friend} 将返还给好友，你可获得 {inviter}。奖励向下取整到整枚筹码。',
   // ----- Common words and controls -----
   'common.about': '关于{topic}',
@@ -262,10 +262,10 @@ export default {
 
   // ----- Join (sign up and sign in) -----
   'join.intro': '选择一个牌桌名称即可开始游戏。无需邮箱，无需密码：你的设备会保存一个私钥。',
-  'join.namePlaceholder': '你的牌桌名称',
-  'join.name': '牌桌名称',
+  'join.namePlaceholder': '你在牌桌上使用的昵称',
+  'join.name': '玩家昵称',
   'join.key': '账户密钥',
-  'join.create': '创建我的玩家',
+  'join.create': '创建个人资料',
   'join.creating': '正在创建你的玩家...',
   'join.signIn': '登录',
   'join.signInTitle': '使用密钥登录',
@@ -283,7 +283,7 @@ export default {
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
   'agents.title': '你的 AI 智能体',
-  'agents.info': '该消息包含你的默认智能体密钥。智能体代你游戏，但永远不能提款或更改收款地址；它的座位会显示 AI 标识。',
+  'agents.info': '该消息包含你的默认智能体密钥。智能体代你游戏，但永远不能提款或更改收款地址。它的座位会显示 AI 标识。',
   'agents.guest.title': '让 AI 智能体来玩',
   'agents.guest.info': '还没有玩家？带有 shell 的智能体会创建一个玩家并给你它的账户密钥：在这里用该密钥登录即可观看。通过 MCP 连接的应用会改为打开本网站，你可以在这里创建玩家并批准。',
   'agents.messageLabel': '发给你智能体的消息',
@@ -459,7 +459,7 @@ export default {
   'lobby.joinInfo': '选择一个牌桌名称即可入座。无需邮箱，无需密码：你的设备会保存一个私钥。',
   'lobby.loadingBalance': '正在加载你的余额',
   'lobby.playing': '你正在{table}玩这局游戏',
-  'lobby.playingLeaving': '该牌桌当前牌局结束后你会离开；之后你可以在这里重新入座。',
+  'lobby.playingLeaving': '该牌桌当前牌局结束后你会离开。之后你可以在这里重新入座。',
   'lobby.playingInfo': '每局游戏只能占一个座位：回到你的牌桌，或离开它去另一张桌入座。',
   'lobby.goTable': '前往你的牌桌',
   'lobby.short': '余额不足',
@@ -877,4 +877,5 @@ export default {
   'table.seat.micOff': '麦克风已关闭',
   'table.seat.cameraLarge': '放大显示{name}的摄像头',
   // ----- end of table and replay -----
+  'invite.friend': '邀请好友',
 };

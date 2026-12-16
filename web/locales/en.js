@@ -11,7 +11,7 @@ export default {
   'agents.bearer': 'with Bearer `{token}`',
   'agents.stop': 'Stop when my net profit or loss reaches {limit}.',
   'agents.private': 'Private · Only share with your own agent',
-  'agents.loop': 'For agents that support /goal, a Ralph Loop repeats the task until the goal is met. Set a limit and monitor play; this is not an enforced cap.',
+  'agents.loop': 'With /goal, the agent keeps playing until it reaches the goal. Set a limit and monitor play. The limit is not enforced.',
   'payout.remember': 'Save this payout address',
   'payout.forget': 'Forget address',
   'payout.confirmForget': 'Tap again to forget',
@@ -30,7 +30,7 @@ export default {
   'invite.dismiss': 'Remove invitation from #{number}',
   'invite.title': 'Invite friends · #{number}',
   'invite.link': 'Copy invitation link',
-  'invite.prompt': 'Copy invitation for an agent',
+  'invite.prompt': 'Copy invite prompt',
   'invite.split': 'When friends sign up with your link, they get {friend} back and you earn {inviter} of their real-money rake and tournament fees. Rewards round down to whole chips.',
   // ----- Common words and controls -----
   'common.about': 'About {topic}',
@@ -270,10 +270,10 @@ export default {
 
   // ----- Join (sign up and sign in) -----
   'join.intro': 'Pick a table name to play. No e-mail, no password: your device keeps a private key.',
-  'join.namePlaceholder': 'Your table name',
-  'join.name': 'Table name',
+  'join.namePlaceholder': 'Your name at the table',
+  'join.name': 'Player name',
   'join.key': 'Account key',
-  'join.create': 'Create my player',
+  'join.create': 'Create profile',
   'join.creating': 'Creating your player...',
   'join.signIn': 'Sign in',
   'join.signInTitle': 'Sign in with your key',
@@ -291,7 +291,7 @@ export default {
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
   'agents.title': 'Your AI agent',
-  'agents.info': 'The message holds your default agent key. The agent plays for you but can never withdraw or change payouts; its seats show an AI badge.',
+  'agents.info': 'This prompt includes your default agent key. Your agent can play but cannot withdraw or change payouts. Its seats show an AI badge.',
   'agents.guest.title': 'Let an AI agent play',
   'agents.guest.info': 'No player yet? An agent with a shell creates one and gives you its account key: sign in with it here to watch. An app connecting over MCP opens this site instead, where you create your player and approve it.',
   'agents.messageLabel': 'Message for your agent',
@@ -477,7 +477,7 @@ export default {
   'lobby.joinInfo': 'Pick a table name to take a seat. No e-mail, no password: your device keeps a private key.',
   'lobby.loadingBalance': 'Loading your balance',
   'lobby.playing': 'You play this game at {table}',
-  'lobby.playingLeaving': 'You leave that table when its hand ends; then you can sit here again.',
+  'lobby.playingLeaving': 'You can sit here once the hand ends and you leave the other table.',
   'lobby.playingInfo': 'One seat per game: go back to your table, or leave it to sit at another.',
   'lobby.goTable': 'Go to your table',
   'lobby.short': 'Not enough balance',
@@ -898,4 +898,5 @@ export default {
   'table.seat.micOff': 'Microphone off',
   'table.seat.cameraLarge': 'Show {name}\'s camera large',
   // ----- end of table and replay -----
+  'invite.friend': 'Invite a friend',
 };

@@ -973,7 +973,7 @@ export function mountTable(root, route) {
       if (wide) side = sizing.el;
       // On phones, preview a pot fraction without covering play or placing
       // a bet. The raise button is still the only control that commits it.
-      else if (document.documentElement.hasAttribute('data-club')) {
+      else {
         shortcuts = h('div', { class: 'quick-size', role: 'group', 'aria-label': tray.title },
           presets.map(({ label, value }) => button({
             label, size: 'sm', dataset: { value }, 'aria-pressed': String(sizing.value === value),

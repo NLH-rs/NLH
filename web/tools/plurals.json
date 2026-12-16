@@ -1,4 +1,11 @@
 {
+  "de": ["one","other"],
+  "fr": ["one","many","other"],
+  "it": ["one","many","other"],
+  "ja": ["other"],
+  "ko": ["other"],
+  "nl": ["one","other"],
+  "tr": ["one","other"],
   "en": ["one","other"],
   "vi": ["other"],
   "pt-BR": ["one","many","other"],

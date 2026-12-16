@@ -1,61 +1,61 @@
-// The main navigation: a floating dock at the bottom of phones that becomes
-// a slim rail on the left of wide screens. Hidden at the table, which owns
-// the whole screen.
-
 import { h, render } from '../core/dom.js';
 import { locale, t } from '../core/i18n.js';
+import { setPref } from '../core/prefs.js';
 import { roomLogo } from '../core/room.js';
 import { session } from '../core/session.js';
 import { account } from '../core/store.js';
-import { brandMark, roomName } from './brand.js';
 import { avatar } from './components.js';
+import { languagePicker } from './language.js';
+import { brandMark, roomName } from './brand.js';
 import { icon } from './icons.js';
 
-// Each item's text is the message `nav.<key>`.
-const ITEMS = [
-  { key: 'cash', icon: 'cash', href: '/cash' },
-  { key: 'tournaments', icon: 'trophy', href: '/tournaments' },
-  { key: 'cashier', icon: 'cashier', href: '/cashier' },
-  { key: 'profile', icon: 'profile', href: '/profile' },
-];
-
-function activeKey(route) {
-  if (route.name === 'lobby') return route.section;
-  if (route.name === 'tournament') return 'tournaments';
-  return route.name;
+function languageMenu() {
+  const picker = languagePicker();
+  const menu = h('div', { id: 'languages', popover: 'auto', class: 'language-menu',
+    ontoggle: () => {
+      if (menu.matches(':popover-open')) picker.querySelector('[aria-checked="true"]').focus();
+    },
+  }, picker);
+  picker.addEventListener('click', event => {
+    if (event.target.closest('button')) menu.hidePopover();
+  });
+  return [h('button', { type: 'button', class: 'locale-control', popovertarget: menu.id,
+    'aria-label': t('pref.language'), title: t('pref.language') },
+    locale().split('-')[0].toUpperCase(), icon('chevron')), menu];
 }
 
 export function paintDock(dock, route) {
-  const active = activeKey(route);
-  const me = account.value?.me;
-  const seated = me?.games?.tables?.length ?? 0;
-  const entered = me?.games?.tournaments?.length ?? 0;
-  const pending = (account.value?.withdrawals ?? []).filter((w) => ['pending', 'signed', 'broadcast'].includes(w.status)).length;
-  const badges = { cash: seated, tournaments: entered, cashier: pending };
-  const key = JSON.stringify([locale(), active, roomName(), roomLogo(), session.id, session.name, seated, entered, pending]);
-  if (dock.dataset.key === key) return;
+  const active = route.section ?? (route.name === 'tournament' ? 'tournaments' : route.name);
+  const games = account.value?.me?.games;
+  const badges = {
+    cash: games?.tables?.length,
+    tournaments: games?.tournaments?.length,
+    cashier: account.value?.withdrawals?.filter(w => ['pending', 'signed', 'broadcast'].includes(w.status)).length,
+  };
+  const key = JSON.stringify([active, badges, roomName(), roomLogo(), session.id, session.name, locale()]);
+  if (key === dock.dataset.key) return;
   dock.dataset.key = key;
-  const focusedHref = dock.contains(document.activeElement) ? document.activeElement.href : null;
-  render(
-    dock,
-    h('a', { class: 'dock-brand', href: '/', 'aria-label': t('nav.lobby', { room: roomName() }) }, brandMark()),
-    h(
-      'ul',
-      { class: 'dock-items' },
-      ITEMS.map((item) =>
-        h(
-          'li',
-          null,
-          h(
-            'a',
-            { class: 'dock-item', href: item.href, 'aria-current': item.key === active ? 'page' : null },
-            item.key === 'profile' && session.signedIn ? avatar(session.name, session.id, 'dock-avatar') : icon(item.icon),
-            h('span', { class: 'dock-label' }, item.key === 'profile' && !session.signedIn ? t('nav.join') : t(`nav.${item.key}`)),
-            badges[item.key] ? h('span', { class: 'dock-badge', 'aria-label': t('nav.active', { count: badges[item.key] }) }, String(badges[item.key])) : null,
-          ),
-        ),
-      ),
-    ),
-  );
-  if (focusedHref) Array.from(dock.querySelectorAll('a')).find((link) => link.href === focusedHref)?.focus({ preventScroll: true });
+  const focus = [...dock.querySelectorAll('a,button')].indexOf(document.activeElement);
+  function link(name, glyph) {
+    const profile = name === 'profile';
+    const label = t(`nav.${profile && !session.signedIn ? 'join' : name}`);
+    return h('a', {
+      class: `tab tab-${name}`, href: `/${name}`, title: label,
+      'aria-current': active === name ? 'page' : null,
+    }, profile && session.signedIn ? avatar(session.name, session.id, 'nav-avatar') : icon(glyph),
+    h('span', null, label),
+    badges[name] ? h('b', { 'aria-label': t('nav.active', { count: badges[name] }) }, badges[name]) : null);
+  }
+  render(dock, h('div', { class: 'masthead' },
+    h('a', { class: 'wordmark', href: '/', 'aria-label': t('nav.lobby', { room: roomName() }) },
+      brandMark(), h('strong', null, roomName())),
+    h('div', { class: 'sections' }, link('cash', 'cash'), link('tournaments', 'trophy')),
+    h('div', { class: 'utilities' }, languageMenu(),
+      h('button', {
+        class: 'theme-control', type: 'button', title: t('pref.theme'),
+        onclick: () => setPref('theme', document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'),
+      }, h('span', null, icon('moon'), h('span', { class: 'sr-only' }, t('pref.theme.dark'))),
+      h('span', null, icon('sun'), h('span', { class: 'sr-only' }, t('pref.theme.light'))))),
+    link('cashier', 'cashier'), link('profile', 'profile')));
+  if (focus >= 0) dock.querySelectorAll('a,button')[focus]?.focus({ preventScroll: true });
 }

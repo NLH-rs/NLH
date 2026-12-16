@@ -32,7 +32,7 @@ function playerStats({ stats, segments }) {
     const value = rate === null ? '—' : win ? fmtNumber(rate, { maximumFractionDigits: 2, signDisplay: 'exceptZero' }) : fmtPercent(rate);
     return h(
       'div',
-      { class: 'player-metric' },
+      { class: 'player-metric', vars: win || rate === null ? null : { rate: `${rate * 100}%` } },
       h('h3', null, label, infoTip({ text: definition, label: t('common.about', { topic: label }) })),
       h('div', { class: 'player-rate' }, h('strong', null, value), h('bdi', { dir: 'ltr' },
         win ? t('player.page.handsPlayed', { count: sample_size }) : `${fmtInt(count)} / ${fmtInt(sample_size)}`)),
@@ -104,11 +104,7 @@ export function mountPlayer(root, route) {
 
   // Opens the player; a failed load (not a missing player) offers to try again.
   const open = () => {
-    render(
-      page,
-      document.documentElement.hasAttribute('data-club') ? loadingPlayer(route.id === session.id) :
-        skeleton(t('player.page.loading'), [h('section', { class: 'card identity' }, sk('circle', 'xl'), h('div', { class: 'sk-stack' }, sk('line', 'xl w-50'), sk('line', 'w-60'))), h('section', { class: 'card' }, sk('line', 'lg w-30'), sk('box'), sk('btn'))]),
-    );
+    render(page, loadingPlayer(route.id === session.id));
 
     loadPlayer(route.id).then(
       (player) => {
@@ -122,7 +118,7 @@ export function mountPlayer(root, route) {
             'section',
             { class: 'card identity' },
             avatar(player.name, player.id, 'xl'),
-            h('div', null, h('h1', null, player.name), h('p', { class: 'muted' }, t('player.page.memberSince', { date: fmtDateTime(player.created_at) })), h('p', { class: 'muted' }, t('player.page.handsPlayed', { count: player.hands_played }))),
+            h('div', null, h('h1', { dir: 'auto' }, player.name), h('p', { class: 'muted' }, t('player.page.memberSince', { date: fmtDateTime(player.created_at) })), h('p', { class: 'sample-size' }, t('player.page.handsPlayed', { count: player.hands_played }))),
             own ? button({ label: t('player.page.openProfile'), icon: 'profile', variant: 'secondary', href: href('profile'), class: 'identity-action' }) : null,
           ),
           player.stats ? playerStats(player) : null,

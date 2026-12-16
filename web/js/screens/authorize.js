@@ -61,19 +61,15 @@ export function mountAuthorize(root, route) {
     return { destroy() {} };
   }
 
-  if (document.documentElement.hasAttribute('data-club')) {
-    const permissions = (items, group) => h('ul', { class: group, 'aria-hidden': 'true' },
-      items.map((_, i) => h('li', null, sk('circle'), sk('line', i % 2 ? 'w-80' : 'w-60'))));
-    render(page, shell(skeleton(t('auth.loading'), [
-      h('div', { class: 'auth-client' }, sk('circle'), h('div', null, sk('line', 'lg w-50'), sk('line', 'w-80'), sk('line', 'w-60'))),
-      session.signedIn ? h('div', { class: 'auth-player' }, sk('circle'), h('span', null, sk('line', 'w-30'), sk('line', 'w-50'))) : null,
-      h('div', { class: 'auth-scope' }, permissions(CAN, 'auth-can'), permissions(CANNOT, 'auth-cannot')),
-      session.signedIn ? h('div', { class: 'auth-actions' }, sk('btn', 'lg'), sk('btn', 'lg')) :
-        [h('div', { class: 'join join-card' }, sk('line', 'lg w-60'), sk('line'), sk('btn'), sk('btn', 'lg')), sk('btn')],
-    ], 'sk-auth')));
-  } else {
-    render(page, shell(skeleton(t('auth.loading'), [h('div', { class: 'sk-row' }, sk('circle', 'lg'), h('div', { class: 'sk-stack' }, sk('line', 'lg w-60'), sk('line', 'w-40'))), sk('box'), sk('btn', 'lg')])));
-  }
+  const permissions = (items, group) => h('ul', { class: group, 'aria-hidden': 'true' },
+    items.map((_, i) => h('li', null, sk('circle'), sk('line', i % 2 ? 'w-80' : 'w-60'))));
+  render(page, shell(skeleton(t('auth.loading'), [
+    h('div', { class: 'auth-client' }, sk('circle'), h('div', null, sk('line', 'lg w-50'), sk('line', 'w-80'), sk('line', 'w-60'))),
+    session.signedIn ? h('div', { class: 'auth-player' }, sk('circle'), h('span', null, sk('line', 'w-30'), sk('line', 'w-50'))) : null,
+    h('div', { class: 'auth-scope' }, permissions(CAN, 'auth-can'), permissions(CANNOT, 'auth-cannot')),
+    session.signedIn ? h('div', { class: 'auth-actions' }, sk('btn', 'lg'), sk('btn', 'lg')) :
+      [h('div', { class: 'join join-card' }, sk('line', 'lg w-60'), sk('line'), sk('btn'), sk('btn', 'lg')), sk('btn')],
+  ], 'sk-auth')));
 
   api.get(`/v1/oauth/requests/${encodeURIComponent(requestId)}`, { auth: false }).then(
     (value) => {

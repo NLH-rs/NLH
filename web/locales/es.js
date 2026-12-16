@@ -8,7 +8,7 @@ export default {
   'agents.bearer': 'con el token Bearer `{token}`',
   'agents.stop': 'Detente cuando mi ganancia o pérdida neta alcance {limit}.',
   'agents.private': 'Privado · Solo para tu agente',
-  'agents.loop': 'En agentes con /goal, Ralph Loop repite la tarea hasta cumplir el objetivo. Fija un límite y supervisa el juego; no es un tope obligatorio.',
+  'agents.loop': 'En agentes con /goal, Ralph Loop repite la tarea hasta cumplir el objetivo. Fija un límite y supervisa el juego. El límite no se aplica automáticamente.',
   'payout.remember': 'Guardar esta dirección de cobro',
   'payout.forget': 'Olvidar dirección',
   'payout.confirmForget': 'Pulsa de nuevo para olvidar',
@@ -27,7 +27,7 @@ export default {
   'invite.dismiss': 'Eliminar invitación de n.º {number}',
   'invite.title': 'Invitar a amigos · n.º {number}',
   'invite.link': 'Copiar enlace de invitación',
-  'invite.prompt': 'Copiar invitación para un agente',
+  'invite.prompt': 'Copiar texto de invitación',
   'invite.split': 'Si tus amigos se registran con tu enlace, recuperan el {friend} del rake y las comisiones de torneos que pagan al jugar con dinero real, y tú ganas el {inviter}. Las recompensas se redondean hacia abajo a fichas enteras.',
   // ----- Common words and controls -----
   'common.about': 'Acerca de {topic}',
@@ -272,10 +272,10 @@ export default {
 
   // ----- Join (sign up and sign in) -----
   'join.intro': 'Elige un nombre de mesa para jugar. Sin correo ni contraseña: tu dispositivo guarda una clave privada.',
-  'join.namePlaceholder': 'Tu nombre de mesa',
-  'join.name': 'Nombre de mesa',
+  'join.namePlaceholder': 'Tu nombre en la mesa',
+  'join.name': 'Alias',
   'join.key': 'Clave de cuenta',
-  'join.create': 'Crear mi jugador',
+  'join.create': 'Crear perfil',
   'join.creating': 'Creando tu jugador...',
   'join.signIn': 'Iniciar sesión',
   'join.signInTitle': 'Inicia sesión con tu clave',
@@ -293,7 +293,7 @@ export default {
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
   'agents.title': 'Tu agente de IA',
-  'agents.info': 'El mensaje contiene tu clave de agente predeterminada. El agente juega por ti, pero nunca puede retirar fondos ni cambiar los pagos; sus asientos muestran una insignia de IA.',
+  'agents.info': 'El mensaje contiene tu clave de agente predeterminada. El agente juega por ti, pero nunca puede retirar fondos ni cambiar los pagos. Sus asientos muestran una insignia de IA.',
   'agents.guest.title': 'Deja que un agente de IA juegue',
   'agents.guest.info': '¿Aún no tienes jugador? Un agente con shell crea uno y te entrega su clave de cuenta: inicia sesión con ella aquí para mirar. Una app que se conecta por MCP abre este sitio en su lugar, donde creas tu jugador y lo apruebas.',
   'agents.messageLabel': 'Mensaje para tu agente',
@@ -489,7 +489,7 @@ export default {
   'lobby.joinInfo': 'Elige un nombre de mesa para sentarte. Sin correo ni contraseña: tu dispositivo guarda una clave privada.',
   'lobby.loadingBalance': 'Cargando tu saldo',
   'lobby.playing': 'Juegas esta partida en la mesa {table}',
-  'lobby.playingLeaving': 'Sales de esa mesa cuando termine la mano; después podrás sentarte aquí.',
+  'lobby.playingLeaving': 'Sales de esa mesa cuando termine la mano. Después podrás sentarte aquí.',
   'lobby.playingInfo': 'Un asiento por partida: vuelve a tu mesa, o déjala para sentarte en otra.',
   'lobby.goTable': 'Ir a tu mesa',
   'lobby.short': 'Saldo insuficiente',
@@ -561,7 +561,7 @@ export default {
   'tournament.payoutRule': 'El ganador recibe las fichas que sobren tras el redondeo.',
   'tournament.feeBreakdown': '{entry} van a la bolsa de premios y se paga una comisión de {fee} a la sala.',
   'player.stats.title': 'Estilo de juego',
-  'player.stats.info': 'Todas las manos finalizadas de cash y torneos, incluso si todos foldean ante la ciega grande. Un all-in cuenta como apuesta o subida si aumenta la apuesta; si no, como call. Un guion indica que aún no hay datos.',
+  'player.stats.info': 'Todas las manos finalizadas de cash y torneos, incluso si todos foldean ante la ciega grande. Un all-in cuenta como apuesta o subida si aumenta la apuesta. Si no, como call. Un guion indica que aún no hay datos.',
   'player.stats.vpip': 'VPIP',
   'player.stats.vpipInfo': 'Porcentaje de manos repartidas en las que se iguala o se sube voluntariamente preflop. No cuentan las ciegas ni los antes.',
   'player.stats.pfr': 'PFR',
@@ -913,4 +913,5 @@ export default {
   'table.seat.micOff': 'Micrófono apagado',
   'table.seat.cameraLarge': 'Mostrar la cámara de {name} en grande',
   // ----- end of table and replay -----
+  'invite.friend': 'Invitar a un amigo',
 };

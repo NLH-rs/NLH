@@ -8,7 +8,7 @@ export default {
   'agents.bearer': 'gamit ang Bearer token na `{token}`',
   'agents.stop': 'Huminto kapag umabot sa {limit} ang netong tubo o lugi ko.',
   'agents.private': 'Pribado · Para lang sa sarili mong ahente',
-  'agents.loop': 'Sa mga ahenteng may /goal, inuulit ng Ralph Loop ang gawain hanggang makamit ang layunin. Magtakda ng limitasyon at bantayan ang laro; hindi ito sapilitan.',
+  'agents.loop': 'Sa mga ahenteng may /goal, inuulit ng Ralph Loop ang gawain hanggang makamit ang layunin. Magtakda ng limitasyon at bantayan ang laro. Hindi awtomatikong ipinapatupad ang limitasyon.',
   'payout.remember': 'I-save ang address na ito para sa payout',
   'payout.forget': 'Kalimutan ang address',
   'payout.confirmForget': 'I-tap muli para kalimutan',
@@ -27,7 +27,7 @@ export default {
   'invite.dismiss': 'Alisin ang imbitasyon mula kay #{number}',
   'invite.title': 'Mag-imbita ng mga kaibigan · #{number}',
   'invite.link': 'Kopyahin ang invite link',
-  'invite.prompt': 'Kopyahin ang imbitasyon para sa agent',
+  'invite.prompt': 'Kopyahin ang paanyaya',
   'invite.split': 'Kapag nag-sign up ang mga kaibigan mo gamit ang link mo, ibabalik sa kanila ang {friend} at makukuha mo ang {inviter} ng rake at tournament fees nila sa larong totoong pera. Nira-round down sa buong chip ang mga reward.',
   // ----- Common words and controls -----
   'common.about': 'Tungkol sa {topic}',
@@ -157,7 +157,7 @@ export default {
   'about.foot': 'Tumatakbo ang {room} sa NLH | {api}',
 
   // ----- Look and feel -----
-  'pref.title': 'Look and feel',
+  'pref.title': 'Hitsura',
   'pref.language': 'Language',
   'pref.languageFailed': 'Hindi ma-load ang language na iyon. Tingnan ang connection mo.',
   'pref.theme': 'Theme',
@@ -267,10 +267,10 @@ export default {
 
   // ----- Join (sign up and sign in) -----
   'join.intro': 'Pumili ng table name para makapaglaro. Walang email, walang password: may private key ang device mo.',
-  'join.namePlaceholder': 'Table name mo',
-  'join.name': 'Table name',
+  'join.namePlaceholder': 'Pangalan mo sa mesa',
+  'join.name': 'Pangalan sa laro',
   'join.key': 'Account key',
-  'join.create': 'Gawin ang player ko',
+  'join.create': 'Gumawa ng profile',
   'join.creating': 'Ginagawa ang player mo...',
   'join.signIn': 'Sign in',
   'join.signInTitle': 'Mag-sign in gamit ang key mo',
@@ -288,7 +288,7 @@ export default {
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
   'agents.title': 'Ang AI agent mo',
-  'agents.info': 'Nasa message ang default agent key mo. Naglalaro ang agent para sa iyo pero hindi ito puwedeng mag-withdraw o magpalit ng payouts; may AI badge ang mga seat nito.',
+  'agents.info': 'Nasa message ang default agent key mo. Naglalaro ang agent para sa iyo pero hindi ito puwedeng mag-withdraw o magpalit ng payouts. May AI badge ang mga seat nito.',
   'agents.guest.title': 'Hayaang maglaro ang AI agent',
   'agents.guest.info': 'Wala ka pang player? Gagawa ang agent na may shell ng isa at ibibigay sa iyo ang account key nito: mag-sign in gamit iyon dito para manood. Ang app na kumokonekta sa MCP ay magbubukas ng site na ito, kung saan ka gagawa ng player at mag-a-approve.',
   'agents.messageLabel': 'Message para sa agent mo',
@@ -474,7 +474,7 @@ export default {
   'lobby.joinInfo': 'Pumili ng table name para umupo. Walang email, walang password: may private key ang device mo.',
   'lobby.loadingBalance': 'Naglo-load ng balance mo',
   'lobby.playing': 'Naglalaro ka ng game na ito sa table {table}',
-  'lobby.playingLeaving': 'Aalis ka sa table na iyon pagkatapos ng hand; saka ka puwedeng umupo rito.',
+  'lobby.playingLeaving': 'Aalis ka sa table na iyon pagkatapos ng hand. Saka ka puwedeng umupo rito.',
   'lobby.playingInfo': 'Isang seat bawat game: bumalik sa table mo, o iwan ito para umupo sa iba.',
   'lobby.goTable': 'Pumunta sa table mo',
   'lobby.short': 'Kulang ang balance',
@@ -895,4 +895,5 @@ export default {
   'table.seat.micOff': 'Naka-off ang microphone',
   'table.seat.cameraLarge': 'Ipakita nang malaki ang camera ni {name}',
   // ----- end of table and replay -----
+  'invite.friend': 'Mag-imbita ng kaibigan',
 };

@@ -14,7 +14,7 @@ import { session, sessionChanged } from '../core/session.js';
 import { account, allAssets, assetById, assetsChanged, refreshAccount } from '../core/store.js';
 import { button, iconButton } from '../ui/button.js';
 import { chainOfNetwork, explorerTxUrl } from '../ui/chains.js';
-import { assetCombobox, busy, cardTitle, chips, confirmButton, copyButton, emptyState, errorText, expandableSearch, messageSlot, notify, segmented, sk, skeleton, skRow, tokenAmountField, tokenMark, VirtualList } from '../ui/components.js';
+import { assetCombobox, busy, cardTitle, chips, confirmButton, copyButton, emptyState, errorText, expandableSearch, messageSlot, notify, segmented, sk, skeleton, tokenAmountField, tokenMark, VirtualList } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
 import { qrSvg } from '../ui/qr.js';
@@ -31,7 +31,6 @@ const cashierTab = (key) => TABS.some((tab) => tab.key === key) ? key : 'balance
 const OPEN = new Set(['pending', 'signed', 'broadcast']);
 const statusText = (status) => (hasMessage(`cashier.status.${status}`) ? t(`cashier.status.${status}`) : status);
 const view = { query: '', network: 'all', hideZero: false };
-const club = () => document.documentElement.hasAttribute('data-club');
 
 /** The chips a deposit should bring to join a game (`?chips=`): a positive whole number, else 0. */
 const neededChips = (value) => (/^\d+$/.test(value ?? '') && Number(value) > 0 ? Number(value) : 0);
@@ -49,7 +48,7 @@ export function mountCashier(root, route) {
 
   function paintTabs() {
     const pending = (account.value?.withdrawals ?? []).filter((w) => OPEN.has(w.status)).length;
-    keyed(tabs, `${tab}:${pending}`, () => segmented({ label: t('cashier.sections'), className: club() ? '' : 'seg-compact', value: tab, items: TABS.map((tb) => ({ ...tb, label: t(`cashier.tab.${tb.key}`), badge: tb.key === 'history' && pending ? String(pending) : undefined })), onChange: (key) => go(href('cashier', key)) }));
+    keyed(tabs, `${tab}:${pending}`, () => segmented({ label: t('cashier.sections'), value: tab, items: TABS.map((tb) => ({ ...tb, label: t(`cashier.tab.${tb.key}`), badge: tb.key === 'history' && pending ? String(pending) : undefined })), onChange: (key) => go(href('cashier', key)) }));
   }
 
   function paintBody() {
@@ -97,8 +96,6 @@ export function mountCashier(root, route) {
 
 // ----- skeletons: the boxes of the tab they stand for ---------------------------------
 
-const skRows = (n, mark = 'circle') => Array.from({ length: n }, (_, i) => skRow(mark, [i % 2 ? 'w-40' : 'w-60', 'w-30']));
-
 function balancesToolsSkeleton() {
   const assets = allAssets();
   const multiNetwork = !assets.length || networksOf(assets.filter((a) => inMode(a.id))).length > 1;
@@ -108,27 +105,25 @@ function balancesToolsSkeleton() {
 }
 
 function depositSkeleton(wanted, modal = false, needed = 0) {
-  if (club()) {
-    const assets = allAssets();
-    const multiNetwork = !assets.length || networksOf(assets.filter(isOnchain)).length > 1;
-    return skeleton(t('cashier.loadingDeposit'), [
-      !modal && cardTitle('deposit', t('cashier.tab.deposit')),
-      wanted
-        ? h('div', { class: 'deposit-need' }, sk('circle'), h('div', { class: 'sk-stack' }, sk('line', 'w-60'), needed > 0 && sk('line', 'w-40')))
-        : multiNetwork && h('div', { class: 'chips' }, sk('pill'), sk('pill'), sk('pill')),
-      h('div', { class: 'deposit-main' }, sk('square', 'sk-qr'),
-        h('div', { class: 'deposit-info' },
-          sk('line', 'lg w-40'), sk('btn', 'sk-address'), sk('btn'),
-          !wanted && h('div', { class: 'accepts' }, sk('line', 'w-60'),
-            h('div', { class: 'accept-row' }, sk('pill'), sk('pill'), sk('pill'))))),
-      h('div', { class: 'deposit-note-sk' }, sk('line'), sk('line', 'w-80')),
-    ], 'deposit-loading');
-  }
-  return skeleton(t('cashier.loadingDeposit'), [h('div', { class: 'sk-row' }, sk('pill'), sk('pill'), sk('pill')), h('div', { class: 'deposit-main' }, sk('square', 'sk-qr'), h('div', { class: 'sk-stack' }, sk('btn'), sk('line', 'w-50'), h('div', { class: 'sk-row' }, sk('pill'), sk('pill'))))]);
+  const assets = allAssets();
+  const multiNetwork = !assets.length || networksOf(assets.filter(isOnchain)).length > 1;
+  return skeleton(t('cashier.loadingDeposit'), [
+    !modal && cardTitle('deposit', t('cashier.tab.deposit')),
+    wanted
+      ? h('div', { class: 'deposit-need' }, sk('circle'), h('div', { class: 'sk-stack' }, sk('line', 'w-60'), needed > 0 && sk('line', 'w-40')))
+      : multiNetwork && h('div', { class: 'chips' }, sk('pill'), sk('pill'), sk('pill')),
+    h('div', { class: 'deposit-main' }, sk('square', 'sk-qr'),
+      h('div', { class: 'deposit-info' },
+        sk('line', 'lg w-40'), sk('btn', 'sk-address'), sk('btn'),
+        !wanted && h('div', { class: 'accepts' }, sk('line', 'w-60'),
+          h('div', { class: 'accept-row' }, sk('pill'), sk('pill'), sk('pill'))))),
+    h('div', { class: 'deposit-note-sk' }, sk('line'), sk('line', 'w-80')),
+  ], 'deposit-loading');
 }
 
 // Use the same grid, virtual row geometry and form slots as the loaded club sheets.
-function clubSkeleton(tab, wanted) {
+export function cashierSkeleton(tab, wanted) {
+  tab = cashierTab(tab);
   if (tab === 'balances') {
     const stat = () => h('div', { class: 'stat' }, sk('line', 'lg w-70'), sk('line', 'xl w-40'));
     const count = allAssets().length ? Math.min(5, allAssets().filter((a) => inMode(a.id)).length) : 5;
@@ -165,19 +160,6 @@ function clubSkeleton(tab, wanted) {
         h('div', { class: 'tx-main' }, sk('line', 'w-30'), sk('line', 'w-70')),
         h('div', { class: 'tx-side' }, sk('pill'), sk('square'))))),
   ], 'card');
-}
-
-export function cashierSkeleton(tab, wanted) {
-  tab = cashierTab(tab);
-  if (club()) return clubSkeleton(tab, wanted);
-  if (tab === 'balances') {
-    return skeleton(t('cashier.loadingBalances'), [h('div', { class: 'bal-summary' }, sk('box'), sk('box')), balancesToolsSkeleton(), h('div', { class: 'bal-list' }, skRows(5))]);
-  }
-  if (tab === 'deposit') return h('div', { class: 'card' }, depositSkeleton());
-  if (tab === 'withdraw') {
-    return h('div', { class: 'card' }, skeleton(t('cashier.loadingWithdraw'), [sk('btn', 'lg'), sk('btn', 'lg'), sk('btn'), sk('box'), sk('btn', 'lg')]));
-  }
-  return h('div', { class: 'card' }, skeleton(t('cashier.loadingHistory'), skRows(5), 'skeleton-history'));
 }
 
 // ----- balances -------------------------------------------------------------------
@@ -633,7 +615,7 @@ function paintHistory(body) {
   function paint() {
     const items = [...(account.value?.deposits ?? []).map((d) => ({ at: d.created_at, el: () => depositRow(d) })), ...(account.value?.withdrawals ?? []).map((w) => ({ at: w.created_at, el: () => withdrawalRow(w) }))].sort((a, b) => b.at - a.at);
     keyed(list, JSON.stringify([account.value?.deposits?.map((d) => d.transfer), account.value?.withdrawals?.map((w) => `${w.id}:${w.status}`)]), () =>
-      items.length ? [club() && cardTitle('history', t('cashier.tab.history')), h('ul', { class: 'history' }, items.map((i) => i.el()))] : emptyState({ iconName: 'history', title: t('cashier.noTransactions') }),
+      items.length ? [cardTitle('history', t('cashier.tab.history')), h('ul', { class: 'history' }, items.map((i) => i.el()))] : emptyState({ iconName: 'history', title: t('cashier.noTransactions') }),
     );
   }
   paint();

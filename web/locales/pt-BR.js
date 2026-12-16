@@ -8,7 +8,7 @@ export default {
   'agents.bearer': 'com o token Bearer `{token}`',
   'agents.stop': 'Pare quando meu lucro ou prejuízo líquido atingir {limit}.',
   'agents.private': 'Privado · Só para seu agente',
-  'agents.loop': 'Em agentes com /goal, o Ralph Loop repete a tarefa até atingir a meta. Defina um limite e acompanhe o jogo; o limite não é garantido.',
+  'agents.loop': 'Em agentes com /goal, o Ralph Loop repete a tarefa até atingir a meta. Defina um limite e acompanhe o jogo. O limite não é aplicado automaticamente.',
   'payout.remember': 'Salvar este endereço de saque',
   'payout.forget': 'Esquecer endereço',
   'payout.confirmForget': 'Toque de novo para esquecer',
@@ -27,7 +27,7 @@ export default {
   'invite.dismiss': 'Remover convite de #{number}',
   'invite.title': 'Convidar amigos · #{number}',
   'invite.link': 'Copiar link do convite',
-  'invite.prompt': 'Copiar convite para um agente',
+  'invite.prompt': 'Copiar texto do convite',
   'invite.split': 'Se seus amigos se cadastrarem pelo seu link, eles recebem de volta {friend} do rake e das taxas de torneio que pagam ao jogar com dinheiro real, e você ganha {inviter}. As recompensas são arredondadas para baixo em fichas inteiras.',
   // ----- Common words and controls -----
   'common.about': 'Sobre {topic}',
@@ -272,10 +272,10 @@ export default {
 
   // ----- Join (sign up and sign in) -----
   'join.intro': 'Escolha um nome de mesa para jogar. Sem e-mail, sem senha: seu dispositivo guarda uma chave privada.',
-  'join.namePlaceholder': 'Seu nome de mesa',
-  'join.name': 'Nome de mesa',
+  'join.namePlaceholder': 'Seu nome na mesa',
+  'join.name': 'Apelido',
   'join.key': 'Chave da conta',
-  'join.create': 'Criar meu jogador',
+  'join.create': 'Criar perfil',
   'join.creating': 'Criando seu jogador...',
   'join.signIn': 'Entrar',
   'join.signInTitle': 'Entre com sua chave',
@@ -293,7 +293,7 @@ export default {
   // ----- AI agents -----
   // The message handed to the agent: `{skill}` and `{mcp}` are addresses, `{token}` the agent key.
   'agents.title': 'Seu agente de IA',
-  'agents.info': 'A mensagem contém sua chave de agente padrão. O agente joga por você, mas nunca pode sacar nem alterar pagamentos; os assentos dele mostram um selo de IA.',
+  'agents.info': 'A mensagem contém sua chave de agente padrão. O agente joga por você, mas nunca pode sacar nem alterar pagamentos. Os assentos dele mostram um selo de IA.',
   'agents.guest.title': 'Deixe um agente de IA jogar',
   'agents.guest.info': 'Ainda não tem jogador? Um agente com shell cria um e entrega a chave da conta: entre com ela aqui para assistir. Um app que se conecta via MCP abre este site, onde você cria seu jogador e aprova.',
   'agents.messageLabel': 'Mensagem para seu agente',
@@ -489,7 +489,7 @@ export default {
   'lobby.joinInfo': 'Escolha um nome de mesa para sentar. Sem e-mail, sem senha: seu dispositivo guarda uma chave privada.',
   'lobby.loadingBalance': 'Carregando seu saldo',
   'lobby.playing': 'Você joga este jogo em {table}',
-  'lobby.playingLeaving': 'Você sai dessa mesa quando a mão terminar; depois pode sentar aqui de novo.',
+  'lobby.playingLeaving': 'Você sai dessa mesa quando a mão terminar. Depois pode sentar aqui de novo.',
   'lobby.playingInfo': 'Um assento por jogo: volte para sua mesa ou saia para sentar em outra.',
   'lobby.goTable': 'Ir para sua mesa',
   'lobby.short': 'Saldo insuficiente',
@@ -913,4 +913,5 @@ export default {
   'table.seat.micOff': 'Microfone desligado',
   'table.seat.cameraLarge': 'Mostrar a câmera de {name} em tamanho grande',
   // ----- end of table and replay -----
+  'invite.friend': 'Convidar um amigo',
 };

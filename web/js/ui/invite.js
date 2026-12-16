@@ -18,10 +18,10 @@ export function invitePanel() {
   const id = number();
   if (!id) return null;
   const rates = room.invitations;
-  return h('section', { class: 'card invitation' },
-    cardTitle('share', t('invite.title', { number: id })),
-    rates && (rates.inviter_bps || rates.friend_bps) ? h('p', { class: 'muted' },
-      t('invite.split', { inviter: fmtPercent(rates.inviter_bps / 10000), friend: fmtPercent(rates.friend_bps / 10000) })) : null,
+  return h('section', { class: 'invitation' },
+    cardTitle('share', t('invite.title', { number: id }),
+      rates && (rates.inviter_bps || rates.friend_bps) ?
+      t('invite.split', { inviter: fmtPercent(rates.inviter_bps / 10000), friend: fmtPercent(rates.friend_bps / 10000) }) : null),
     promptBox({ invitation: id, label: t('invite.prompt') }),
     copyButton(link('/profile'), t('invite.link'), { block: true, variant: 'secondary', collapse: false }),
   );

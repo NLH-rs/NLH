@@ -154,9 +154,7 @@ export function tokenMark(asset, className = '') {
   return h(
     'span',
     { class: `token-mark ${className}`, 'aria-hidden': 'true', vars: { hue: hue(symbol) } },
-    document.documentElement.hasAttribute('data-club')
-      ? tokenFace(symbol.toUpperCase(), asset?.kind === 'play')
-      : h('span', { class: 'tm-symbol' }, symbol.slice(0, symbol.length > 4 ? 3 : 4)),
+    tokenFace(symbol.toUpperCase(), asset?.kind === 'play'),
     isOnchain(asset) || asset?.chain ? assetChainLogo(asset, { className: 'tm-chain' }) : null,
   );
 }
@@ -792,8 +790,7 @@ export function skeleton(label, children, className = '') {
 export function stageSkeleton(label) {
   return h('div', { class: 'stage-skeleton', role: 'status', 'aria-label': label, 'aria-busy': 'true' },
     sk('circle', 'sk-felt'),
-    document.documentElement.hasAttribute('data-club') ?
-      Array.from({ length: 6 }, () => h('div', { class: 'sk-seat' }, sk('line', 'w-80'), sk('line', 'w-50'))) : null,
+    Array.from({ length: 6 }, () => h('div', { class: 'sk-seat' }, sk('line', 'w-80'), sk('line', 'w-50'))),
     h('div', { class: 'sk-board' }, Array.from({ length: 5 }, () => sk('box'))));
 }
 
