@@ -4,7 +4,12 @@
 bind = "0.0.0.0:8080"
 request_timeout_secs = 15
 requests_per_minute = 1000000
+# Every simulated player shares one address, so the per-address limits are lifted.
 signups_per_minute = 100000
+signups_per_hour = 100000
+expensive_per_minute = 100000
+auth_failures_per_minute = 100000
+max_tcp_connections_per_ip = 100000
 max_inflight = 1024
 
 [database]
@@ -38,11 +43,16 @@ fee_bps = 500
 [websocket]
 enabled = true
 max_connections = 1000
+max_connections_per_ip = 1000
+max_ops_per_minute = 100000
 max_subscriptions = 6
 ping_interval_secs = 20
 max_missed_pongs = 2
 ticket_ttl_secs = 5
 max_message_bytes = 4096
+
+[altcha]
+escalate_after = 0            # one shared address: no per-address escalation
 
 [[chains]]
 id = 31337
