@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.12] - 2026-12-17
+
+### Changed
+
+- The footer shows Privacy and Terms as icon links (shield and note) beside the
+  GitHub icon; the names are tooltips and accessible labels.
+
 ## [0.21.11] - 2026-12-17
 
 ### Changed

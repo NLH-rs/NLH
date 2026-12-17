@@ -729,7 +729,7 @@ dialog > header .btn, .detail-head .btn { color: inherit; --btn-bg-hover: rgb(0 
 .legal-doc p { color: var(--text-2); line-height: 1.6; }
 .legal-doc .legal-updated { color: var(--muted); font-size: 13px; }
 .site-foot { margin-top: 8px; }
-.site-foot nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 18px; font-size: 13px; }
-.site-foot a { color: var(--muted); text-decoration: none; min-height: 32px; display: inline-flex; align-items: center; }
-.site-foot a:hover { color: var(--text); text-decoration: underline; }
+.site-foot nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; }
+.site-foot a { color: var(--muted); width: var(--tap, 44px); height: var(--tap, 44px); display: inline-grid; place-items: center; border-radius: 50%; }
+.site-foot a:hover { color: var(--text); background: var(--surface-2); }
 .site-foot .foot-icon svg { width: 20px; height: 20px; }

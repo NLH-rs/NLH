@@ -7,11 +7,13 @@ import { icon } from './icons.js';
 
 export const REPOSITORY = 'https://github.com/NLH-rs/NLH';
 
+/** An icon link: its name is the tooltip and the accessible label. */
+const iconLink = (name, label, attrs) => h('a', { class: 'foot-icon', 'aria-label': label, 'data-tip': label, ...attrs }, icon(name));
+
 export function siteFooter() {
-  const github = h('a', { class: 'foot-icon', href: REPOSITORY, target: '_blank', rel: 'noopener noreferrer', 'aria-label': t('legal.github'), 'data-tip': t('legal.github') }, icon('github'));
   return h('footer', { class: 'site-foot' },
     h('nav', { 'aria-label': t('legal.nav') },
-      h('a', { href: href('privacy') }, t('legal.privacy')),
-      h('a', { href: href('terms') }, t('legal.terms')),
-      github));
+      iconLink('shield', t('legal.privacy'), { href: href('privacy') }),
+      iconLink('note', t('legal.terms'), { href: href('terms') }),
+      iconLink('github', t('legal.github'), { href: REPOSITORY, target: '_blank', rel: 'noopener noreferrer' })));
 }
