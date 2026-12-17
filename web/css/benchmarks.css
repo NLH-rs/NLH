@@ -1,7 +1,5 @@
 /* Leaderboard: the poster header and chip filters follow Cash and Tournaments. */
 .poster-leaderboard { background-image: url(../art/leaderboard.svg); }
-.rank-total-n { width: 28px; height: 22px; }
-.rank-total-l { width: 56px; height: 14px; }
 .benchmarks .totals .metric { display: flex; align-items: baseline; gap: 6px; padding-inline: 0; }
 
 /* Filters reuse the Cash and Tournaments tool row, pickers, mode switch and chip strips. */

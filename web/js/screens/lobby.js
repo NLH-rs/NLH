@@ -10,7 +10,7 @@ import { account, allAssets, assetById, assetsChanged, loadAssets, lobbyFeed } f
 import { roomTagline } from '../ui/brand.js';
 import { button, iconButton } from '../ui/button.js';
 import { chainOfNetwork } from '../ui/chains.js';
-import { chips, emptyState, phasePill, searchField, sk, skeleton, tokenMark } from '../ui/components.js';
+import { chips, emptyState, phasePill, searchField, sk, skeleton, tokenMark, totalsSkeleton } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { gameDetail, mineStrip } from './seat-flow.js';
 
@@ -268,7 +268,7 @@ export function mountLobby(root, route) {
     grid.classList.toggle('compact', compact);
     grid.setAttribute('aria-busy', String(!data));
     if (!data) {
-      render(stats, sk('line', 'w-60'));
+      render(stats, totalsSkeleton(cash ? 3 : 2));
       render(networks, playMoney() ? null : h('div', { class: 'sk-row' }, Array.from({ length: 5 }, () => sk('pill'))));
       render(grid, Array.from({ length: 8 }, tileSkeleton));
       return;

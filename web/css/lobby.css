@@ -24,6 +24,10 @@
 .totals .metric:first-child { padding-inline-start: 0; border: 0; }
 .totals b { font: 900 19px/1.25 var(--headline); order: -1; }
 .totals small { font-size: 13px; font-weight: 650; }
+/* Skeleton bars sit on the text's own line box, so a loading row is as tall as a loaded one. */
+.totals .sk { display: inline-block; vertical-align: middle; }
+.totals .sk-num { width: 28px; height: 17px; }
+.totals .sk-label { width: 62px; height: 10px; }
 .mine-slot:empty, .network-strip:empty { display: none; }
 .mine, .mine-row, .mine-chip { display: flex; align-items: center; gap: 10px; }
 .mine { margin-bottom: 16px; }
@@ -139,7 +143,7 @@
 .placeholder .sk-pill, .sk-btn { border-radius: var(--r-btn); }
 .network-strip > .sk-row { overflow: hidden; padding-block: 3px; }
 .network-strip > .sk-row .sk-pill { height: 38px; width: 130px; }
-.totals .sk-line { background: #15161930; margin-block: 6px; }
+.totals .sk-line { background: #15161930; }
 dialog.seat-sheet { padding: var(--pad); overflow: auto; overscroll-behavior: contain; }
 .detail-head { padding: 10px var(--pad); margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) 0; }
 .detail-head .detail-close { order: 1; }

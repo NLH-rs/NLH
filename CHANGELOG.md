@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.7] - 2026-12-17
+
+### Fixed
+
+- The poster totals skeleton on Cash, Tournaments and the leaderboard is built
+  like the real totals (`totalsSkeleton()`), so the hero keeps its height on
+  every screen size instead of jumping when the numbers arrive.
+
 ## [0.21.6] - 2026-12-17
 
 ### Changed

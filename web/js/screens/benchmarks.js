@@ -8,7 +8,7 @@ import { allAssets } from '../core/store.js';
 import { hasPlay } from '../core/mode.js';
 import { roomTagline } from '../ui/brand.js';
 import { button } from '../ui/button.js';
-import { avatar, chips, emptyState, errorText, sk, tokenMark } from '../ui/components.js';
+import { avatar, chips, emptyState, errorText, sk, tokenMark, totalsSkeleton } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 
 const signed = n => fmtNumber(n, { maximumFractionDigits: 2, signDisplay: 'exceptZero' });
@@ -123,13 +123,12 @@ export function mountBenchmarks(host, { params }) {
     return Object.fromEntries(['player', 'from', 'to', 'min_hands'].map(name => [name, data.get(name) ?? '']));
   }
 
-  const totalSkeleton = () => [sk('line', 'rank-total-n'), sk('line', 'rank-total-l')];
-  const total = h('span', { class: 'metric' }, totalSkeleton());
+  const total = h('div', { class: 'totals' }, totalsSkeleton());
   const output = h('section', { class: 'rank-results', 'aria-live': 'polite' });
   render(host, h('div', { class: 'catalog benchmarks' },
     h('header', { class: 'poster poster-leaderboard' },
       h('div', { class: 'poster-type' }, h('p', null, roomTagline()), h('h1', null, t('benchmark.title')),
-        h('div', { class: 'totals' }, total))),
+        total)),
     form, output));
 
   const { from, to } = form.elements;
@@ -171,12 +170,12 @@ export function mountBenchmarks(host, { params }) {
     try {
       const data = await fetchBenchmarks(benchmarkQuery(new URLSearchParams(filters), offset));
       if (!active || mine !== latest) return;
-      render(total, [h('b', null, fmtInt(data.total)), h('small', null, t('tournament.players'))]);
+      render(total, h('span', { class: 'metric' }, h('small', null, t('tournament.players')), h('b', null, fmtInt(data.total))));
       if (offset && !data.players.length) go(benchmarkPath(filters, 0), { replace: true });
       else show(results(data, offset, path));
     } catch (error) {
       if (!active || mine !== latest) return;
-      render(total, totalSkeleton());
+      render(total, totalsSkeleton());
       render(output, h('div', { class: 'rank-sheet' }, errorText(error), button({ label: t('common.tryAgain'), icon: 'refresh', onclick: load })));
     }
   }

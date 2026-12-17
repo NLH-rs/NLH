@@ -782,6 +782,15 @@ export function sk(kind = 'line', extra = '') {
   return h('span', { class: `sk sk-${kind} ${extra}`.trim(), 'aria-hidden': 'true' });
 }
 
+/**
+ * Placeholders for the poster's `.totals`: each is a `.metric` built like the real
+ * one (number, label), so the row keeps its height on every screen size.
+ */
+export function totalsSkeleton(count = 1) {
+  return Array.from({ length: count }, () => h('span', { class: 'metric' },
+    h('small', null, sk('line', 'sk-label')), h('b', null, sk('line', 'sk-num'))));
+}
+
 /** A loading placeholder for screen readers and eyes: bones in a busy region. */
 export function skeleton(label, children, className = '') {
   return h('div', { class: `skeleton-panel ${className}`.trim(), role: 'status', 'aria-busy': 'true', 'aria-label': label }, children);

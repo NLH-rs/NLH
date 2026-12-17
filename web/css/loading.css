@@ -165,6 +165,7 @@
 html:is([data-boot="cash"], [data-boot="tournaments"]) .boot-catalog { display: block; }
 html[data-boot="page"] .boot-page { display: grid; }
 html[data-boot="tournaments"] .boot-poster { background-image: url(../art/tournaments.svg); }
+html[data-boot="tournaments"] .boot-poster .metric:nth-child(3) { display: none; }
 html[data-boot="full"] #dock { display: none; }
 .boot-dock .wordmark .sk-circle { width: 44px; height: 44px; }
 .boot-dock .wordmark strong { display: block; width: 96px; }
