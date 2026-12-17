@@ -10,6 +10,7 @@ import { account, allAssets, assetById, assetsChanged, loadAssets, lobbyFeed } f
 import { roomTagline } from '../ui/brand.js';
 import { button, iconButton } from '../ui/button.js';
 import { chainOfNetwork } from '../ui/chains.js';
+import { siteFooter } from '../ui/footer.js';
 import { chips, emptyState, phasePill, searchField, sk, skeleton, tokenMark, totalsSkeleton } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { gameDetail, mineStrip } from './seat-flow.js';
@@ -229,7 +230,7 @@ export function mountLobby(root, route) {
   const reconcile = ticketList(grid, item => ticket(item, cash));
   const tools = h('div', { class: 'catalog-tools' });
   const networks = h('div', { class: 'network-strip' });
-  const board = h('div', { class: 'catalog' }, poster, mine, tools, networks, grid);
+  const board = h('div', { class: 'catalog' }, poster, mine, tools, networks, grid, siteFooter());
   render(root, board);
   const sheet = seatSheet(root);
 
@@ -298,7 +299,7 @@ export function mountLobby(root, route) {
     const restore = networks.contains(document.activeElement);
     const left = active?.parentElement.scrollLeft;
     if (keyed(networks, JSON.stringify([network, ...counts]), () => nets.length < 2 ? null : chips({
-      value: network, label: t('common.network'),
+      value: network, label: t('common.network'), className: 'chips-icons-narrow',
       items: [{ key: 'all', label: t('network.all'), count: total },
         ...nets.map(key => ({ key, chain: chainOfNetwork(allAssets(), key), label: networkName(key), count: counts.get(key) }))],
       onChange(key) { network = key; paint(); },

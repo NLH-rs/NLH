@@ -42,10 +42,10 @@ function moduleGraph(entry) {
 const preload = moduleGraph('app.js').map((file) => `<link rel="modulepreload" href="/${base}/${file}">`).join('\n  ');
 const template = text('index.html').replaceAll('%MODULEPRELOAD%', preload).replaceAll('%BASE%', base).replaceAll('%ORIGIN%', origin.origin);
 for (const [file, title, description] of [
-  ['index', "NLH | No-Limit Hold'em", 'Play cash games and tournaments or replay a hand, street by street.'],
-  ['hand', 'Hand replay | NLH', "Watch this No-Limit Hold'em hand and step through the action from deal to showdown."],
-  ['tournament', 'Tournament | NLH', 'See the tournament field, buy-in, blind levels and prizes on NLH.'],
-  ['table', 'Poker table | NLH', "Watch the action or take a seat at this No-Limit Hold'em table."],
+  ['index', "NLHE | No-Limit Hold'em", 'Play cash games and tournaments or replay a hand, street by street.'],
+  ['hand', 'Hand replay | NLHE', "Watch this No-Limit Hold'em hand and step through the action from deal to showdown."],
+  ['tournament', 'Tournament | NLHE', 'See the tournament field, buy-in, blind levels and prizes on NLHE.'],
+  ['table', 'Poker table | NLHE', "Watch the action or take a seat at this No-Limit Hold'em table."],
 ]) {
   writeFileSync(`dist/${file}.html`, template.replaceAll('%TITLE%', title).replaceAll('%DESCRIPTION%', description));
 }

@@ -9,6 +9,7 @@ import { hasPlay } from '../core/mode.js';
 import { roomTagline } from '../ui/brand.js';
 import { button } from '../ui/button.js';
 import { avatar, chips, emptyState, errorText, sk, tokenMark, totalsSkeleton } from '../ui/components.js';
+import { siteFooter } from '../ui/footer.js';
 import { icon } from '../ui/icons.js';
 
 const signed = n => fmtNumber(n, { maximumFractionDigits: 2, signDisplay: 'exceptZero' });
@@ -129,7 +130,7 @@ export function mountBenchmarks(host, { params }) {
     h('header', { class: 'poster poster-leaderboard' },
       h('div', { class: 'poster-type' }, h('p', null, roomTagline()), h('h1', null, t('benchmark.title')),
         total)),
-    form, output));
+    form, output, siteFooter()));
 
   const { from, to } = form.elements;
   function validate() {

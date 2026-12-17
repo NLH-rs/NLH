@@ -6,7 +6,7 @@ import { room } from '../core/room.js';
 import { allAssets } from '../core/store.js';
 import { inMode, playMoney } from '../core/mode.js';
 import { infoTip } from './tooltip.js';
-import { copyButton } from './components.js';
+import { copyButton, tokenMark } from './components.js';
 
 let promptId = 0;
 
@@ -17,25 +17,35 @@ export function promptBox({ invitation, token, label = t('agents.copyMessage') }
   const { symbol: initial, limit: value } = promptDefaults(symbols, playMoney() ? play?.symbol : null);
   const goal = h('input', { type: 'checkbox', checked: !!value, autocomplete: 'off' });
   const limit = h('input', { class: 'input', type: 'number', value, min: '0', step: 'any', required: true, dir: 'ltr', inputmode: 'decimal' });
-  const currency = h('select', { class: 'input goal-token', 'aria-label': t('pref.amounts.coin'), dir: 'ltr' },
-    symbols.map(symbol => h('option', { value: symbol }, symbol)));
-  currency.value = initial ?? '';
-  currency.addEventListener('change', () => {
-    // An amount in one currency must never become authorization in another.
-    limit.value = '';
-    limit.focus();
-    update();
-  });
+  // The currency is chosen with icon buttons (a token mark each; the symbol is its name and tooltip),
+  // in the same markup as `chips()` so they look like every other strip.
+  let symbol = initial ?? '';
+  const tokens = symbols.map(key => h('button', {
+    type: 'button', class: 'chip', role: 'radio', 'data-tip': key, 'aria-label': key,
+    onclick() {
+      if (symbol === key) return;
+      symbol = key;
+      // An amount in one currency must never become authorization in another.
+      limit.value = '';
+      limit.focus();
+      update();
+    },
+  }, tokenMark(allAssets().find(a => a.symbol === key && inMode(a.id)))));
+  const currency = h('div', { class: 'goal-tokens chips chips-icons', role: 'radiogroup', 'aria-label': t('pref.amounts.coin') }, tokens);
   const warning = infoTip({ text: t('agents.loop'), label: t('common.about', { topic: '/goal' }) });
   const error = h('p', { class: 'field-error', id: `goal-error-${++promptId}`, role: 'status' });
   const quote = h('pre', { class: 'agent-quote', tabindex: '0', role: 'region', 'aria-label': t('agents.messageLabel') });
   const copy = copyButton(() => quote.textContent, label, { variant: 'primary', block: true, collapse: false });
   function update() {
     limit.disabled = !goal.checked;
-    currency.disabled = !goal.checked || symbols.length < 2;
-    const amount = `${limit.value || '…'} ${currency.value}`;
+    const locked = !goal.checked || symbols.length < 2;
+    tokens.forEach((chip, i) => {
+      chip.setAttribute('aria-checked', String(symbols[i] === symbol));
+      chip.disabled = locked;
+    });
+    const amount = `${limit.value || '…'} ${symbol}`;
     copy.disabled = goal.checked && (!limit.validity.valid || limit.valueAsNumber <= 0);
-    const amountLabel = t('amount.inToken', { symbol: currency.value });
+    const amountLabel = t('amount.inToken', { symbol });
     limit.setAttribute('aria-label', amountLabel);
     if (copy.disabled) {
       limit.setAttribute('aria-invalid', 'true');
@@ -58,6 +68,6 @@ export function promptBox({ invitation, token, label = t('agents.copyMessage') }
   return h('div', { class: 'agent-prompt' },
     initial ? h('div', { class: 'prompt-goal', role: 'group', 'aria-label': '/goal' },
       h('label', { class: 'check', dir: 'ltr' }, goal, ' /goal'),
-      warning, h('div', { class: 'goal-value', dir: 'ltr' }, '± ', limit, currency), error) : null,
+      warning, h('div', { class: 'goal-value', dir: 'ltr' }, '± ', limit), currency, error) : null,
     quote, copy);
 }

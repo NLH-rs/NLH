@@ -2,6 +2,8 @@
 
 Release notes are kept in the repository: see [CHANGELOG.md](https://github.com/NLH-rs/NLH/blob/main/CHANGELOG.md).
 
+0.21.9 adds the privacy policy and terms pages, a footer with the repository link, the NLHE name, icon-only networks on phones and token buttons for the agent goal.
+
 0.21.8 aligns the leaderboard hero totals with Cash and Tournaments.
 
 0.21.7 makes the poster totals skeleton match the loaded height.

@@ -61,7 +61,7 @@ const stubs = {
   'accent.js': { accentPicker: () => h('span') },
   'button.js': { button: buildButton, iconButton: buildButton },
   'components.js': {
-    ...Object.fromEntries(['avatar', 'busy', 'emptyState', 'errorText', 'segmented', 'sk'].map(name => [name, () => h('span')])),
+    ...Object.fromEntries(['avatar', 'busy', 'emptyState', 'errorText', 'segmented', 'sk', 'tokenMark'].map(name => [name, () => h('span')])),
     cardTitle: (_, title) => h('h2', null, title), confirmButton: buildButton,
     copyButton: (copy, label) => Object.assign(h('button', null, label), { copy }),
     skeleton: (title, bones) => h('div', { role: 'status' }, title, bones),

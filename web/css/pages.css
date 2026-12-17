@@ -721,3 +721,15 @@ dialog > header .btn, .detail-head .btn { color: inherit; --btn-bg-hover: rgb(0 
 @media (max-width: 389px) {
   .th-top > .token-mark { display: none; }
 }
+
+/* Legal pages and the footer links. */
+.legal-doc { max-width: 760px; width: 100%; margin-inline: auto; display: grid; gap: 14px; }
+.legal-doc h1 { font: 900 clamp(26px, 5vw, 36px)/1.15 var(--headline); }
+.legal-doc h2 { font: 800 17px/1.3 var(--headline); margin-bottom: 4px; }
+.legal-doc p { color: var(--text-2); line-height: 1.6; }
+.legal-doc .legal-updated { color: var(--muted); font-size: 13px; }
+.site-foot { margin-top: 8px; }
+.site-foot nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 18px; font-size: 13px; }
+.site-foot a { color: var(--muted); text-decoration: none; min-height: 32px; display: inline-flex; align-items: center; }
+.site-foot a:hover { color: var(--text); text-decoration: underline; }
+.site-foot .foot-icon svg { width: 20px; height: 20px; }

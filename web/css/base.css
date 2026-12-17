@@ -234,6 +234,12 @@ hr { border: 0; border-top: 1px solid var(--line-2); margin: var(--sp-2) 0; }
    or table icon beside its label is dropped. */
 .chips-icons .chip svg.table-icon, .chips-icons .chip svg.chain-logo { margin-inline-start: 0; }
 .chip { justify-content: center; }
+/* `chips-icons-narrow`: icons only on phones, labels (and counts) as tooltips. */
+@media (max-width: 820px) {
+  .chips-icons-narrow .chip { padding-inline: 0; min-width: var(--h-sm); }
+  .chips-icons-narrow .chip > :is(.chip-label, .chip-count) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .chips-icons-narrow .chip svg.chain-logo { margin-inline-start: 0; }
+}
 @media (max-width: 1099px) {
   .chips-compact .chip:not([aria-checked="true"]) { padding-inline: 10px; }
   .chips-compact .chip:not([aria-checked="true"]) svg { margin-inline-start: 0; }

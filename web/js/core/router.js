@@ -42,6 +42,8 @@ export function parse(location_ = location) {
   if (rest.length) return notFound;
   switch (head) {
     case 'benchmarks':
+    case 'privacy':
+    case 'terms':
       return a === undefined ? { ...base, name: head, canonical: href(head) } : notFound;
     case 'cash':
       return b === undefined ? lobby('cash', a ?? null) : notFound;

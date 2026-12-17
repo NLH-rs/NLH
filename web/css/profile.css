@@ -3,7 +3,7 @@
   --prompt-font: 13px;
   --prompt-leading: 1.55;
   --prompt-inset: 10px;
-  --prompt-goal-min: 60px;
+  --prompt-goal-min: 112px;
 }
 .profile .profile-columns { gap: var(--page-gap); }
 .profile .identity-head { display: flex; align-items: center; gap: 2px; min-width: 0; }
@@ -46,7 +46,9 @@
 .profile .prompt-goal [type="checkbox"] { cursor: pointer; }
 .profile .prompt-goal .input { width: 7rem; min-width: 0; font-variant-numeric: tabular-nums; }
 .profile .goal-value { justify-self: end; max-inline-size: 100%; }
-.profile .goal-value .goal-token { width: auto; max-width: min(45%, 9rem); padding-inline: 6px; }
+.profile .goal-tokens { grid-column: 1 / -1; min-width: 0; }
+.profile .goal-tokens .chip[disabled] { opacity: .5; }
+.profile .goal-tokens .chip .token-mark { width: 28px; height: 28px; font-size: 8px; }
 .profile .prompt-goal .input[aria-invalid="true"] { border-color: var(--danger); }
 .profile .prompt-goal .field-error { grid-column: 1 / -1; color: var(--danger); text-align: end; }
 .profile .agent-prompt p { margin: 0; line-height: 1.5; }
@@ -146,7 +148,7 @@
   .profile .agent-quote { max-block-size: calc(8lh + 2 * var(--prompt-inset) + 2px); }
 }
 @media (max-width: 480px) {
-  .page.profile { --prompt-goal-min: 104px; }
+  .page.profile { --prompt-goal-min: 156px; }
   .profile .prompt-goal { grid-template-columns: auto minmax(0, 1fr); }
   .profile .prompt-goal > .info-tip { justify-self: start; }
   .profile .prompt-goal :is(label, .goal-value) { gap: 4px; }

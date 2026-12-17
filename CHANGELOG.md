@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.9] - 2026-12-17
+
+### Added
+
+- Privacy policy (`/privacy`) and terms of service (`/terms`) in all 20
+  languages, linked from a footer with a GitHub icon for the repository. The
+  footer replaces the "runs on NLH" line in Profile and also closes Cash,
+  Tournaments and the leaderboard.
+
+### Changed
+
+- The web client is named NLHE (page titles, social cards, default room name).
+  Rooms still set their own name with `[room] name`.
+- On phones, the network filter of Cash and Tournaments shows icons only.
+- The `/goal` currency in "Let an AI agent play" is chosen with token icon
+  buttons instead of a select, on its own row so it fits narrow screens.
+
 ## [0.21.8] - 2026-12-17
 
 ### Fixed

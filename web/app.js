@@ -12,6 +12,7 @@ import { sessionChanged } from './js/core/session.js';
 import { account, loadAssets, startSync } from './js/core/store.js';
 import { fail } from './js/ui/components.js';
 import { bootSkeleton } from './js/ui/boot.js';
+import { roomName } from './js/ui/brand.js';
 import { paintDock } from './js/ui/dock.js';
 import { icon } from './js/ui/icons.js';
 import { mountAdmin } from './js/screens/admin.js';
@@ -19,6 +20,7 @@ import { mountAuthorize } from './js/screens/authorize.js';
 import { mountBenchmarks } from './js/screens/benchmarks.js';
 import { mountCashier } from './js/screens/cashier.js';
 import { mountHand } from './js/screens/hand.js';
+import { mountLegal } from './js/screens/legal.js';
 import { mountNotFound } from './js/screens/notfound.js';
 import { mountPlayer } from './js/screens/player.js';
 import { mountLobby } from './js/screens/lobby.js';
@@ -40,6 +42,8 @@ const SCREENS = {
   profile: mountProfile,
   hand: mountHand,
   player: mountPlayer,
+  privacy: mountLegal,
+  terms: mountLegal,
   notfound: mountNotFound,
   authorize: mountAuthorize,
 };
@@ -50,13 +54,14 @@ const IMMERSIVE = new Set(['table', 'tournament-table', 'hand']);
 /** Screens that are one step of a flow started elsewhere: no navigation dock, but they scroll. */
 const FOCUSED = new Set(['authorize']);
 
-const PAGE_TITLES = { admin: 'admin.title', benchmarks: 'benchmark.title', tournament: 'title.tournament', table: 'title.table', 'tournament-table': 'title.tournamentTable', hand: 'title.hand', player: 'title.player', cashier: 'title.cashier', profile: 'title.profile', notfound: 'title.notFound', authorize: 'title.authorize' };
+const PAGE_TITLES = { privacy: 'title.privacy', terms: 'title.terms', admin: 'admin.title', benchmarks: 'benchmark.title', tournament: 'title.tournament', table: 'title.table', 'tournament-table': 'title.tournamentTable', hand: 'title.hand', player: 'title.player', cashier: 'title.cashier', profile: 'title.profile', notfound: 'title.notFound', authorize: 'title.authorize' };
 
 /** The route's title, description and canonical link, until its screen knows more. */
 function routeMeta(route) {
   const tournaments = route.name === 'lobby' && route.section === 'tournaments';
   const title = route.name === 'lobby' ? t(tournaments ? 'title.tournaments' : route.game ? 'title.cashGame' : 'title.cashGames') : t(PAGE_TITLES[route.name]);
-  const description = route.name === 'lobby' ? t(tournaments ? 'meta.tournaments' : 'meta.cash') : null;
+  const legal = route.name === 'privacy' || route.name === 'terms';
+  const description = route.name === 'lobby' ? t(tournaments ? 'meta.tournaments' : 'meta.cash') : legal ? t(`meta.${route.name}`, { room: roomName() }) : null;
   setMeta({ title, description, path: route.canonical, noindex: isPrivate(route) || route.name === 'notfound' });
 }
 
