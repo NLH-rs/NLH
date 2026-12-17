@@ -3,6 +3,7 @@ import { h, render, s } from '../core/dom.js';
 import { chipsFromToken, tokenAmountPlain } from '../core/format.js';
 import { t } from '../core/i18n.js';
 import { button } from './button.js';
+import { icon } from './icons.js';
 import { tokenAmountField, tokenMark } from './components.js';
 
 const STATUS = {
@@ -56,8 +57,11 @@ export function depositWallet(needed, signal, { onPhase } = {}) {
 
   function paintFlow({ status: phase, reason, notice } = flow.state) {
     const text = phase === 'error' ? t(ERRORS[reason] ?? ERRORS.failed) : STATUS[phase] ? t(STATUS[phase]) : notice ?? '';
-    status.textContent = text;
-    status.dataset.state = phase;
+    // A changed wallet account or network is a notice, not an error: say so, and point at the button.
+    const changed = phase === 'idle' && Boolean(text);
+    status.replaceChildren(...(changed ? [icon('warning'), h('span', null, text)] : [text]));
+    status.dataset.state = changed ? 'notice' : phase;
+    submit.classList.toggle('attention', changed);
     onPhase?.(phase);
     cancel.hidden = !flow.busy;
     if (flow.busy) element.setAttribute('aria-busy', 'true');

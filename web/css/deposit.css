@@ -155,3 +155,10 @@ label.wallet-choice { cursor: pointer; }
 .deposit-done-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; width: 100%; }
 .deposit-done-actions .btn { flex: 1 1 auto; max-width: 100%; }
 .deposit-content:has(> .deposit-status[data-state="done"]) > :not(.deposit-status) { display: none; }
+
+/* After the wallet's account or network changed: a visible notice and a nudge to review again. */
+.deposit-wallet-status[data-state="notice"] { display: flex; align-items: center; gap: 8px; color: var(--warn); }
+.deposit-wallet-status[data-state="notice"] svg { flex: none; width: 18px; height: 18px; }
+.deposit-wallet .btn.attention { animation: wallet-attention 1.2s ease-out 2; }
+@keyframes wallet-attention { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); } 100% { box-shadow: 0 0 0 10px transparent; } }
+@media (prefers-reduced-motion: reduce) { .deposit-wallet .btn.attention { animation: none; } }

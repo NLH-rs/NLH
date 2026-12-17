@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.18] - 2026-12-17
+
+### Changed
+
+- Tournament page: the buy-in leads the figures in the spot colour, and the
+  registration card says in words what it costs (and your balance) instead of
+  only on the button.
+- Browser-wallet deposit: when the wallet account or network changes, the
+  message is shown as a notice with a warning icon and the review button
+  pulses, so it is clear the payment must be reviewed again.
+
 ## [0.21.17] - 2026-12-17
 
 ### Changed

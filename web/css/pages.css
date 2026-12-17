@@ -733,3 +733,7 @@ dialog > header .btn, .detail-head .btn { color: inherit; --btn-bg-hover: rgb(0 
 .site-foot a { color: var(--muted); width: var(--tap, 44px); height: var(--tap, 44px); display: inline-grid; place-items: center; border-radius: 50%; }
 .site-foot a:hover { color: var(--text); background: var(--surface-2); }
 .site-foot .foot-icon svg { width: 20px; height: 20px; }
+
+/* The buy-in leads the tournament figures, in the room's spot colour like the balance page. */
+.th-stats .stat-key { background: var(--sun); color: var(--ink); }
+.th-stats .stat-key .info-tip { color: inherit; }

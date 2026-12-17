@@ -165,8 +165,8 @@ export function mountTournament(root, route) {
       h(
         'div',
         { class: 'th-stats' },
+        stat(t('tournament.buyIn'), money(c.entry_fee + c.fee, asset, { mode: 'coin' }), c.fee ? t('tournament.feeBreakdown', { entry: money(c.entry_fee, asset, { mode: 'coin' }), fee: money(c.fee, asset, { mode: 'coin' }) }) : t('tournament.buyInAll'), null, 'stat-key'),
         stat(t('tournament.prizePool'), money(pool, asset, { mode: 'coin' }), tn.phase === 'registering' ? payouts.note : tn.phase === 'cancelled' ? payouts.note : t('tournament.placesPaid', { count: payouts.rows.length })),
-        stat(t('tournament.buyIn'), money(c.entry_fee + c.fee, asset, { mode: 'coin' }), c.fee ? t('tournament.feeBreakdown', { entry: money(c.entry_fee, asset, { mode: 'coin' }), fee: money(c.fee, asset, { mode: 'coin' }) }) : t('tournament.buyInAll')),
         running
           ? stat(t('tournament.blinds'), level ? `${fmtInt(level.small_blind)}/${fmtInt(level.big_blind)}` : '-', tn.next_level_at ? t('tournament.blindsRise', { span: fmtSpan(c.level_secs) }) : t('tournament.finalLevel'), tn.next_level_at ? h('span', { class: 'th-next', dataset: { at: String(tn.next_level_at) } }, icon('clock'), h('b')) : null)
           : stat(t('tournament.players'), `${fmtInt(tn.entrants.length)} / ${fmtInt(c.max_entrants)}`, tn.phase === 'registering' ? (c.min_entrants < c.max_entrants && !data.lobby ? t('tournament.startsAt', { count: c.min_entrants }) : t('tournament.startsFull')) : t('tournament.left', { count: tn.alive })),
@@ -188,8 +188,10 @@ export function mountTournament(root, route) {
   }
 
   /** A figure: its label (with an info tip in place of a sentence) and its value. */
-  function stat(label, value, info, extra = null) {
-    return h('div', { class: 'stat' }, h('small', null, label, extra, infoTip({ text: info, label: t('common.about', { topic: label }) })), h('span', { class: 'stat-value' }, h('strong', null, ltr(value))));
+  /** The figure a visitor looks for first: what it costs to play. */
+
+  function stat(label, value, info, extra = null, className = '') {
+    return h('div', { class: `stat ${className}`.trim() }, h('small', null, label, extra, infoTip({ text: info, label: t('common.about', { topic: label }) })), h('span', { class: 'stat-value' }, h('strong', null, ltr(value))));
   }
 
   function tickClock() {
@@ -231,12 +233,14 @@ export function mountTournament(root, route) {
     const asset = assetById(data.asset);
     const owner = data.owner && data.owner === session.id;
     if (tn.phase === 'registering') {
+      const cost = tn.config.entry_fee + tn.config.fee;
+      // What it costs to play is said in words next to the button, not only on the button.
+      const costLine = `${t('tournament.buyIn')}: ${money(cost, asset, { mode: 'coin', compact: true })}`;
       if (!session.signedIn) {
-        keyed(cta, 'join', () => ctaCard({ iconName: 'seat', title: t('tournament.seatsOpen') },
+        keyed(cta, 'join', () => ctaCard({ iconName: 'seat', title: t('tournament.seatsOpen'), text: costLine },
               button({ label: t('tournament.joinTitle'), icon: 'user_plus', variant: 'primary', 'aria-haspopup': 'dialog', onclick: openJoin })));
         return;
       }
-      const cost = tn.config.entry_fee + tn.config.fee;
       const balance = account.balance(data.asset);
       const key = `reg:${Boolean(entrant)}:${balance}:${owner}:${tn.entrants.length}`;
       keyed(cta, key, () => {
@@ -264,7 +268,7 @@ export function mountTournament(root, route) {
         );
         const short = balance < cost;
         return ctaCard(
-          { iconName: 'seat', title: t('tournament.seatsOpen'), text: t('tournament.balance', { amount: money(balance, asset, { mode: 'coin', compact: true }) }), tone: short ? 'warn' : null, info: short ? t('tournament.shortInfo', { cost: money(cost, asset, { mode: 'coin' }), balance: money(balance, asset, { mode: 'coin' }) }) : null },
+          { iconName: 'seat', title: t('tournament.seatsOpen'), text: `${costLine} · ${t('tournament.balance', { amount: money(balance, asset, { mode: 'coin', compact: true }) })}`, tone: short ? 'warn' : null, info: short ? t('tournament.shortInfo', { cost: money(cost, asset, { mode: 'coin' }), balance: money(balance, asset, { mode: 'coin' }) }) : null },
           short && asset?.unit ? button({ label: t('tournament.deposit'), detail: asset.symbol, icon: 'deposit', variant: 'primary', collapse: false, 'aria-haspopup': 'dialog', 'aria-description': assetLabel(asset), onclick: () => openDeposit(data.asset, cost - balance) }) : register,
         );
       });
