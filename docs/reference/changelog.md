@@ -2,6 +2,8 @@
 
 Release notes are kept in the repository: see [CHANGELOG.md](https://github.com/NLH-rs/NLH/blob/main/CHANGELOG.md).
 
+0.21.8 aligns the leaderboard hero totals with Cash and Tournaments.
+
 0.21.7 makes the poster totals skeleton match the loaded height.
 
 0.21.6 tidies the leaderboard filters on phones and keeps the scroll position when they change.

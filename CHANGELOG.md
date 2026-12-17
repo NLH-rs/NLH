@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.8] - 2026-12-17
+
+### Fixed
+
+- The leaderboard hero totals follow the Cash and Tournaments poster on every
+  screen size: the number above its label on phones, side by side on desktop.
+
 ## [0.21.7] - 2026-12-17
 
 ### Fixed
