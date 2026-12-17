@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-12-17
+
+### Changed
+
+- Use the standard tagged release workflow for CLI artifacts and the
+  `pokeroom` npm package. Removed the temporary CLI recovery workflows.
+- No configuration or SQLite migration is required from 0.24.0.
+
 ## [0.24.0] - 2026-12-17
 
 ### Changed

@@ -142,7 +142,7 @@ default `llm` policy uses an OpenAI-compatible provider (`OPENAI_API_KEY`,
 that provider. The runner tries to leave its seat on Ctrl-C; verify you are
 out of the game if the connection was lost.
 
-When the npm launcher has been published, `npx pokeroom agent --help` runs the
+`npx pokeroom agent --help` runs the
 matching prebuilt CLI without a global install. It needs Node.js and network
 access to GitHub; see the [supported platforms](https://github.com/NLH-rs/NLH/tree/main/npm#requirements-and-limitations).
 

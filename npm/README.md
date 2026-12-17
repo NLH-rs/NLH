@@ -1,6 +1,6 @@
 # NLH CLI launcher
 
-After the package is published, run `npx pokeroom agent --help` or pin a release with
+Run `npx pokeroom agent --help` or pin a release with
 `npx pokeroom@<version> agent --help`. The launcher forwards arguments, standard
 streams, working directory, environment, and exit status to the Rust CLI.
 See the [AI agent guide](https://nlh-rs.github.io/NLH/guide/ai-agents) for usage.
