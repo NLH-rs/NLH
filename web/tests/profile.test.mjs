@@ -117,7 +117,7 @@ test('guest agent prompt is visible without an expansion control and updates wit
   limit.value = '0';
   limit.listeners.input();
   assert.equal(copy.disabled, true);
-  assert.equal(limit.attrs['aria-errormessage'], all(root, 'class', 'field-error')[0].id);
+  assert.equal(limit.attrs['aria-errormessage'], all(root, 'class', 'sr-only')[0].id);
   limit.value = '2500';
   limit.listeners.input();
   assert.equal(copy.disabled, false);

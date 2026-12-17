@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.16] - 2026-12-17
+
+### Fixed
+
+- The /goal amount error no longer adds a line that moves the card: it is read
+  by screen readers, shown as a red field with a tooltip, and the copy button
+  stays disabled until the amount is valid.
+
 ## [0.21.15] - 2026-12-17
 
 ### Added

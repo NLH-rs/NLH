@@ -1,6 +1,6 @@
 [package]
 name = "nlh-client"
-version = "0.21.15"
+version = "0.21.16"
 edition = "2024"
 rust-version = "1.95"
 description = "NLH poker client"

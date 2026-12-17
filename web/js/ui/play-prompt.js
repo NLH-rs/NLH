@@ -31,7 +31,9 @@ export function promptBox({ invitation, token, label = t('agents.copyMessage') }
   }, tokenMark(allAssets().find(a => a.symbol === key && inMode(a.id)), '', { badge: false })));
   const currency = h('div', { class: 'goal-tokens chips chips-icons', role: 'radiogroup', 'aria-label': t('pref.amounts.coin') }, tokens);
   const warning = infoTip({ text: t('agents.loop'), label: t('common.about', { topic: '/goal' }) });
-  const error = h('p', { class: 'field-error', id: `goal-error-${++promptId}`, role: 'status' });
+  // Spoken, not drawn: an extra line would push the card around. The field's red border and the
+  // disabled copy button show the problem, and the tooltip words it.
+  const error = h('p', { class: 'sr-only', id: `goal-error-${++promptId}`, role: 'status' });
   const quote = h('pre', { class: 'agent-quote', tabindex: '0', role: 'region', 'aria-label': t('agents.messageLabel') });
   const copy = copyButton(() => quote.textContent, label, { variant: 'primary', block: true, collapse: false });
   function update() {
@@ -52,8 +54,9 @@ export function promptBox({ invitation, token, label = t('agents.copyMessage') }
       limit.removeAttribute('aria-invalid');
       limit.removeAttribute('aria-errormessage');
     }
-    error.hidden = !copy.disabled;
     error.textContent = copy.disabled ? `${amountLabel} > 0` : '';
+    if (copy.disabled) limit.setAttribute('data-tip', error.textContent);
+    else limit.removeAttribute('data-tip');
     const message = playPrompt(t, addresses, { token, limit: goal.checked ? amount : null });
     if (quote.textContent !== message) {
       quote.textContent = message;

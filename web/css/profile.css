@@ -50,7 +50,6 @@
 .profile .goal-tokens .chip[disabled] { opacity: .5; }
 .profile .goal-tokens .chip .token-mark { width: 28px; height: 28px; font-size: 8px; }
 .profile .prompt-goal .input[aria-invalid="true"] { border-color: var(--danger); }
-.profile .prompt-goal .field-error { flex-basis: 100%; color: var(--danger); text-align: end; }
 .profile .agent-prompt p { margin: 0; line-height: 1.5; }
 .profile .agent-fold[open] .agent-fold:not([open]) > summary > svg { rotate: none; }
 .profile .agents :is(.agent-keys li, .snippet-head) { flex-wrap: wrap; overflow-wrap: anywhere; }
