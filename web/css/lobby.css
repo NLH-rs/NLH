@@ -69,7 +69,7 @@
 .sort-picker label { gap: 0; padding-inline: 0; }
 .sort-picker svg.icon { width: 20px; }
 .sort-picker svg.icon:last-child { width: 14px; }
-.practice, .catalog-tools .search-input, .catalog-tools .view-switch {
+.practice, .catalog-tools .search-input, .catalog-tools .view-switch, .catalog-tools .input {
   background: var(--surface); border: 1.5px solid var(--line);
   border-radius: var(--r-btn); color: var(--text); min-height: var(--h);
 }

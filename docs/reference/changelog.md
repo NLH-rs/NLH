@@ -2,6 +2,8 @@
 
 Release notes are kept in the repository: see [CHANGELOG.md](https://github.com/NLH-rs/NLH/blob/main/CHANGELOG.md).
 
+0.21.3 gives the leaderboard the same layout and filter controls as Cash and Tournaments.
+
 0.21.2 redesigns the leaderboard filters and always shows the player total.
 
 0.21.1 compacts the leaderboard filters, adds a Play money switch and stops tooltips from appearing on touch screens when a dialog opens.

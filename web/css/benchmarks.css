@@ -2,21 +2,26 @@
 .poster-leaderboard { background-image: url(../art/leaderboard.svg); }
 .rank-total { width: 120px; }
 
-/* Filters: a search bar on top, one strip of short controls, then sorting and a quiet row of narrowing fields. */
-.rank-filters { display: grid; gap: 14px; padding: 14px; }
-.rank-search { display: flex; align-items: center; gap: 8px; padding-inline-start: 12px; border: 1px solid var(--line-strong); border-radius: var(--r-pill); background: var(--surface); }
-.rank-search:focus-within { border-color: var(--fill-rim); }
-.rank-search > svg { flex: none; width: 18px; color: var(--muted); }
-.rank-search .input { flex: 1; min-width: 0; border: 0; background: none; box-shadow: none; padding-inline: 0; font-family: inherit; }
-.rank-search .btn { flex: none; }
-.rank-strip { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 20px; }
-.rank-group { display: grid; gap: 6px; min-width: 0; align-content: start; }
-.rank-label { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--text-2); }
-.rank-chips { min-width: 0; }
-.rank-chips.chips-seg { overflow-x: auto; scrollbar-width: none; }
-.rank-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding-top: 14px; border-top: 1px dashed var(--line-strong); }
-.rank-fields .field { grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 6px; }
-.rank-fields .input { min-width: 0; padding-inline: 9px; font-family: inherit; }
+/* Filters reuse the Cash and Tournaments tool row, pickers, mode switch and chip strips. */
+.rank-tools, .rank-dates { display: flex; flex-wrap: wrap; align-items: stretch; }
+.rank-tools .search { flex: 1 1 150px; min-width: 0; }
+.rank-tools .format-picker { grid-template-columns: repeat(var(--n), 44px); flex: none; }
+.rank-picker-2 { --n: 2; }
+.rank-picker-3 { --n: 3; }
+.rank-tools .practice { max-width: none; flex: none; }
+.rank-tools .view-switch, .rank-dates .view-switch { flex: none; width: 44px; grid-column: auto; grid-row: auto; }
+.rank-dates .input { flex: 1 1 120px; min-width: 0; padding-inline: 10px; font-family: inherit; }
+@media (max-width: 820px) {
+  .rank-tools { gap: 8px; }
+  .rank-tools .search { flex: 1 1 100%; grid-column: auto; margin: 0; }
+  .rank-tools > button[type="submit"] { display: none; } /* Enter submits */
+  .rank-tools .format-picker { flex: var(--n) 1 0; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
+  .rank-tools .practice { flex: 1 1 100%; width: auto; grid-column: auto; grid-row: auto; font-size: 14px; }
+  .rank-dates { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .rank-dates .input { grid-column: span 2; }
+  .rank-dates .input:nth-of-type(3) { grid-column: span 3; }
+  .rank-dates.catalog-tools:not(#x) .view-switch { width: auto; grid-column: span 1; grid-row: auto; }
+}
 
 /* Results: bordered rows like the hand lists, with a placeholder of identical rows. */
 .rank-results { display: grid; min-width: 0; }
@@ -64,8 +69,6 @@ a.rank-row:hover .rank-player bdi { text-decoration: underline; }
 }
 
 @media (max-width: 760px) {
-  .rank-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .rank-fields .field:last-child { grid-column: 1 / -1; }
   .rank-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; min-height: 0; padding-inline: 12px; }
   .rank-player { grid-column: span 3; }
   .rank-metric, .rank-metric:not(:nth-child(2)) { text-align: start; font-size: 13px; }
@@ -73,3 +76,4 @@ a.rank-row:hover .rank-player bdi { text-decoration: underline; }
   .rank-metric .rank-bone { margin-inline-start: 0; }
   .rank-metric:last-child { grid-column: 1 / -1; }
 }
+.rank-tools .search, .rank-dates .input { box-sizing: border-box; }

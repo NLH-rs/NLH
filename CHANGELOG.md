@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.3] - 2026-12-17
+
+### Changed
+
+- The leaderboard page uses the Cash and Tournaments layout: no page gap, the
+  same tool row (search, icon pickers, *Play money* switch) and chip strips.
+
 ## [0.21.2] - 2026-12-17
 
 ### Changed
