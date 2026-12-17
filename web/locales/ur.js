@@ -625,6 +625,7 @@ export default {
   'cashier.walletChanged': 'آپ کا والیٹ اکاؤنٹ یا نیٹ ورک تبدیل ہو گیا ہے۔ ادائیگی دوبارہ چیک کریں۔',
   'cashier.walletCancelled': 'ادائیگی منسوخ کر دی گئی۔ اس صفحے سے کچھ نہیں بھیجا گیا۔',
   'cashier.sendOnly': 'صرف یہ ٹوکنز بھیجیں، اور صرف {chain} پر۔',
+  'cashier.depositListening': 'ڈپازٹ کا انتظار ہے…',
   'cashier.depositWaiting': 'آپ کے ڈپازٹ کا انتظار ہے۔ نیٹ ورک کی تصدیق کے بعد یہ خود بخود جمع ہو جائے گا، اس لیے آپ یہ ونڈو بند کر سکتے ہیں۔',
   'cashier.depositReceived': 'ڈپازٹ موصول ہو گیا',
   'cashier.depositAttention': 'ڈپازٹ پر توجہ درکار ہے',

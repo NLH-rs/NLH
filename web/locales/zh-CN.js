@@ -611,6 +611,7 @@ export default {
   'cashier.walletChanged': '你的钱包账户或网络已更改。请重新核对付款。',
   'cashier.walletCancelled': '付款已取消。此页面未发送任何内容。',
   'cashier.sendOnly': '仅发送这些代币，且只能通过 {chain} 发送。',
+  'cashier.depositListening': '正在等待您的充值…',
   'cashier.depositWaiting': '正在等待您的充值。网络确认后将自动入账，您可以关闭此窗口。',
   'cashier.depositReceived': '已收到充值',
   'cashier.depositAttention': '充值需要处理',

@@ -611,6 +611,7 @@ export default {
   'cashier.walletChanged': 'ウォレットのアカウントまたはネットワークが変更されました。支払いを再度確認してください。',
   'cashier.walletCancelled': '支払いはキャンセルされました。このページから何も送信されていません。',
   'cashier.sendOnly': '送金は {chain} で、これらのトークンのみにしてください。',
+  'cashier.depositListening': '入金を待っています…',
   'cashier.depositWaiting': '入金を待っています。ネットワークの承認後に自動で反映されるため、このウィンドウは閉じても大丈夫です。',
   'cashier.depositReceived': '入金を受け取りました',
   'cashier.depositAttention': '入金を確認する必要があります',

@@ -346,7 +346,7 @@ test('generic deposit switches networks in place and copies the full address wit
   assert.equal(picker.children[1].getAttribute('aria-pressed'), 'true');
   assert.equal(dialog.querySelector('.accept-row').textContent, 'ETH');
   assert.equal(dialog.querySelector('.qr').getAttribute('aria-label'), t('cashier.qr', { chain: 'Optimism' }));
-  assert.match(dialog.querySelector('.deposit-note').textContent, /Optimism/);
+  assert.match(dialog.querySelector('.deposit-title').textContent, /Optimism/);
   assert.equal(dialog.querySelector('.address').getAttribute('dir'), 'ltr');
   assert.equal(dialog.querySelector('.address').textContent, destination);
 
@@ -386,7 +386,7 @@ test('an arriving deposit is confirmed in the open dialog, and "deposit more" re
   await tick();
   const status = dialog.querySelector('.deposit-status');
   assert.equal(status.dataset.state, 'waiting');
-  assert.equal(status.textContent, t('cashier.depositWaiting'));
+  assert.match(status.textContent, new RegExp(t('cashier.depositListening')));
   depositArrived.emit([{ transfer: 'tx-1', asset: real.id, amount: '10000000', chips: 10, status: 'credited' }]);
   assert.equal(status.dataset.state, 'done');
   assert.match(status.textContent, new RegExp(t('cashier.depositReceived')));

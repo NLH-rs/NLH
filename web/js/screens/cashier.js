@@ -120,15 +120,14 @@ function balancesToolsSkeleton() {
 
 function depositSkeleton(wanted, needed = 0) {
   return skeleton(t('cashier.loadingDeposit'), [
+    sk('btn', 'sk-status'),
     wanted
       ? h('div', { class: 'deposit-need' }, sk('circle'), h('div', { class: 'sk-stack' }, sk('line', 'w-60'), needed > 0 && sk('line', 'w-40')))
-      : [sk('btn'), h('div', { class: 'accepts' }, sk('line', 'w-60'),
-          h('div', { class: 'accept-row' }, sk('pill'), sk('pill')))],
+      : [sk('btn'), h('div', { class: 'accepts' }, h('div', { class: 'accept-row' }, sk('pill'), sk('pill')))],
     h('div', { class: 'deposit-main' }, sk('square', 'sk-qr'),
       h('div', { class: 'deposit-info' },
         sk('line', 'lg w-40'), sk('btn', 'sk-address'), sk('btn'))),
     walletHint() && sk('btn', 'sk-wallet'),
-    h('div', { class: 'deposit-note deposit-note-sk' }, sk('line'), sk('line', 'w-80')),
   ], 'deposit-content');
 }
 
@@ -417,13 +416,12 @@ function paintDeposit(body, wanted, needed = 0, modal = false, onDone = null) {
       ? h('div', { class: 'deposit-need' }, tokenMark(wantedAsset),
           h('p', null, t('cashier.sendAsset', { asset: wantedAsset.symbol, chain: first.name }),
             needed > 0 && h('span', null, t('cashier.depositNeeded', { amount: `${tokenAmount(needed, wantedAsset)} ${wantedAsset.symbol}` }))))
-      : h('div', { class: 'deposit-network' }, h('strong', null, t('common.network')),
+      : h('div', { class: 'deposit-network' },
           chainButtons.length ? h('div', { class: 'deposit-chains', role: 'group', 'aria-label': t('common.network') }, chainButtons)
             : h('span', { class: 'chip' }, chainLogo(first.chain_id), first.name));
     const accepts = h('div', { class: 'accepts', 'aria-live': 'polite' });
-    const title = h('strong');
+    const title = h('div', { class: 'deposit-title' });
     const qr = qrSvg(info.address, t('cashier.qr', { chain: first.name }));
-    const note = h('p', { class: 'deposit-note accepts-label' });
     // The address is shared. Keep the network buttons, QR and copy control mounted.
     function showNetwork(chain) {
       const { name, assets } = chain;
@@ -431,12 +429,12 @@ function paintDeposit(body, wanted, needed = 0, modal = false, onDone = null) {
       chainButtons.forEach((control, index) => control.setAttribute('aria-pressed', String(chains[index] === chain)));
       wallet.setNetwork(wantedAsset ? [wantedAsset] : assets);
       if (!wantedAsset) {
-        render(accepts, h('p', { class: 'accepts-label' }, t('cashier.sendOnly', { chain: name })),
-          h('div', { class: 'accept-row' }, assets.map((a) => h('span', { class: 'accept' }, tokenMark(a), h('bdi', null, a.symbol)))));
+        render(accepts, h('div', { class: 'accept-row' }, assets.map((a) => h('span', { class: 'accept' }, tokenMark(a), h('bdi', null, a.symbol)))),
+          infoTip({ text: t('cashier.sendOnly', { chain: name }), label: t('common.about', { topic: name }) }));
       }
-      title.textContent = t('cashier.addressLabel', { chain: name });
+      // The long explanation is one tap away instead of a paragraph under every deposit.
+      render(title, h('strong', null, t('cashier.addressLabel', { chain: name })), infoTip({ text: t('cashier.depositInfo', { chain: name }), label: t('common.about', { topic: name }) }));
       qr.setAttribute('aria-label', t('cashier.qr', { chain: name }));
-      note.textContent = t('cashier.depositInfo', { chain: name });
     }
     showNetwork(first);
     renderContent(status.el, network, !wantedAsset && accepts,
@@ -445,8 +443,7 @@ function paintDeposit(body, wanted, needed = 0, modal = false, onDone = null) {
         h('div', { class: 'deposit-info' }, title,
           h('code', { class: 'address', tabindex: '0', dir: 'ltr' }, info.address),
           depositCopy(info.address))),
-      wallet.element,
-      note);
+      wallet.element);
   }
 
   function paintRecent() {

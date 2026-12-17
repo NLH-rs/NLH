@@ -639,6 +639,7 @@ export default {
   'cashier.walletChanged': 'A conta ou a rede da sua carteira mudou. Revise o pagamento novamente.',
   'cashier.walletCancelled': 'Pagamento cancelado. Nada foi enviado por esta página.',
   'cashier.sendOnly': 'Envie apenas estes tokens, e somente pela {chain}.',
+  'cashier.depositListening': 'Aguardando seu depósito…',
   'cashier.depositWaiting': 'Aguardando seu depósito. Ele é creditado automaticamente assim que a rede confirma, então você pode fechar esta janela.',
   'cashier.depositReceived': 'Depósito recebido',
   'cashier.depositAttention': 'O depósito precisa de atenção',

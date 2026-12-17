@@ -625,6 +625,7 @@ export default {
   'cashier.walletChanged': 'आपका वॉलेट खाता या नेटवर्क बदल गया है। भुगतान को फिर से जाँचें।',
   'cashier.walletCancelled': 'भुगतान रद्द किया गया। इस पेज से कुछ भी नहीं भेजा गया।',
   'cashier.sendOnly': 'केवल ये टोकन भेजें, और केवल {chain} पर।',
+  'cashier.depositListening': 'डिपॉज़िट का इंतज़ार है…',
   'cashier.depositWaiting': 'आपके डिपॉज़िट का इंतज़ार है। नेटवर्क की पुष्टि होते ही यह अपने आप जमा हो जाएगा, इसलिए आप यह विंडो बंद कर सकते हैं।',
   'cashier.depositReceived': 'डिपॉज़िट प्राप्त हुआ',
   'cashier.depositAttention': 'डिपॉज़िट पर ध्यान देने की ज़रूरत है',

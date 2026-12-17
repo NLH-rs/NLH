@@ -611,6 +611,7 @@ export default {
   'cashier.walletChanged': '지갑 계정이나 네트워크가 변경되었습니다. 결제를 다시 확인하세요.',
   'cashier.walletCancelled': '결제가 취소되었습니다. 이 페이지에서는 아무것도 전송되지 않았습니다.',
   'cashier.sendOnly': '반드시 {chain}에서 여기 표시된 토큰만 보내세요.',
+  'cashier.depositListening': '입금을 기다리는 중…',
   'cashier.depositWaiting': '입금을 기다리는 중입니다. 네트워크에서 확인되면 자동으로 반영되니 이 창은 닫으셔도 됩니다.',
   'cashier.depositReceived': '입금이 확인되었습니다',
   'cashier.depositAttention': '입금에 확인이 필요합니다',

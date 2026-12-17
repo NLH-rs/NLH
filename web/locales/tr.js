@@ -625,6 +625,7 @@ export default {
   'cashier.walletChanged': 'Cüzdan hesabınız veya ağınız değişti. Ödemeyi yeniden gözden geçirin.',
   'cashier.walletCancelled': 'Ödeme iptal edildi. Bu sayfadan hiçbir şey gönderilmedi.',
   'cashier.sendOnly': 'Yalnızca bu tokenları ve yalnızca {chain} ağı üzerinden gönderin.',
+  'cashier.depositListening': 'Yatırımın bekleniyor…',
   'cashier.depositWaiting': 'Yatırımın bekleniyor. Ağ onayladığında otomatik olarak hesabına geçer, bu yüzden bu pencereyi kapatabilirsin.',
   'cashier.depositReceived': 'Yatırım alındı',
   'cashier.depositAttention': 'Yatırımın incelenmesi gerekiyor',

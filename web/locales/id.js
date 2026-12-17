@@ -611,6 +611,7 @@ export default {
   'cashier.walletChanged': 'Akun atau jaringan dompet Anda berubah. Tinjau pembayaran ini lagi.',
   'cashier.walletCancelled': 'Pembayaran dibatalkan. Tidak ada yang dikirim dari halaman ini.',
   'cashier.sendOnly': 'Kirim hanya token ini, dan hanya di {chain}.',
+  'cashier.depositListening': 'Menunggu deposit Anda…',
   'cashier.depositWaiting': 'Menunggu deposit Anda. Deposit dikreditkan otomatis setelah jaringan mengonfirmasinya, jadi Anda bisa menutup jendela ini.',
   'cashier.depositReceived': 'Deposit diterima',
   'cashier.depositAttention': 'Deposit perlu perhatian',

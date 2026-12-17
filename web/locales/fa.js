@@ -625,6 +625,7 @@ export default {
   'cashier.walletChanged': 'حساب یا شبکه کیف پول شما تغییر کرده است. پرداخت را دوباره بررسی کنید.',
   'cashier.walletCancelled': 'پرداخت لغو شد. از این صفحه چیزی ارسال نشد.',
   'cashier.sendOnly': 'فقط این توکن‌ها را و فقط روی {chain} بفرستید.',
+  'cashier.depositListening': 'در انتظار واریز…',
   'cashier.depositWaiting': 'در انتظار واریز شما هستیم. پس از تأیید شبکه به‌طور خودکار اعتبار می‌گیرد، بنابراین می‌توانید این پنجره را ببندید.',
   'cashier.depositReceived': 'واریز دریافت شد',
   'cashier.depositAttention': 'واریز نیاز به بررسی دارد',

@@ -625,6 +625,7 @@ export default {
   'cashier.walletChanged': 'Je walletaccount of netwerk is gewijzigd. Controleer de betaling opnieuw.',
   'cashier.walletCancelled': 'Betaling geannuleerd. Er is vanaf deze pagina niets verzonden.',
   'cashier.sendOnly': 'Stuur alleen deze tokens en alleen via {chain}.',
+  'cashier.depositListening': 'We wachten op je storting…',
   'cashier.depositWaiting': 'We wachten op je storting. Die wordt automatisch bijgeschreven zodra het netwerk hem bevestigt, dus je kunt dit venster sluiten.',
   'cashier.depositReceived': 'Storting ontvangen',
   'cashier.depositAttention': 'Storting vraagt om aandacht',

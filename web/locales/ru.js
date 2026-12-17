@@ -653,6 +653,7 @@ export default {
   'cashier.walletChanged': 'Аккаунт или сеть в кошельке изменились. Проверьте платёж ещё раз.',
   'cashier.walletCancelled': 'Платёж отменён. С этой страницы ничего не отправлено.',
   'cashier.sendOnly': 'Отправляйте только эти токены и только в сети {chain}.',
+  'cashier.depositListening': 'Ожидаем ваш перевод…',
   'cashier.depositWaiting': 'Ожидаем ваш перевод. Он зачислится автоматически, как только сеть его подтвердит, так что это окно можно закрыть.',
   'cashier.depositReceived': 'Перевод получен',
   'cashier.depositAttention': 'Перевод требует внимания',

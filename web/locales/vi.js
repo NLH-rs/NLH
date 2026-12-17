@@ -611,6 +611,7 @@ export default {
   'cashier.walletChanged': 'Tài khoản hoặc mạng trong ví của bạn đã thay đổi. Hãy kiểm tra lại khoản thanh toán.',
   'cashier.walletCancelled': 'Đã hủy thanh toán. Không có gì được gửi từ trang này.',
   'cashier.sendOnly': 'Chỉ gửi các token này, và chỉ trên {chain}.',
+  'cashier.depositListening': 'Đang chờ tiền nạp…',
   'cashier.depositWaiting': 'Đang chờ tiền nạp của bạn. Tiền sẽ được ghi có tự động khi mạng xác nhận, vì vậy bạn có thể đóng cửa sổ này.',
   'cashier.depositReceived': 'Đã nhận tiền nạp',
   'cashier.depositAttention': 'Tiền nạp cần được kiểm tra',

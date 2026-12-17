@@ -625,6 +625,7 @@ export default {
   'cashier.walletChanged': 'Dein Wallet-Konto oder dein Netzwerk hat sich geändert. Prüfe die Zahlung erneut.',
   'cashier.walletCancelled': 'Zahlung abgebrochen. Von dieser Seite wurde nichts gesendet.',
   'cashier.sendOnly': 'Sende nur diese Token und nur auf {chain}.',
+  'cashier.depositListening': 'Warte auf deine Einzahlung…',
   'cashier.depositWaiting': 'Wir warten auf deine Einzahlung. Sie wird automatisch gutgeschrieben, sobald das Netzwerk sie bestätigt, du kannst dieses Fenster also schließen.',
   'cashier.depositReceived': 'Einzahlung erhalten',
   'cashier.depositAttention': 'Einzahlung benötigt eine Prüfung',

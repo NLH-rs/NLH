@@ -653,6 +653,7 @@ export default {
   'cashier.walletChanged': 'Обліковий запис або мережа в гаманці змінилися. Перевірте платіж ще раз.',
   'cashier.walletCancelled': 'Платіж скасовано. З цієї сторінки нічого не надіслано.',
   'cashier.sendOnly': 'Надсилайте лише ці токени й лише в {chain}.',
+  'cashier.depositListening': 'Очікуємо на ваше поповнення…',
   'cashier.depositWaiting': 'Очікуємо на ваше поповнення. Воно зарахується автоматично, щойно мережа його підтвердить, тож це вікно можна закрити.',
   'cashier.depositReceived': 'Поповнення отримано',
   'cashier.depositAttention': 'Поповнення потребує уваги',

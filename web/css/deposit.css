@@ -2,9 +2,12 @@
 .deposit { container: cashier-deposit / inline-size; }
 .deposit-main { gap: var(--page-gap); }
 .deposit .chips { flex-wrap: wrap; gap: 6px; }
-.deposit-info > strong { font: 850 17px/1.25 var(--headline); }
+.deposit-title { display: flex; align-items: center; gap: 6px; }
+.deposit-title strong { font: 850 15px/1.25 var(--headline); }
+.deposit-title .info-tip { flex: none; }
+.deposit-dialog .deposit-content, .cashier .deposit-content { gap: 12px; }
+.deposit .sk-status { height: 40px; }
 .deposit .sk-address { min-height: 52px; }
-.deposit-note { border-block-start: 1px solid var(--line); padding-block-start: 12px; }
 .deposit .deposit-network {
   display: flex;
   flex-wrap: wrap;
@@ -101,11 +104,11 @@ label.wallet-choice { cursor: pointer; }
   border-radius: var(--r-sm);
 }
 .deposit-wallet p { margin: 6px 0 0; }
-.deposit .accepts { display: grid; gap: 8px; margin: 0; }
+.deposit .accepts { display: flex; align-items: center; gap: 8px; margin: 0; }
 .deposit .accepts > p { color: var(--text); font-weight: 700; }
 .deposit :is(.accept, .deposit-need p) { min-width: 0; overflow-wrap: anywhere; }
 .deposit .deposit-main { grid-template-columns: minmax(0, 1fr); align-items: center; }
-.deposit :is(.qr-frame, .sk-qr) { width: min(180px, 68%); justify-self: center; }
+.deposit :is(.qr-frame, .sk-qr) { width: min(144px, 56%); justify-self: center; }
 .qr-frame { padding: 6px; border: 2px solid var(--ink); box-shadow: 5px 5px var(--sun); background: #fff; }
 .qr { display: block; width: 100%; height: auto; }
 .qr-bg { fill: #fff; }
@@ -129,12 +132,12 @@ label.wallet-choice { cursor: pointer; }
 .deposit-feedback { color: var(--danger); font-size: 14px; font-weight: 650; }
 .deposit-feedback:empty { display: none; }
 @container cashier-deposit (min-width: 570px) {
-  .deposit .deposit-main { grid-template-columns: 180px minmax(0, 1fr); }
+  .deposit .deposit-main { grid-template-columns: 150px minmax(0, 1fr); }
   .deposit :is(.qr-frame, .sk-qr) { width: 100%; }
 }
 
 /* Deposit status: a quiet waiting line, then the result in place of the address. */
-.deposit-status { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid var(--line); }
+.deposit-status { display: flex; align-items: center; gap: 10px; padding: 6px 12px; min-height: 40px; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid var(--line); }
 .deposit-status p { margin: 0; font-size: 13px; font-weight: 650; color: var(--text-2); line-height: 1.4; }
 .deposit-pulse { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); animation: deposit-pulse 1.6s ease-in-out infinite; }
 @keyframes deposit-pulse { 50% { opacity: .35; scale: .75; } }

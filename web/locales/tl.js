@@ -625,6 +625,7 @@ export default {
   'cashier.walletChanged': 'Nagbago ang wallet account o network mo. Suriin ulit ang bayad.',
   'cashier.walletCancelled': 'Nakansela ang bayad. Walang naipadala mula sa pahinang ito.',
   'cashier.sendOnly': 'Ipadala lang ang mga token na ito, at sa {chain} lang.',
+  'cashier.depositListening': 'Hinihintay ang deposit mo…',
   'cashier.depositWaiting': 'Hinihintay ang deposit mo. Awtomatikong nako-credit ito kapag kinumpirma na ng network, kaya puwede mo nang isara ang window na ito.',
   'cashier.depositReceived': 'Natanggap ang deposit',
   'cashier.depositAttention': 'Kailangan ng atensyon ang deposit',

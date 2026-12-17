@@ -11,6 +11,7 @@ import { account, assetById } from '../core/store.js';
 import { button } from './button.js';
 import { toast } from './components.js';
 import { icon } from './icons.js';
+import { infoTip } from './tooltip.js';
 
 let watching = 0; // open deposit views: they show arrivals themselves
 
@@ -50,8 +51,10 @@ export function depositStatus({ asset = null, needed = 0, onDone = null } = {}) 
   let phase = null;
 
   function waiting() {
-    const text = phase === 'confirmed' ? t('cashier.walletConfirmed') : phase === 'submitted' ? t('cashier.walletSubmitted') : t('cashier.depositWaiting');
-    return [h('span', { class: 'deposit-pulse', 'aria-hidden': 'true' }), h('p', null, text)];
+    const pulse = h('span', { class: 'deposit-pulse', 'aria-hidden': 'true' });
+    if (phase) return [pulse, h('p', null, t(phase === 'confirmed' ? 'cashier.walletConfirmed' : 'cashier.walletSubmitted'))];
+    // One short line; the reassurance (credited automatically, safe to close) is one tap away.
+    return [pulse, h('p', null, t('cashier.depositListening')), infoTip({ text: t('cashier.depositWaiting'), label: t('cashier.depositListening') })];
   }
 
   function done() {

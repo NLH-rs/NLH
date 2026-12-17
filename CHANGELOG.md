@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.17] - 2026-12-17
+
+### Changed
+
+- The Deposit modal and page are more compact: the waiting status is one short
+  line, the explanations (why the address is shared, send only these tokens,
+  automatic crediting) moved behind info buttons, the network caption and the
+  note paragraph are gone, the QR is smaller and the spacing tighter. The
+  loading skeleton follows the same layout.
+
 ## [0.21.16] - 2026-12-17
 
 ### Fixed

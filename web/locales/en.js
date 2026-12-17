@@ -628,6 +628,7 @@ export default {
   'cashier.walletChanged': 'Your wallet account or network changed. Review the payment again.',
   'cashier.walletCancelled': 'Payment cancelled. Nothing was sent from this page.',
   'cashier.sendOnly': 'Send only these tokens, and only on {chain}.',
+  'cashier.depositListening': 'Waiting for your deposit…',
   'cashier.depositWaiting': 'Waiting for your deposit. It is credited automatically once the network confirms it, so you can close this window.',
   'cashier.depositReceived': 'Deposit received',
   'cashier.depositAttention': 'Deposit needs attention',
