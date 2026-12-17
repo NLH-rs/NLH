@@ -894,7 +894,9 @@ async fn a_wait_ends_with_the_turn() {
 
 #[tokio::test]
 async fn llms_txt_and_skill_md_are_served_as_markdown() {
-    let app = app_with(&format!("public_url = \"{PUBLIC}\""));
+    let app = app_with(&format!(
+        "public_url = \"{PUBLIC}\"\nweb_url = \"https://play.example\"\nweb_routing = \"hash\""
+    ));
     let get = |path: &'static str| {
         let app = &app;
         async move {
@@ -952,17 +954,21 @@ async fn llms_txt_and_skill_md_are_served_as_markdown() {
     ] {
         assert_eq!(get(bad).await.2, skill);
     }
+    // The configured web origin and issuer enable OAuth, which authenticates
+    // even initialization. An account token remains a valid MCP credential.
+    let player = app.signup("referral-reader").await;
     let req = Request::post("/mcp?123")
         .header(header::CONTENT_TYPE, "application/json")
+        .header(header::AUTHORIZATION, format!("Bearer {}", player.token))
         .body(Body::from(request(1, "initialize", json!({})).to_string()))
         .unwrap();
     let (status, _, body) = app.send(req).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::OK, "{body}");
     assert!(
         body["result"]["instructions"]
             .as_str()
             .unwrap()
-            .contains("/profile?123")
+            .contains("https://play.example/?server=https%3A%2F%2Fapi.example#/profile?123")
     );
     assert_eq!(
         skill,

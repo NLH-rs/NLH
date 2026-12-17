@@ -70,7 +70,7 @@ pub struct RoomConfig {
     /// The room's logo: a path on the web client's origin (`/logo.svg`) or a
     /// `data:image/...` URI. Unset: the built-in mark.
     pub logo: Option<String>,
-    /// The site name shown on the felt (for example `nlhe.top`). Unset: the
+    /// The site name shown on the felt (for example `poker.example.com`). Unset: the
     /// host the web client is served from.
     pub website: Option<String>,
     /// Links shown on the profile page (rules, support, community).

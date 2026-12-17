@@ -133,7 +133,22 @@ async fn start(app: &App, client_id: &str) -> String {
         ),
         format!("{WEB}/authorize")
     );
+    assert_eq!(param(&to, "server").as_deref(), Some(PUBLIC));
     param(&to, "request").expect("request id")
+}
+
+#[tokio::test]
+async fn authorize_redirects_to_a_standalone_client() {
+    let app = oauth_app("web_routing = \"hash\"", "");
+    let client = register(&app).await;
+    let (status, headers, body) = get(&app, &authorize_uri(&client, &[])).await;
+    assert_eq!(status, StatusCode::FOUND, "{body}");
+    let to = location(&headers);
+    assert_eq!(to.origin().ascii_serialization(), WEB);
+    assert_eq!(to.path(), "/");
+    assert_eq!(param(&to, "server").as_deref(), Some(PUBLIC));
+    let fragment = to.fragment().expect("client route");
+    assert!(fragment.starts_with("/authorize?request="), "{fragment}");
 }
 
 /// Approves as `owner`; returns the code.

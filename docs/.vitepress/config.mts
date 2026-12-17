@@ -30,7 +30,7 @@ export default defineConfig({
       { text: 'Guide', link: '/guide/getting-started', activeMatch: '/guide/' },
       { text: 'API', link: '/reference/api', activeMatch: '/reference/' },
       { text: 'Changelog', link: '/reference/changelog' },
-      { text: 'Play', link: 'https://nlhe.top/' },
+      { text: 'Client', link: 'https://nlh-rs.github.io/' },
     ],
     sidebar: [
       {
@@ -41,7 +41,7 @@ export default defineConfig({
           { text: 'Payments', link: '/guide/payments' },
           { text: 'Games', link: '/guide/games' },
           { text: 'Revenue', link: '/guide/revenue' },
-          { text: 'AI agents', link: '/guide/agents' },
+          { text: 'AI agents', link: '/guide/ai-agents' },
           { text: 'Voice and video chat', link: '/guide/voice' },
           { text: 'Deployment', link: '/guide/deployment' },
           { text: 'Upgrades and migration', link: '/guide/migration' },

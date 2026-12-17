@@ -1,11 +1,11 @@
-//! Command line: `nlh [serve]`, `nlh check-config`, `nlh healthcheck [URL]`.
+//! Command line: `nlh [serve]`, `nlh check-config`, `nlh healthcheck [URL]`, `nlh agent`.
 
 use std::{path::PathBuf, process::ExitCode};
 
 use clap::{Parser, Subcommand};
 
 use crate::{
-    app,
+    agent, app,
     config::{Config, ENV_BIND, LoadError, Secrets},
     healthcheck,
 };
@@ -36,6 +36,9 @@ pub enum Command {
         /// URL to probe (default: http://127.0.0.1:<port of $NLH_BIND or 8080>/healthz).
         url: Option<String>,
     },
+    /// Run a poker agent in one play-chip cash game.
+    #[command(after_help = agent::ENV_HELP)]
+    Agent(agent::Options),
 }
 
 fn env(name: &str) -> Option<String> {
@@ -53,6 +56,13 @@ fn load(cli: &Cli) -> Result<(Config, Secrets), LoadError> {
 pub fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
+        Some(Command::Agent(options)) => match agent::run(options) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("agent: {e}");
+                ExitCode::FAILURE
+            }
+        },
         Some(Command::Healthcheck { ref url }) => {
             let url = url
                 .clone()

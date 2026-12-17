@@ -20,7 +20,7 @@ pub enum HandCategory {
 }
 
 /// The category of a score returned by [`rank`].
-pub(super) fn category(score: u32) -> HandCategory {
+pub(crate) fn category(score: u32) -> HandCategory {
     match score >> CATEGORY_SHIFT {
         0 => HandCategory::HighCard,
         1 => HandCategory::Pair,
@@ -40,8 +40,14 @@ pub(super) fn category(score: u32) -> HandCategory {
 /// card through 8 for straight flush), followed by five rank nibbles in
 /// tie-break order, most significant first. Unused nibbles are zero.
 pub(super) fn rank(cards: [u8; 7]) -> u32 {
+    rank_cards(&cards)
+}
+
+/// Scores up to seven distinct cards. For fewer than five cards, the
+/// category is still meaningful but missing kickers are left as zero.
+pub(crate) fn rank_cards(cards: &[u8]) -> u32 {
     let mut suits = [0u16; 4];
-    for card in cards {
+    for &card in cards {
         suits[(card / 13) as usize] |= 1 << (card % 13);
     }
 
@@ -194,6 +200,9 @@ fn highest(mask: u16) -> u32 {
 fn top<const N: usize>(mut mask: u16) -> u32 {
     let mut result = 0;
     for i in 0..N {
+        if mask == 0 {
+            break;
+        }
         let rank = highest(mask);
         result |= rank << (16 - 4 * i);
         mask ^= 1 << rank;

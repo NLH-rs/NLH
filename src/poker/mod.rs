@@ -25,7 +25,7 @@ pub mod cash;
 mod completed;
 pub mod engine;
 pub mod error;
-mod evaluator;
+pub(crate) mod evaluator;
 pub mod rng;
 #[cfg(test)]
 mod test_util;

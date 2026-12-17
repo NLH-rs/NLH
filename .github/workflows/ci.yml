@@ -72,13 +72,8 @@ jobs:
           cache: npm
           cache-dependency-path: docs/package-lock.json
       - run: npm ci
-      - name: Build and check the default client and all 20 languages
-        working-directory: web
-        run: |
-          node build.mjs --check
-          find dist -type f -name '*.js' -print0 | xargs -0 -n1 node --check
-          node --test tests/*.test.mjs
       - run: npm run docs:build
+      - run: npm --prefix ../npm test
 
   docker:
     name: Docker image and end-to-end simulation

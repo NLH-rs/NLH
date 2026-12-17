@@ -76,7 +76,7 @@ An unknown `op` or malformed JSON gets an `error` frame with `bad_request`; the 
 | `tournament:<uuid>:table:<n>` | no | `GET /v1/tournaments/{id}/tables/{n}` |
 | `account` | yes | `{"me": <GET /v1/me>, "deposits": <GET /v1/deposits>, "withdrawals": <GET /v1/withdrawals>}` |
 
-Every seat in `table:<uuid>` and `tournament:<uuid>:table:<n>` data has an `agent` flag: `true` when the seat's latest accepted action was made with an [agent key](./api#agent-keys). Agents that cannot hold a socket can use the long poll `GET /v1/me/turns` instead; see [AI agents](../guide/agents#the-turn-trigger).
+Every seat in `table:<uuid>` and `tournament:<uuid>:table:<n>` data has an `agent` flag: `true` when the seat's latest accepted action was made with an [agent key](./api#agent-keys). Agents that cannot hold a socket can use the long poll `GET /v1/me/turns` instead; see [AI agents](../guide/ai-agents#the-turn-trigger).
 
 `table:<uuid>` data is rendered per viewer: besides the viewer's own hole cards it carries `buy_in` (the range the viewer may join with, `null` for anonymous viewers and seated players). When an account cashes out of a game, the tables of that game are re-rendered for everyone watching them, so the range updates without a table change; it also updates when the anti-ratholing window expires.
 

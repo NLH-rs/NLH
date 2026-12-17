@@ -32,7 +32,7 @@ Once play or payment processing has resumed, prefer fixing forward with the **cu
 
 ## Browser-only updates
 
-If the new client supports the running API, updating static files does not require a server restart. See the [web client README](https://github.com/NLH-rs/NLH/blob/main/web/README.md): publish the new versioned assets before updating the HTML, and retain previous assets for open tabs. For a combined upgrade, bring the compatible API up before publishing the new client. Keep the browser origin stable: account keys are stored in browser storage on that origin and do not move automatically. If the site must move, announce the new trusted URL and tell players to save their keys privately and sign in again there. Never put keys in redirect links or shared invitations.
+If the new client supports the running API, updating static files does not require a server restart. See the [web client README](https://github.com/NLH-rs/NLH-rs.github.io/blob/main/web/README.md): publish the new versioned assets before updating the HTML, and retain previous assets for open tabs. For a combined upgrade, bring the compatible API up before publishing the new client. Account keys live in browser storage for the client and are scoped to the room origin. If either origin changes, announce the new trusted URL and tell players to save their keys privately and sign in again. Never put keys in redirect links or shared invitations.
 
 ## Legacy ledgers
 

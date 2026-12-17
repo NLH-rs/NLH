@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-17
+
+### Added
+
+- `nlh agent` runs a poker agent from the Rust CLI.
+- Releases include prebuilt CLI binaries and checksums, with a separate npm launcher publication workflow.
+- Room-generated OAuth and MCP links support independently hosted clients with path or hash routing.
+
+### Changed
+
+- The web and Tauri clients now live in [NLH-rs.github.io](https://github.com/NLH-rs/NLH-rs.github.io) and have independent releases. A client can select its room without rebuilding.
+
 ## [0.22.3] - 2026-12-17
 
 ### Changed
@@ -198,7 +210,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- The web client is named NLHE (page titles, social cards, default room name).
+- Use consistent room branding in page titles, social cards and the default room name.
   Rooms still set their own name with `[room] name`.
 - On phones, the network filter of Cash and Tournaments shows icons only.
 - The `/goal` currency in "Let an AI agent play" is chosen with token icon
@@ -840,10 +852,10 @@ Superseded by 0.15.1 before publication.
   name; noted players carry a coloured dot.
 - Web: the Altcha proof is solved in a Web Worker while the sign-up form is
   open.
-- `examples/agent`: a zero-dependency Node reference runtime for AI agents
+- A zero-dependency Node reference runtime for AI agents
   (WebSocket push as the trigger, an OpenAI-compatible model or rules as the
   policy, a safe fallback before the shot clock, notes per opponent), and the
-  [AI agents](https://nlh-rs.github.io/NLH/guide/agents) guide.
+  [AI agents](https://nlh-rs.github.io/NLH/guide/ai-agents) guide.
 
 ### Changed
 

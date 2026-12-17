@@ -204,9 +204,41 @@ pub struct ServerConfig {
     /// `GET /skill.md` use it for absolute links; unset, they link relatively.
     pub public_url: Option<String>,
     /// The origin of the web client, such as `https://play.example.com` (no
-    /// path). It hosts the consent page of the OAuth flow for MCP clients
-    /// (`{web_url}/authorize`); see [`OauthConfig`].
+    /// path). It hosts the OAuth consent page; see [`OauthConfig`].
     pub web_url: Option<String>,
+    /// Route style for links the server generates to the web client.
+    pub web_routing: WebRouting,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WebRouting {
+    #[default]
+    Path,
+    Hash,
+}
+
+impl WebRouting {
+    /// Converts a client path URL to the deployed route style and selects
+    /// this API on cross-origin clients. A hash route retains its own query.
+    pub(crate) fn client_link(self, mut url: reqwest::Url, api: Option<&str>) -> reqwest::Url {
+        if self == Self::Hash {
+            let mut route = url.path().to_owned();
+            if let Some(query) = url.query() {
+                route.push('?');
+                route.push_str(query);
+            }
+            url.set_path("/");
+            url.set_query(None);
+            url.set_fragment(Some(&route));
+        }
+        if let Some(api) = api.filter(|api| *api != url.origin().ascii_serialization()) {
+            // Preserve the bare `?123` referral spelling rather than
+            // round-tripping it through key/value pairs (`?123=`).
+            url.query_pairs_mut().append_pair("server", api);
+        }
+        url
+    }
 }
 
 impl Default for ServerConfig {
@@ -229,6 +261,7 @@ impl Default for ServerConfig {
             trusted_proxies: Vec::new(),
             public_url: None,
             web_url: None,
+            web_routing: WebRouting::Path,
         }
     }
 }
@@ -2021,6 +2054,29 @@ mod tests {
 
     fn example() -> Config {
         Config::from_toml_str(EXAMPLE).expect("example parses")
+    }
+
+    #[test]
+    fn client_links_keep_path_and_hash_referrals_distinct() {
+        let web = "https://play.example.com/profile?123";
+        let api = Some("https://api.example.com");
+        let link = |routing: WebRouting, api| {
+            routing
+                .client_link(reqwest::Url::parse(web).unwrap(), api)
+                .to_string()
+        };
+        assert_eq!(
+            link(WebRouting::Path, api),
+            "https://play.example.com/profile?123&server=https%3A%2F%2Fapi.example.com"
+        );
+        assert_eq!(
+            link(WebRouting::Path, Some("https://play.example.com")),
+            web
+        );
+        assert_eq!(
+            link(WebRouting::Hash, api),
+            "https://play.example.com/?server=https%3A%2F%2Fapi.example.com#/profile?123"
+        );
     }
 
     fn keys(cfg: &Config) -> Vec<String> {

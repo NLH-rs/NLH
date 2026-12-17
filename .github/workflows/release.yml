@@ -3,19 +3,32 @@ name: Release
 on:
   push:
     tags: ['v[0-9]*']
+  workflow_dispatch:
+    inputs:
+      publish_npm:
+        description: Publish nlh to npm from this existing release tag
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
   checks:
+    if: github.event_name == 'push'
     uses: ./.github/workflows/ci.yml
 
   version:
     name: Check release tag
+    if: github.event_name == 'push' || inputs.publish_npm
     runs-on: ubuntu-24.04
     outputs:
       image: ${{ steps.release.outputs.image }}
+      version: ${{ steps.release.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,11 +39,12 @@ jobs:
         run: |
           version=$(cargo metadata --locked --no-deps --format-version 1 |
             jq -er '.packages[] | select(.name == "nlh") | .version')
-          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+          if [[ "$GITHUB_REF_TYPE" != tag || "$GITHUB_REF_NAME" != "v$version" ]]; then
             echo "::error::Expected release tag v$version; got $GITHUB_REF_NAME"
             exit 1
           fi
           echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
   crates:
     name: Publish to crates.io
@@ -75,8 +89,10 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-24.04
+            cli: linux-x64
           - arch: arm64
             runner: ubuntu-24.04-arm
+            cli: linux-arm64
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -108,6 +124,25 @@ jobs:
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: printf '%s\n' "$DIGEST" > "digest-${{ matrix.arch }}"
+      - name: Extract and smoke-test the static Linux CLI
+        env:
+          IMAGE: ${{ needs.version.outputs.image }}@${{ steps.build.outputs.digest }}
+          ASSET: nlh-cli-${{ matrix.cli }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          docker pull "$IMAGE"
+          container=$(docker create "$IMAGE")
+          trap 'docker rm "$container" >/dev/null' EXIT
+          mkdir cli
+          docker cp "$container:/usr/local/bin/nlh" "cli/$ASSET"
+          test "$("cli/$ASSET" --version)" = "nlh $VERSION"
+          "cli/$ASSET" agent --help > /dev/null
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-${{ matrix.cli }}
+          path: cli/nlh-cli-*
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digest-${{ matrix.arch }}
@@ -144,9 +179,50 @@ jobs:
             --tag "$IMAGE:${GITHUB_REF_NAME#v}" --tag "$IMAGE:latest" \
             "$IMAGE@$(cat digest-amd64)" "$IMAGE@$(cat digest-arm64)"
 
+  build-cli:
+    name: Build CLI (${{ matrix.platform }})
+    needs: [checks, version]
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - platform: macos-x64
+            runner: macos-26-intel
+            extension: ''
+          - platform: macos-arm64
+            runner: macos-26
+            extension: ''
+          - platform: windows-x64
+            runner: windows-2025
+            extension: .exe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile and smoke-test release binary
+        shell: bash
+        env:
+          ASSET: nlh-cli-${{ matrix.platform }}${{ matrix.extension }}
+          EXTENSION: ${{ matrix.extension }}
+          VERSION: ${{ needs.version.outputs.version }}
+          MACOSX_DEPLOYMENT_TARGET: '13.0'
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          cargo +1.100.0 build --locked --release --bin nlh
+          mkdir cli
+          cp "target/release/nlh$EXTENSION" "cli/$ASSET"
+          test "$("cli/$ASSET" --version)" = "nlh $VERSION"
+          "cli/$ASSET" agent --help > /dev/null
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-${{ matrix.platform }}
+          path: cli/nlh-cli-*
+          if-no-files-found: error
+          retention-days: 7
+
   github-release:
     name: GitHub release
-    needs: [publish-image, crates]
+    needs: [publish-image, crates, build-cli]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -154,6 +230,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: cli-*
+          merge-multiple: true
+          path: cli
+      - name: Generate and validate CLI checksums
+        run: |
+          (cd cli && sha256sum nlh-cli-*-* > nlh-cli-SHA256SUMS)
+          node -e 'require("./npm/launcher.cjs").parseChecksums(require("node:fs").readFileSync("cli/nlh-cli-SHA256SUMS", "utf8"))'
+          npm --prefix npm test
       - name: Extract release notes
         shell: bash
         run: |
@@ -163,3 +252,55 @@ jobs:
       - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           body_path: notes.md
+          files: cli/nlh-cli-*
+          fail_on_unmatched_files: true
+          overwrite_files: false
+
+  publish-npm:
+    name: Publish nlh to npm
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_npm && github.repository == 'NLH-rs/NLH'
+    needs: version
+    runs-on: ubuntu-24.04
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Verify existing release and pack launcher
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = false
+          mkdir "$RUNNER_TEMP/cli" "$RUNNER_TEMP/npm-package"
+          gh release download "$GITHUB_REF_NAME" --pattern 'nlh-cli-*' --dir "$RUNNER_TEMP/cli"
+          cp npm/{package.json,launcher.cjs,README.md} LICENSE \
+            "$RUNNER_TEMP/cli/nlh-cli-SHA256SUMS" "$RUNNER_TEMP/npm-package/"
+          cd "$RUNNER_TEMP/npm-package"
+          node -e 'require("./launcher.cjs").parseChecksums(require("node:fs").readFileSync("nlh-cli-SHA256SUMS", "utf8"))'
+          (cd "$RUNNER_TEMP/cli" && sha256sum --strict --check nlh-cli-SHA256SUMS)
+          npm pkg set "version=$VERSION"
+          npm pkg delete private
+          node launcher.cjs agent --help
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
+      - name: Publish with provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/nlh-npmrc
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          if [[ -n "$NODE_AUTH_TOKEN" ]]; then
+            # Bootstrap only. Once trusted publishing is configured, remove NPM_TOKEN.
+            printf '%s\n' "//registry.npmjs.org/:_authToken=\${NODE_AUTH_TOKEN}" > "$NPM_CONFIG_USERCONFIG"
+          fi
+          dist_tag=latest
+          if [[ "${VERSION%%+*}" == *-* ]]; then dist_tag=next; fi
+          npm publish "$RUNNER_TEMP/nlh-$VERSION.tgz" --ignore-scripts --provenance \
+            --access public --registry=https://registry.npmjs.org --tag "$dist_tag"

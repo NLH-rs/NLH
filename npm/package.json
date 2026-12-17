@@ -1,0 +1,25 @@
+{
+  "name": "nlh",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Verified prebuilt CLI launcher for NLH, a no-limit Texas Hold'em server",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NLH-rs/NLH.git",
+    "directory": "npm"
+  },
+  "bin": {
+    "nlh": "launcher.cjs"
+  },
+  "files": [
+    "launcher.cjs",
+    "nlh-cli-SHA256SUMS"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

@@ -151,6 +151,7 @@ pub(crate) struct Oauth {
     cfg: OauthConfig,
     issuer: String,
     web_url: String,
+    web_routing: crate::config::WebRouting,
     resource: String,
     room_name: String,
     requests: Mutex<HashMap<String, Pending>>,
@@ -185,6 +186,7 @@ impl Oauth {
             resource: format!("{issuer}/mcp"),
             issuer,
             web_url,
+            web_routing: cfg.server.web_routing,
             room_name: cfg.room.name.clone(),
             requests: Mutex::new(HashMap::new()),
             codes: Mutex::new(HashMap::new()),
@@ -424,7 +426,9 @@ impl Oauth {
 
     /// The consent page, or its error page.
     fn web_redirect(&self, pairs: &[(&str, Option<&str>)]) -> Option<String> {
-        Self::with_query(&format!("{}/authorize", self.web_url), pairs)
+        let route = Self::with_query(&format!("{}/authorize", self.web_url), pairs)?;
+        let url = Url::parse(&route).ok()?;
+        Some(self.web_routing.client_link(url, Some(&self.issuer)).into())
     }
 }
 

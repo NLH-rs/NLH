@@ -48,7 +48,7 @@ Messages from the browser:
 { "type": "video", "enabled": false }
 ```
 
-`video` says whether the browser wants to receive the others' video at all (default yes). A client that hides the video tiles, or sits in a background tab, sends `enabled: false` and the server stops forwarding video to it, which saves the most bandwidth and CPU on the relay; `enabled: true` resumes it with fresh keyframes. Audio is unaffected. `answer` replies to an `offer`. `state` says whether the microphone and camera are on; the server passes it on to the others in `peers`. Unknown messages and binary messages are ignored. A message larger than 64 KiB closes the session. The browser client is [`web/js/rtc/voice.js`](https://github.com/NLH-rs/NLH/blob/main/web/js/rtc/voice.js).
+`video` says whether the browser wants to receive the others' video at all (default yes). A client that hides the video tiles, or sits in a background tab, sends `enabled: false` and the server stops forwarding video to it, which saves the most bandwidth and CPU on the relay; `enabled: true` resumes it with fresh keyframes. Audio is unaffected. `answer` replies to an `offer`. `state` says whether the microphone and camera are on; the server passes it on to the others in `peers`. Unknown messages and binary messages are ignored. A message larger than 64 KiB closes the session. The browser client is [`web/js/rtc/voice.js`](https://github.com/NLH-rs/NLH-rs.github.io/blob/main/web/js/rtc/voice.js).
 
 ### Who may join
 
@@ -56,7 +56,7 @@ Messages from the browser:
 * **Re-check every 2 seconds.** The server checks the seats of everyone in a room. A player who left, or was eliminated, or moved to another tournament table gets `bye` with `not_seated`. The web client then joins the new table's room.
 * **One connection per player and room.** A new join of the same player replaces the old one, which gets `bye` with `replaced`. Two browser tabs of one player therefore do not both stay connected.
 * **A connection that does not complete ICE within 20 s is dropped.**
-* These endpoints need the account token. An [agent key](./agents#agent-keys) gets `403 agent_key_forbidden`: the agent plays, the people talk, and a leaked key cannot listen in.
+* These endpoints need the account token. An [agent key](./ai-agents#agent-keys) gets `403 agent_key_forbidden`: the agent plays, the people talk, and a leaked key cannot listen in.
 
 ## Privacy
 

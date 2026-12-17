@@ -14,6 +14,7 @@
 //! * [`clock`]: the injectable wall clock.
 #![forbid(unsafe_code)]
 
+mod agent;
 pub mod altcha;
 pub mod api;
 pub mod app;

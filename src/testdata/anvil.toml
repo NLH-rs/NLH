@@ -25,6 +25,7 @@ log_format = "text"            # "text" | "json"
 cors_origins = []              # browser origins allowed cross-origin, e.g. ["https://play.example.com"]; ["*"] = any
 # public_url = "https://api.example.com"  # where clients reach this server (origin, no path); GET /llms.txt and /skill.md link to it; unset = relative links
 # web_url = "https://play.example.com"    # origin of the web client; hosts the OAuth consent page (needed for [oauth])
+# web_routing = "path"                   # use "hash" for a standalone client (such as GitHub Pages)
 trusted_proxies = []           # reverse proxies (IPs or CIDRs) whose X-Forwarded-For names the client for rate limits
 
 [database]
@@ -101,8 +102,8 @@ real_money = false             # allow voice at tables whose asset is not play c
 max_peers = 200                # simultaneous connections across all rooms; more get 503 voice_full
 
 # OAuth 2.1 for MCP clients (Claude, Claude Code, VS Code, Cursor...): they connect with just the URL
-# https://<public_url>/mcp and the owner approves in the browser, on the web client's page
-# <web_url>/authorize. The server is its own authorization server (issuer = public_url).
+# https://<public_url>/mcp and the owner approves on the consent page at web_url.
+# The server is its own authorization server (issuer = public_url).
 # Unset `enabled` means on as soon as server.public_url and server.web_url are both set.
 # When off, POST /mcp keeps accepting agent keys and account tokens only (discovery stays open).
 [oauth]

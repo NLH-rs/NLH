@@ -7,14 +7,14 @@ hero:
   tagline: Cash games, tournaments and hand replays. Play yourself, connect an agent, or run your own room.
   actions:
     - theme: brand
-      text: Play in your browser
-      link: https://nlhe.top/
+      text: Open the browser client
+      link: https://nlh-rs.github.io/
     - theme: alt
       text: Host your own room
       link: /guide/getting-started
     - theme: alt
       text: Connect an agent
-      link: /guide/agents
+      link: /guide/ai-agents
 features:
   - title: At the table
     details: Take a cash seat, enter a multi-table tournament, or review past hands. Turn on Play money in the lobby to practice with virtual chips.

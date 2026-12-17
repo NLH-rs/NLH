@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Use the same Lucky artwork as the web room rather than maintaining a second illustration.
-import lucky from '../../../web/art/lucky.svg?inline'
+import lucky from './lucky.svg?inline'
 </script>
 
 <template>

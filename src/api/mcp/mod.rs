@@ -489,8 +489,19 @@ fn instructions(state: &AppState, query: Option<&str>) -> std::borrow::Cow<'stat
     let Some(number) = super::discovery::invitation(query) else {
         return INSTRUCTIONS.into();
     };
-    let web = state.config().server.web_url.as_deref().unwrap_or("");
-    format!("{INSTRUCTIONS}\nFor a new account only, ask the owner to sign up at {web}/profile?{number} before connecting, or include \"invited_by\":{number} in POST /v1/accounts. Never replace an existing account.").into()
+    let server = &state.config().server;
+    let signup = server
+        .web_url
+        .as_deref()
+        .and_then(|web| reqwest::Url::parse(&format!("{web}/profile?{number}")).ok())
+        .map(|url| {
+            let link = server
+                .web_routing
+                .client_link(url, server.public_url.as_deref());
+            format!(" ask the owner to sign up at {link} before connecting, or")
+        })
+        .unwrap_or_default();
+    format!("{INSTRUCTIONS}\nFor a new account only,{signup} include \"invited_by\":{number} in POST /v1/accounts. Never replace an existing account.").into()
 }
 
 /// Maps an authentication failure to its HTTP and JSON-RPC form.
