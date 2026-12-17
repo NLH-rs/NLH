@@ -14,7 +14,6 @@ import { account, allAssets, assetsChanged } from '../core/store.js';
 import { card } from '../poker/cards.js';
 import { brandMark, roomName } from '../ui/brand.js';
 import { accentPicker } from '../ui/accent.js';
-import { siteFooter } from '../ui/footer.js';
 import { button, iconButton } from '../ui/button.js';
 import { avatar, busy, cardTitle, confirmButton, copyButton, emptyState, errorText, segmented, sk, skeleton, toggle } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
@@ -368,7 +367,6 @@ export function mountProfile(root) {
     const links = room.links.filter((l) => /^(https:\/\/|\/(?!\/))/.test(l.url));
     return [
       links.length ? h('section', { class: 'card' }, cardTitle('info', t('about.title', { room: roomName() })), h('ul', { class: 'room-links' }, links.map((l) => h('li', null, h('a', { href: l.url, target: l.url.startsWith('/') ? null : '_blank', rel: 'noopener noreferrer' }, h('span', null, l.label), icon('external')))))) : null,
-      siteFooter(),
     ];
   }
 

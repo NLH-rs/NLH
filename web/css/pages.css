@@ -729,8 +729,9 @@ dialog > header .btn, .detail-head .btn { color: inherit; --btn-bg-hover: rgb(0 
 .legal-doc h2 { font: 800 17px/1.3 var(--headline); margin-bottom: 4px; }
 .legal-doc p { color: var(--text-2); line-height: 1.6; }
 .legal-doc .legal-updated { color: var(--muted); font-size: 13px; }
-.site-foot { margin-top: 8px; }
-.site-foot nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; }
+.site-foot { box-sizing: border-box; min-height: var(--foot-h); padding-block: 6px; }
+.site-foot nav { display: flex; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.foot-legal { display: flex; align-items: center; gap: 6px 10px; }
 .site-foot a { color: var(--muted); width: var(--tap, 44px); height: var(--tap, 44px); display: inline-grid; place-items: center; border-radius: 50%; }
 .site-foot a:hover { color: var(--text); background: var(--surface-2); }
 .site-foot .foot-icon svg { width: 20px; height: 20px; }

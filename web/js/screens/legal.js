@@ -2,7 +2,6 @@
 
 import { h, render } from '../core/dom.js';
 import { t } from '../core/i18n.js';
-import { siteFooter } from '../ui/footer.js';
 import { roomName } from '../ui/brand.js';
 
 const SECTIONS = { privacy: 7, terms: 7 };
@@ -17,6 +16,5 @@ export function mountLegal(host, { name }) {
       h('p', { class: 'legal-updated' }, t('legal.updated', { date })),
       Array.from({ length: SECTIONS[name] }, (_, i) => h('section', null,
         h('h2', null, t(`legal.${name}.s${i + 1}.title`)),
-        h('p', null, t(`legal.${name}.s${i + 1}.body`, { room: roomName() }))))),
-    siteFooter()));
+        h('p', null, t(`legal.${name}.s${i + 1}.body`, { room: roomName() })))))));
 }

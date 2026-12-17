@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.22.2] - 2026-12-17
+
+### Changed
+
+- One site footer ends every scrolling page (Privacy and Terms at the start,
+  the GitHub link at the end) instead of a copy on a few screens.
+- The Cash tab no longer shows a play-money dot: the hero already says which
+  money is in use.
+
+### Fixed
+
+- The *All networks* chip in the Cash and Tournaments filter has its globe logo,
+  so it is visible in the icon-only strip on phones.
+
 ## [0.22.1] - 2026-12-17
 
 ### Fixed

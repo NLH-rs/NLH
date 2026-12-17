@@ -46,6 +46,7 @@
   --dock-h: 64px;
   --rail-w: 88px;
   --tap: 44px;
+  --foot-h: 56px; /* the site footer: one tap target and its spacing */
 
   /* 1, or -1 for right-to-left: multiplies a horizontal translation. */
   --dir: 1;

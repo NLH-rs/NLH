@@ -5,11 +5,13 @@
 }
 #screen { grid-row: 2; min-width: 0; overflow: hidden auto; outline: 0; scroll-padding-block: 12px; }
 .screen-host, .boot-skeleton { height: 100%; }
+/* Pages that scroll end with the site footer: the host leaves room for it, so a short page still ends at the bottom. */
+.app:not(.immersive) .screen-host { height: auto; min-height: calc(100% - var(--foot-h)); }
 .app:not(.immersive) #screen { scrollbar-gutter: stable both-edges; }
 .app:is(.immersive,.focused) #dock { display: none; }
 .app:is(.immersive,.focused) #screen { grid-row: 1 / -1; }
 .app.immersive #screen { overflow: hidden; }
-.page, .catalog, .masthead {
+.page, .catalog, .masthead, .site-foot {
   margin-inline: auto;
   width: min(100%, calc(var(--page-w) + 2 * var(--gutter) + var(--safe-l) + var(--safe-r)));
   padding-left: calc(var(--gutter) + var(--safe-l));
@@ -42,7 +44,6 @@
 .tab b { font: 700 11px var(--mono); background: var(--sun); color: var(--ink); border-radius: 4px; padding: 2px 5px; }
 .tab:hover, .theme-control:hover, .locale-control:hover { background: var(--surface-2); }
 .tab[aria-current] { background: var(--text); color: var(--bg); }
-.tab .mode-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
 .tab-cashier { border: 1px solid var(--line-strong); background: var(--surface-2); }
 .tab-profile { border: 2px solid var(--outline); box-shadow: 2px 2px var(--outline); max-width: 18%; flex: none; }
 .tab-profile:not([aria-current]) { background: var(--sun); color: var(--ink); }

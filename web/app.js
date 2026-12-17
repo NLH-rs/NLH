@@ -16,6 +16,7 @@ import { announceDeposits } from './js/ui/deposit-status.js';
 import { bootSkeleton } from './js/ui/boot.js';
 import { roomName } from './js/ui/brand.js';
 import { paintDock } from './js/ui/dock.js';
+import { siteFooter } from './js/ui/footer.js';
 import { icon } from './js/ui/icons.js';
 import { mountAdmin } from './js/screens/admin.js';
 import { mountAuthorize } from './js/screens/authorize.js';
@@ -91,7 +92,8 @@ function show(route, { navigation = false, scroll = true } = {}) {
   }
   current?.screen.destroy?.();
   const host = h('div', { class: `screen-host screen-${route.name}` });
-  render(screenEl, host);
+  // Every page that scrolls ends with the legal links and the source: one footer, not one per screen.
+  render(screenEl, host, IMMERSIVE.has(route.name) ? null : siteFooter());
   current = { name: route.name, screen: SCREENS[route.name](host, route) ?? {} };
   screenEl.scrollTop = 0;
   // A new page by link or back/forward: keyboard and screen-reader users start at its top.
