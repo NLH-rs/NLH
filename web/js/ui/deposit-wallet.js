@@ -3,7 +3,7 @@ import { h, render, s } from '../core/dom.js';
 import { chipsFromToken, tokenAmountPlain } from '../core/format.js';
 import { t } from '../core/i18n.js';
 import { button } from './button.js';
-import { tokenAmountField } from './components.js';
+import { tokenAmountField, tokenMark } from './components.js';
 
 const STATUS = {
   connecting: 'cashier.walletConnecting',
@@ -45,10 +45,10 @@ export function depositWallet(needed, signal) {
   const amount = h('div');
   const choices = h('div', { class: 'deposit-wallet-choices', role: 'radiogroup', 'aria-label': t('cashier.wallet') });
   const fields = h('fieldset', { class: 'deposit-wallet-fields' });
-  const submit = button({ label: t('cashier.walletReview'), variant: 'primary', type: 'submit' });
+  const submit = button({ label: t('cashier.walletReview'), icon: 'send', variant: 'primary', type: 'submit', collapse: false });
   const form = h('form', { onsubmit: pay }, choices, fields, h('div', { class: 'deposit-wallet-feedback' }, status, cancel));
   fields.append(token, amount, submit);
-  const element = h('details', { class: 'deposit-wallet', hidden: true }, h('summary', null, t('cashier.walletOpen')), form);
+  const element = h('details', { class: 'deposit-wallet', hidden: true }, h('summary', null, walletMark({}), h('span', null, t('cashier.walletOpen'))), form);
   let unwatch = () => {};
 
   const flow = createWalletFlow({ onChange: paintFlow });
@@ -81,13 +81,19 @@ export function depositWallet(needed, signal) {
     if (prefill) input.value = tokenAmountPlain(prefill, asset);
     render(amount, h('label', null, t('amount.inToken', { symbol: asset.symbol }), input));
     flow.reset();
+    // `reset` is silent while idle, and the prefilled amount may already be payable.
+    ready();
   }
 
   function setNetwork(assets) {
     if (assets.length > 1) {
-      const select = h('select', { onchange: () => setAsset(assets[select.selectedIndex], 0) },
-        assets.map((a) => h('option', { value: a.id }, a.symbol)));
-      render(token, h('label', null, t('pref.amounts.coin'), select));
+      // The coin is chosen with icon buttons: the symbol is each one's name and tooltip.
+      const pick = (index) => {
+        buttons.forEach((el, i) => el.setAttribute('aria-checked', String(i === index)));
+        setAsset(assets[index], 0);
+      };
+      const buttons = assets.map((a, i) => h('button', { type: 'button', class: 'chip', role: 'radio', 'aria-checked': String(i === 0), 'data-tip': a.symbol, 'aria-label': a.symbol, onclick: () => pick(i) }, tokenMark(a, '', { badge: false })));
+      render(token, h('div', { class: 'deposit-wallet-coins chips chips-icons', role: 'radiogroup', 'aria-label': t('pref.amounts.coin') }, buttons));
     } else render(token);
     setAsset(assets[0], needed);
   }

@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.13] - 2026-12-17
+
+### Fixed
+
+- *Review in wallet* stayed disabled when the deposit form opened with an
+  amount already filled in (the suggested top-up): the form now re-checks the
+  amount after it is prefilled.
+
+### Changed
+
+- Browser-wallet deposit block: wallet glyph and chevron on the header, the
+  coin chosen with icon buttons instead of a select, the amount and the pay
+  button on one row (stacked on phones), and green status text once the payment
+  is sent.
+
 ## [0.21.12] - 2026-12-17
 
 ### Changed
