@@ -9,8 +9,10 @@ const api = await import('../js/core/api.js');
 const { API_ORIGIN } = await import('../config.js');
 const {
   DAY, SERIES_PERIODS, assetSeries, bucketRanges, niceTicks, playerSeries, readAdmin, adminMode, chartWidths,
-  relativeChange, sparkPoints,
+  relativeChange, sparkPoints, usdMicro, commonValue, splitAssets, topParts, sumRows, aggregateSeries, netFlow, signedChange,
+  healthReport, readOpenWithdrawals,
 } = await import('../js/core/admin.js');
+const { explorerAddressUrl, explorerTxUrl } = await import('../js/ui/chains.js');
 const { isPrivate, parse } = await import('../js/core/router.js');
 
 test('the operator page is private and has no public canonical URL', () => {
@@ -177,4 +179,166 @@ test('sparkline points stay inside the box and rise with the value', () => {
   assert.ok(points[1][1] < points[0][1] && points[1][1] > points[2][1]);
   assert.deepEqual(sparkPoints([0, 0], 100, 20, 2).map(([, y]) => y), [18, 18]);
   assert.equal(sparkPoints([3], 100, 20, 2).length, 1);
+});
+
+const ASSETS = {
+  eth: { id: 'eth', kind: 'native', symbol: 'ETH', decimals: 18, unit: '1000000000000', chain_id: 8453, chain: 'Base', usd_price: 2500 },
+  usdc: { id: 'usdc', kind: 'erc20', symbol: 'USDC', decimals: 6, unit: '10000', chain_id: 8453, chain: 'Base', usd_price: 1 },
+  odd: { id: 'odd', kind: 'erc20', symbol: 'ODD', decimals: 18, unit: '1', chain_id: 8453, chain: 'Base' },
+  play: { id: 'play', kind: 'play', symbol: 'PLAY', decimals: null, unit: null },
+};
+const assetOf = (id) => ASSETS[id] ?? null;
+
+test('chips become exact micro-USD from the quote, without float drift', () => {
+  // 1 chip of ETH = 10^12 wei = 10^-6 ETH = 0.0025 USD = 2500 micro-USD.
+  assert.equal(usdMicro(1, ASSETS.eth), 2500n);
+  assert.equal(usdMicro(100, ASSETS.usdc), 1_000_000n);
+  assert.equal(usdMicro('340282366920938463463374607431768211455', ASSETS.usdc), 340282366920938463463374607431768211455n * 10_000n);
+  assert.equal(usdMicro(1, ASSETS.odd), null);
+  assert.equal(usdMicro(1, { ...ASSETS.eth, usd_price: 0 }), null);
+  assert.equal(usdMicro(1, { ...ASSETS.eth, usd_price: Number.NaN }), null);
+  assert.equal(usdMicro(1, ASSETS.play), null);
+  assert.equal(commonValue(ASSETS.play, '7'), 7n);
+  assert.equal(commonValue(null, 1), null);
+});
+
+test('assets without a price are excluded, never guessed', () => {
+  assert.deepEqual(splitAssets(['eth', 'odd', 'gone', 'usdc'], assetOf), { included: ['eth', 'usdc'], excluded: ['odd', 'gone'] });
+  const rows = [{ asset: 'eth', balances: '10', escrow: '2' }, { asset: 'odd', balances: '99', escrow: '0' }, { asset: 'usdc', balances: '100', escrow: '0' }];
+  const sum = sumRows(rows, ['balances', 'escrow'], assetOf);
+  assert.equal(sum.total, 30_000n + 1_000_000n);
+  assert.deepEqual(sum.parts.map((p) => p.asset), ['eth', 'usdc']);
+});
+
+test('top contributors carry exact shares and the remainder', () => {
+  const { top, rest, total } = topParts([
+    { asset: 'a', value: 600n }, { asset: 'b', value: 300n }, { asset: 'c', value: 60n }, { asset: 'd', value: 40n }, { asset: 'z', value: 0n },
+  ], 2);
+  assert.deepEqual(top.map((p) => [p.asset, p.share]), [['a', 60], ['b', 30]]);
+  assert.deepEqual(rest, { value: 100n, share: 10, count: 2 });
+  assert.equal(total, 1000n);
+  assert.deepEqual(topParts([], 2).top, []);
+});
+
+const multi = {
+  ...report,
+  previous_from: 2 * DAY,
+  assets: [
+    { asset: 'eth', revenue: { total: '4', previous: '2', buckets: ['1', '3'] }, rake: '3', tournament_fee: '1', withdrawal_fee: '0',
+      deposits: { total: '10', previous: '5', buckets: ['4', '6'] }, withdrawals: { total: '2', previous: '1', buckets: ['2', '0'] } },
+    { asset: 'usdc', revenue: { total: '100', previous: '0', buckets: ['100', '0'] }, rake: '100', tournament_fee: '0', withdrawal_fee: '0',
+      deposits: { total: '100', previous: '0', buckets: ['0', '100'] }, withdrawals: { total: '0', previous: '0', buckets: ['0', '0'] } },
+    { asset: 'odd', revenue: { total: '9', previous: '9', buckets: ['9', '0'] }, rake: '9', tournament_fee: '0', withdrawal_fee: '0',
+      deposits: { total: '9', previous: '9', buckets: ['9', '0'] }, withdrawals: { total: '0', previous: '0', buckets: ['0', '0'] } },
+  ],
+};
+
+test('a series of many assets is added in USD with per-asset parts and the excluded ones', () => {
+  const all = aggregateSeries(multi, ['eth', 'usdc', 'odd'], assetOf);
+  assert.deepEqual(all.excluded, ['odd']);
+  assert.equal(all.revenue.total, 4n * 2500n + 1_000_000n);
+  assert.equal(all.revenue.previous, 5000n);
+  assert.deepEqual(all.deposits.buckets, [10_000n, 1_000_000n + 15_000n]);
+  assert.deepEqual(all.kinds, { rake: 3n * 2500n + 1_000_000n, tournament_fee: 2500n, withdrawal_fee: 0n });
+  assert.deepEqual(all.parts.deposits.map((p) => p.asset), ['eth', 'usdc']);
+  assert.equal(aggregateSeries(report, ['eth'], assetOf).deposits.previous, null);
+  const none = aggregateSeries(multi, ['odd'], assetOf);
+  assert.deepEqual(none.revenue, { total: 0n, previous: 0n, buckets: [0n, 0n] });
+  assert.equal(aggregateSeries(undefined, ['eth'], assetOf), null);
+});
+
+test('large sums stay exact', () => {
+  const huge = '340282366920938463463374607431768211455';
+  const big = { ...multi, assets: [{ ...multi.assets[1], revenue: { total: huge, previous: null, buckets: [huge, '0'] } }] };
+  const all = aggregateSeries({ ...big, previous_from: big.from }, ['usdc'], assetOf);
+  assert.equal(all.revenue.total, BigInt(huge) * 10_000n);
+  assert.equal(all.revenue.previous, null);
+});
+
+test('net flow and signed change handle negatives and missing baselines', () => {
+  const flow = netFlow({ deposits: { total: 5n, previous: 10n, buckets: [5n, 0n] }, withdrawals: { total: 8n, previous: 2n, buckets: [0n, 8n] } });
+  assert.deepEqual(flow, { total: -3n, previous: 8n, buckets: [5n, -8n] });
+  assert.equal(netFlow({ deposits: { total: 1n, previous: null, buckets: [1n] }, withdrawals: { total: 0n, previous: 0n, buckets: [0n] } }).previous, null);
+  assert.equal(signedChange(-3n, 8n), -1.375);
+  assert.equal(signedChange(5n, -10n), 1.5);
+  assert.equal(signedChange(5n, 0n), null);
+  assert.equal(signedChange(5n, null), null);
+});
+
+const treasury = {
+  invariant_ok: true,
+  assets: [
+    { asset: 'eth', holds: '50', open_withdrawals: 2, rejected_deposits: 1, invariant_ok: true },
+    { asset: 'usdc', holds: '0', open_withdrawals: 0, rejected_deposits: 0, invariant_ok: true },
+  ],
+  games: { tables: 3, tournaments: 1 },
+  hot_wallet: { address: '0xabc', balances: {
+    eth: { base_units: '0', chips: '10', error: null },
+    usdc: { base_units: '5', chips: null, error: 'rpc' },
+  } },
+};
+
+test('health flags uncovered withdrawals, unreadable balances, empty gas, rejected deposits and the oldest open withdrawal', () => {
+  const health = healthReport({
+    treasury, assetOf, report,
+    open: { rows: [{ created_at: 10, status: 'signed' }, { created_at: 20, status: 'pending' }], truncated: false },
+  });
+  assert.equal(health.ledger.ok, true);
+  assert.deepEqual(health.coverage.short, [{ asset: 'eth', wallet: 10n, holds: 50n }]);
+  assert.deepEqual(health.coverage.unreadable, ['usdc']);
+  assert.deepEqual(health.gas, [{ chainId: 8453, chain: 'Base', asset: 'eth' }]);
+  assert.deepEqual([health.withdrawals.open, health.withdrawals.oldest, health.withdrawals.oldestStatus], [2, 10, 'signed']);
+  assert.deepEqual(health.rejected, { count: 1, assets: ['eth'] });
+  assert.deepEqual(health.games, { tables: 3, tournaments: 1 });
+  assert.deepEqual(health.players, { registered: 9, active: 3 });
+});
+
+test('health reports a broken ledger and a missing wallet with held funds', () => {
+  const broken = healthReport({
+    treasury: { ...treasury, invariant_ok: false, hot_wallet: null, assets: [{ ...treasury.assets[0], invariant_ok: false }] }, assetOf,
+  });
+  assert.equal(broken.ledger.ok, false);
+  assert.deepEqual(broken.ledger.failing, ['eth']);
+  assert.equal(broken.coverage.noWallet, true);
+  assert.equal(healthReport({ assetOf }).ledger.ok, false);
+});
+
+test('open withdrawals are read per status, oldest first, and a full list is marked truncated', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async (url) => {
+    const status = new URL(url).searchParams.get('status');
+    return Response.json(status === 'pending'
+      ? Array.from({ length: 50 }, (_, i) => ({ created_at: 100 - i, status }))
+      : [{ created_at: 7, status }]);
+  });
+  const open = await readOpenWithdrawals('operator');
+  assert.deepEqual(fetch.mock.calls.map((call) => new URL(call.arguments[0]).searchParams.get('status')), ['pending', 'signed', 'broadcast']);
+  assert.equal(open.rows[0].created_at, 7);
+  assert.equal(open.truncated, true);
+});
+
+test('explorer links need a known https explorer and plain path characters', () => {
+  const assets = [
+    { chain_id: 1, explorer_url: null }, { chain_id: 1, explorer_url: 'https://etherscan.io/' },
+    { chain_id: 8453, explorer_url: 'http://insecure.example' }, { chain_id: 10, explorer_url: 'https://optimistic.etherscan.io' },
+  ];
+  const address = '0x70997970c51812dc3a010c7d01b50e0d17dc79c8';
+  assert.equal(explorerAddressUrl(assets, 1, address), `https://etherscan.io/address/${address}`);
+  assert.equal(explorerTxUrl(assets, 10, '0xabc'), 'https://optimistic.etherscan.io/tx/0xabc');
+  assert.equal(explorerAddressUrl(assets, 8453, address), null);
+  assert.equal(explorerAddressUrl(assets, 999, address), null);
+  assert.equal(explorerAddressUrl(assets, null, address), null);
+  assert.equal(explorerAddressUrl(assets, 1, ''), null);
+  assert.equal(explorerAddressUrl(assets, 1, '../x?y'), null);
+  assert.equal(explorerTxUrl(assets, 1, '0x1/../..'), null);
+});
+
+test('dollars are written exactly from micro-USD, compactly on axes', async () => {
+  const { usdUnit, chipsUnit } = await import('../js/screens/admin-units.js');
+  const usd = usdUnit();
+  assert.equal(usd.exact(1_234_567_890_123_456_789n), '$1,234,567,890,123.45');
+  assert.equal(usd.exact(-2_500_000n), '-$2.50');
+  assert.equal(usd.compact(2_500n), '$0.00');
+  assert.equal(usd.compact(1_250_000_000n), '$1.3K');
+  assert.equal(usd.compact(12_000_000n), '$12.00');
+  assert.equal(chipsUnit().exact(1234567n), '1,234,567');
 });

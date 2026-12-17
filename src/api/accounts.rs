@@ -226,6 +226,13 @@ pub struct Me {
     pub name: String,
     /// Chips per configured asset (zero included).
     pub balances: BTreeMap<String, u64>,
+    /// Chips of each withdrawable (on-chain) asset the account may withdraw
+    /// now: its balance minus the deposits not played through yet. Winnings
+    /// above the deposits count at once.
+    pub withdrawable: BTreeMap<String, u64>,
+    /// Deposited chips of each withdrawable asset that unlock as the account
+    /// plays (see `[withdrawals]`).
+    pub locked: BTreeMap<String, u64>,
     /// Saved payout address.
     pub payout_address: Option<String>,
     /// Withdraw cash-outs and prizes automatically.
@@ -237,17 +244,27 @@ pub struct Me {
 }
 
 impl Me {
-    /// Builds the response from the account and its non-zero balances; every
-    /// configured asset appears, zero included. Shared with the WebSocket
+    /// Builds the response from the account, its non-zero balances and its
+    /// locked deposit chips per asset; every configured asset appears in
+    /// `balances`, zero included, every on-chain one in `withdrawable` and
+    /// `locked`. Shared with the WebSocket
     /// `account` topic so both show exactly the same JSON.
     pub(super) fn build(
         account: Account,
         mut balances: BTreeMap<String, u64>,
+        locks: &BTreeMap<String, u64>,
         assets: &[AssetConfig],
         games: PlayerGames,
     ) -> Self {
+        let (mut withdrawable, mut locked) = (BTreeMap::new(), BTreeMap::new());
         for a in assets {
-            balances.entry(a.id.clone()).or_insert(0);
+            let balance = *balances.entry(a.id.clone()).or_insert(0);
+            if a.is_onchain() {
+                // Locked chips are part of the balance unless they were played away.
+                let lock = locks.get(&a.id).copied().unwrap_or(0).min(balance);
+                locked.insert(a.id.clone(), lock);
+                withdrawable.insert(a.id.clone(), balance - lock);
+            }
         }
         Self {
             invite_number: account.invite_number,
@@ -255,6 +272,8 @@ impl Me {
             id: account.id,
             name: account.name,
             balances,
+            withdrawable,
+            locked,
             payout_address: account.payout_address,
             auto_withdraw: account.auto_withdraw,
             created_at: account.created_at,
@@ -271,20 +290,27 @@ pub async fn me(State(state): State<AppState>, auth: Authed) -> Result<Json<Me>,
 /// Builds the [`Me`] of `account` (shared with the MCP `get_account` tool).
 pub(super) async fn load_me(state: &AppState, account: Account) -> Result<Me, ApiError> {
     let id = account.id.clone();
-    let (balances, games) = state
+    let bps = state.config().withdrawals.playthrough_bps;
+    let (balances, locks, games) = state
         .blocking(move |s| {
             let games = id
                 .parse()
                 .map(|player| s.games().player_games(player))
                 .unwrap_or_default();
-            let balances = s
+            let (balances, locks) = s
                 .store()
-                .with_read(|tx| tx.balances(&id))
+                .with_read(|tx| Ok((tx.balances(&id)?, tx.locked_chips(&id, bps)?)))
                 .map_err(ApiError::from)?;
-            Ok((balances, games))
+            Ok((balances, locks, games))
         })
         .await?;
-    Ok(Me::build(account, balances, &state.config().assets, games))
+    Ok(Me::build(
+        account,
+        balances,
+        &locks,
+        &state.config().assets,
+        games,
+    ))
 }
 
 /// Response of `POST /v1/me/token`.
@@ -334,7 +360,12 @@ pub async fn set_payout(
         .blocking(move |s| {
             s.store()
                 .with_tx(|tx| {
-                    tx.set_payout_settings(&id, body.address.as_deref(), body.auto_withdraw)
+                    tx.set_payout_settings(
+                        &id,
+                        body.address.as_deref(),
+                        body.auto_withdraw,
+                        s.clock().now(),
+                    )
                 })
                 .map_err(ApiError::from)
         })

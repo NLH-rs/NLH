@@ -224,6 +224,18 @@ max_pending = 16               # broadcast-but-unconfirmed txs at once
                                # A payout counts as successful when its receipt has status 1; return data is
                                # never decoded, so tokens whose transfer returns nothing (USDT on Ethereum) work.
 
+# Safeguards between a deposit and its withdrawal (on-chain assets only; they stop deposit-and-withdraw
+# laundering and give you and the player time to notice a stolen account token).
+[withdrawals]
+playthrough_bps = 10000        # share of the deposited chips a player must put into real-money pots (cash hands
+                               # and tournament entries) before they can be withdrawn: 10000 = deposits must be
+                               # played through once, 5000 = half, 0 = no lock. Winnings above the deposits are
+                               # withdrawable at once, the deposits unlock in proportion to the play. At most 10000.
+delay_secs = 600               # a new withdrawal stays pending (and cancellable) this long before the payout worker takes it
+new_address_delay_secs = 86400 # the first withdrawal to an address, or saving it as payout address, starts this
+                               # clock: withdrawals to it wait until it ran out (never less than delay_secs)
+                               # Both delays are at most 2592000 (30 days); 0 pays out as soon as the worker runs.
+
 # Optional display-only USD per whole token. Off unless sources are supplied.
 # [prices]
 # refresh_secs = 60

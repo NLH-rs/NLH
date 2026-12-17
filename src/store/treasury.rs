@@ -235,10 +235,28 @@ mod tests {
         let e = r.assets.iter().find(|x| x.asset == "eth").expect("eth");
         assert_eq!((e.escrow, e.balances, e.holds), (9000, 21_000, 0));
         let w1 = s
-            .with_tx(|tx| tx.request_withdrawal(&a.id, &eth, 3000, Some(DEST), 2))
+            .with_tx(|tx| {
+                tx.request_withdrawal(
+                    &a.id,
+                    &eth,
+                    3000,
+                    Some(DEST),
+                    &crate::config::WithdrawalsConfig::off(),
+                    2,
+                )
+            })
             .expect("w1");
         let w2 = s
-            .with_tx(|tx| tx.request_withdrawal(&b.id, &eth, 1000, Some(DEST), 2))
+            .with_tx(|tx| {
+                tx.request_withdrawal(
+                    &b.id,
+                    &eth,
+                    1000,
+                    Some(DEST),
+                    &crate::config::WithdrawalsConfig::off(),
+                    2,
+                )
+            })
             .expect("w2");
         let e = check("holds")
             .assets
@@ -278,7 +296,16 @@ mod tests {
         assert_eq!(e.balances, 30_000 - 3010);
         // a failed payout refunds, a confirmed one stays withdrawn
         let w3 = s
-            .with_tx(|tx| tx.request_withdrawal(&a.id, &eth, 1000, Some(DEST), 6))
+            .with_tx(|tx| {
+                tx.request_withdrawal(
+                    &a.id,
+                    &eth,
+                    1000,
+                    Some(DEST),
+                    &crate::config::WithdrawalsConfig::off(),
+                    6,
+                )
+            })
             .expect("w3");
         s.with_tx(|tx| tx.mark_failed(&w3.id, "x", 7))
             .expect("fail");

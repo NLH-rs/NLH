@@ -36,6 +36,16 @@ const BALANCE_ROW_HEIGHT = 64;
 const statusText = (status) => (hasMessage(`cashier.status.${status}`) ? t(`cashier.status.${status}`) : status);
 const view = { query: '', network: 'all', hideZero: false };
 
+/**
+ * What may be withdrawn now, in chips of the balance (fee included), and how many deposited
+ * chips are still locked until they are played. A server that does not report it allows the balance.
+ */
+export function withdrawLimits(me, assetId) {
+  const balance = me?.balances?.[assetId] ?? 0;
+  const withdrawable = Math.min(balance, me?.withdrawable?.[assetId] ?? balance);
+  return { balance, withdrawable, locked: Math.min(balance, me?.locked?.[assetId] ?? 0) };
+}
+
 /** The chips a deposit should bring to join a game (`?chips=`): a positive whole number, else 0. */
 const neededChips = (value) => (/^\d+$/.test(value ?? '') && Number.isSafeInteger(Number(value)) ? Number(value) : 0);
 
@@ -534,10 +544,10 @@ function paintWithdraw(body, wanted) {
     const field = tokenAmountField({ asset, onChange: (c) => ((chipsWanted = c), paintSummary()) });
     field.id = 'wd-amount';
     amountMsg = messageSlot({ control: field });
-    const max = Math.min(asset.max_withdrawal ?? balance, Math.max(0, balance - (asset.withdrawal_fee ?? 0)));
+    const maxChips = () => Math.min(asset.max_withdrawal ?? Infinity, Math.max(0, withdrawLimits(account.value?.me, asset.id).withdrawable - (asset.withdrawal_fee ?? 0)));
     render(amountSlot, fieldParts(
       h('div', { class: 'wd-label' }, h('label', { for: 'wd-amount' }, t('amount.inToken', { symbol: asset.symbol })), h('span', { class: 'muted' }, t('tournament.balance', { amount: `${tokenAmount(balance, asset)} ${asset.symbol}` }))),
-      h('div', { class: 'wd-field' }, field, button({ label: t('lobby.presetMax'), icon: 'bolt', variant: 'secondary', size: 'lg', collapse: false, onclick: () => ((field.value = tokenAmountPlain(max, asset)), (chipsWanted = max), paintSummary()) })),
+      h('div', { class: 'wd-field' }, field, button({ label: t('lobby.presetMax'), icon: 'bolt', variant: 'secondary', size: 'lg', collapse: false, onclick: () => { const max = maxChips(); field.value = tokenAmountPlain(max, asset); chipsWanted = max; paintSummary(); } })),
       amountMsg.el,
     ));
     chipsWanted = null;
@@ -548,15 +558,17 @@ function paintWithdraw(body, wanted) {
     const fee = asset.withdrawal_fee ?? 0;
     const min = asset.min_withdrawal ?? 1;
     const max = asset.max_withdrawal ?? Infinity;
-    const balance = account.balance(asset.id);
+    const { balance, withdrawable, locked } = withdrawLimits(account.value?.me, asset.id);
     let problem = null;
     if (chipsWanted === null) problem = t('cashier.enterAmount');
     else if (chipsWanted < min) problem = t('cashier.minimum', { amount: `${tokenAmount(min, asset)} ${asset.symbol}` });
     else if (chipsWanted > max) problem = t('cashier.maximum', { amount: `${tokenAmount(max, asset)} ${asset.symbol}` });
     else if (chipsWanted + fee > balance) problem = t('cashier.notEnoughFee');
+    else if (chipsWanted + fee > withdrawable) problem = t('cashier.lockedMax', { amount: `${tokenAmount(Math.max(0, withdrawable - fee), asset)} ${asset.symbol}` });
     submit.disabled = pendingRequest || Boolean(problem);
     render(
       summary,
+      locked > 0 ? h('p', { class: 'wd-note muted' }, t('cashier.lockedNote', { amount: `${tokenAmount(locked, asset)} ${asset.symbol}` })) : null,
       h('div', { class: 'wd-line' }, h('span', null, t('cashier.fee'), infoTip({ text: t('cashier.feeInfo'), label: t('cashier.feeLabel') })), h('strong', null, `${tokenAmount(fee, asset)} ${asset.symbol}`)),
       h('div', { class: 'wd-line total' }, h('span', null, t('cashier.receive', { chain: asset.chain })), h('strong', null, chipsWanted && !problem ? `${tokenAmount(chipsWanted, asset)} ${asset.symbol}` : '-')),
     );
@@ -641,6 +653,7 @@ function paintWithdraw(body, wanted) {
   return account.changed.on(() => {
     paintPending();
     picker.setAssets(assets);
+    paintSummary();
   });
 }
 
@@ -664,6 +677,9 @@ function depositRow(d) {
   );
 }
 
+/** Tells when a pending withdrawal will be sent, while the delay has not passed yet. */
+export const waitingText = (w, now = Date.now()) => (w.status === 'pending' && w.available_at > now ? h('small', { class: 'wd-wait' }, t('cashier.sendsAt', { when: fmtWhen(w.available_at, now) })) : null);
+
 function withdrawalRow(w) {
   const asset = assetById(w.asset);
   const cancel =
@@ -686,7 +702,7 @@ function withdrawalRow(w) {
     'li',
     { class: 'tx out' },
     h('span', { class: 'tx-icon' }, icon('withdraw')),
-    h('span', { class: 'tx-main' }, h('strong', null, `${asset ? baseAmount(w.amount, asset) : w.amount} ${asset?.symbol ?? w.asset}`), h('small', null, `${networkLabel(asset)} | ${t('cashier.to', { address: shorten(w.address) })} | ${fmtWhen(w.created_at)}`), w.error ? h('small', { class: 'field-error' }, w.error) : null),
+    h('span', { class: 'tx-main' }, h('strong', null, `${asset ? baseAmount(w.amount, asset) : w.amount} ${asset?.symbol ?? w.asset}`), h('small', null, `${networkLabel(asset)} | ${t('cashier.to', { address: shorten(w.address) })} | ${fmtWhen(w.created_at)}`), waitingText(w), w.error ? h('small', { class: 'field-error' }, w.error) : null),
     h('span', { class: 'tx-side' }, h('span', { class: `pill pill-${w.status}` }, statusText(w.status)), explorerLink(w.chain_id, w.tx_hash), cancel),
   );
 }

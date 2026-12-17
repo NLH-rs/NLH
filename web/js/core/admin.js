@@ -118,3 +118,167 @@ export function sparkPoints(values, width, height, pad = 2) {
     Math.round((height - pad - (value / max) * (height - 2 * pad)) * 100) / 100,
   ]);
 }
+
+// ---- Open withdrawals ------------------------------------------------------
+
+export const OPEN_WITHDRAWALS = ['pending', 'signed', 'broadcast'];
+
+/**
+ * Every withdrawal that still needs the operator's attention, oldest first,
+ * read per status (the feed filter must not hide them). Lists hold the newest
+ * rows, so a full list may be missing older ones: `truncated` says so.
+ */
+export async function readOpenWithdrawals(token) {
+  const lists = await Promise.all(OPEN_WITHDRAWALS.map((status) => readAdmin('withdrawals', token, { status })));
+  return {
+    rows: lists.flat().sort((a, b) => a.created_at - b.created_at),
+    truncated: lists.some((list) => list.length >= ADMIN_LIST_LIMIT),
+  };
+}
+
+// ---- All-assets aggregation ------------------------------------------------
+// Real-money assets have different units, so they are added up in a common
+// value: micro-USD (10^-6 USD) from the asset's `usd_price`. Play chips are
+// already one unit. Everything is BigInt; the only float, the price quote, is
+// turned into an exact fixed-point integer first. An asset without a usable
+// price is left out (never guessed) and reported as excluded.
+
+const PRICE_DIGITS = 12;
+const USD_DIGITS = 6;
+
+/** `usd_price` as an integer of 10^-12 USD per whole token, or null when absent, stale or absurd. */
+function priceFixed(price) {
+  if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0 || price >= 1e15) return null;
+  const scaled = BigInt(price.toFixed(PRICE_DIGITS).replace('.', ''));
+  return scaled > 0n ? scaled : null;
+}
+
+/** Chips of an on-chain asset in micro-USD (rounded down), or null without a price. */
+export function usdMicro(chips, asset) {
+  const price = asset?.unit == null || asset.decimals == null ? null : priceFixed(asset.usd_price);
+  if (price === null) return null;
+  return BigInt(chips) * BigInt(asset.unit) * price / 10n ** BigInt(asset.decimals + PRICE_DIGITS - USD_DIGITS);
+}
+
+/** Chips in the common unit of their mode: chips for play assets, micro-USD for priced on-chain ones, else null. */
+export const commonValue = (asset, chips) => (asset?.kind === 'play' ? BigInt(chips) : usdMicro(chips, asset));
+
+/** Splits asset ids into those that can be added up and those that cannot (no price, unknown asset). */
+export function splitAssets(ids, assetOf) {
+  const included = [];
+  const excluded = [];
+  for (const id of ids) (commonValue(assetOf(id), 0n) === null ? excluded : included).push(id);
+  return { included, excluded };
+}
+
+/** The largest contributors, as `[{ asset, value, share }]` (share 0..100, one decimal), plus what the rest add up to. */
+export function topParts(parts, count = 3) {
+  const items = parts.filter(({ value }) => value > 0n).sort((a, b) => (a.value < b.value ? 1 : a.value > b.value ? -1 : 0));
+  const total = items.reduce((all, { value }) => all + value, 0n);
+  const share = (value) => (total === 0n ? 0 : Number(value * 1000n / total) / 10);
+  const top = items.slice(0, count).map(({ asset, value }) => ({ asset, value, share: share(value) }));
+  const rest = items.slice(count).reduce((all, { value }) => all + value, 0n);
+  return { top, rest: { value: rest, share: share(rest), count: Math.max(0, items.length - count) }, total };
+}
+
+/** Sum of treasury `fields` over `ids` in the common unit, with each asset's part. Assets without a value are skipped. */
+export function sumRows(rows, fields, assetOf) {
+  const parts = [];
+  for (const row of rows) {
+    const asset = assetOf(row.asset);
+    if (commonValue(asset, 0n) === null) continue;
+    parts.push({ asset: row.asset, value: fields.reduce((all, field) => all + commonValue(asset, row[field] ?? 0), 0n) });
+  }
+  return { total: parts.reduce((all, { value }) => all + value, 0n), parts };
+}
+
+/**
+ * The series report of several assets as one, in the common unit. Same shape
+ * as `assetSeries` (revenue, deposits, withdrawals, kinds) plus `parts`, each
+ * asset's period total per flow, and the ids that were `included` or `excluded`.
+ */
+export function aggregateSeries(report, ids, assetOf) {
+  if (!report) return null;
+  const { included, excluded } = splitAssets(ids, assetOf);
+  const baseline = report.previous_from !== report.from;
+  const blank = () => ({ total: 0n, previous: baseline ? 0n : null, buckets: report.players.new.buckets.map(() => 0n) });
+  const result = { revenue: blank(), deposits: blank(), withdrawals: blank(), kinds: { rake: 0n, tournament_fee: 0n, withdrawal_fee: 0n } };
+  const parts = { revenue: [], deposits: [], withdrawals: [] };
+  for (const id of included) {
+    const asset = assetOf(id);
+    const own = assetSeries(report, id);
+    for (const flow of Object.keys(parts)) {
+      const into = result[flow];
+      const from = own[flow];
+      into.total += commonValue(asset, from.total);
+      if (into.previous !== null) into.previous = from.previous === null ? null : into.previous + commonValue(asset, from.previous);
+      from.buckets.forEach((amount, i) => { into.buckets[i] += commonValue(asset, amount); });
+      parts[flow].push({ asset: id, value: commonValue(asset, from.total) });
+    }
+    for (const kind of Object.keys(result.kinds)) result.kinds[kind] += commonValue(asset, own.kinds[kind]);
+  }
+  return { ...result, parts, included, excluded };
+}
+
+/** Deposits minus withdrawals of a (possibly aggregated) series: total, previous period and buckets. */
+export function netFlow({ deposits, withdrawals }) {
+  return {
+    total: deposits.total - withdrawals.total,
+    previous: deposits.previous === null || withdrawals.previous === null ? null : deposits.previous - withdrawals.previous,
+    buckets: deposits.buckets.map((amount, i) => amount - withdrawals.buckets[i]),
+  };
+}
+
+/** Signed relative change of two possibly negative BigInts (fraction of |previous|), null without a baseline. */
+export function signedChange(current, previous) {
+  if (previous === null || previous === undefined || previous === 0n) return null;
+  const base = previous < 0n ? -previous : previous;
+  return Number((current - previous) * 10_000n / base) / 10_000;
+}
+
+// ---- Health ----------------------------------------------------------------
+
+/**
+ * What needs the operator's attention, from the treasury report, the open
+ * withdrawals and the series report (any may be missing). Plain data: the
+ * screen words it. `assetOf(id)` is the configured asset or null.
+ */
+export function healthReport({ treasury, open, report, assetOf }) {
+  const rows = treasury?.assets ?? [];
+  const wallet = treasury?.hot_wallet ?? null;
+  const holds = (row) => BigInt(row.holds ?? 0);
+  const failing = rows.filter((row) => !row.invariant_ok).map((row) => row.asset);
+  const short = [];
+  const unreadable = [];
+  const gas = new Map();
+  for (const row of rows) {
+    const balance = wallet?.balances?.[row.asset];
+    if (!balance) continue;
+    if (balance.chips == null) unreadable.push(row.asset);
+    else if (BigInt(balance.chips) < holds(row)) short.push({ asset: row.asset, wallet: BigInt(balance.chips), holds: holds(row) });
+  }
+  for (const [id, balance] of Object.entries(wallet?.balances ?? {})) {
+    const asset = assetOf(id);
+    if (asset?.kind !== 'native' || gas.has(asset.chain_id)) continue;
+    if (balance.base_units == null || BigInt(balance.base_units) === 0n) gas.set(asset.chain_id, { chainId: asset.chain_id, chain: asset.chain, asset: id });
+  }
+  const held = rows.some((row) => holds(row) > 0n);
+  return {
+    ledger: { ok: Boolean(treasury) && treasury.invariant_ok !== false && !failing.length, failing },
+    coverage: { short, unreadable, noWallet: Boolean(treasury) && !wallet && held, hasWallet: Boolean(wallet) },
+    gas: [...gas.values()],
+    withdrawals: {
+      open: rows.reduce((all, row) => all + row.open_withdrawals, 0),
+      assets: rows.filter((row) => row.open_withdrawals > 0).map((row) => row.asset),
+      oldest: open?.rows.length ? open.rows[0].created_at : null,
+      oldestStatus: open?.rows.length ? open.rows[0].status : null,
+      truncated: Boolean(open?.truncated),
+    },
+    rejected: {
+      count: rows.reduce((all, row) => all + row.rejected_deposits, 0),
+      assets: rows.filter((row) => row.rejected_deposits > 0).map((row) => row.asset),
+    },
+    games: { tables: treasury?.games?.tables ?? 0, tournaments: treasury?.games?.tournaments ?? 0 },
+    players: report ? { registered: report.players.registered, active: report.players.active.total } : null,
+  };
+}

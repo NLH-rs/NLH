@@ -60,8 +60,9 @@ curl -s -X POST localhost:8080/v1/withdrawals -H "authorization: Bearer $TOKEN" 
 
 * `address` defaults to the saved payout address. It must be `0x` plus 40 hex digits, all lowercase or a valid EIP-55 checksum; the zero address is refused.
 * `chips` must lie within the asset's `min_withdrawal..=max_withdrawal`.
+* Deposits must be played through before they can leave, see [Withdrawal safeguards](#withdrawal-safeguards): a request above what the account may withdraw now is `422 withdrawal_locked`.
 * **Fee semantics.** The `withdrawal_fee` (chips) is charged **on top**: the account is debited `chips + fee` into a hold, the recipient receives `chips * unit` base units, and the fee stays with the house to cover gas (the hot wallet pays the real gas in the native coin). It is booked as `withdrawal_fee` [revenue](./revenue#withdrawal-fees) when the withdrawal is confirmed; a failed or cancelled withdrawal refunds `chips + fee`. Insufficient balance for `chips + fee` is `422 insufficient_funds`.
-* The withdrawal starts as `pending`. Cancelling (`DELETE /v1/withdrawals/{id}`) is possible only while it is `pending` and refunds `chips + fee`; later states answer `409 conflict`.
+* The withdrawal starts as `pending` and carries `available_at` (Unix ms), the earliest time the payout worker takes it. Cancelling (`DELETE /v1/withdrawals/{id}`) is possible only while it is `pending` and refunds `chips + fee`; later states answer `409 conflict`.
 
 | Status | Meaning |
 |---|---|
@@ -73,6 +74,34 @@ curl -s -X POST localhost:8080/v1/withdrawals -H "authorization: Bearer $TOKEN" 
 | `cancelled` | Final: cancelled by the user while pending, refunded. |
 
 Without `NLH_PAYOUT_PRIVATE_KEY` (or with `payout.enabled = false`) the workers are off: withdrawals are accepted and stay `pending` until you enable it, or users cancel them.
+
+## Withdrawal safeguards
+
+Two safeguards, configured in [`[withdrawals]`](./configuration#withdrawals), make deposit-and-withdraw laundering and the theft of a stolen account token harder. Both apply to every on-chain asset and to automatic withdrawals alike.
+
+### Play-through
+
+Per account and withdrawable asset nlh keeps `deposited` (chips credited by deposits) and `turnover` (chips the account put into real-money pots). Turnover counts at settlement, as the chips each player contributed to the pot of a finished cash hand after uncalled bets were returned (the weighting [referral](./revenue) shares use), and the whole entry (buy-in plus fee) of a tournament when it starts. Play chips never count.
+
+With `required = ceil(deposited * playthrough_bps / 10000)`, the part of the deposits that is still locked is
+
+```
+locked = deposited - floor(deposited * min(turnover, required) / required)
+```
+
+(zero once `turnover >= required`). Both roundings go against the player, so a chip never unlocks early. What an account may withdraw now is `max(0, balance - locked)`: winnings above the deposits are free at once, deposited money unlocks in proportion to the play. Chips in a game are not in the balance; they come back with the result when the player leaves. Turnover beyond what the deposits so far require is not banked for later deposits.
+
+`GET /v1/me` shows `withdrawable` and `locked` for every on-chain asset (`locked` is shown at most as large as the balance). A request whose `chips + fee` exceeds `withdrawable`, whether through `POST /v1/withdrawals` or the web client, is refused with `422 withdrawal_locked`, and the message states the most chips that can be sent now and how many more chips of play release the rest. Automatic withdrawals only queue what is withdrawable; the rest of a cash-out stays in the balance.
+
+Example with `playthrough_bps = 10000`: an account deposits 5000 chips and cannot withdraw any. It plays 200 chips into pots (4800 stay locked) and wins 300 on top. Its balance is 5300 and its withdrawable amount 500. After it played 5000 chips in total, every chip is free.
+
+### Delay and new addresses
+
+A new withdrawal gets `available_at = created_at + delay_secs`. The payout worker takes `pending` withdrawals only from then on (still FIFO), so the owner can cancel it in the meantime, for instance after noticing a stolen token.
+
+An address is new to an account the first time it withdraws to it or saves it as the payout address (`PUT /v1/me/payout`). A withdrawal to an address gets `available_at = max(created_at + delay_secs, first_seen + new_address_delay_secs)`. Cancelling or saving the same address again does not restart the clock, and so setting a thief's address and withdrawing a minute later still waits the full time. Another account's history does not count.
+
+The safeguards do not stop colluding accounts: chips moved between accounts by deliberately losing hands count as turnover for both and turn into withdrawable winnings. They raise the cost of laundering; they do not replace fair-play monitoring, see [Fair play](./games#fair-play).
 
 ## Payout worker
 
@@ -98,7 +127,9 @@ The exact rule, with `returned` the chips that came back:
 * A withdrawal of `send` chips is queued only when `send >= min_withdrawal`; the fee is charged on top, so the account is debited `send + fee <= returned`.
 * Otherwise nothing happens and the chips stay in the balance. If `returned` exceeds `max_withdrawal + fee`, the excess stays in the balance as well.
 
-The queued withdrawal goes to the saved payout address and then follows the normal lifecycle (and can be cancelled while `pending`).
+* Chips still locked by the [play-through](#play-through) are not queued: `returned` is capped at what the account may withdraw now.
+
+The queued withdrawal goes to the saved payout address and then follows the normal lifecycle (including the delays, and it can be cancelled while `pending`).
 
 ## Accounting invariant
 

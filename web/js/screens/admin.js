@@ -1,25 +1,30 @@
 import {
   ADMIN_LIST_LIMIT, DEPOSIT_STATUSES, SERIES_PERIODS, WITHDRAWAL_STATUSES,
-  adminMode, assetSeries, bucketRanges, playerSeries, readAdmin, relativeChange,
+  adminMode, aggregateSeries, assetSeries, bucketRanges, commonValue, healthReport, netFlow, playerSeries, readAdmin,
+  readOpenWithdrawals, relativeChange, signedChange, splitAssets, sumRows, topParts, usdMicro,
 } from '../core/admin.js';
 import { h, ltr, render } from '../core/dom.js';
-import { fmtDateTime, fmtInt } from '../core/format.js';
+import { assetLabel, fmtDateTime, fmtInt, fmtList, fmtPercent } from '../core/format.js';
 import { dateFormat, t } from '../core/i18n.js';
 import { go } from '../core/router.js';
-import { assetById, assetsChanged } from '../core/store.js';
+import { allAssets, assetById, assetsChanged } from '../core/store.js';
 import { button } from '../ui/button.js';
 import { sk } from '../ui/components.js';
 import { detailDialog } from './admin-detail.js';
-import { chartTile, kpiCard, segmented, short } from './admin-ui.js';
+import { healthStrip } from './admin-health.js';
+import { accountRef, addressRef, txRef } from './admin-links.js';
+import { assetFilter, chartTile, kpiCard, segmented } from './admin-ui.js';
+import { chipsUnit, countUnit, usdUnit } from './admin-units.js';
 
 const MODES = { real: 'admin.real', play: 'network.play', unknown: 'admin.unknown' };
 const PERIODS = { 7: 'admin.sevenDays', 30: 'admin.thirtyDays', 0: 'admin.allTime' };
-const REPORTS = ['treasury', 'series', 'withdrawals', 'deposits'];
+const REPORTS = ['treasury', 'series', 'open', 'withdrawals', 'deposits'];
 const FUNDS = { balances: 'cashier.tab.balances', escrow: 'admin.escrow', holds: 'admin.holds' };
 const REVENUE = { rake: 'admin.rake', tournament_fee: 'admin.tournamentFee', withdrawal_fee: 'admin.withdrawalFee' };
 const FLOWS = { deposited: 'admin.flowDeposited', granted: 'admin.flowGranted', withdrawn: 'admin.flowWithdrawn' };
 const ONCHAIN = ['real', 'unknown'];
 const ALL = ['real', 'play', 'unknown'];
+const EVERY_ASSET = 'all';
 const FEED_ROWS = 5;
 
 const date = (ms) => h('time', { datetime: new Date(ms).toISOString() }, fmtDateTime(ms));
@@ -28,8 +33,15 @@ const code = (text) => h('code', null, text);
 const caption = (text) => h('p', { class: 'muted' }, text);
 const assetMode = (id) => adminMode(assetById(id));
 const symbolOf = (id) => assetById(id)?.symbol ?? id;
+/** The symbol, with the network when another asset shares it ("ETH (Base)"). */
+const nameOf = (id) => {
+  const asset = assetById(id);
+  return asset && allAssets().filter((other) => other.symbol === asset.symbol).length > 1 ? assetLabel(asset) : symbolOf(id);
+};
+const symbols = (ids) => fmtList([...new Set(ids.map(nameOf))]);
 const big = (value) => BigInt(value ?? 0);
 const sum = (row, fields) => fields.reduce((total, field) => total + big(row[field]), 0n);
+const percent = (share) => fmtPercent(share / 100);
 const assetName = (id) => {
   const asset = assetById(id);
   return h('span', { class: 'admin-asset' }, asset && h('strong', null, asset.symbol),
@@ -60,17 +72,19 @@ function table(label, headings, rows) {
 
 function activity(isDeposit, rows) {
   if (!rows.length) return caption(t('admin.noActivity', { limit: fmtInt(ADMIN_LIST_LIMIT) }));
+  const chainOf = (row) => (isDeposit ? assetById(row.asset)?.chain_id : row.chain_id);
   return table(isDeposit ? 'admin.deposits' : 'admin.withdrawals',
-    ['admin.recorded', 'admin.account', 'combo.label', 'lobby.status', 'pref.amounts.chips', 'admin.baseUnits', 'admin.details'],
+    ['admin.recorded', 'admin.account', 'combo.label', 'lobby.status', 'pref.amounts.chips', 'admin.baseUnits', 'admin.transaction', 'admin.details'],
     rows.map((row) => [
-      date(row.created_at), code(row.account), assetName(row.asset), statusLabel(row.status), count(row.chips), count(row.amount),
+      date(row.created_at), accountRef(row.account), assetName(row.asset), statusLabel(row.status), count(row.chips), count(row.amount),
+      txRef(chainOf(row), isDeposit ? row.tx : row.tx_hash),
       h('details', null, h('summary', null, t('admin.details')),
         facts([
           ['admin.recordId', code(isDeposit ? row.transfer : row.id)],
-          ['admin.transaction', code((isDeposit ? row.tx : row.tx_hash) ?? '—')],
+          ['admin.transaction', txRef(chainOf(row), isDeposit ? row.tx : row.tx_hash, { full: true })],
           ...(isDeposit ? [['admin.dust', count(row.dust)]] : [
             ['common.network', ltr(row.chain_id)],
-            ['admin.destination', code(row.address)],
+            ['admin.destination', addressRef(row.chain_id, row.address, { full: true })],
             ['admin.withdrawalFee', count(row.fee)],
           ]),
         ]),
@@ -89,7 +103,7 @@ function panel(id, label, control) {
   return {
     body,
     el: h('section', { class: 'card admin-panel', 'aria-labelledby': id },
-      h('header', null, h('h2', { id }, t(label)), control), body),
+      h('header', null, h('h2', { id, tabindex: -1 }, t(label)), control), body),
   };
 }
 
@@ -105,24 +119,17 @@ const isAuthError = (error) => [401, 403].includes(error.status) || error.code =
 
 // ---- Chart data ------------------------------------------------------------
 
-const unit = () => t('pref.amounts.chips');
-const countUnit = () => t('admin.count');
-
 /** One column per server bucket; hourly buckets are labelled with the hour. */
 const timePoints = (values, report) => {
-  const format = dateFormat(report.bucket_ms < 86_400_000
-    ? { month: 'short', day: 'numeric', hour: 'numeric' } : { month: 'short', day: 'numeric' });
+  const hourly = report.bucket_ms < 86_400_000;
+  const format = dateFormat(hourly ? { month: 'short', day: 'numeric', hour: 'numeric' } : { month: 'short', day: 'numeric' });
+  const day = dateFormat({ month: 'short', day: 'numeric' });
   return bucketRanges(report).map(({ start, end }, i) => ({
-    label: format.format(start), range: `${format.format(start)} – ${format.format(end)}`, value: BigInt(values[i]),
+    label: format.format(start), tick: day.format(start), range: `${format.format(start)} – ${format.format(end)}`, value: BigInt(values[i]),
   }));
 };
-/** KPI of a money series: total, buckets and the change from the previous period (none for all time). */
-const flow = (series, good) => ({
-  value: short(series.total), series: series.buckets, good,
-  ...(series.previous == null ? { note: t('admin.allTime') } : { change: relativeChange(series.total, series.previous) }),
-});
-const categories = (labels, row) => Object.entries(labels).map(([field, key]) => ({ label: t(key), value: big(row[field]) }));
-const total = (points) => t('admin.total', { amount: fmtInt(points.reduce((all, point) => all + point.value, 0n)) });
+const sumPoints = (points) => points.reduce((all, point) => all + point.value, 0n);
+const categories = (labels, valueOf) => Object.entries(labels).map(([field, key]) => ({ label: t(key), value: valueOf(field) }));
 
 export function mountAdmin(root) {
   let token = null;
@@ -142,7 +149,7 @@ export function mountAdmin(root) {
   const refresh = button({ label: t('admin.refresh'), onclick: () => load(allKeys()) });
   const lockButton = button({ label: t('admin.lock'), variant: 'ghost', onclick: () => lock() });
   const modeSeg = segmented(t('admin.mode'), (value) => { mode = value; paint(); });
-  const assetSeg = segmented(t('admin.asset'), (value) => { assetId = value; paint(); });
+  const assetSeg = assetFilter(t('admin.asset'), (value) => { assetId = value; paint(); });
   const periodSeg = segmented(t('admin.period'), (value) => { days = Number(value); load(['series']); });
   const feedSeg = (resource, statuses) => {
     const seg = segmented(t('lobby.status'), (value) => change(resource, value));
@@ -154,102 +161,153 @@ export function mountAdmin(root) {
 
   const open = (id) => (opener) => detail.open(() => specs[id], opener);
 
+  // ---- How a scope reads: one asset, or every asset of the mode in a common value.
+  const field = (ctx, names) => (ctx.agg ? sumRows(ctx.rows, names, assetById).total : sum(ctx.row, names));
+  const partsText = (parts) => {
+    const { top, rest } = topParts(parts);
+    return [...top.map((part) => `${nameOf(part.asset)} ${percent(part.share)}`),
+      rest.count ? t('admin.otherAssets', { share: percent(rest.share) }) : null].filter(Boolean).join(' · ');
+  };
+  const excludedNote = (ctx) => (ctx.excluded.length ? t('admin.usdExcluded', { assets: symbols(ctx.excluded) }) : '');
+  const approx = (ctx, chips) => {
+    const micro = ctx.agg || !ctx.asset ? null : usdMicro(chips, ctx.asset);
+    return micro === null ? null : t('admin.approx', { amount: usdUnit().compact(micro) });
+  };
+  /** The secondary line of a card: the largest assets, or the dollar value of a single one. */
+  const secondary = (ctx, parts, total) => (ctx.agg
+    ? { sub: partsText(parts), subTip: [partsText(parts), excludedNote(ctx)].filter(Boolean).join('. ') }
+    : { sub: approx(ctx, total) });
+  const scopeText = (ctx, timed) => [ctx.agg ? t('admin.allAssets') : symbolOf(ctx.row.asset), t(MODES[mode]), timed ? t(PERIODS[days]) : null].filter(Boolean).join(' · ');
+  const detailNote = (ctx, parts) => [parts && partsText(parts) && t('admin.detail.topParts', { parts: partsText(parts) }), excludedNote(ctx)].filter(Boolean).join('. ') || null;
+  const periodControls = () => ({
+    periods: Object.entries(PERIODS).map(([value, key]) => [value, t(key)]), period: days,
+    onperiod: (value) => { days = Number(value); load(['series']); },
+  });
+
+  /** KPI of a money series: total, buckets, the change from the previous period (none for all time) and the largest assets. */
+  const flow = (ctx, key, good) => {
+    const series = ctx.ser[key];
+    return {
+      value: ltr(ctx.unit.compact(series.total)), suffix: ctx.unit.suffix, series: series.buckets, good,
+      ...(series.previous == null ? { note: t('admin.allTime') } : { change: relativeChange(series.total, series.previous) }),
+      ...secondary(ctx, ctx.ser.parts?.[key] ?? [], series.total),
+    };
+  };
+  /** A chart of one money series over time. */
+  const overTime = (key) => (ctx) => {
+    const series = ctx.ser[key];
+    return {
+      spec: {
+        kind: 'columns', unit: ctx.unit, subtitle: scopeText(ctx, true), points: timePoints(series.buckets, ctx.report), ...periodControls(),
+        summary: { label: t('admin.detail.totalIn', { period: t(PERIODS[days]) }), value: ctx.unit.exact(series.total),
+          ...(series.previous == null ? {} : { change: relativeChange(series.total, series.previous), good: key === 'withdrawals' ? 'neutral' : 'up' }) },
+        note: detailNote(ctx, ctx.ser.parts?.[key]),
+      },
+      summary: t('admin.total', { amount: ctx.unit.compact(series.total) }),
+    };
+  };
+  const unitFoot = (ctx) => (ctx.agg && mode === 'real' ? t('admin.usdFoot') : t('admin.chipUnits'));
+
   // KPI cards. `needs` are the reports a card reads; `modes` where it applies.
   const kpiDefs = [
-    { id: 'revenue', label: t('admin.revenue'), modes: ALL, needs: ['treasury', 'series'], chart: 'revenueTime',
-      build: ({ ser }) => flow(ser.revenue, 'up') },
-    { id: 'deposits', label: t('admin.deposits'), modes: ONCHAIN, needs: ['treasury', 'series'], chart: 'depositsTime',
-      build: ({ ser }) => flow(ser.deposits, 'up') },
-    { id: 'granted', label: t('admin.grants'), modes: ['play'], needs: ['treasury'], chart: 'flows',
-      build: ({ row }) => ({ value: short(row.granted), note: t('admin.snapshot'), foot: caption(t('admin.chipUnits')) }) },
-    { id: 'withdrawals', label: t('admin.withdrawals'), modes: ONCHAIN, needs: ['treasury', 'series'], chart: 'withdrawalsTime',
-      build: ({ ser }) => flow(ser.withdrawals, 'neutral') },
-    { id: 'players', label: t('admin.players'), modes: ALL, needs: ['series'], chart: 'newPlayers', perAsset: false,
+    { id: 'revenue', icon: 'cash', label: t('admin.revenue'), modes: ALL, needs: ['treasury', 'series'], chart: 'revenueTime',
+      build: (ctx) => flow(ctx, 'revenue', 'up') },
+    { id: 'deposits', icon: 'deposit', label: t('admin.deposits'), modes: ONCHAIN, needs: ['treasury', 'series'], chart: 'depositsTime',
+      build: (ctx) => flow(ctx, 'deposits', 'up') },
+    { id: 'granted', icon: 'chip', label: t('admin.grants'), modes: ['play'], needs: ['treasury'], chart: 'flows',
+      build(ctx) {
+        const total = field(ctx, ['granted']);
+        return { value: ltr(ctx.unit.compact(total)), suffix: ctx.unit.suffix, note: t('admin.snapshot'),
+          ...secondary(ctx, ctx.agg ? sumRows(ctx.rows, ['granted'], assetById).parts : [], total) };
+      } },
+    { id: 'withdrawals', icon: 'withdraw', label: t('admin.withdrawals'), modes: ONCHAIN, needs: ['treasury', 'series'], chart: 'withdrawalsTime',
+      build: (ctx) => flow(ctx, 'withdrawals', 'neutral') },
+    { id: 'players', icon: 'users', label: t('admin.players'), modes: ALL, needs: ['series'], chart: 'newPlayers', perAsset: false,
       build: ({ ply }) => ({ value: count(ply.registered), series: ply.new.buckets.map(BigInt),
         change: relativeChange(ply.new.total, ply.new.previous), good: 'up',
-        foot: h('span', { class: 'muted' }, h('span', null, t('admin.newPlayers'), ': ', count(ply.new.total)),
-          h('span', null, t('admin.activePlayers'), ': ', count(ply.active.total))) }) },
-    { id: 'funds', label: t('admin.liabilities'), modes: ALL, needs: ['treasury'], chart: 'funds',
-      build({ row }) {
-        const parts = Object.keys(FUNDS).map((field) => big(row[field]));
+        sub: `${t('admin.newPlayers')}: ${fmtInt(ply.new.total)}`,
+        foot: null }) },
+    { id: 'funds', icon: 'layers', label: t('admin.liabilities'), modes: ALL, needs: ['treasury'], chart: 'funds',
+      build(ctx) {
+        const fields = Object.keys(FUNDS);
+        const parts = fields.map((name) => field(ctx, [name]));
         const all = parts.reduce((a, b) => a + b, 0n);
         const share = (part) => (all === 0n ? 0 : Number(part * 10_000n / all) / 100);
-        return { value: short(all), note: t('admin.snapshot'),
+        return { value: ltr(ctx.unit.compact(all)), suffix: ctx.unit.suffix, note: t('admin.snapshot'),
+          ...secondary(ctx, ctx.agg ? sumRows(ctx.rows, fields, assetById).parts : [], all),
           foot: h('div', { class: 'admin-stack', 'aria-hidden': 'true' }, parts.map((part, i) =>
             h('span', { dataset: { part: i }, vars: { width: `${share(part)}%` } }))) };
       } },
-    { id: 'games', label: t('admin.liveGames'), modes: ALL, needs: ['treasury'], chart: 'games', perAsset: false,
-      build: ({ tr }) => ({ value: count(tr.games.tables + tr.games.tournaments), note: t('admin.snapshot'),
-        foot: h('span', { class: 'muted' }, h('span', null, t('admin.liveTables'), ': ', count(tr.games.tables)),
-          h('span', null, t('admin.liveTournaments'), ': ', count(tr.games.tournaments))) }) },
-    { id: 'books', label: t('admin.books'), modes: ALL, needs: ['treasury'], chart: 'withdrawalStatus', perAsset: false,
-      build: ({ tr }) => ({ value: invariant(tr.invariant_ok), note: t('admin.allAssets'),
-        foot: h('span', { class: 'muted' }, t('admin.openWithdrawals'), ': ',
-          count(tr.assets.reduce((all, asset) => all + asset.open_withdrawals, 0))) }) },
   ];
 
   // Compact charts, grouped by topic.
   const tileDefs = [
     { id: 'funds', group: 'treasury', title: t('admin.chart.funds'), modes: ALL, needs: ['treasury'],
-      build({ row }) {
-        const points = categories(FUNDS, row);
-        return { spec: { kind: 'bars', unit: unit(), subtitle: symbolOf(row.asset), points }, summary: total(points) };
+      build(ctx) {
+        const points = categories(FUNDS, (name) => field(ctx, [name]));
+        const all = sumPoints(points);
+        return { spec: { kind: 'bars', unit: ctx.unit, subtitle: scopeText(ctx), points,
+          summary: { label: t('admin.snapshot'), value: ctx.unit.exact(all) },
+          note: detailNote(ctx, ctx.agg ? sumRows(ctx.rows, Object.keys(FUNDS), assetById).parts : null) },
+        summary: t('admin.total', { amount: ctx.unit.compact(all) }) };
       } },
     { id: 'flows', group: 'treasury', title: t('admin.chart.flows'), modes: ALL, needs: ['treasury'],
-      build({ row }) {
-        const points = categories(FLOWS, row);
-        return { spec: { kind: 'bars', unit: unit(), subtitle: symbolOf(row.asset), points }, summary: t('admin.chipUnits') };
+      build(ctx) {
+        return { spec: { kind: 'bars', unit: ctx.unit, subtitle: scopeText(ctx), points: categories(FLOWS, (name) => field(ctx, [name])),
+          note: detailNote(ctx, null) },
+        summary: unitFoot(ctx) };
       } },
     { id: 'coverage', group: 'treasury', title: t('admin.chart.coverage'), modes: ONCHAIN, needs: ['treasury'],
-      build({ tr, row }) {
-        const wallet = tr.hot_wallet?.balances?.[row.asset];
-        if (!tr.hot_wallet || !wallet) return { empty: t('admin.noWallet') };
-        if (wallet.chips == null) return { error: wallet.error || t('error.fallback') };
-        const points = [{ label: t('admin.wallet'), value: big(wallet.chips) }, { label: t('admin.liabilities'), value: sum(row, Object.keys(FUNDS)) }];
-        return { spec: { kind: 'bars', unit: unit(), subtitle: symbolOf(row.asset), points }, summary: t('admin.chipUnits') };
+      build(ctx) {
+        const { tr } = ctx;
+        const balances = tr.hot_wallet?.balances ?? {};
+        if (!tr.hot_wallet || !ctx.rows.some((row) => balances[row.asset])) return { empty: t('admin.noWallet') };
+        const covered = ctx.rows.filter((row) => balances[row.asset]?.chips != null && (!ctx.agg || ctx.included.includes(row.asset)));
+        if (!covered.length) return { error: Object.values(balances).find((balance) => balance.error)?.error || t('error.fallback') };
+        const wallet = covered.reduce((all, row) => all + commonValue(assetById(row.asset), balances[row.asset].chips), 0n);
+        const owed = ctx.agg ? sumRows(covered, Object.keys(FUNDS), assetById).total : sum(ctx.row, Object.keys(FUNDS));
+        const points = [{ label: t('admin.wallet'), value: ctx.agg ? wallet : big(balances[ctx.row.asset].chips) }, { label: t('admin.liabilities'), value: owed }];
+        return { spec: { kind: 'bars', unit: ctx.unit, subtitle: scopeText(ctx), points,
+          summary: { label: t('admin.wallet'), value: ctx.unit.exact(points[0].value) }, note: detailNote(ctx, null) },
+        summary: unitFoot(ctx) };
       } },
-    { id: 'revenueTime', group: 'revenue', title: t('admin.chart.revenueTime'), modes: ALL, needs: ['treasury', 'series'],
-      build: ({ ser, row, report }) => ({
-        spec: { kind: 'columns', unit: unit(), subtitle: `${symbolOf(row.asset)} · ${t(PERIODS[days])}`,
-          points: timePoints(ser.revenue.buckets, report) },
-        summary: t('admin.total', { amount: fmtInt(ser.revenue.total) }),
-      }) },
-    { id: 'revenueSource', group: 'revenue', title: t('admin.chart.revenueSource'), modes: ALL, needs: ['treasury', 'series'],
-      build({ ser, row }) {
-        const points = categories(REVENUE, ser.kinds);
-        return { spec: { kind: 'bars', unit: unit(), subtitle: `${symbolOf(row.asset)} · ${t(PERIODS[days])}`, points }, summary: total(points) };
+    { id: 'revenueTime', group: 'revenue', timed: true, title: t('admin.chart.revenueTime'), modes: ALL, needs: ['treasury', 'series'], build: overTime('revenue') },
+    { id: 'revenueSource', group: 'revenue', timed: true, title: t('admin.chart.revenueSource'), modes: ALL, needs: ['treasury', 'series'],
+      build(ctx) {
+        const points = categories(REVENUE, (name) => ctx.ser.kinds[name]);
+        const all = sumPoints(points);
+        return { spec: { kind: 'bars', unit: ctx.unit, subtitle: scopeText(ctx, true), points, ...periodControls(),
+          summary: { label: t('admin.detail.totalIn', { period: t(PERIODS[days]) }), value: ctx.unit.exact(all) }, note: detailNote(ctx, null) },
+        summary: t('admin.total', { amount: ctx.unit.compact(all) }) };
       } },
-    ...[['depositsTime', 'deposits', 'admin.chart.depositsTime'], ['withdrawalsTime', 'withdrawals', 'admin.chart.withdrawalsTime']]
-      .map(([id, key, title]) => ({
-        id, group: 'payments', title: t(title), modes: ONCHAIN, needs: ['treasury', 'series'],
-        build: ({ ser, row, report }) => ({
-          spec: { kind: 'columns', unit: unit(), subtitle: `${symbolOf(row.asset)} · ${t(PERIODS[days])}`,
-            points: timePoints(ser[key].buckets, report) },
-          summary: t('admin.total', { amount: fmtInt(ser[key].total) }),
-        }),
-      })),
+    { id: 'depositsTime', group: 'payments', timed: true, title: t('admin.chart.depositsTime'), modes: ONCHAIN, needs: ['treasury', 'series'], build: overTime('deposits') },
+    { id: 'withdrawalsTime', group: 'payments', timed: true, title: t('admin.chart.withdrawalsTime'), modes: ONCHAIN, needs: ['treasury', 'series'], build: overTime('withdrawals') },
     ...[['newPlayers', 'new', 'admin.chart.newPlayers'], ['activePlayers', 'active', 'admin.chart.activePlayers']]
       .map(([id, key, title]) => ({
-        id, group: 'games', title: t(title), modes: ALL, needs: ['series'], perAsset: false,
+        id, group: 'games', title: t(title), modes: ALL, needs: ['series'], perAsset: false, timed: true,
         build: ({ ply, report }) => ({
-          spec: { kind: 'columns', unit: countUnit(), subtitle: t(PERIODS[days]), points: timePoints(ply[key].buckets, report) },
+          spec: { kind: 'columns', unit: countUnit(), subtitle: [t(MODES[mode]), t(PERIODS[days])].join(' · '), points: timePoints(ply[key].buckets, report), ...periodControls(),
+            summary: { label: t('admin.detail.totalIn', { period: t(PERIODS[days]) }), value: fmtInt(ply[key].total),
+              ...(ply[key].previous == null ? {} : { change: relativeChange(ply[key].total, ply[key].previous), good: 'up' }) } },
           summary: t('admin.total', { amount: fmtInt(ply[key].total) }),
         }),
       })),
     { id: 'withdrawalStatus', group: 'payments', title: t('admin.chart.withdrawalStatus'), modes: ONCHAIN, needs: ['treasury'], perAsset: false,
       build({ tr }) {
         const points = WITHDRAWAL_STATUSES.map((status) => ({ label: statusLabel(status), value: big(tr.withdrawals[status]) }));
-        return { spec: { kind: 'bars', unit: countUnit(), subtitle: t('admin.allAssets'), points }, summary: t('admin.allAssets') };
+        return { spec: { kind: 'bars', unit: countUnit(), subtitle: t('admin.allAssets'), points,
+          summary: { label: t('admin.snapshot'), value: fmtInt(sumPoints(points)) } }, summary: t('admin.allAssets') };
       } },
     { id: 'games', group: 'games', title: t('admin.chart.games'), modes: ALL, needs: ['treasury'], perAsset: false,
       build({ tr }) {
         const points = [{ label: t('admin.liveTables'), value: big(tr.games.tables) }, { label: t('admin.liveTournaments'), value: big(tr.games.tournaments) }];
-        return { spec: { kind: 'bars', unit: countUnit(), subtitle: t('admin.snapshot'), points }, summary: t('admin.snapshot') };
+        return { spec: { kind: 'bars', unit: countUnit(), subtitle: t('admin.snapshot'), points,
+          summary: { label: t('admin.snapshot'), value: fmtInt(sumPoints(points)) } }, summary: t('admin.snapshot') };
       } },
   ];
   const GROUPS = [['treasury', 'admin.treasury'], ['revenue', 'admin.revenue'], ['payments', 'admin.group.payments'], ['games', 'admin.group.games']];
 
-  for (const def of kpiDefs) def.card = kpiCard({ label: def.label, onexpand: open(def.chart) });
+  for (const def of kpiDefs) def.card = kpiCard({ label: def.label, icon: def.icon, onexpand: open(def.chart) });
   for (const def of tileDefs) def.card = chartTile({ title: def.title, onexpand: open(def.id) });
   const groupEls = GROUPS.map(([id, label]) => ({
     id,
@@ -258,6 +316,8 @@ export function mountAdmin(root) {
       h('div', { class: 'admin-tiles' }, tileDefs.filter((def) => def.group === id).map((def) => def.card.el))),
   }));
 
+  const health = healthStrip({ onreview: (target) => review(target) });
+  const scope = h('p', { class: 'admin-scope muted', hidden: true });
   const details = panel('admin-details', 'admin.assetDetails');
   const wallet = panel('admin-wallet', 'admin.wallet');
   const withdrawals = panel('admin-withdrawals', 'admin.withdrawals', withdrawalSeg.el);
@@ -266,6 +326,8 @@ export function mountAdmin(root) {
   const content = h('div', { class: 'admin-content', inert: true },
     h('div', { class: 'admin-toolbar' },
       h('div', { class: 'admin-filters' }, modeSeg.el, assetSeg.el), periodSeg.el),
+    scope,
+    health.el,
     h('section', { class: 'admin-kpis', 'aria-label': t('admin.keyFigures') }, kpiDefs.map((def) => def.card.el)),
     groupEls.map((group) => group.el),
     details.el, wallet.el, withdrawals.el, deposits.el);
@@ -337,6 +399,7 @@ export function mountAdmin(root) {
   function request(key) {
     if (key === 'treasury') return readAdmin('treasury', token);
     if (key === 'series') return readAdmin('series', token, { period: SERIES_PERIODS[days] });
+    if (key === 'open') return readOpenWithdrawals(token);
     return readAdmin(key, token, { status: filters[key] });
   }
 
@@ -369,23 +432,53 @@ export function mountAdmin(root) {
     paint();
   }
 
+  /** Brings the operator to the place that fixes an alert: its filter set, its panel scrolled to and focused. */
+  function review(target) {
+    const own = target.asset ? assetMode(target.asset) : null;
+    if (own) mode = own;
+    if (target.kind === 'ledger' && target.asset) assetId = target.asset;
+    let place = details;
+    if (target.kind === 'wallet') place = wallet;
+    if (target.kind === 'deposits') { place = deposits; filters.deposits = 'rejected'; load(['deposits']); }
+    if (target.kind === 'withdrawals') { place = withdrawals; filters.withdrawals = target.status ?? ''; load(['withdrawals']); }
+    paint();
+    place.el.querySelector('h2').focus({ preventScroll: true });
+    place.el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+
   /** The state and, once every needed report is in, the data context of a card. */
   function resolve(def, ctx) {
     const slots = def.needs.map((key) => reports[key]);
     if (slots.some((slot) => !slot || slot.pending)) return ['pending'];
     const failed = slots.find((slot) => slot.error || !slot.data);
     if (failed) return ['error', { message: failed.error ? reportError(failed.error) : t('error.fallback') }];
-    if (def.perAsset !== false && !ctx.row) return ['empty', { message: t('admin.noAssets') }];
+    if (def.perAsset !== false && !ctx.row && !ctx.agg) return ['empty', { message: t('admin.noAssets') }];
+    if (def.perAsset !== false && ctx.agg && !ctx.included.length) return ['empty', { message: t('admin.usdNone') }];
     const result = def.build(ctx);
     if (result.empty) return ['empty', { message: result.empty }];
     if (result.error) return ['error', { message: result.error }];
     return ['ready', result];
   }
 
-  function context(tr) {
-    const row = tr?.assets.find((asset) => asset.asset === assetId);
+  /** The reports of the selected assets: one asset, or all of the mode added up in a common value. */
+  function context(tr, rows) {
+    const agg = assetId === EVERY_ASSET;
+    const row = agg ? null : rows.find((entry) => entry.asset === assetId);
+    const ids = rows.map((entry) => entry.asset);
     const report = reports.series?.data;
-    return { tr, row, report, ser: row && assetSeries(report, assetId), ply: playerSeries(report) };
+    const split = agg ? splitAssets(ids, assetById) : { included: row ? [assetId] : [], excluded: [] };
+    const ser = !report ? null : agg ? aggregateSeries(report, ids, assetById) : row ? assetSeries(report, assetId) : null;
+    return { tr, rows, row, agg, ...split, report, ser, ply: playerSeries(report), asset: agg ? null : assetById(assetId),
+      unit: agg && mode === 'real' ? usdUnit() : chipsUnit() };
+  }
+
+  /** Net flow of the scope for the health strip: deposits minus withdrawals, real money only. */
+  function netOf(ctx) {
+    if (mode !== 'real' || !ctx.ser || (ctx.agg && !ctx.included.length)) return undefined;
+    const net = netFlow(ctx.ser);
+    const sign = net.total > 0n ? '+' : '';
+    return { value: ltr(`${sign}${ctx.unit.compact(net.total)}${ctx.unit.suffix ? ` ${ctx.unit.suffix}` : ''}`),
+      negative: net.total < 0n, change: signedChange(net.total, net.previous) };
   }
 
   function paint() {
@@ -396,16 +489,24 @@ export function mountAdmin(root) {
       Object.keys(tr?.hot_wallet?.balances ?? {}).some((id) => assetMode(id) === 'unknown');
     const scoped = (rows) => rows.filter((row) => assetMode(row.asset) === mode);
     const assets = scoped(tr?.assets ?? []);
-    if (!assets.some((row) => row.asset === assetId)) assetId = assets[0]?.asset ?? null;
+    const choices = assets.length > 1 && mode !== 'unknown' ? [EVERY_ASSET, ...assets.map((row) => row.asset)] : assets.map((row) => row.asset);
+    if (!choices.includes(assetId)) assetId = choices[0] ?? null;
 
+    // The same symbol on two networks needs the network to tell them apart.
+    const twins = (id) => assets.filter((row) => symbolOf(row.asset) === symbolOf(id)).length > 1;
+    const label = (id) => (twins(id) && assetById(id)?.chain ? `${symbolOf(id)} · ${assetById(id).chain}` : symbolOf(id));
     modeSeg.set(Object.entries(MODES).filter(([value]) => value !== 'unknown' || hasUnknown).map(([value, key]) => [value, t(key)]), mode);
-    assetSeg.set(assets.map((row) => [row.asset, symbolOf(row.asset)]), assetId);
+    assetSeg.set(choices.map((id) => (id === EVERY_ASSET
+      ? { id, label: t('admin.assetAll'), all: mode === 'real' } : { id, label: label(id), asset: assetById(id) })), assetId);
     periodSeg.set(Object.entries(PERIODS).map(([value, key]) => [value, t(key)]), days);
     withdrawalSeg.set(withdrawalSeg.options, filters.withdrawals);
     depositSeg.set(depositSeg.options, filters.deposits);
     refresh.disabled = Boolean(token) && REPORTS.some((key) => reports[key]?.pending);
 
-    const ctx = context(tr);
+    const ctx = context(tr, assets);
+    scope.hidden = !(ctx.agg && mode === 'real');
+    scope.textContent = scope.hidden ? '' : [t('admin.usdNote'), excludedNote(ctx)].filter(Boolean).join(' ');
+
     for (const def of kpiDefs) {
       def.card.el.hidden = !def.modes.includes(mode);
       if (!def.card.el.hidden) def.card.show(...resolve(def, ctx));
@@ -414,7 +515,9 @@ export function mountAdmin(root) {
       def.card.el.hidden = !def.modes.includes(mode);
       if (def.card.el.hidden) { delete specs[def.id]; continue; }
       const [state, data] = resolve(def, ctx);
-      if (state === 'ready') specs[def.id] = { ...data.spec, title: def.title }; else delete specs[def.id];
+      // The detail view follows the tile through loading and failure too.
+      specs[def.id] = state === 'ready' ? { state, ...data.spec, title: def.title }
+        : { state, message: data?.message, title: def.title, ...(def.timed ? periodControls() : {}) };
       def.card.show(state, data);
     }
     for (const group of groupEls) group.el.hidden = tileDefs.every((def) => def.group !== group.id || def.card.el.hidden);
@@ -426,6 +529,18 @@ export function mountAdmin(root) {
       const failed = slots.find((slot) => slot.error || !slot.data);
       return failed ? ['error', failed.error ? reportError(failed.error) : t('error.fallback')] : ['ready'];
     };
+    const [healthState, healthProblem] = stateOf(['treasury']);
+    const settled = healthState === 'ready' && ['series', 'open'].every((key) => reports[key] && !reports[key].pending);
+    if (healthState === 'ready' && !settled) health.show('pending');
+    else if (healthState === 'error') health.show('error', { message: healthProblem });
+    else if (healthState === 'pending') health.show('pending');
+    else {
+      health.show('ready', {
+        health: healthReport({ treasury: tr, open: reports.open?.data, report: reports.series?.data, assetOf: assetById }),
+        net: netOf(ctx), period: t(PERIODS[days]), symbols,
+      });
+    }
+
     const fill = (p, keys, skeleton, draw) => {
       const [state, problem] = stateOf(keys);
       if (state === 'pending') render(p.body, skeleton);
@@ -435,18 +550,25 @@ export function mountAdmin(root) {
     };
 
     const row = ctx.row;
-    fill(details, ['treasury'], skFacts(8), () => !row ? caption(t('admin.noAssets')) : [
-      h('div', { class: 'admin-asset-head' }, assetName(row.asset), invariant(row.invariant_ok)),
-      facts([
-        ['admin.deposited', count(row.deposited)],
-        ['admin.granted', count(row.granted)],
-        ['admin.withdrawn', count(row.withdrawn)],
-        ['admin.openWithdrawals', count(row.open_withdrawals)],
-        ['admin.rejectedDeposits', count(row.rejected_deposits)],
-        ['admin.dust', count(row.dust)],
-        ['admin.rejectedAmount', count(row.rejected_base_units)],
-      ]),
-    ]);
+    fill(details, ['treasury'], skFacts(8), () => {
+      if (ctx.agg) {
+        return table('admin.assetDetails', ['combo.label', 'admin.books', 'admin.openWithdrawals', 'admin.rejectedDeposits', 'admin.liabilities'],
+          assets.map((entry) => [assetName(entry.asset), invariant(entry.invariant_ok), count(entry.open_withdrawals), count(entry.rejected_deposits),
+            count(sum(entry, Object.keys(FUNDS)))]));
+      }
+      return !row ? caption(t('admin.noAssets')) : [
+        h('div', { class: 'admin-asset-head' }, assetName(row.asset), invariant(row.invariant_ok)),
+        facts([
+          ['admin.deposited', count(row.deposited)],
+          ['admin.granted', count(row.granted)],
+          ['admin.withdrawn', count(row.withdrawn)],
+          ['admin.openWithdrawals', count(row.open_withdrawals)],
+          ['admin.rejectedDeposits', count(row.rejected_deposits)],
+          ['admin.dust', count(row.dust)],
+          ['admin.rejectedAmount', count(row.rejected_base_units)],
+        ]),
+      ];
+    });
     wallet.el.hidden = mode === 'play';
     if (wallet.el.hidden) render(wallet.body);
     else fill(wallet, ['treasury'], skTable(2), () => {
@@ -454,10 +576,12 @@ export function mountAdmin(root) {
       if (!hotWallet) return caption(t('admin.noWallet'));
       const balances = Object.entries(hotWallet.balances).filter(([id]) => assetMode(id) === mode);
       if (!balances.length) return caption(t('admin.noAssets'));
-      return [code(hotWallet.address), table('admin.wallet', ['combo.label', 'pref.amounts.chips', 'admin.baseUnits'],
-        balances.map(([id, balance]) => [assetName(id),
-          balance.chips == null ? caption(balance.error || t('error.fallback')) : count(balance.chips),
-          balance.base_units == null ? '—' : count(balance.base_units)]))];
+      return [addressRef(null, hotWallet.address, { full: true }),
+        table('admin.wallet', ['combo.label', 'pref.amounts.chips', 'admin.baseUnits', 'admin.explorer'],
+          balances.map(([id, balance]) => [assetName(id),
+            balance.chips == null ? caption(balance.error || t('error.fallback')) : count(balance.chips),
+            balance.base_units == null ? '—' : count(balance.base_units),
+            addressRef(assetById(id)?.chain_id, hotWallet.address, { onlyLinked: true, copy: false })]))];
     });
     // Play assets do not normally have on-chain receipts or withdrawals.
     // Still render any rows the API actually classifies to such an asset.

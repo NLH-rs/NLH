@@ -1,10 +1,13 @@
-import { createWalletFlow, watchWallets } from '../core/deposit-wallet.js';
+import { createWalletFlow, watchToken, watchWallets } from '../core/deposit-wallet.js';
 import { h, render, s } from '../core/dom.js';
-import { chipsFromToken, tokenAmountPlain } from '../core/format.js';
+import { chipsFromToken, shorten, tokenAmountPlain } from '../core/format.js';
+import { allAssets } from '../core/store.js';
 import { t } from '../core/i18n.js';
 import { button } from './button.js';
+import { explorerAddressUrl } from './chains.js';
 import { icon } from './icons.js';
 import { tokenAmountField, tokenMark } from './components.js';
+import { infoTip } from './tooltip.js';
 
 const STATUS = {
   connecting: 'cashier.walletConnecting',
@@ -44,11 +47,12 @@ export function depositWallet(needed, signal, { onPhase } = {}) {
   const cancel = button({ label: t('common.cancel'), size: 'sm', hidden: true, onclick: () => flow.reset(t('cashier.walletCancelled')) });
   const token = h('div', { class: 'deposit-wallet-token' });
   const amount = h('div');
+  const contract = h('div', { class: 'deposit-wallet-contract' });
   const choices = h('div', { class: 'deposit-wallet-choices', role: 'radiogroup', 'aria-label': t('cashier.wallet') });
   const fields = h('fieldset', { class: 'deposit-wallet-fields' });
   const submit = button({ label: t('cashier.walletReview'), icon: 'send', variant: 'primary', type: 'submit', collapse: false });
   const form = h('form', { onsubmit: pay }, choices, fields, h('div', { class: 'deposit-wallet-feedback' }, status, cancel));
-  fields.append(token, amount, submit);
+  fields.append(token, amount, submit, contract);
   const summary = h('summary', null, walletMark({}), h('span', null, t('cashier.walletOpen')));
   const element = h('details', { class: 'deposit-wallet', hidden: true }, summary, form);
   let unwatch = () => {};
@@ -89,8 +93,24 @@ export function depositWallet(needed, signal, { onPhase } = {}) {
     if (prefill) input.value = tokenAmountPlain(prefill, asset);
     // One compact box: the coin's symbol sits at its end, and the full name is the field's label.
     render(amount, h('label', { class: 'deposit-wallet-amount' }, h('span', { class: 'sr-only' }, t('amount.inToken', { symbol: asset.symbol })), input, h('span', { class: 'deposit-wallet-unit', 'aria-hidden': 'true' }, asset.symbol)));
+    paintContract();
     flow.reset();
     ready();
+  }
+
+  /** A token is named by its contract: show it, link it, and offer to teach the wallet its name. */
+  function paintContract() {
+    if (asset.kind !== 'erc20') return render(contract);
+    const url = explorerAddressUrl(allAssets(), asset.chain_id, asset.contract);
+    const code = h('code', { dir: 'ltr' }, shorten(asset.contract));
+    const add = button({ label: t('cashier.addToWallet', { symbol: asset.symbol }), icon: 'plus', size: 'sm', variant: 'ghost', collapse: false, onclick: async () => {
+      const provider = wallets[selected]?.provider;
+      if (!provider) return;
+      add.disabled = true;
+      try { await watchToken(provider, asset); } catch { /* Declined or unsupported: the payment still works. */ } finally { add.disabled = false; }
+    } });
+    render(contract, h('span', null, t('cashier.tokenContract'), infoTip({ text: t('cashier.tokenUnknownHint'), label: t('cashier.tokenContract') })),
+      url ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `${t('cashier.tokenContract')} ${asset.contract}` }, code, icon('external')) : code, add);
   }
 
   function setNetwork(assets) {

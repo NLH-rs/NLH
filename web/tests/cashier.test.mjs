@@ -90,7 +90,7 @@ globalThis.document = Object.assign(new EventTarget(), {
   getElementById: () => toasts,
 });
 globalThis.ResizeObserver = class { observe() {} };
-const { mountCashier, openDeposit } = await import('../js/screens/cashier.js');
+const { mountCashier, openDeposit, waitingText, withdrawLimits } = await import('../js/screens/cashier.js');
 const { playMoney, setPlayMoney } = await import('../js/core/mode.js');
 const { parse, routeChanged } = await import('../js/core/router.js');
 const { session } = await import('../js/core/session.js');
@@ -217,6 +217,55 @@ test('withdrawal payout actions keep their slots through loading, saving and for
   assert.equal(clear.hidden, false);
   assert.equal(auto.disabled, true);
   assert.equal(auto.checked, false);
+});
+
+test('withdrawal limits follow the locked part of the balance', () => {
+  const me = { balances: { usdc: 100, eth: 5 }, withdrawable: { usdc: 40 }, locked: { usdc: 60 } };
+  assert.deepEqual(withdrawLimits(me, 'usdc'), { balance: 100, withdrawable: 40, locked: 60 });
+  // A server without the fields, or an asset it does not report, allows the whole balance.
+  assert.deepEqual(withdrawLimits(me, 'eth'), { balance: 5, withdrawable: 5, locked: 0 });
+  assert.deepEqual(withdrawLimits({ balances: { usdc: 7 } }, 'usdc'), { balance: 7, withdrawable: 7, locked: 0 });
+  assert.deepEqual(withdrawLimits(null, 'usdc'), { balance: 0, withdrawable: 0, locked: 0 });
+  // Neither number can exceed what the account holds (chips left at a table, for example).
+  assert.deepEqual(withdrawLimits({ balances: { usdc: 30 }, withdrawable: { usdc: 50 }, locked: { usdc: 90 } }, 'usdc'), { balance: 30, withdrawable: 30, locked: 30 });
+});
+
+test('a pending withdrawal says when it will be sent until that time has passed', () => {
+  const now = Date.now();
+  const pending = { status: 'pending', available_at: now + 600_000 };
+  assert.match(waitingText(pending, now).textContent, new RegExp(t('cashier.sendsAt', { when: '' }).trim()));
+  assert.equal(waitingText({ ...pending, available_at: now - 1 }, now), null);
+  assert.equal(waitingText({ ...pending, status: 'broadcast' }, now), null);
+  assert.equal(waitingText({ status: 'pending' }, now), null, 'older records have no time');
+});
+
+test('the withdraw form caps the amount at what is unlocked and explains the rest', async (ctx) => {
+  ctx.mock.method(globalThis, 'fetch', async () => Response.json([real, play]));
+  await loadAssets();
+  account.value = { me: { balances: { usdc: 100 }, withdrawable: { usdc: 40 }, locked: { usdc: 60 } } };
+  const root = new Node('div');
+  const screen = mountCashier(root, route('withdraw', { asset: 'usdc' }));
+  ctx.after(() => screen.destroy());
+  assert.match(root.querySelector('.wd-note').textContent, new RegExp(t('cashier.lockedNote', { amount: '60 USDC' })));
+
+  const input = root.querySelector('.token-field');
+  const submit = root.querySelector('[type="submit"]');
+  const type = (value) => { input.value = value; input.dispatchEvent(new Event('input')); };
+  type('50');
+  assert.equal(submit.disabled, true);
+  assert.match(root.textContent, new RegExp(t('cashier.lockedMax', { amount: '40 USDC' })));
+  type('40');
+  assert.doesNotMatch(root.textContent, new RegExp(t('cashier.lockedMax', { amount: '40 USDC' })));
+  type('');
+  root.querySelector('.wd-field').children[1].click();
+  assert.equal(input.value, '40', 'Max stops at the withdrawable amount');
+
+  // Playing unlocks more: the note and the limit follow the account.
+  account.value = { me: { balances: { usdc: 100 }, withdrawable: { usdc: 100 }, locked: { usdc: 0 } } };
+  account.changed.emit(account.value);
+  assert.equal(root.querySelector('.wd-note'), undefined);
+  type('100');
+  assert.doesNotMatch(root.textContent, new RegExp(t('cashier.lockedMax', { amount: '' }).trim()));
 });
 
 test('cashier tabs keep a labelled panel and handle guest and play-only routes', async (ctx) => {

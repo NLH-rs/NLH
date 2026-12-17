@@ -162,3 +162,12 @@ label.wallet-choice { cursor: pointer; }
 .deposit-wallet .btn.attention { animation: wallet-attention 1.2s ease-out 2; }
 @keyframes wallet-attention { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); } 100% { box-shadow: 0 0 0 10px transparent; } }
 @media (prefers-reduced-motion: reduce) { .deposit-wallet .btn.attention { animation: none; } }
+
+/* The token's contract: shown so it can be checked when a wallet calls the token Unknown. */
+.deposit-wallet-contract { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; color: var(--muted); }
+.deposit-wallet-contract:empty { display: none; }
+.deposit-wallet-contract span { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
+.deposit-wallet-contract a { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); text-decoration: none; }
+.deposit-wallet-contract a:hover { color: var(--text); }
+.deposit-wallet-contract a svg { width: 14px; height: 14px; }
+.deposit-wallet-contract .btn { margin-inline-start: auto; }

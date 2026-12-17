@@ -265,12 +265,14 @@ impl Tx<'_> {
         Ok(token)
     }
 
-    /// Sets the payout address (validated, stored lowercase) and the auto-withdraw flag.
+    /// Sets the payout address (validated, stored lowercase) and the auto-withdraw
+    /// flag. A first-time address is remembered as first seen at `now`.
     pub fn set_payout_settings(
         &self,
         id: &str,
         address: Option<&str>,
         auto_withdraw: bool,
+        now: u64,
     ) -> Result<Account> {
         let address = address
             .map(|a| normalize_address(a).map_err(|e| StoreError::Invalid(format!("address: {e}"))))
@@ -291,6 +293,11 @@ impl Tx<'_> {
         )?;
         if n == 0 {
             return Err(StoreError::NotFound);
+        }
+        if let Some(address) = &address {
+            // The address is new to the account from now on: withdrawals to it
+            // wait for the new-address delay.
+            self.note_payout_address(id, address, now)?;
         }
         self.touch(id);
         self.account(id)?.ok_or(StoreError::NotFound)
@@ -448,7 +455,7 @@ mod tests {
         let a = account(&s, "alice");
         let addr = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
         let u = s
-            .with_tx(|tx| tx.set_payout_settings(&a.id, Some(addr), true))
+            .with_tx(|tx| tx.set_payout_settings(&a.id, Some(addr), true, 1))
             .expect("set");
         assert_eq!(
             u.payout_address.as_deref(),
@@ -462,16 +469,16 @@ mod tests {
             (Some("0x0000000000000000000000000000000000000000"), false),
         ] {
             assert!(matches!(
-                s.with_tx(|tx| tx.set_payout_settings(&a.id, address, auto)),
+                s.with_tx(|tx| tx.set_payout_settings(&a.id, address, auto, 1)),
                 Err(StoreError::Invalid(_))
             ));
         }
         let u = s
-            .with_tx(|tx| tx.set_payout_settings(&a.id, None, false))
+            .with_tx(|tx| tx.set_payout_settings(&a.id, None, false, 1))
             .expect("clear");
         assert!(u.payout_address.is_none() && !u.auto_withdraw);
         assert!(matches!(
-            s.with_tx(|tx| tx.set_payout_settings("zzz", None, false)),
+            s.with_tx(|tx| tx.set_payout_settings("zzz", None, false, 1)),
             Err(StoreError::NotFound)
         ));
     }

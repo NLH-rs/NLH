@@ -609,20 +609,22 @@ async fn render_uncached(
                 }
                 Topic::Account(id) => {
                     let account = id.to_string();
-                    let (acct, balances, deposits, withdrawals) = s
+                    let bps = s.config().withdrawals.playthrough_bps;
+                    let (acct, balances, locked, deposits, withdrawals) = s
                         .store()
                         .with_read(|tx| {
                             let acct = tx.account(&account)?.ok_or(StoreError::NotFound)?;
                             Ok((
                                 acct,
                                 tx.balances(&account)?,
+                                tx.locked_chips(&account, bps)?,
                                 tx.list_receipts(&account, DEFAULT_LIST_LIMIT)?,
                                 tx.list_withdrawals(&account, DEFAULT_LIST_LIMIT)?,
                             ))
                         })
                         .map_err(ApiError::from)?;
                     let player_games = games.player_games(id);
-                    let me = Me::build(acct, balances, &s.config().assets, player_games);
+                    let me = Me::build(acct, balances, &locked, &s.config().assets, player_games);
                     (
                         hub_seq,
                         to_json(&AccountData {

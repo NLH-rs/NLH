@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use rusqlite::{OptionalExtension, params};
 
 use super::{CachedSql, Result, StoreError, Tx, Withdrawal, to_i64, to_u64};
-use crate::config::{AssetConfig, MAX_CHIPS};
+use crate::config::{AssetConfig, MAX_CHIPS, WithdrawalsConfig};
 
 /// A persisted game document.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,10 +125,11 @@ impl Tx<'_> {
         asset: &AssetConfig,
         game: &str,
         chips: u64,
+        policy: &WithdrawalsConfig,
         now: u64,
     ) -> Result<Option<Withdrawal>> {
         self.game_credit(account, &asset.id, game, chips, now)?;
-        self.queue_auto_withdrawal(account, asset, chips, now)
+        self.queue_auto_withdrawal(account, asset, chips, policy, now)
     }
 
     fn check_escrow_asset(&self, game: &str, asset: &str) -> Result<()> {
@@ -428,13 +429,23 @@ mod tests {
                 &a.id,
                 Some("0x70997970c51812dc3a010c7d01b50e0d17dc79c8"),
                 true,
+                1,
             )
         })
         .expect("settings");
         s.with_tx(|tx| tx.game_debit(&a.id, "eth", "t1", 3000, 1))
             .expect("sit");
         let w = s
-            .with_tx(|tx| tx.game_cash_out(&a.id, &eth, "t1", 3000, 2))
+            .with_tx(|tx| {
+                tx.game_cash_out(
+                    &a.id,
+                    &eth,
+                    "t1",
+                    3000,
+                    &crate::config::WithdrawalsConfig::off(),
+                    2,
+                )
+            })
             .expect("cash out")
             .expect("withdrawal queued");
         assert_eq!((w.chips, w.fee), (2990, 10));

@@ -26,7 +26,7 @@ use super::{
     seats::{Kind, SeatIndex},
 };
 use crate::{
-    config::{AssetConfig, CashPreset, Config, MAX_ENTRANTS_LIMIT, ReferralsConfig},
+    config::{AssetConfig, CashPreset, Config, MAX_ENTRANTS_LIMIT},
     history::StoredHand,
     notify::Topic,
     poker::{
@@ -66,12 +66,15 @@ pub(super) enum Move {
     CashOut(Uuid, u64),
     /// Escrow to house revenue (rake, tournament fees).
     Revenue(u64),
+    /// Chips a player put at risk in real money when a tournament started
+    /// (the whole entry, fee included): turnover for the deposit play-through.
+    Entered(Uuid, u64),
 }
 
 impl Move {
     fn order(&self) -> u8 {
         match self {
-            Self::Debit(..) => 0,
+            Self::Debit(..) | Self::Entered(..) => 0,
             Self::Refund(..) | Self::CashOut(..) | Self::Revenue(..) => 1,
         }
     }
@@ -88,6 +91,21 @@ impl Move {
     pub(super) fn fees(before: u64, tournament: &Tournament) -> Option<Move> {
         let taken = tournament.fees_collected().saturating_sub(before);
         (taken > 0).then_some(Move::Revenue(taken))
+    }
+
+    /// The entries of a tournament that just started (its phase left
+    /// `before`): every entrant staked `buy_in` chips.
+    pub(super) fn entries(before: Phase, tournament: &Tournament) -> Vec<Move> {
+        if before != Phase::Registering
+            || !matches!(tournament.phase(), Phase::Running | Phase::Finished)
+        {
+            return Vec::new();
+        }
+        let buy_in = tournament.buy_in();
+        tournament
+            .entrants()
+            .map(|p| Move::Entered(p, buy_in))
+            .collect()
     }
 
     pub(super) fn cash_outs(outs: Vec<CashOut>) -> impl Iterator<Item = Move> {
@@ -330,7 +348,7 @@ impl Games {
                         tx,
                         &e.id.to_string(),
                         RevenueSource::Cash(&e.pending_hands),
-                        &self.cfg.referrals,
+                        &self.cfg,
                         &p.json,
                         e.revision,
                         asset,
@@ -343,7 +361,7 @@ impl Games {
                             tx,
                             &e.id.to_string(),
                             RevenueSource::Tournament(&e.tournament),
-                            &self.cfg.referrals,
+                            &self.cfg,
                             &p.json,
                             e.revision,
                             asset,
@@ -502,8 +520,10 @@ impl Games {
             .clone();
         let mut moves = Vec::new();
         let fees_before = entry.tournament.fees_collected();
+        let phase_before = entry.tournament.phase();
         f(&mut entry, &mut moves)?;
         moves.extend(Move::fees(fees_before, &entry.tournament));
+        moves.extend(Move::entries(phase_before, &entry.tournament));
         entry.revision = next_revision(entry.revision)?;
         entry.settle(now);
         let result = out(&entry);
@@ -1500,6 +1520,7 @@ pub(super) fn timing_of(cfg: &Config) -> Result<TableTiming, GameError> {
     Ok(timing)
 }
 
+#[derive(Clone, Copy)]
 enum RevenueSource<'a> {
     Cash(&'a [StoredHand]),
     Tournament(&'a Tournament),
@@ -1532,7 +1553,7 @@ fn write_game(
     tx: &crate::store::Tx<'_>,
     game: &str,
     source: RevenueSource<'_>,
-    rates: &ReferralsConfig,
+    cfg: &Config,
     json: &str,
     revision: u64,
     asset: &AssetConfig,
@@ -1540,6 +1561,16 @@ fn write_game(
     escrow: u64,
     now: u64,
 ) -> Result<(), StoreError> {
+    let wt = &cfg.withdrawals;
+    if let (RevenueSource::Cash(hands), true) = (source, asset.is_onchain()) {
+        // What every player put into the pots of the finished hands counts
+        // before anything is cashed out, so an automatic withdrawal sees it.
+        for hand in hands {
+            for (player, chips) in cash_weights(hand)? {
+                tx.add_turnover(&player.to_string(), &asset.id, chips, wt.playthrough_bps)?;
+            }
+        }
+    }
     let mut ordered: Vec<&Move> = moves.iter().collect();
     ordered.sort_by_key(|m| m.order());
     for mv in ordered {
@@ -1547,8 +1578,13 @@ fn write_game(
             Move::Debit(p, n) => tx.game_debit(&p.to_string(), &asset.id, game, n, now)?,
             Move::Refund(p, n) => tx.game_credit(&p.to_string(), &asset.id, game, n, now)?,
             Move::CashOut(p, n) => {
-                if let Some(w) = tx.game_cash_out(&p.to_string(), asset, game, n, now)? {
+                if let Some(w) = tx.game_cash_out(&p.to_string(), asset, game, n, wt, now)? {
                     tracing::info!(withdrawal = %w.id, asset = %asset.id, chips = w.chips, "auto-withdrawal queued");
+                }
+            }
+            Move::Entered(p, n) => {
+                if asset.is_onchain() {
+                    tx.add_turnover(&p.to_string(), &asset.id, n, wt.playthrough_bps)?;
                 }
             }
             Move::Revenue(n) => match source {
@@ -1565,7 +1601,7 @@ fn write_game(
                             RevenueKind::Rake,
                             rake,
                             &cash_weights(hand)?,
-                            rates,
+                            &cfg.referrals,
                             now,
                         )?;
                     }
@@ -1581,7 +1617,7 @@ fn write_game(
                         RevenueKind::TournamentFee,
                         n,
                         &weights,
-                        rates,
+                        &cfg.referrals,
                         now,
                     )?;
                 }

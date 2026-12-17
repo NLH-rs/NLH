@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createWalletFlow, depositTransaction, safeWalletIcon, sendDeposit, waitForReceipt, walletErrorKind, watchWallets } from '../js/core/deposit-wallet.js';
+import { watchToken, createWalletFlow, depositTransaction, safeWalletIcon, sendDeposit, waitForReceipt, walletErrorKind, watchWallets } from '../js/core/deposit-wallet.js';
 
 const recipient = `0x${'a'.repeat(40)}`;
 const sender = `0x${'b'.repeat(40)}`;
@@ -192,4 +192,15 @@ test('double submit is ignored, and reset abandons a stuck wallet prompt', async
   stuck.resolve();
   assert.equal(await first, false);
   assert.equal(flow.state.status, 'idle');
+});
+
+test('watchToken connects, switches to the token network and lists the ERC-20 contract', async () => {
+  const calls = [];
+  const provider = { async request(request) { calls.push(request); return request.method === 'eth_chainId' ? '0x1' : true; } };
+  const asset = { kind: 'erc20', chain_id: 10, symbol: 'USDT', decimals: 6, contract: `0x${'d'.repeat(40)}` };
+  await watchToken(provider, asset);
+  assert.deepEqual(calls.map((c) => c.method), ['eth_requestAccounts', 'eth_chainId', 'wallet_switchEthereumChain', 'wallet_watchAsset']);
+  assert.deepEqual(calls[2].params, [{ chainId: '0xa' }]);
+  assert.deepEqual(calls[3].params, { type: 'ERC20', options: { address: asset.contract, symbol: 'USDT', decimals: 6 } });
+  await assert.rejects(() => watchToken(provider, { ...asset, kind: 'native' }), RangeError);
 });

@@ -291,7 +291,7 @@ impl<R: ChainRpc> PayoutWorker<R> {
         let limit = u32::try_from(slots).unwrap_or(u32::MAX);
         let pending = self
             .store
-            .with_read(|tx| tx.pending_withdrawals(chain, limit))?;
+            .with_read(|tx| tx.pending_withdrawals(chain, limit, now))?;
         if pending.is_empty() {
             return Ok(());
         }
@@ -585,7 +585,16 @@ mod tests {
     fn request(store: &Store, acct: &str, asset: &str, chips: u64) -> Withdrawal {
         let a = crate::store::fixtures::asset(asset);
         store
-            .with_tx(|tx| tx.request_withdrawal(acct, &a, chips, Some(DEST), 1))
+            .with_tx(|tx| {
+                tx.request_withdrawal(
+                    acct,
+                    &a,
+                    chips,
+                    Some(DEST),
+                    &crate::config::WithdrawalsConfig::off(),
+                    1,
+                )
+            })
             .expect("request")
     }
 
@@ -656,6 +665,36 @@ mod tests {
             store.with_read(|tx| tx.balance(&acct, "eth")).expect("bal"),
             50_000 - 2010
         );
+    }
+
+    #[tokio::test]
+    async fn a_withdrawal_is_taken_only_once_its_delay_has_passed() {
+        let (store, acct) = setup(50_000, "eth");
+        let fake = Fake::new();
+        let cfg = config();
+        let w = worker(&store, &fake, &cfg);
+        let delayed = crate::config::WithdrawalsConfig {
+            playthrough_bps: 0,
+            delay_secs: 10,
+            new_address_delay_secs: 0,
+        };
+        let eth = crate::store::fixtures::asset("eth");
+        // Requested at t = 1000 ms, due at t = 11_000 ms.
+        let wd = store
+            .with_tx(|tx| tx.request_withdrawal(&acct, &eth, 2000, Some(DEST), &delayed, 1000))
+            .expect("request");
+        // An undelayed one requested later is not held back by the older one.
+        let quick = request(&store, &acct, "eth", 1000);
+
+        let r = w.tick(5000).await.expect("tick");
+        assert_eq!((r.signed, r.broadcast), (1, 1), "only the due one");
+        assert_eq!(get(&store, &quick.id).status, WithdrawalStatus::Broadcast);
+        assert_eq!(get(&store, &wd.id).status, WithdrawalStatus::Pending);
+        assert_eq!(w.tick(10_999).await.expect("tick").signed, 0);
+        let r = w.tick(11_000).await.expect("tick");
+        assert_eq!(r.signed, 1);
+        assert_eq!(get(&store, &wd.id).status, WithdrawalStatus::Broadcast);
+        treasury_ok(&store);
     }
 
     #[tokio::test]
@@ -984,7 +1023,16 @@ mod tests {
             .expect("fund eth-base");
         let wd_local = request(&store, &acct, "eth", 2000);
         let wd_base = store
-            .with_tx(|tx| tx.request_withdrawal(&acct, &eth_base, 3000, Some(DEST), 1))
+            .with_tx(|tx| {
+                tx.request_withdrawal(
+                    &acct,
+                    &eth_base,
+                    3000,
+                    Some(DEST),
+                    &crate::config::WithdrawalsConfig::off(),
+                    1,
+                )
+            })
             .expect("request");
         assert_eq!((wd_local.chain, wd_base.chain), (31337, 8453));
 

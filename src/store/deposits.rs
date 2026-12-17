@@ -303,6 +303,7 @@ impl Tx<'_> {
                 input.transfer,
                 now,
             )?;
+            self.add_deposited(input.account, &asset.id, chips)?;
         }
         Ok(DepositOutcome::Credited { chips, dust })
     }

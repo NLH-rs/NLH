@@ -205,6 +205,7 @@ pub async fn request_withdrawal(
         .asset(&body.asset)
         .ok_or_else(|| ApiError::invalid(format!("unknown asset {:?}", body.asset)))?
         .clone();
+    let policy = state.config().withdrawals.clone();
     let id = auth.account.id.clone();
     let withdrawal = state
         .blocking(move |s| {
@@ -215,6 +216,7 @@ pub async fn request_withdrawal(
                         &asset,
                         body.chips,
                         body.address.as_deref(),
+                        &policy,
                         s.clock().now(),
                     )
                 })

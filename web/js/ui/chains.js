@@ -110,13 +110,24 @@ export const assetChainLogo = (asset, options) => chainLogo(asset?.chain_id ?? n
 /** The chain id of a network by name (as `networkOf` says it), null for play money: for filter chips. */
 export const chainOfNetwork = (assets, name) => assets.find((a) => networkOf(a) === name)?.chain_id ?? null;
 
-/**
- * The explorer link of a transaction on `chainId`, or null. The server names
- * each chain's explorer on its assets (`explorer_url`, null when it has none),
- * so any asset of that chain tells where to look. Only an https address is used.
- */
-export function explorerTxUrl(assets, chainId, hash) {
-  if (!hash || chainId === null || chainId === undefined) return null;
+/** The https origin of a chain's block explorer, or null. The server names it on the chain's assets (`explorer_url`). */
+function explorerBase(assets, chainId) {
+  if (chainId === null || chainId === undefined) return null;
   const base = assets.find((a) => a.chain_id === chainId && a.explorer_url)?.explorer_url;
-  return base && /^https:\/\//.test(base) ? `${base.replace(/\/+$/, '')}/tx/${hash}` : null;
+  return base && /^https:\/\//.test(base) ? base.replace(/\/+$/, '') : null;
+}
+
+// Only plain path characters reach a URL: ids and hashes come from the server.
+const SAFE = /^[A-Za-z0-9]+$/;
+
+/** The explorer link of a transaction on `chainId`, or null. Only an https explorer is used. */
+export function explorerTxUrl(assets, chainId, hash) {
+  const base = hash && SAFE.test(hash) && explorerBase(assets, chainId);
+  return base ? `${base}/tx/${hash}` : null;
+}
+
+/** The explorer link of an address (`<explorer>/address/<address>`) on `chainId`, or null. */
+export function explorerAddressUrl(assets, chainId, address) {
+  const base = address && SAFE.test(address) && explorerBase(assets, chainId);
+  return base ? `${base}/address/${address}` : null;
 }

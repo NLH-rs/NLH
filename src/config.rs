@@ -812,6 +812,48 @@ impl Default for PayoutConfig {
     }
 }
 
+/// Longest delay `[withdrawals]` accepts: 30 days.
+pub const MAX_WITHDRAWAL_DELAY_SECS: u64 = 30 * 24 * 3600;
+
+/// `[withdrawals]` section: safeguards between a deposit and its withdrawal.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WithdrawalsConfig {
+    /// Share of the deposited chips an account must put into real-money pots
+    /// before they become withdrawable, in basis points (10000 = 100%, the
+    /// deposit must be played through once); 0 disables the lock.
+    pub playthrough_bps: u16,
+    /// Seconds a new withdrawal stays cancellable before the payout worker may
+    /// take it; 0 pays out as soon as the worker runs.
+    pub delay_secs: u64,
+    /// Seconds a payout address has to be known to the account before it is
+    /// trusted: the first withdrawal to an address (or saving it as payout
+    /// address) starts the clock, and withdrawals to it wait until it ran out
+    /// (never less than `delay_secs`). 0 disables the extra wait.
+    pub new_address_delay_secs: u64,
+}
+
+impl Default for WithdrawalsConfig {
+    fn default() -> Self {
+        Self {
+            playthrough_bps: 10_000,
+            delay_secs: 600,
+            new_address_delay_secs: 86_400,
+        }
+    }
+}
+
+impl WithdrawalsConfig {
+    /// Both safeguards off: withdrawals are free and paid out at once.
+    pub fn off() -> Self {
+        Self {
+            playthrough_bps: 0,
+            delay_secs: 0,
+            new_address_delay_secs: 0,
+        }
+    }
+}
+
 /// Asset kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -1079,6 +1121,8 @@ pub struct Config {
     pub payroof: Option<PayroofConfig>,
     /// `[payout]`.
     pub payout: PayoutConfig,
+    /// `[withdrawals]`.
+    pub withdrawals: WithdrawalsConfig,
     /// `[[assets]]`; defaults to a single `play` asset when absent.
     #[serde(default = "default_assets")]
     pub assets: Vec<AssetConfig>,
@@ -1111,6 +1155,7 @@ impl Default for Config {
             chains: Vec::new(),
             payroof: None,
             payout: PayoutConfig::default(),
+            withdrawals: WithdrawalsConfig::default(),
             assets: default_assets(),
             prices: PricesConfig::default(),
             lobby: LobbyConfig::default(),
@@ -1491,6 +1536,21 @@ impl Config {
             e.push("payout.erc20_gas_limit", "must be at least 21000");
         }
         e.positive("payout.max_pending", p.max_pending.into());
+        let w = &self.withdrawals;
+        if u64::from(w.playthrough_bps) > BASIS_POINTS {
+            e.push("withdrawals.playthrough_bps", "must be at most 10000");
+        }
+        for (key, secs) in [
+            ("withdrawals.delay_secs", w.delay_secs),
+            (
+                "withdrawals.new_address_delay_secs",
+                w.new_address_delay_secs,
+            ),
+        ] {
+            if secs > MAX_WITHDRAWAL_DELAY_SECS {
+                e.push(key, "must be at most 2592000 (30 days)");
+            }
+        }
     }
 
     fn validate_assets(&self, e: &mut Errs) {
@@ -2222,6 +2282,8 @@ mod tests {
             "native_gas_limit",
             "erc20_gas_limit",
             "max_pending",
+            "playthrough_bps",
+            "new_address_delay_secs",
             "starting_balance",
             "symbol",
             "decimals",
@@ -2279,6 +2341,43 @@ mod tests {
         ] {
             assert!(EXAMPLE.contains(key), "example misses {key}");
         }
+    }
+
+    #[test]
+    fn withdrawals_section_defaults_and_validation() {
+        let cfg = example();
+        assert_eq!(cfg.withdrawals, WithdrawalsConfig::default());
+        assert_eq!(cfg.withdrawals.playthrough_bps, 10_000);
+        assert_eq!(cfg.withdrawals.delay_secs, 600);
+        assert_eq!(cfg.withdrawals.new_address_delay_secs, 86_400);
+
+        let mut cfg = example();
+        cfg.withdrawals = WithdrawalsConfig::off();
+        assert!(!has(&cfg, "withdrawals"), "zeros disable every safeguard");
+        cfg.withdrawals.playthrough_bps = 10_000;
+        cfg.withdrawals.delay_secs = MAX_WITHDRAWAL_DELAY_SECS;
+        cfg.withdrawals.new_address_delay_secs = MAX_WITHDRAWAL_DELAY_SECS;
+        assert!(!has(&cfg, "withdrawals"), "the limits themselves are fine");
+        cfg.withdrawals.playthrough_bps = 10_001;
+        cfg.withdrawals.delay_secs += 1;
+        cfg.withdrawals.new_address_delay_secs += 1;
+        for key in [
+            "withdrawals.playthrough_bps",
+            "withdrawals.delay_secs",
+            "withdrawals.new_address_delay_secs",
+        ] {
+            assert!(has(&cfg, key), "{key}");
+        }
+        let parsed = Config::from_toml_str("[withdrawals]\nplaythrough_bps = 2500\n")
+            .expect("partial section parses");
+        assert_eq!(
+            parsed.withdrawals,
+            WithdrawalsConfig {
+                playthrough_bps: 2500,
+                ..WithdrawalsConfig::default()
+            }
+        );
+        assert!(Config::from_toml_str("[withdrawals]\nplaythrough = 1\n").is_err());
     }
 
     #[test]

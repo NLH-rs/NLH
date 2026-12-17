@@ -440,3 +440,181 @@ async fn readiness_follows_the_database_and_the_chain() {
     let (s, v) = down.get("/healthz", None).await;
     assert_eq!((s, v["status"].as_str()), (StatusCode::OK, Some("ok")));
 }
+
+/// Safeguards as shipped: the deposit must be played through, no delays.
+const PLAYTHROUGH_ONLY: &str =
+    "[withdrawals]\nplaythrough_bps = 10000\ndelay_secs = 0\nnew_address_delay_secs = 0\n";
+
+async fn me(app: &App, p: &Player) -> serde_json::Value {
+    let (s, v) = app.get("/v1/me", Some(&p.token)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    v
+}
+
+#[tokio::test]
+async fn deposits_are_locked_until_played_and_winnings_are_free() {
+    let m = money_app_with(PLAYTHROUGH_ONLY).await;
+    let app = &m.app;
+    let (a, b) = (app.signup("a").await, app.signup("b").await);
+    for (p, id) in [(&a, "trf-a"), (&b, "trf-b")] {
+        assert_eq!(
+            app.deposit(p, id, FIVE_THOUSAND_CHIPS).await,
+            StatusCode::NO_CONTENT
+        );
+    }
+    // Everything just deposited is locked; play chips have no lock.
+    let v = me(app, &a).await;
+    assert_eq!(v["withdrawable"], json!({"eth": 0}), "{v}");
+    assert_eq!(v["locked"], json!({"eth": 5000}), "{v}");
+    let ask = |chips: u64| json!({"asset": "eth", "chips": chips, "address": PAYOUT});
+    let (s, v) = app.post("/v1/withdrawals", &a.token, ask(100)).await;
+    assert_error(s, &v, StatusCode::UNPROCESSABLE_ENTITY, "withdrawal_locked");
+    let message = v["message"].as_str().expect("message");
+    assert!(
+        message.contains("only 0 chips") && message.contains("5000 locked chips"),
+        "{message}"
+    );
+    assert_eq!(app.balance(&a, "eth").await, 5_000, "nothing was held");
+
+    // Both put 200 chips into the pot, then leave.
+    app.tick(0);
+    let mut table = String::new();
+    for p in [&a, &b] {
+        let (s, v) = app
+            .post(
+                "/v1/tables/seat",
+                &p.token,
+                json!({"preset": "ETH 1/2", "buy_in": 200}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        table = v["id"].as_str().expect("id").to_owned();
+    }
+    play_hand(app, &table, &[&a, &b], Style::AllIn).await;
+    for p in [&a, &b] {
+        // The loser was already cashed out and is no longer seated.
+        app.post_empty(&format!("/v1/tables/{table}/leave"), &p.token)
+            .await;
+    }
+    // 200 of 5000 played: 4800 stay locked, whatever was won on top is free.
+    let mut won = 0;
+    for p in [&a, &b] {
+        let v = me(app, p).await;
+        let balance = v["balances"]["eth"].as_u64().expect("balance");
+        assert_eq!(v["locked"]["eth"], 4800, "{v}");
+        let free = v["withdrawable"]["eth"].as_u64().expect("withdrawable");
+        assert_eq!(free, balance - 4800, "{v}");
+        won += free;
+        // One chip more than withdrawable (the fee is on top) is refused.
+        let (s, v) = app
+            .post("/v1/withdrawals", &p.token, ask(free.max(10)))
+            .await;
+        assert_error(s, &v, StatusCode::UNPROCESSABLE_ENTITY, "withdrawal_locked");
+        if free > 11 {
+            let (s, w) = app.post("/v1/withdrawals", &p.token, ask(free - 1)).await;
+            assert_eq!(s, StatusCode::CREATED, "{w}");
+            assert_eq!(me(app, p).await["withdrawable"]["eth"], 0);
+        }
+    }
+    assert!(won > 0, "the pot minus rake went to someone");
+    app.assert_books();
+}
+
+#[tokio::test]
+async fn tournament_entries_count_as_turnover_when_play_starts() {
+    let m = money_app_with(PLAYTHROUGH_ONLY).await;
+    let app = &m.app;
+    let owner = app.signup("o").await;
+    let (a, b) = (app.signup("a").await, app.signup("b").await);
+    for (p, id) in [(&a, "trf-a"), (&b, "trf-b")] {
+        app.deposit(p, id, FIVE_THOUSAND_CHIPS).await;
+    }
+    let (s, t) = app
+        .post(
+            "/v1/tournaments",
+            &owner.token,
+            json!({
+                "name": "eth", "asset": "eth", "entry_fee": 100, "min_entrants": 2,
+                "max_entrants": 3, "starting_stack": 1500, "level_secs": 60,
+                "blinds": [[10,20],[20,40]], "payouts_bps": [10000],
+            }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{t}");
+    let id = t["id"].as_str().expect("id").to_owned();
+    let fee = t["tournament"]["config"]["fee"].as_u64().expect("fee");
+    for p in [&a, &b] {
+        app.post_empty(&format!("/v1/tournaments/{id}/register"), &p.token)
+            .await;
+    }
+    let turnover = |p: &Player| {
+        app.state
+            .store()
+            .with_read(|tx| tx.playthrough(&p.id.to_string(), "eth"))
+            .expect("playthrough")
+            .turnover
+    };
+    assert_eq!(turnover(&a), 0, "registering alone is no play");
+    let (s, v) = app
+        .post_empty(&format!("/v1/tournaments/{id}/start"), &owner.token)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    // The whole entry, fee included, counts once play starts.
+    for p in [&a, &b] {
+        assert_eq!(turnover(p), 100 + fee);
+        // Of the 5000 deposited the entry is staked, the rest is still locked.
+        let v = me(app, p).await;
+        assert_eq!(v["balances"]["eth"], 5000 - 100 - fee, "{v}");
+        assert_eq!(v["withdrawable"]["eth"], 0, "{v}");
+    }
+    app.assert_books();
+}
+
+#[tokio::test]
+async fn withdrawals_wait_for_their_delays() {
+    let m = money_app_with(
+        "[withdrawals]\nplaythrough_bps = 0\ndelay_secs = 600\nnew_address_delay_secs = 86400\n",
+    )
+    .await;
+    let app = &m.app;
+    let a = app.signup("a").await;
+    app.deposit(&a, "trf-a", FIVE_THOUSAND_CHIPS).await;
+    let ask = || json!({"asset": "eth", "chips": 100, "address": PAYOUT});
+    let (s, w) = app.post("/v1/withdrawals", &a.token, ask()).await;
+    assert_eq!(s, StatusCode::CREATED, "{w}");
+    let created = w["created_at"].as_u64().expect("created_at");
+    assert_eq!(w["available_at"], created + 86_400_000, "{w}");
+    let due = |at: u64| {
+        app.state
+            .store()
+            .with_read(|tx| tx.pending_withdrawals(31337, 10, at))
+            .expect("pending")
+            .len()
+    };
+    assert_eq!(due(created + 600_000), 0, "the plain delay is not enough");
+    assert_eq!(due(created + 86_400_000), 1);
+
+    // Cancelling while it waits refunds it.
+    let id = w["id"].as_str().expect("id").to_owned();
+    let (s, c) = app
+        .call(
+            "DELETE",
+            &format!("/v1/withdrawals/{id}"),
+            Some(&a.token),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{c}");
+    assert_eq!(app.balance(&a, "eth").await, 5_000);
+    assert_eq!(due(created + 86_400_000), 0);
+
+    // A day later the address is known: only the plain delay applies.
+    app.clock.advance(86_400_001);
+    let (s, w) = app.post("/v1/withdrawals", &a.token, ask()).await;
+    assert_eq!(s, StatusCode::CREATED, "{w}");
+    assert_eq!(
+        w["available_at"].as_u64().expect("available_at"),
+        w["created_at"].as_u64().expect("created_at") + 600_000
+    );
+    app.assert_books();
+}

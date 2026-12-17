@@ -292,6 +292,16 @@ The hot wallet workers, one per `[[chains]]` entry, all signing with the same ke
 | `erc20_gas_limit` | `100000` | Smallest gas limit of token transfers (see `native_gas_limit`); at least 21000. |
 | `max_pending` | `16` | Signed-or-broadcast but unconfirmed transactions per chain at once. Must be greater than 0. |
 
+## `[withdrawals]`
+
+Safeguards between a deposit and its withdrawal, for on-chain assets (see [Payments](./payments#withdrawal-safeguards)). All keys are optional.
+
+| Key | Default | Description |
+|---|---|---|
+| `playthrough_bps` | `10000` | Share of the deposited chips an account must put into real-money pots (cash hands and tournament entries) before they can be withdrawn, in basis points: `10000` means the deposits must be played through once, `5000` half of them, `0` turns the lock off. At most `10000`. Winnings above the deposits are withdrawable at once. |
+| `delay_secs` | `600` | A new withdrawal stays `pending` and cancellable at least this long before the payout worker takes it. `0` pays out as soon as the worker runs. At most `2592000` (30 days). |
+| `new_address_delay_secs` | `86400` | The first withdrawal to an address, or saving it as the payout address, starts this clock for the account. Withdrawals to the address wait until it ran out, and never less than `delay_secs`. `0` disables the extra wait. At most `2592000`. |
+
 ## `[[assets]]`
 
 Zero entries mean one built-in asset, `{ id = "play", kind = "play", symbol = "PLAY", starting_balance = 10000 }`. Once you write any `[[assets]]`, that list replaces the built-in one entirely (include a `play` entry if you want one). At least one asset is required.

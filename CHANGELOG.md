@@ -6,6 +6,45 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-17
+
+### Added
+
+- Database migration 0006 adds the safeguards' columns and tables to an existing
+  database (version 5 upgrades in place; old withdrawals are available at once
+  and known payout addresses are not delayed).
+- Admin dashboard: a status strip on top (ledger verdict, alerts, hot-wallet
+  coverage, open withdrawals and the oldest one, rejected deposits, live games,
+  active players and net flow), block-explorer links for hashes and addresses,
+  links to player pages, an *All* asset filter that adds assets up in US
+  dollars (assets without a price are named and left out), redesigned KPI
+  cards and chart modals (axes, tooltips, keyboard, full-screen sheet on
+  phones, own period selector).
+- Browser-wallet deposits of an ERC-20 token show the token contract (with a
+  link to the explorer) and offer *Add token to wallet*, so a wallet that does
+  not know the token no longer leaves people guessing when it says "Unknown".
+
+- Withdrawal safeguards, configured in the new `[withdrawals]` section. A
+  deposit must be played through before it can be withdrawn
+  (`playthrough_bps`, default 100%, 0 disables): chips put into real-money
+  cash pots and tournament entries unlock the deposited chips in proportion,
+  winnings above the deposits are withdrawable at once. Requests above what
+  may be withdrawn now answer `422 withdrawal_locked`, and automatic
+  withdrawals only queue what is unlocked. `GET /v1/me` (and the `account`
+  push) shows `withdrawable` and `locked` per on-chain asset.
+- A new withdrawal waits `delay_secs` (default 10 minutes) before the payout
+  worker takes it, and `new_address_delay_secs` (default 24 hours) for an
+  address the account withdrew to or saved for the first time. Withdrawals
+  carry `available_at` (Unix ms) and can be cancelled while they wait.
+- Cashier: the Withdraw tab caps the amount at what can be withdrawn now,
+  tells how much unlocks as you play, and shows when a pending withdrawal
+  will be sent.
+
+### Changed
+
+- Token marks are inverted on the light theme (cream rim on a dark disc).
+- The end-to-end configuration turns the safeguards off.
+
 ## [0.21.19] - 2026-12-17
 
 ### Fixed

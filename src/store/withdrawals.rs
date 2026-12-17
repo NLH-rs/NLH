@@ -12,7 +12,7 @@ use serde::Serialize;
 use super::{CachedSql, Result, StoreError, Tx, deposits::ser_u128, to_i64, to_u64};
 use crate::{
     chain::address::{normalize_address, to_lower_hex},
-    config::{AssetConfig, MAX_CHIPS},
+    config::{AssetConfig, MAX_CHIPS, WithdrawalsConfig},
 };
 
 /// Withdrawal lifecycle.
@@ -113,6 +113,9 @@ pub struct Withdrawal {
     pub created_at: u64,
     /// Last change, Unix ms.
     pub updated_at: u64,
+    /// From when the payout worker may take a pending withdrawal, Unix ms
+    /// (the withdrawal delay; longer for an address the account never used).
+    pub available_at: u64,
 }
 
 impl Withdrawal {
@@ -122,7 +125,7 @@ impl Withdrawal {
     }
 }
 
-const COLS: &str = "id, seq, account, asset, chips, fee, amount, address, status, nonce, raw_tx, tx_hash, error, block, created_at, updated_at, chain";
+const COLS: &str = "id, seq, account, asset, chips, fee, amount, address, status, nonce, raw_tx, tx_hash, error, block, created_at, updated_at, chain, available_at";
 
 fn read(r: &Row<'_>) -> Result<Withdrawal> {
     let opt = |v: Option<i64>| v.map(to_u64).transpose();
@@ -147,6 +150,7 @@ fn read(r: &Row<'_>) -> Result<Withdrawal> {
         block: opt(r.get(13)?)?,
         created_at: to_u64(r.get(14)?)?,
         updated_at: to_u64(r.get(15)?)?,
+        available_at: to_u64(r.get(17)?)?,
     })
 }
 
@@ -199,13 +203,16 @@ impl Tx<'_> {
     }
 
     /// Requests a withdrawal: validates asset, address and limits, then holds
-    /// `chips + fee` from the balance (status `pending`).
+    /// `chips + fee` from the balance (status `pending`). Deposits that are
+    /// not played through yet cannot be withdrawn ([`StoreError::WithdrawalLocked`]),
+    /// and the payout waits for the delays of `policy`.
     pub fn request_withdrawal(
         &self,
         account: &str,
         asset: &AssetConfig,
         chips: u64,
         address: Option<&str>,
+        policy: &WithdrawalsConfig,
         now: u64,
     ) -> Result<Withdrawal> {
         let unit = asset.unit_value();
@@ -237,9 +244,10 @@ impl Tx<'_> {
                 "address: the zero address is not allowed".into(),
             ));
         }
-        self.insert_withdrawal(account, asset, chips, unit, &address, now)
+        self.insert_withdrawal(account, asset, chips, unit, &address, policy, now)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn insert_withdrawal(
         &self,
         account: &str,
@@ -247,6 +255,7 @@ impl Tx<'_> {
         chips: u64,
         unit: u128,
         address: &str,
+        policy: &WithdrawalsConfig,
         now: u64,
     ) -> Result<Withdrawal> {
         let fee = asset.withdrawal_fee;
@@ -257,9 +266,25 @@ impl Tx<'_> {
         let amount = u128::from(chips)
             .checked_mul(unit)
             .ok_or(StoreError::AmountTooLarge)?;
-        if self.balance(account, &asset.id)? < held {
+        let balance = self.balance(account, &asset.id)?;
+        if balance < held {
             return Err(StoreError::InsufficientFunds);
         }
+        let lock = self.playthrough(account, &asset.id)?;
+        let locked = lock.locked(policy.playthrough_bps);
+        let withdrawable = balance.saturating_sub(locked);
+        if held > withdrawable {
+            return Err(StoreError::WithdrawalLocked {
+                max_chips: withdrawable.saturating_sub(fee),
+                locked,
+                to_play: lock.to_play(policy.playthrough_bps),
+            });
+        }
+        let first_seen = self.note_payout_address(account, address, now)?;
+        let delay_ms = |secs: u64| secs.saturating_mul(1000);
+        let available_at = now
+            .saturating_add(delay_ms(policy.delay_secs))
+            .max(first_seen.saturating_add(delay_ms(policy.new_address_delay_secs)));
         let chain = to_i64(
             asset
                 .chain
@@ -267,12 +292,32 @@ impl Tx<'_> {
         )?;
         let id = uuid::Uuid::new_v4().to_string();
         self.conn().execute_cached(
-            "INSERT INTO withdrawals (id, account, asset, chain, chips, fee, amount, address, status, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', ?9, ?9)",
-            params![id, account, asset.id, chain, to_i64(chips)?, to_i64(fee)?, amount.to_string(), address, to_i64(now)?],
+            "INSERT INTO withdrawals (id, account, asset, chain, chips, fee, amount, address, status, created_at, updated_at, available_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', ?9, ?9, ?10)",
+            params![id, account, asset.id, chain, to_i64(chips)?, to_i64(fee)?, amount.to_string(), address, to_i64(now)?, to_i64(available_at)?],
         )?;
         self.touch(account);
         self.withdrawal(&id)?.ok_or(StoreError::NotFound)
+    }
+
+    /// Remembers that `account` uses `address` and returns when it first did
+    /// (Unix ms): `now` for an address seen for the first time.
+    pub(super) fn note_payout_address(
+        &self,
+        account: &str,
+        address: &str,
+        now: u64,
+    ) -> Result<u64> {
+        self.conn().execute_cached(
+            "INSERT OR IGNORE INTO payout_addresses (account, address, first_seen_at) VALUES (?1, ?2, ?3)",
+            params![account, address, to_i64(now)?],
+        )?;
+        let first: i64 = self.conn().query_row_cached(
+            "SELECT first_seen_at FROM payout_addresses WHERE account = ?1 AND address = ?2",
+            [account, address],
+            |r| r.get(0),
+        )?;
+        to_u64(first)
     }
 
     /// Auto-withdraw hook, call in the same transaction that returned `returned`
@@ -281,12 +326,15 @@ impl Tx<'_> {
     /// Queues a withdrawal when the asset is withdrawable, the account enabled
     /// auto-withdraw with a payout address and `returned - fee >= min_withdrawal`.
     /// The amount sent is `min(returned - fee, max_withdrawal)`; the fee is
-    /// charged on top, so it never exceeds `returned`.
+    /// charged on top, so it never exceeds `returned`. Deposits still locked
+    /// by the play-through are never queued: only what the account may
+    /// withdraw now is, and the rest stays in the balance.
     pub fn queue_auto_withdrawal(
         &self,
         account: &str,
         asset: &AssetConfig,
         returned: u64,
+        policy: &WithdrawalsConfig,
         now: u64,
     ) -> Result<Option<Withdrawal>> {
         let unit = asset.unit_value();
@@ -299,14 +347,15 @@ impl Tx<'_> {
         let (true, Some(address)) = (acct.auto_withdraw, acct.payout_address) else {
             return Ok(None);
         };
-        let Some(spendable) = returned.checked_sub(asset.withdrawal_fee) else {
+        let withdrawable = self.withdrawable(account, &asset.id, policy.playthrough_bps)?;
+        let Some(spendable) = returned.min(withdrawable).checked_sub(asset.withdrawal_fee) else {
             return Ok(None);
         };
         let send = spendable.min(asset.max_withdrawal);
         if send < asset.min_withdrawal {
             return Ok(None);
         }
-        self.insert_withdrawal(account, asset, send, unit, &address, now)
+        self.insert_withdrawal(account, asset, send, unit, &address, policy, now)
             .map(Some)
     }
 
@@ -327,11 +376,12 @@ impl Tx<'_> {
 
     // ---- payout worker API ----
 
-    /// Pending withdrawals on `chain` in FIFO order.
-    pub fn pending_withdrawals(&self, chain: u64, limit: u32) -> Result<Vec<Withdrawal>> {
+    /// Pending withdrawals on `chain` in FIFO order that are due at `now`
+    /// (Unix ms): the ones whose delay has passed.
+    pub fn pending_withdrawals(&self, chain: u64, limit: u32, now: u64) -> Result<Vec<Withdrawal>> {
         self.query_withdrawals(
-            "WHERE chain = ?1 AND status = 'pending' ORDER BY seq LIMIT ?2",
-            &[&to_i64(chain)?, &i64::from(limit)],
+            "WHERE chain = ?1 AND status = 'pending' AND available_at <= ?2 ORDER BY seq LIMIT ?3",
+            &[&to_i64(chain)?, &to_i64(now)?, &i64::from(limit)],
         )
     }
 
@@ -487,7 +537,9 @@ mod tests {
         let (s, a) = funded();
         let eth = asset("eth");
         let w = s
-            .with_tx(|tx| tx.request_withdrawal(&a, &eth, 2000, Some(DEST), 5))
+            .with_tx(|tx| {
+                tx.request_withdrawal(&a, &eth, 2000, Some(DEST), &WithdrawalsConfig::off(), 5)
+            })
             .expect("request");
         assert_eq!(
             (w.chips, w.fee, w.status),
@@ -526,7 +578,9 @@ mod tests {
         let (s, a) = funded();
         let eth = asset("eth");
         let req = |chips: u64, addr: Option<&str>| {
-            s.with_tx(|tx| tx.request_withdrawal(&a, &eth, chips, addr, 1))
+            s.with_tx(|tx| {
+                tx.request_withdrawal(&a, &eth, chips, addr, &WithdrawalsConfig::off(), 1)
+            })
         };
         assert!(
             matches!(req(999, Some(DEST)), Err(StoreError::Invalid(m)) if m.contains("between"))
@@ -549,15 +603,29 @@ mod tests {
             "fee does not fit"
         );
         assert!(matches!(
-            s.with_tx(|tx| tx.request_withdrawal(&a, &asset("play"), 1000, Some(DEST), 1)),
+            s.with_tx(|tx| tx.request_withdrawal(
+                &a,
+                &asset("play"),
+                1000,
+                Some(DEST),
+                &WithdrawalsConfig::off(),
+                1
+            )),
             Err(StoreError::Invalid(_))
         ));
         assert!(matches!(
-            s.with_tx(|tx| tx.request_withdrawal("ghost", &eth, 1000, Some(DEST), 1)),
+            s.with_tx(|tx| tx.request_withdrawal(
+                "ghost",
+                &eth,
+                1000,
+                Some(DEST),
+                &WithdrawalsConfig::off(),
+                1
+            )),
             Err(StoreError::NotFound)
         ));
         // a saved payout address is the default
-        s.with_tx(|tx| tx.set_payout_settings(&a, Some(DEST), false))
+        s.with_tx(|tx| tx.set_payout_settings(&a, Some(DEST), false, 1))
             .expect("settings");
         assert_eq!(
             req(1000, None).expect("default address").address,
@@ -574,7 +642,9 @@ mod tests {
         let (s, a) = funded();
         let eth = asset("eth");
         let w = s
-            .with_tx(|tx| tx.request_withdrawal(&a, &eth, 1000, Some(DEST), 1))
+            .with_tx(|tx| {
+                tx.request_withdrawal(&a, &eth, 1000, Some(DEST), &WithdrawalsConfig::off(), 1)
+            })
             .expect("request");
         // cannot skip states
         assert!(matches!(
@@ -639,7 +709,9 @@ mod tests {
         let (s, a) = funded();
         let eth = asset("eth");
         let w = s
-            .with_tx(|tx| tx.request_withdrawal(&a, &eth, 1000, Some(DEST), 1))
+            .with_tx(|tx| {
+                tx.request_withdrawal(&a, &eth, 1000, Some(DEST), &WithdrawalsConfig::off(), 1)
+            })
             .expect("request");
         s.with_tx(|tx| {
             tx.mark_signed(&w.id, 0, &[1], "0xabc", 2)?;
@@ -667,7 +739,16 @@ mod tests {
     fn db_guards_terms_and_deletes() {
         let (s, a) = funded();
         let w = s
-            .with_tx(|tx| tx.request_withdrawal(&a, &asset("eth"), 1000, Some(DEST), 1))
+            .with_tx(|tx| {
+                tx.request_withdrawal(
+                    &a,
+                    &asset("eth"),
+                    1000,
+                    Some(DEST),
+                    &WithdrawalsConfig::off(),
+                    1,
+                )
+            })
             .expect("request");
         for sql in [
             "UPDATE withdrawals SET chips = 1",
@@ -705,13 +786,22 @@ mod tests {
         let eth = asset("eth");
         let ids: Vec<String> = (0..3)
             .map(|i| {
-                s.with_tx(|tx| tx.request_withdrawal(&a, &eth, 1000 + i, Some(DEST), 1 + i))
-                    .expect("w")
-                    .id
+                s.with_tx(|tx| {
+                    tx.request_withdrawal(
+                        &a,
+                        &eth,
+                        1000 + i,
+                        Some(DEST),
+                        &WithdrawalsConfig::off(),
+                        1 + i,
+                    )
+                })
+                .expect("w")
+                .id
             })
             .collect();
         let pending = s
-            .with_read(|tx| tx.pending_withdrawals(31337, 2))
+            .with_read(|tx| tx.pending_withdrawals(31337, 2, 1_000_000))
             .expect("pending");
         assert_eq!(
             pending.iter().map(|w| w.id.clone()).collect::<Vec<_>>(),
@@ -738,36 +828,289 @@ mod tests {
         let eth = asset("eth"); // min 1000, max 100_000_000, fee 10
         // off by default
         assert!(
-            s.with_tx(|tx| tx.queue_auto_withdrawal(&a, &eth, 5000, 1))
+            s.with_tx(|tx| tx.queue_auto_withdrawal(&a, &eth, 5000, &WithdrawalsConfig::off(), 1))
                 .expect("off")
                 .is_none()
         );
-        s.with_tx(|tx| tx.set_payout_settings(&a, Some(DEST), true))
+        s.with_tx(|tx| tx.set_payout_settings(&a, Some(DEST), true, 1))
             .expect("on");
         // amount - fee < min => nothing
         assert!(
-            s.with_tx(|tx| tx.queue_auto_withdrawal(&a, &eth, 1009, 1))
+            s.with_tx(|tx| tx.queue_auto_withdrawal(&a, &eth, 1009, &WithdrawalsConfig::off(), 1))
                 .expect("small")
                 .is_none()
         );
         let w = s
-            .with_tx(|tx| tx.queue_auto_withdrawal(&a, &eth, 1010, 1))
+            .with_tx(|tx| tx.queue_auto_withdrawal(&a, &eth, 1010, &WithdrawalsConfig::off(), 1))
             .expect("exact")
             .expect("queued");
         assert_eq!((w.chips, w.fee), (1000, 10));
         // play assets never auto-withdraw
         assert!(
-            s.with_tx(|tx| tx.queue_auto_withdrawal(&a, &asset("play"), 5000, 1))
-                .expect("play")
-                .is_none()
+            s.with_tx(|tx| tx.queue_auto_withdrawal(
+                &a,
+                &asset("play"),
+                5000,
+                &WithdrawalsConfig::off(),
+                1
+            ))
+            .expect("play")
+            .is_none()
         );
         // capped at max_withdrawal
         let mut capped = eth.clone();
         capped.max_withdrawal = 2000;
         let w = s
-            .with_tx(|tx| tx.queue_auto_withdrawal(&a, &capped, 10_000, 1))
+            .with_tx(|tx| {
+                tx.queue_auto_withdrawal(&a, &capped, 10_000, &WithdrawalsConfig::off(), 1)
+            })
             .expect("cap")
             .expect("queued");
         assert_eq!((w.chips, w.fee), (2000, 10));
+    }
+
+    fn locked_policy() -> WithdrawalsConfig {
+        WithdrawalsConfig {
+            playthrough_bps: 10_000,
+            delay_secs: 0,
+            new_address_delay_secs: 0,
+        }
+    }
+
+    #[test]
+    fn a_fresh_deposit_is_locked_and_unlocks_in_proportion_to_play() {
+        let (s, a) = funded(); // 50_000 chips deposited
+        let eth = asset("eth");
+        let policy = locked_policy();
+        let ask = |chips: u64| {
+            s.with_tx(|tx| tx.request_withdrawal(&a, &eth, chips, Some(DEST), &policy, 5))
+        };
+        // Deposit then immediately withdraw: refused with the numbers.
+        assert!(matches!(
+            ask(1000),
+            Err(StoreError::WithdrawalLocked {
+                max_chips: 0,
+                locked: 50_000,
+                to_play: 50_000
+            })
+        ));
+        assert_eq!(
+            s.with_read(|tx| tx.balance(&a, "eth")).expect("bal"),
+            50_000,
+            "a refused request holds nothing"
+        );
+        // 10_000 played through unlocks a fifth of the deposit.
+        s.with_tx(|tx| tx.add_turnover(&a, "eth", 10_000, policy.playthrough_bps))
+            .expect("play");
+        let err = ask(10_000).expect_err("one chip too many");
+        assert!(
+            matches!(
+                err,
+                StoreError::WithdrawalLocked {
+                    max_chips: 9990,
+                    locked: 40_000,
+                    to_play: 40_000
+                }
+            ),
+            "{err:?}"
+        );
+        let text = err.to_string();
+        assert!(text.contains("9990") && text.contains("40000"), "{text}");
+        let w = ask(9990).expect("exactly what is unlocked");
+        assert_eq!(w.held(), 10_000);
+        assert_eq!(
+            s.with_read(|tx| tx.withdrawable(&a, "eth", policy.playthrough_bps))
+                .expect("withdrawable"),
+            0
+        );
+        // The lock off means no refusal at all.
+        let free = s.with_tx(|tx| {
+            tx.request_withdrawal(&a, &eth, 1000, Some(DEST), &WithdrawalsConfig::off(), 6)
+        });
+        assert!(free.is_ok());
+    }
+
+    #[test]
+    fn winnings_above_the_deposits_are_withdrawable_at_once() {
+        let s = store();
+        let (a, b) = (account(&s, "alice").id, account(&s, "bob").id);
+        fund(&s, &a, "eth", 50_000, "trf-a");
+        fund(&s, &b, "eth", 50_000, "trf-b");
+        let policy = locked_policy();
+        s.with_tx(|tx| {
+            // Both sit down with 20_000, alice takes the pot.
+            tx.game_debit(&a, "eth", "t1", 20_000, 2)?;
+            tx.game_debit(&b, "eth", "t1", 20_000, 2)?;
+            for p in [&a, &b] {
+                tx.add_turnover(p, "eth", 20_000, policy.playthrough_bps)?;
+            }
+            tx.game_credit(&a, "eth", "t1", 40_000, 3)
+        })
+        .expect("hand");
+        let w = |p: &str| {
+            s.with_read(|tx| tx.withdrawable(p, "eth", policy.playthrough_bps))
+                .expect("withdrawable")
+        };
+        // 50_000 deposited, 20_000 played: 30_000 stay locked.
+        assert_eq!(w(&a), 70_000 - 30_000);
+        assert_eq!(w(&b), 0, "bob's remaining chips are all deposit");
+        let eth = asset("eth");
+        let ask =
+            |chips| s.with_tx(|tx| tx.request_withdrawal(&a, &eth, chips, Some(DEST), &policy, 4));
+        assert!(matches!(
+            ask(39_991),
+            Err(StoreError::WithdrawalLocked {
+                max_chips: 39_990,
+                ..
+            })
+        ));
+        ask(39_990).expect("all the winnings");
+        assert_eq!(w(&a), 0);
+    }
+
+    #[test]
+    fn auto_withdrawal_only_queues_what_is_unlocked() {
+        let (s, a) = funded(); // 50_000 deposited
+        let eth = asset("eth");
+        let policy = locked_policy();
+        s.with_tx(|tx| tx.set_payout_settings(&a, Some(DEST), true, 1))
+            .expect("auto on");
+        // Cash out 3000 of the deposit without having played: nothing is queued.
+        s.with_tx(|tx| tx.game_debit(&a, "eth", "t1", 3000, 2))
+            .expect("sit");
+        let none = s
+            .with_tx(|tx| tx.game_cash_out(&a, &eth, "t1", 3000, &policy, 3))
+            .expect("cash out");
+        assert!(none.is_none(), "locked chips stay in the balance");
+        assert_eq!(
+            s.with_read(|tx| tx.balance(&a, "eth")).expect("bal"),
+            50_000
+        );
+        // After playing 3000 through, 3000 are free; the cash-out of 5000 only
+        // queues what is unlocked (and the fee comes out of it).
+        s.with_tx(|tx| {
+            tx.game_debit(&a, "eth", "t2", 5000, 4)?;
+            tx.add_turnover(&a, "eth", 3000, policy.playthrough_bps)
+        })
+        .expect("play");
+        let w = s
+            .with_tx(|tx| tx.game_cash_out(&a, &eth, "t2", 5000, &policy, 5))
+            .expect("cash out")
+            .expect("queued");
+        assert_eq!((w.chips, w.fee), (2990, 10));
+    }
+
+    #[test]
+    fn a_withdrawal_waits_for_its_delay_and_can_be_cancelled_meanwhile() {
+        let (s, a) = funded();
+        let eth = asset("eth");
+        let policy = WithdrawalsConfig {
+            playthrough_bps: 0,
+            delay_secs: 600,
+            new_address_delay_secs: 0,
+        };
+        let now = 1_000_000;
+        let w = s
+            .with_tx(|tx| tx.request_withdrawal(&a, &eth, 1000, Some(DEST), &policy, now))
+            .expect("request");
+        assert_eq!(w.available_at, now + 600_000);
+        let due = |at: u64| {
+            s.with_read(|tx| tx.pending_withdrawals(31337, 10, at))
+                .expect("pending")
+                .len()
+        };
+        assert_eq!(due(now), 0, "not before the delay");
+        assert_eq!(due(now + 599_999), 0);
+        assert_eq!(due(now + 600_000), 1, "from available_at on");
+        // Cancelling during the delay refunds as usual.
+        let c = s
+            .with_tx(|tx| tx.cancel_withdrawal(&a, &w.id, now + 1))
+            .expect("cancel");
+        assert_eq!(c.status, WithdrawalStatus::Cancelled);
+        assert_eq!(
+            s.with_read(|tx| tx.balance(&a, "eth")).expect("bal"),
+            50_000
+        );
+        assert_eq!(due(now + 600_000), 0);
+        // A zero delay is due at once.
+        let w = s
+            .with_tx(|tx| {
+                tx.request_withdrawal(&a, &eth, 1000, Some(DEST), &WithdrawalsConfig::off(), now)
+            })
+            .expect("request");
+        assert_eq!(w.available_at, now);
+        assert_eq!(due(now), 1);
+        assert_eq!(serde_json::to_value(&w).expect("json")["available_at"], now);
+    }
+
+    #[test]
+    fn a_new_address_waits_longer_and_cancelling_does_not_reset_the_clock() {
+        let (s, a) = funded();
+        let eth = asset("eth");
+        let policy = WithdrawalsConfig {
+            playthrough_bps: 0,
+            delay_secs: 600,
+            new_address_delay_secs: 86_400,
+        };
+        let day = 86_400_000;
+        let t0 = 1_000_000;
+        let ask = |address: &str, at: u64| {
+            s.with_tx(|tx| tx.request_withdrawal(&a, &eth, 1000, Some(address), &policy, at))
+                .expect("request")
+        };
+        let first = ask(DEST, t0);
+        assert_eq!(first.available_at, t0 + day);
+        s.with_tx(|tx| tx.cancel_withdrawal(&a, &first.id, t0 + 1))
+            .expect("cancel");
+        // Asking again later does not restart the new-address clock.
+        let again = ask(DEST, t0 + 3_600_000);
+        assert_eq!(again.available_at, t0 + day);
+        // Once the address is old enough only the plain delay applies.
+        let later = ask(DEST, t0 + day + 1);
+        assert_eq!(later.available_at, t0 + day + 1 + 600_000);
+        // Another address starts its own clock.
+        let other = "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc";
+        assert_eq!(ask(other, t0 + day).available_at, t0 + 2 * day);
+        // Another account's history does not count.
+        let b = account(&s, "bob").id;
+        fund(&s, &b, "eth", 5000, "trf-b");
+        let w = s
+            .with_tx(|tx| tx.request_withdrawal(&b, &eth, 1000, Some(DEST), &policy, t0 + 2 * day))
+            .expect("bob");
+        assert_eq!(w.available_at, t0 + 3 * day);
+    }
+
+    #[test]
+    fn a_saved_payout_address_starts_the_new_address_clock() {
+        let (s, a) = funded();
+        let eth = asset("eth");
+        let policy = WithdrawalsConfig {
+            playthrough_bps: 0,
+            delay_secs: 600,
+            new_address_delay_secs: 86_400,
+        };
+        let day = 86_400_000;
+        s.with_tx(|tx| tx.set_payout_settings(&a, Some(DEST), true, 1_000))
+            .expect("save");
+        // Saving the same address again keeps the first sighting.
+        s.with_tx(|tx| tx.set_payout_settings(&a, Some(DEST), false, 50_000))
+            .expect("save again");
+        let w = s
+            .with_tx(|tx| tx.request_withdrawal(&a, &eth, 1000, None, &policy, 60_000))
+            .expect("request");
+        assert_eq!(
+            w.available_at,
+            1_000 + day,
+            "saving first, then asking a minute later, does not skip the wait"
+        );
+        // A delay of zero for new addresses leaves just the plain delay.
+        let plain = WithdrawalsConfig {
+            new_address_delay_secs: 0,
+            ..policy
+        };
+        let w = s
+            .with_tx(|tx| tx.request_withdrawal(&a, &eth, 1000, None, &plain, 70_000))
+            .expect("request");
+        assert_eq!(w.available_at, 70_000 + 600_000);
     }
 }

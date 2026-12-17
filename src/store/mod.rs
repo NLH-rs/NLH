@@ -29,6 +29,7 @@ mod hands;
 mod ledger;
 mod notes;
 mod oauth;
+mod playthrough;
 mod revenue;
 mod series;
 mod treasury;
@@ -64,6 +65,7 @@ pub use oauth::{
     ACCESS_TOKEN_PREFIX, IssuedTokens, OauthClient, REFRESH_TOKEN_PREFIX, Refresh,
     access_token_well_formed,
 };
+pub use playthrough::PlayThrough;
 pub use revenue::{AssetRevenue, RevenueKind, RevenueTotals};
 pub use series::{AmountSeries, AssetSeries, CountSeries, Period, PlayerSeries, Window};
 pub use treasury::{AssetTreasury, TreasuryReport};
@@ -90,6 +92,10 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     (
         "0005_benchmarks",
         include_str!("../../migrations/0005_benchmarks.sql"),
+    ),
+    (
+        "0006_withdrawal_safeguards",
+        include_str!("../../migrations/0006_withdrawal_safeguards.sql"),
     ),
 ];
 
@@ -139,6 +145,19 @@ pub enum StoreError {
     /// No account has this id or name.
     #[error("player not found")]
     UnknownPlayer,
+    /// The deposits the account has not played through yet are locked: the
+    /// request exceeds what it may withdraw now.
+    #[error(
+        "only {max_chips} chips can be withdrawn right now, the rest of your deposits unlocks as you play: {to_play} more chips played in real-money games releases the {locked} locked chips"
+    )]
+    WithdrawalLocked {
+        /// Most chips a withdrawal may send now (fee already deducted).
+        max_chips: u64,
+        /// Deposited chips still locked.
+        locked: u64,
+        /// Chips of play that release the lock.
+        to_play: u64,
+    },
     /// An accounting invariant does not hold.
     #[error("invariant violated: {0}")]
     Invariant(String),
@@ -518,6 +537,7 @@ mod tests {
                 &a.id,
                 Some("0x70997970c51812dc3a010c7d01b50e0d17dc79c8"),
                 true,
+                1,
             )?;
             Err(StoreError::NotFound)
         });
@@ -527,6 +547,140 @@ mod tests {
             .expect("read")
             .expect("some");
         assert!(a2.payout_address.is_none() && !a2.auto_withdraw);
+    }
+
+    /// Dumps tables, indexes and triggers (name -> normalised SQL) of a database.
+    fn schema_of(c: &Connection) -> Vec<(String, String)> {
+        let mut st = c
+            .prepare("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name")
+            .expect("prepare");
+        st.query_map([], |r| {
+            let sql: String = r.get(1)?;
+            Ok((
+                r.get(0)?,
+                sql.split_whitespace().collect::<Vec<_>>().join(" "),
+            ))
+        })
+        .expect("query")
+        .map(|r| r.expect("row"))
+        .collect()
+    }
+
+    #[test]
+    fn migration_0006_upgrades_a_version_5_database() {
+        assert_eq!(MIGRATIONS.len(), 6);
+        assert_eq!(MIGRATIONS[5].0, "0006_withdrawal_safeguards");
+        let mut conn = Connection::open_in_memory().expect("mem");
+        conn.pragma_update(None, "foreign_keys", true).expect("fk");
+        for (_, sql) in &MIGRATIONS[..5] {
+            conn.execute_batch(sql).expect("apply");
+        }
+        conn.pragma_update(None, "user_version", 5).expect("v5");
+        let (a1, a2) = (
+            "11111111-0000-0000-0000-000000000001",
+            "22222222-0000-0000-0000-000000000002",
+        );
+        let (addr1, addr2) = ("0xaaaa", "0xbbbb");
+        for (n, id, created, payout) in [(1, a1, 1_000, Some(addr1)), (2, a2, 2_000, None::<&str>)]
+        {
+            conn.execute(
+                "INSERT INTO accounts (id, name, token_hash, payout_address, created_at, name_key)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?2)",
+                rusqlite::params![id, format!("p{n}"), vec![n as u8; 32], payout, created],
+            )
+            .expect("account");
+        }
+        for acct in [a1, a2] {
+            conn.execute(
+                "INSERT INTO journal (account, asset, kind, delta, ref, created_at)
+                 VALUES (?1, 'usdt', 'deposit', 1000, 'seed', 1)",
+                [acct],
+            )
+            .expect("fund");
+        }
+        for (id, acct, addr, created) in [
+            ("w-pending", a1, addr1, 5_000),
+            ("w-confirmed", a2, addr2, 6_000),
+        ] {
+            conn.execute(
+                "INSERT INTO withdrawals (id, account, asset, chain, chips, fee, amount, address, created_at, updated_at)
+                 VALUES (?1, ?2, 'usdt', 1, 100, 1, '100', ?3, ?4, ?4)",
+                rusqlite::params![id, acct, addr, created],
+            )
+            .expect("withdrawal");
+        }
+        conn.execute(
+            "UPDATE withdrawals SET status = 'signed', nonce = 0, raw_tx = '0x01', tx_hash = '0x02' WHERE id = 'w-confirmed'",
+            [],
+        )
+        .expect("sign");
+        conn.execute(
+            "UPDATE withdrawals SET status = 'confirmed' WHERE id = 'w-confirmed'",
+            [],
+        )
+        .expect("confirm");
+
+        migrate(&mut conn).expect("migrate");
+
+        let v: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .expect("v");
+        assert_eq!(v, 6);
+        let avail = |id: &str| -> (i64, i64) {
+            conn.query_row(
+                "SELECT available_at, created_at FROM withdrawals WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .expect("row")
+        };
+        assert_eq!(avail("w-pending"), (5_000, 5_000));
+        assert_eq!(avail("w-confirmed"), (6_000, 6_000));
+        let seen: Vec<(String, String, i64)> = conn
+            .prepare("SELECT account, address, first_seen_at FROM payout_addresses ORDER BY account, address")
+            .expect("prepare")
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .expect("query")
+            .map(|r| r.expect("row"))
+            .collect();
+        assert_eq!(
+            seen,
+            vec![
+                (a1.to_owned(), addr1.to_owned(), 1_000),
+                (a2.to_owned(), addr2.to_owned(), 2_000),
+            ]
+        );
+
+        // New tables and rules are usable; the invariant is enforced for new rows.
+        conn.execute("INSERT INTO playthrough (account, asset, deposited, turnover) VALUES (?1, 'usdt', 50, 10)", [a1])
+            .expect("playthrough");
+        assert!(conn
+            .execute("INSERT INTO playthrough (account, asset, deposited, turnover) VALUES (?1, 'usdc', 5, 10)", [a1])
+            .is_err());
+        conn.execute("INSERT INTO payout_addresses (account, address, first_seen_at) VALUES (?1, '0xcccc', 9)", [a1])
+            .expect("address");
+        let insert = |avail: i64| {
+            conn.execute(
+                "INSERT INTO withdrawals (id, account, asset, chain, chips, fee, amount, address, created_at, updated_at, available_at)
+                 VALUES (?1, ?2, 'usdt', 1, 1, 0, '1', ?3, 10, 10, ?4)",
+                rusqlite::params![format!("w-{avail}"), a1, addr1, avail],
+            )
+        };
+        assert!(insert(9).is_err(), "available_at >= created_at");
+        insert(10).expect("ok");
+        assert!(
+            conn.execute(
+                "UPDATE withdrawals SET available_at = 99 WHERE id = 'w-pending'",
+                []
+            )
+            .is_err(),
+            "available_at is immutable"
+        );
+
+        // A fresh database reaches the same schema.
+        let mut fresh = Connection::open_in_memory().expect("mem");
+        migrate(&mut fresh).expect("fresh");
+        assert_eq!(schema_of(&conn), schema_of(&fresh));
     }
 
     #[test]

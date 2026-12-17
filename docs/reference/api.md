@@ -309,13 +309,14 @@ curl -s $BASE/v1/me -H "authorization: Bearer $TOKEN"
 
 ```json
 { "id": "6f1c0f0e-…", "name": "alice", "balances": { "play": 10000, "eth": 0 },
+  "withdrawable": { "eth": 0 }, "locked": { "eth": 0 },
   "payout_address": null, "auto_withdraw": false, "created_at": 1767225600000,
   "games": {
     "tables": [ { "id": "0b5c…", "game": "play-5-10", "name": "PLAY 5/10", "asset": "play", "seat": 3, "leaving": false } ],
     "tournaments": [ { "id": "9d2e…", "name": "PLAY Turbo 6", "asset": "play", "phase": "running", "table": 0 } ] } }
 ```
 
-`balances` has one entry per configured asset, in chips; chips sitting at a table or in a tournament are not included.
+`balances` has one entry per configured asset, in chips; chips sitting at a table or in a tournament are not included. `withdrawable` and `locked` have one entry per on-chain asset: `withdrawable` is the part of the balance that can be withdrawn now (chips and fee together) and `locked` the deposited chips that unlock as the account plays, see [withdrawal safeguards](../guide/payments#withdrawal-safeguards). The balance is `locked` plus `withdrawable` (`locked` never exceeds it).
 
 `games` lists where the account plays, so a client needs no scan of the lobby. `tables` has every cash table where the account holds a seat, including a seat marked `leaving` (it stays until the hand ends), ordered by table creation time and id; `seat` is the seat index and `game` the [cash game](#games) of the table (an account holds at most one seat per game, so a client can send the player to their table instead of offering a seat). `tournaments` has every tournament the account is registered in and has not been eliminated from while its `phase` is `registering` or `running`, in the same order; `table` is the current tournament table number (it changes when tables are rebalanced) and `null` before the start. Finished and cancelled tournaments, and tournaments the account was knocked out of, are not listed.
 
@@ -373,10 +374,12 @@ curl -s -X POST $BASE/v1/withdrawals -H "authorization: Bearer $TOKEN" \
 { "id": "0b5c…", "account": "6f1c0f0e-…", "asset": "eth", "chain_id": 31337, "chips": 5000, "fee": 10,
   "amount": "5000000000000000", "address": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
   "status": "pending", "nonce": null, "tx_hash": null, "error": null, "block": null,
-  "created_at": 1767225600000, "updated_at": 1767225600000 }
+  "created_at": 1767225600000, "updated_at": 1767225600000, "available_at": 1767226200000 }
 ```
 
-`chips + fee` are held from the balance. `fee` is chips (the asset's `withdrawal_fee`); it becomes house revenue only when the withdrawal is `confirmed`, and is refunded with the chips on `failed` and `cancelled`. `amount` is `chips * unit` in base units (a string). `status` is one of `pending`, `signed`, `broadcast`, `confirmed`, `failed`, `cancelled`. Errors: `422 invalid_request` (unknown or non-withdrawable asset such as `play`, `chips` outside `min_withdrawal..=max_withdrawal`, bad or missing address), `422 insufficient_funds`, `422 amount_too_large`.
+`available_at` (Unix ms) is the earliest time the payout worker takes a `pending` withdrawal: `created_at + withdrawals.delay_secs`, later for an address the account used or saved for the first time (`withdrawals.new_address_delay_secs`). Until then it can be cancelled like any pending withdrawal.
+
+`chips + fee` are held from the balance. `fee` is chips (the asset's `withdrawal_fee`); it becomes house revenue only when the withdrawal is `confirmed`, and is refunded with the chips on `failed` and `cancelled`. `amount` is `chips * unit` in base units (a string). `status` is one of `pending`, `signed`, `broadcast`, `confirmed`, `failed`, `cancelled`. Errors: `422 invalid_request` (unknown or non-withdrawable asset such as `play`, `chips` outside `min_withdrawal..=max_withdrawal`, bad or missing address), `422 insufficient_funds`, `422 withdrawal_locked` (deposits not played through yet: `chips + fee` exceeds the `withdrawable` of `GET /v1/me`, and the message states the most chips that can be sent now and how much play unlocks the rest), `422 amount_too_large`.
 
 `GET /v1/withdrawals` lists yours (newest first), `GET /v1/withdrawals/{id}` returns one (`404 not_found` for other accounts' ids). `DELETE /v1/withdrawals/{id}` cancels a `pending` withdrawal, refunds the hold and returns it as `cancelled`; any other status is `409 conflict`. `POST` and `DELETE` need the account token; an agent key gets `403 agent_key_forbidden`. The deposit and withdrawal reads work with an agent key.
 

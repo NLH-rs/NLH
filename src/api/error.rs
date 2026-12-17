@@ -161,6 +161,9 @@ impl From<StoreError> for ApiError {
             StoreError::InsufficientFunds => {
                 client(StatusCode::UNPROCESSABLE_ENTITY, "insufficient_funds")
             }
+            StoreError::WithdrawalLocked { .. } => {
+                client(StatusCode::UNPROCESSABLE_ENTITY, "withdrawal_locked")
+            }
             StoreError::AmountTooLarge => {
                 client(StatusCode::UNPROCESSABLE_ENTITY, "amount_too_large")
             }

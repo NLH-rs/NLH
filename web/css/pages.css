@@ -444,6 +444,7 @@
 .wd-field .token-field { flex: 1; min-width: 0; min-height: var(--h-lg); font-size: 22px; font-weight: 800; }
 .wd-line { justify-content: space-between; font-size: 14px; min-height: 24px; }
 .wd-line strong { text-align: end; font-variant-numeric: tabular-nums; }
+.wd-note { margin: 0; font-size: 13px; }
 .wd-line.total { padding-top: 10px; font-size: 16px; min-height: 34px; font-weight: 800; }
 .withdraw.card > .btn-block:last-child { margin-top: 0; }
 .cashier :is(.cashier-ledger, .deposit, .withdraw) > h2 { border-block-end: 1px solid var(--line); }

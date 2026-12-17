@@ -40,6 +40,18 @@ export async function sendDeposit(provider, asset, recipient, chips, current = (
   return true;
 }
 
+/**
+ * Asks the wallet to list an ERC-20 token, so it can name it (a wallet shows "Unknown" for a
+ * token it has not seen). Connects and switches to the token's network first, as a payment does.
+ */
+export async function watchToken(provider, asset) {
+  if (asset.kind !== 'erc20' || !address(asset.contract) || !Number.isSafeInteger(asset.chain_id) || asset.chain_id <= 0) throw new RangeError('Invalid token');
+  const chainId = quantity(asset.chain_id);
+  await provider.request({ method: 'eth_requestAccounts' });
+  if (await provider.request({ method: 'eth_chainId' }) !== chainId) await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId }] });
+  return provider.request({ method: 'wallet_watchAsset', params: { type: 'ERC20', options: { address: asset.contract, symbol: asset.symbol, decimals: asset.decimals } } });
+}
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Poll for the receipt: `confirmed`, `failed` (reverted) or `pending` (gave up or abandoned). */

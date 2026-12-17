@@ -75,6 +75,12 @@ native_gas_limit = 21000
 erc20_gas_limit = 100000
 max_pending = 16
 
+# The simulated players deposit, withdraw at once and expect the payout within seconds.
+[withdrawals]
+playthrough_bps = 0
+delay_secs = 0
+new_address_delay_secs = 0
+
 [[assets]]
 id = "play"
 kind = "play"

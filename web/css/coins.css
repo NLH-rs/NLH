@@ -8,6 +8,9 @@
   content: ""; position: absolute; inset: 6%; border-radius: 50%;
   background: #fff9e9; z-index: -1;
 }
+/* On the light theme the print is inverted: a cream rim pattern on a dark disc. */
+[data-theme="light"] .token-mark { background: repeating-conic-gradient(from -10deg, #fff9e9 0deg 20deg, var(--ink) 20deg 45deg); }
+[data-theme="light"] .token-mark::before { background: var(--ink); }
 .token-mark svg.coin-face { width: 92%; height: 92%; margin: 0; } /* beats `.chip svg.chain-logo`, so every face fills the disc alike */
 .token-mark .coin-face .logo-accent { fill: #ba422e; }
 .token-mark .tm-symbol {

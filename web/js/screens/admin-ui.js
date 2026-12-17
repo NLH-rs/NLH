@@ -1,15 +1,15 @@
-// Building blocks of the operator dashboard: segmented controls, KPI cards
-// and compact chart tiles. Each card keeps one DOM structure across loading,
-// error and ready states, so a skeleton occupies exactly the final space.
+// Building blocks of the operator dashboard: filters, KPI cards and compact
+// chart tiles. Each card keeps one DOM structure across loading, error and
+// ready states, so a skeleton occupies exactly the final space. A card is one
+// big hit target: its open button stretches over the whole card.
 import { chartWidths, sparkPoints } from '../core/admin.js';
 import { h, ltr, render, s } from '../core/dom.js';
-import { fmtCompact, fmtPercent } from '../core/format.js';
+import { fmtPercent } from '../core/format.js';
 import { t } from '../core/i18n.js';
 import { iconButton } from '../ui/button.js';
-import { sk } from '../ui/components.js';
-
-/** Compact, readable figure for tight places; the detail view has exact values. */
-export const short = (value) => ltr(fmtCompact(Number(value)));
+import { chips, sk, tokenMark } from '../ui/components.js';
+import { chainLogo } from '../ui/chains.js';
+import { icon } from '../ui/icons.js';
 
 /** A row of toggle buttons. `set(options, current)` keeps focus when only the selection changes. */
 export function segmented(label, onpick) {
@@ -31,9 +31,40 @@ export function segmented(label, onpick) {
   };
 }
 
+/**
+ * The asset filter: the shared filter chips with each asset's coin. Rebuilt
+ * only when the options change, so a keyboard user keeps focus on a chip.
+ * `set(items, current)` with items `[{ id, label, asset? }]` (no asset: "all").
+ */
+export function assetFilter(label, onpick) {
+  const el = h('div', { class: 'admin-assets' });
+  let signature = '';
+  let keys = [];
+  const pick = (key) => onpick(key);
+  return {
+    el,
+    set(items, value) {
+      const next = JSON.stringify(items.map((item) => [item.id, item.label, item.asset?.symbol, item.asset?.chain_id ?? null]));
+      if (next !== signature) {
+        signature = next;
+        render(el, chips({
+          label, onChange: pick, value,
+          items: items.map((item) => ({
+            key: item.id, label: item.label,
+            mark: item.asset ? tokenMark(item.asset, '', { badge: false }) : item.all ? chainLogo('all') : null,
+          })),
+        }));
+        keys = items.map((item) => item.id);
+      }
+      el.querySelectorAll('.chip').forEach((chip, i) => chip.setAttribute('aria-checked', String(keys[i] === value)));
+      el.hidden = items.length < 2;
+    },
+  };
+}
+
 export function sparkline(values) {
   const width = 120;
-  const height = 36;
+  const height = 40;
   const points = sparkPoints(values, width, height, 3);
   const line = points.map(([x, y]) => `${x},${y}`).join(' ');
   const area = `${points[0][0]},${height} ${line} ${points.at(-1)[0]},${height}`;
@@ -41,8 +72,8 @@ export function sparkline(values) {
     s('polygon', { class: 'area', points: area }), s('polyline', { class: 'line', points: line }));
 }
 
-const expandButton = (title, onexpand) => iconButton({
-  icon: 'external', size: 'sm', label: t('admin.expand', { title }), disabled: true, onclick: (event) => onexpand(event.currentTarget),
+const openButton = (title, onopen) => iconButton({
+  icon: 'external', size: 'sm', class: 'admin-open', label: t('admin.expand', { title }), disabled: true, onclick: (event) => onopen(event.currentTarget),
 });
 
 function failure(message, state) {
@@ -51,44 +82,61 @@ function failure(message, state) {
     : h('p', { class: 'msg admin-empty' }, message);
 }
 
-function delta(change, good) {
+/**
+ * The change from the previous period as a chip: an arrow, the percentage and
+ * a colour for good or bad. `good` is the direction that is good news ('up',
+ * 'down') or 'neutral'. Screen readers get the sentence instead of the glyphs.
+ */
+export function trendChip(change, good = 'neutral') {
+  const percent = fmtPercent(Math.abs(change));
+  const trend = Math.abs(change) < 0.00005 ? 'flat' : change > 0 ? 'up' : 'down';
+  const spoken = trend === 'flat' ? t('admin.trendFlat') : t(trend === 'up' ? 'admin.trendUp' : 'admin.trendDown', { percent });
+  return h('span', { class: 'admin-trend', dataset: { trend, good } },
+    trend === 'flat' ? h('span', { class: 'flat', 'aria-hidden': 'true' }, '–') : icon(trend === 'up' ? 'up_arrow' : 'down_arrow'),
+    h('span', { 'aria-hidden': 'true' }, ltr(percent)), h('span', { class: 'sr-only' }, spoken));
+}
+
+function delta({ change, good, note }) {
+  if (note) return h('span', { class: 'muted' }, note);
   if (change === undefined) return null;
   if (change === null) return h('span', { class: 'muted' }, t('admin.noBaseline'));
-  const trend = change > 0 ? 'up' : change < 0 ? 'down' : 'flat';
-  const sign = change > 0 ? '+' : change < 0 ? '-' : '';
-  return [
-    h('span', { class: 'admin-trend', dataset: { trend, good } }, h('span', { 'aria-hidden': 'true' }, { up: '▲', down: '▼', flat: '▬' }[trend]),
-      ' ', ltr(`${sign}${fmtPercent(Math.abs(change))}`)),
-    h('span', { class: 'muted' }, t('admin.vsPrevious')),
-  ];
+  return [trendChip(change, good), h('span', { class: 'muted', 'aria-hidden': 'true' }, t('admin.vsPrevious'))];
 }
 
 /**
  * A key figure. `show('pending')`, `show('error', { message })` or
- * `show('ready', { value, change, good, series, foot, note })`.
+ * `show('ready', { value, suffix, change, good, note, sub, series, foot })`:
+ * `sub` is the secondary line, `series` a sparkline, `foot` any other node.
  */
-export function kpiCard({ label, onexpand }) {
-  const expand = onexpand && expandButton(label, onexpand);
+export function kpiCard({ label, icon: iconName, onexpand }) {
+  const open = onexpand && openButton(label, onexpand);
   const value = h('strong', { class: 'admin-kpi-value' });
   const note = h('div', { class: 'admin-kpi-delta' });
+  const sub = h('p', { class: 'admin-kpi-sub muted' });
   const slot = h('div', { class: 'admin-kpi-slot' });
-  const el = h('article', { class: 'card admin-kpi' }, h('header', null, h('h3', null, label), expand), value, note, slot);
+  const el = h('article', { class: 'card admin-kpi' },
+    h('header', null, h('span', { class: 'admin-kpi-icon', 'aria-hidden': 'true' }, iconName && icon(iconName)), h('h3', null, label), open),
+    value, note, sub, slot);
   return {
     el,
     show(state, data = {}) {
-      if (expand) expand.disabled = state !== 'ready';
+      if (open) open.disabled = state !== 'ready';
       el.setAttribute('aria-busy', String(state === 'pending'));
       if (state === 'pending') {
         render(value, sk('line', 'xl w-60'));
         render(note, sk('line', 'w-40'));
+        render(sub, sk('line', 'w-60'));
         render(slot, sk('box'));
       } else if (state !== 'ready') {
         render(value, '—');
         render(note);
+        render(sub);
         render(slot, failure(data.message, state));
       } else {
-        render(value, data.value);
-        render(note, data.note ? h('span', { class: 'muted' }, data.note) : delta(data.change, data.good));
+        render(value, data.value, data.suffix ? h('small', null, data.suffix) : null);
+        render(note, delta(data));
+        render(sub, data.sub ?? null);
+        if (data.sub && data.subTip) sub.dataset.tip = data.subTip; else delete sub.dataset.tip;
         render(slot, data.series ? sparkline(data.series) : data.foot);
       }
     },
@@ -119,26 +167,26 @@ function compactBars(spec) {
   return h('ul', { class: 'admin-hbars', 'aria-hidden': 'true' }, spec.points.map((point, i) =>
     h('li', null, h('span', { class: 'name' }, point.label),
       h('span', { class: 'admin-bar' }, h('span', { vars: { width: `${widths[i]}%` } })),
-      h('b', null, short(point.value)))));
+      h('b', null, ltr(spec.unit.compact(point.value))))));
 }
 
 /** The text a screen reader gets for a compact chart (the drawing itself is hidden). */
-export const chartLabel = (spec) => `${spec.title}: ${spec.points.map((p) => `${p.label} ${p.value}`).join(', ')}`;
+export const chartLabel = (spec) => `${spec.title}: ${spec.points.map((p) => `${p.range ?? p.label} ${spec.unit.exact(p.value)}`).join(', ')}`;
 
 /**
- * A compact chart. `show('ready', { spec, summary })` draws it; the expand
- * button opens the detail view for the same spec.
+ * A compact chart. `show('ready', { spec, summary })` draws it; the open
+ * button (stretched over the tile) opens the detail view for the same spec.
  */
 export function chartTile({ title, onexpand }) {
-  const expand = expandButton(title, onexpand);
+  const open = openButton(title, onexpand);
   const body = h('div', { class: 'admin-tile-body' });
   const foot = h('p', { class: 'admin-tile-foot muted' });
-  const el = h('article', { class: 'card admin-tile' }, h('header', null, h('h3', null, title), expand), body, foot);
+  const el = h('article', { class: 'card admin-tile' }, h('header', null, h('h3', null, title), open), body, foot);
   return {
     el,
     show(state, data = {}) {
       el.setAttribute('aria-busy', String(state === 'pending'));
-      expand.disabled = state !== 'ready' || !data.spec.points.some((point) => point.value > 0n);
+      open.disabled = state !== 'ready' || !data.spec.points.some((point) => point.value > 0n);
       if (state === 'pending') {
         render(body, sk('box'));
         render(foot, sk('line', 'w-60'));

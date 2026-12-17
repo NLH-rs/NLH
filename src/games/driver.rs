@@ -80,6 +80,7 @@ impl Games {
             }
             let mut next = e.clone();
             let fees_before = next.tournament.fees_collected();
+            let phase_before = next.tournament.phase();
             let update = next.tournament.tick(now, &self.timing);
             if !update.changed {
                 continue;
@@ -94,6 +95,7 @@ impl Games {
                 .map(|p| Move::prizes(p).collect())
                 .unwrap_or_default();
             moves.extend(Move::fees(fees_before, &next.tournament));
+            moves.extend(Move::entries(phase_before, &next.tournament));
             staged.push(Staged::Tournament(Box::new(next), moves));
         }
         self.maintain_lobby(&reg, now, &mut staged);

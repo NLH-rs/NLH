@@ -422,13 +422,40 @@ mod tests {
         let eth = asset("eth"); // withdrawal_fee = 10
         fund(&s, &a.id, "eth", 10_000, "t1");
         let w1 = s
-            .with_tx(|tx| tx.request_withdrawal(&a.id, &eth, 1000, Some(DEST), 2))
+            .with_tx(|tx| {
+                tx.request_withdrawal(
+                    &a.id,
+                    &eth,
+                    1000,
+                    Some(DEST),
+                    &crate::config::WithdrawalsConfig::off(),
+                    2,
+                )
+            })
             .expect("w1");
         let w2 = s
-            .with_tx(|tx| tx.request_withdrawal(&a.id, &eth, 1500, Some(DEST), 2))
+            .with_tx(|tx| {
+                tx.request_withdrawal(
+                    &a.id,
+                    &eth,
+                    1500,
+                    Some(DEST),
+                    &crate::config::WithdrawalsConfig::off(),
+                    2,
+                )
+            })
             .expect("w2");
         let w3 = s
-            .with_tx(|tx| tx.request_withdrawal(&a.id, &eth, 1500, Some(DEST), 2))
+            .with_tx(|tx| {
+                tx.request_withdrawal(
+                    &a.id,
+                    &eth,
+                    1500,
+                    Some(DEST),
+                    &crate::config::WithdrawalsConfig::off(),
+                    2,
+                )
+            })
             .expect("w3");
         let fees = |s: &crate::store::Store| {
             s.with_read(|tx| tx.revenue_totals("eth", None))

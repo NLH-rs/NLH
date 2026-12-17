@@ -84,8 +84,19 @@ min_open = 1
     )
 }
 
-/// Configuration with an on-chain asset wired to the mock servers.
+/// `[withdrawals]` with every safeguard off: money tests that are not about
+/// them can withdraw at once.
+pub const NO_SAFEGUARDS: &str =
+    "[withdrawals]\nplaythrough_bps = 0\ndelay_secs = 0\nnew_address_delay_secs = 0\n";
+
+/// Configuration with an on-chain asset wired to the mock servers and no
+/// withdrawal safeguards.
 pub fn money_config(payroof_origin: &str, rpc_url: &str) -> String {
+    money_config_with(payroof_origin, rpc_url, NO_SAFEGUARDS)
+}
+
+/// [`money_config`] with the given `[withdrawals]` section.
+pub fn money_config_with(payroof_origin: &str, rpc_url: &str, withdrawals: &str) -> String {
     format!(
         r#"
 [server]
@@ -100,6 +111,7 @@ showdown_delay_ms = 1000
 showdown_pot_delay_ms = 0
 turn_timeout_secs = 10
 idle_table_secs = 60
+{withdrawals}
 [[chains]]
 id = 31337
 name = "Anvil"
@@ -567,9 +579,15 @@ pub struct MoneyApp {
 }
 
 pub async fn money_app() -> MoneyApp {
+    money_app_with(NO_SAFEGUARDS).await
+}
+
+/// A [`money_app`] with the given `[withdrawals]` section.
+pub async fn money_app_with(withdrawals: &str) -> MoneyApp {
     let payroof = payroof_mock(Duration::from_millis(30)).await;
     let rpc = rpc_mock().await;
-    let app = App::new(&money_config(&payroof.url, &rpc.url), &secrets(true));
+    let cfg = money_config_with(&payroof.url, &rpc.url, withdrawals);
+    let app = App::new(&cfg, &secrets(true));
     MoneyApp { app, payroof, rpc }
 }
 
