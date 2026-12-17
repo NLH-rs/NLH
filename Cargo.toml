@@ -1,6 +1,6 @@
 [package]
 name = "nlh"
-version = "0.22.2"
+version = "0.22.3"
 edition = "2024"
 rust-version = "1.95"
 description = "A compact no-limit Texas Hold'em server with crypto bankrolls: cash tables, multi-table tournaments, native-coin and ERC-20 deposits and payouts on EVM chains (Ethereum, Base, Polygon, Arbitrum, BNB Smart Chain)"
@@ -24,6 +24,7 @@ alloy-primitives = { version = "1.7.3", default-features = false, features = ["s
 alloy-signer = { version = "2.7.0", default-features = false }
 alloy-signer-local = { version = "2.7.0", default-features = false }
 base64 = "0.23"
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 getrandom = "0.4"
 hex = "0.4"
 hmac = "0.13"
@@ -44,7 +45,7 @@ tower-http = { version = "0.7.1", default-features = false, features = ["cors"] 
 str0m = { version = "0.26.0", default-features = false, features = ["aws-lc-rs"] }
 
 [dev-dependencies]
-futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
 tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["macros", "rt", "rt-multi-thread", "sync", "time", "net", "io-util"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect"] }

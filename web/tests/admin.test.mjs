@@ -10,7 +10,7 @@ const { API_ORIGIN } = await import('../config.js');
 const {
   DAY, SERIES_PERIODS, assetSeries, bucketRanges, niceTicks, playerSeries, readAdmin, adminMode, chartWidths,
   relativeChange, sparkPoints, usdMicro, commonValue, splitAssets, topParts, sumRows, aggregateSeries, netFlow, signedChange,
-  healthReport, readOpenWithdrawals,
+  healthReport, readOpenWithdrawals, walletComparison,
 } = await import('../js/core/admin.js');
 const { explorerAddressUrl, explorerTxUrl } = await import('../js/ui/chains.js');
 const { isPrivate, parse } = await import('../js/core/router.js');
@@ -189,6 +189,18 @@ const ASSETS = {
 };
 const assetOf = (id) => ASSETS[id] ?? null;
 
+test('wallet comparisons never substitute another asset or treat a failed read as zero', () => {
+  const rows = [{ asset: 'eth', holds: '12' }, { asset: 'usdc', holds: '100' }, { asset: 'odd', holds: '7' }];
+  const tr = { hot_wallet: { balances: { eth: { chips: '0' }, usdc: { chips: null, error: 'rpc' } } } };
+  const compare = (scope) => walletComparison({ rows, tr, ...scope }, ['holds'], assetOf);
+  assert.deepEqual(compare({ row: rows[0] }), { available: true, unreadable: [], wallet: 0n, owed: 12n });
+  for (const row of rows.slice(1)) {
+    assert.deepEqual(compare({ row }), { available: false, unreadable: [row.asset], wallet: 0n, owed: 0n });
+  }
+  assert.deepEqual(compare({ agg: true, included: ['eth', 'usdc'] }),
+    { available: true, unreadable: ['usdc'], wallet: 0n, owed: 30_000n });
+});
+
 test('chips become exact micro-USD from the quote, without float drift', () => {
   // 1 chip of ETH = 10^12 wei = 10^-6 ETH = 0.0025 USD = 2500 micro-USD.
   assert.equal(usdMicro(1, ASSETS.eth), 2500n);
@@ -341,4 +353,7 @@ test('dollars are written exactly from micro-USD, compactly on axes', async () =
   assert.equal(usd.compact(1_250_000_000n), '$1.3K');
   assert.equal(usd.compact(12_000_000n), '$12.00');
   assert.equal(chipsUnit().exact(1234567n), '1,234,567');
+  assert.equal(chipsUnit().average(2n, 3), '0.67');
+  assert.equal(chipsUnit().average(9007199254740993n, 2), '4,503,599,627,370,496.5');
+  assert.equal(usd.average(30_000n, 2), '$0.02');
 });

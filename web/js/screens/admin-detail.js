@@ -7,9 +7,9 @@
 // empty states:
 //   { state: 'ready' | 'pending' | 'error' | 'empty', message?, title, subtitle,
 //     kind: 'columns' (over time) | 'bars' (categories), unit, points,
-//     summary?: { label, value, change?, good?, sub? }, note?,
+//     summary?: { label, value, change?, good? }, note?, showShares?,
 //     periods?: [[value, label]], period?, onperiod?(value) }
-// A point is `{ label, tick?, range?, value: BigInt }`. A unit is `{ name, exact, compact }`.
+// A point is `{ label, tick?, range?, value: BigInt }`. A unit formats exact, compact and average values.
 import { niceTicks } from '../core/admin.js';
 import { h, ltr, render, s } from '../core/dom.js';
 import { fmtPercent } from '../core/format.js';
@@ -18,7 +18,6 @@ import { iconButton } from '../ui/button.js';
 import { sk } from '../ui/components.js';
 import { segmented, trendChip } from './admin-ui.js';
 
-const FOCUSABLE = 'button:not([disabled]), [tabindex="0"], a[href], input, select, summary';
 const LABEL_SPACE = 84; // pixels one x-axis label needs
 const num = (n) => Math.round(n * 100) / 100;
 const text = (x, y, anchor, label, extra) => s('text', { x: num(x), y: num(y), 'text-anchor': anchor, ...extra }, label);
@@ -91,7 +90,6 @@ function columnChart(spec, width) {
     cursor.setAttribute('x2', num(cx));
     cursor.removeAttribute('hidden');
     tip.hidden = false;
-    tip.dataset.edge = cx < width * 0.2 ? 'start' : cx > width * 0.8 ? 'end' : 'middle';
     tip.style.setProperty('--x', `${num((cx / width) * 100)}%`);
     tip.style.setProperty('--y', `${num((y(Number(point.value)) / H) * 100)}%`);
     render(tip, h('small', null, point.range ?? point.label), h('strong', null, ltr(unit.exact(point.value))));
@@ -117,7 +115,7 @@ function barList(spec) {
   const total = spec.points.reduce((all, point) => all + point.value, 0n);
   return h('ul', { class: 'admin-bars' }, spec.points.map((point) => {
     const width = max === 0n ? 0 : Number(point.value * 10_000n / max) / 100;
-    const share = total === 0n ? null : Number(point.value * 10_000n / total) / 10_000;
+    const share = !spec.showShares || total === 0n ? null : Number(point.value * 10_000n / total) / 10_000;
     return h('li', null,
       h('span', { class: 'name' }, point.label),
       h('span', { class: 'amount' }, h('b', null, ltr(spec.unit.exact(point.value))), share === null ? null : h('small', { class: 'muted' }, ltr(fmtPercent(share)))),
@@ -143,7 +141,7 @@ function stats(spec) {
   const total = spec.points.reduce((all, point) => all + point.value, 0n);
   return h('dl', { class: 'admin-facts admin-detail-stats' },
     h('div', null, h('dt', null, t('admin.detail.highest')), h('dd', null, ltr(spec.unit.exact(best.value)), h('small', { class: 'muted' }, best.range ?? best.label))),
-    h('div', null, h('dt', null, t('admin.detail.average')), h('dd', null, ltr(spec.unit.exact(total / BigInt(spec.points.length))))));
+    h('div', null, h('dt', null, t('admin.detail.average')), h('dd', null, ltr(spec.unit.average(total, spec.points.length)))));
 }
 
 /** One dialog per dashboard. `open(getSpec, opener)` shows the spec `getSpec()` returns; `refresh()` redraws on new data. */
@@ -168,30 +166,31 @@ export function detailDialog() {
   const extra = h('div', { class: 'admin-detail-extra' });
   const dialog = h('dialog', {
     class: 'admin-detail', 'aria-labelledby': 'admin-detail-title',
-    // A click on the backdrop lands on the dialog element itself.
-    onclick: (event) => { if (event.target === dialog) dialog.close(); },
-    onclose: () => { current = null; opener?.isConnected && opener.focus(); opener = null; observer?.disconnect(); },
-    onkeydown: (event) => {
-      if (event.key !== 'Tab') return;
-      const items = [...dialog.querySelectorAll(FOCUSABLE)].filter((item) => item.tabIndex >= 0 && !item.closest('[hidden]'));
-      const edge = event.shiftKey ? items[0] : items.at(-1);
-      if (document.activeElement === edge || !dialog.contains(document.activeElement)) {
-        event.preventDefault();
-        (event.shiftKey ? items.at(-1) : items[0]).focus();
-      }
-    },
+    closedby: 'any',
+    onclose: () => { if (!dialog.open) reset(); },
   }, h('header', null, h('div', null, title, sub),
     iconButton({ icon: 'close', label: t('admin.closeDetail'), onclick: () => dialog.close() })),
   summary, controls, body, extra);
   const observer = typeof ResizeObserver === 'function'
-    ? new ResizeObserver(() => { if (spec?.state === 'ready' && Math.abs(chart.clientWidth - width) > 8) drawChart(); }) : null;
+    ? new ResizeObserver(() => { if (spec?.state === 'ready' && spec.kind === 'columns' && Math.abs(chart.clientWidth - width) > 8) drawChart(); }) : null;
+
+  function reset() {
+    observer?.disconnect();
+    current = spec = null;
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+    opener = null;
+    render(chart);
+    render(extra);
+    for (const el of [title, sub, figure, change, caption, note]) render(el);
+  }
 
   function drawChart() {
     width = Math.max(260, Math.round(chart.clientWidth || 640));
-    const hasData = spec.points.some((point) => point.value > 0n);
-    const drawn = spec.kind === 'columns' ? columnChart(spec, width) : barList(spec);
-    render(chart, hasData ? drawn : h('p', { class: 'muted admin-empty' }, t('admin.noChartData')));
-    render(extra, hasData ? [stats(spec), dataTable(spec)] : null);
+    if (!spec.points.some((point) => point.value > 0n)) {
+      render(chart, h('p', { class: 'muted admin-empty' }, t('admin.noChartData')));
+      return;
+    }
+    render(chart, spec.kind === 'columns' ? columnChart(spec, width) : barList(spec));
   }
 
   function placeholder(state, message) {
@@ -212,14 +211,14 @@ export function detailDialog() {
     spec = current?.();
     if (!spec) { if (dialog.open) dialog.close(); return; }
     const state = spec.state ?? 'ready';
-    const next = JSON.stringify([state, spec.message, spec.title, spec.subtitle, spec.unit?.id, spec.period, spec.summary?.value, spec.note,
-      spec.points?.map((p) => [p.label, String(p.value)])]);
+    const next = JSON.stringify([state, spec.message, spec.title, spec.subtitle, spec.unit?.id, spec.period, spec.summary, spec.note,
+      spec.points?.map((p) => [p.label, p.range, String(p.value)])]);
     if (next === signature && chart.firstChild) return;
     signature = next;
     title.textContent = spec.title;
     sub.textContent = spec.subtitle ?? '';
     periods.set(spec.periods ?? [], spec.period);
-    controls.hidden = !spec.periods && !spec.unit;
+    controls.hidden = !spec.periods && spec.kind !== 'columns';
     unitName.textContent = spec.unit && spec.kind === 'columns' ? t('admin.detail.unit', { unit: spec.unit.name }) : '';
     body.setAttribute('aria-busy', String(state === 'pending'));
     summary.hidden = state === 'ready' && !spec.summary;
@@ -233,6 +232,7 @@ export function detailDialog() {
     render(note, spec.note ?? null);
     note.hidden = !spec.note;
     drawChart();
+    render(extra, spec.points.length ? [stats(spec), dataTable(spec)] : null);
   }
 
   return {
@@ -243,10 +243,11 @@ export function detailDialog() {
       signature = '';
       if (dialog.open) { draw(); return; }
       dialog.showModal();
+      dialog.scrollTop = 0;
       draw();
       observer?.observe(chart);
     },
     refresh: draw,
-    close() { if (dialog.open) dialog.close(); },
+    close() { if (dialog.open) dialog.close(); reset(); },
   };
 }

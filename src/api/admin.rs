@@ -4,6 +4,7 @@ use std::{collections::BTreeMap, str::FromStr};
 
 use alloy_primitives::U256;
 use axum::{Json, extract::State};
+use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -114,31 +115,48 @@ async fn hot_wallet(state: &AppState) -> Option<HotWallet> {
     if state.rpcs().is_empty() {
         return None;
     }
-    let mut balances = BTreeMap::new();
-    for asset in state.config().assets.iter().filter(|a| a.is_onchain()) {
-        let Some(rpc) = asset.chain.and_then(|c| state.rpc(c)) else {
+    // Bound concurrent RPCs so a slow network doesn't stall every other balance.
+    const MAX_BALANCE_READS: usize = 4;
+    let mut reads = Vec::new();
+    for asset in &state.config().assets {
+        let Some(rpc) = asset.chain.and_then(|id| state.rpc(id)) else {
             continue;
         };
-        let raw = match (asset.kind, asset.contract_address()) {
-            (AssetKind::Native, _) => rpc.native_balance(address).await,
-            (_, Some(token)) => rpc.erc20_balance(token, address).await,
-            _ => continue,
+        let token = match asset.kind {
+            AssetKind::Native => None,
+            AssetKind::Erc20 => {
+                let Some(token) = asset.contract_address() else {
+                    continue;
+                };
+                Some(token)
+            }
+            AssetKind::Play => continue,
         };
         let unit = U256::from(asset.unit_value().max(1));
-        let entry = match raw {
-            Ok(v) => WalletBalance {
-                base_units: Some(v.to_string()),
-                chips: Some((v / unit).to_string()),
-                error: None,
-            },
-            Err(e) => WalletBalance {
-                base_units: None,
-                chips: None,
-                error: Some(e.to_string()),
-            },
-        };
-        balances.insert(asset.id.clone(), entry);
+        reads.push(async move {
+            let raw = match token {
+                None => rpc.native_balance(address).await,
+                Some(token) => rpc.erc20_balance(token, address).await,
+            };
+            let entry = match raw {
+                Ok(v) => WalletBalance {
+                    base_units: Some(v.to_string()),
+                    chips: Some((v / unit).to_string()),
+                    error: None,
+                },
+                Err(e) => WalletBalance {
+                    base_units: None,
+                    chips: None,
+                    error: Some(e.to_string()),
+                },
+            };
+            (asset.id.clone(), entry)
+        });
     }
+    let balances = stream::iter(reads)
+        .buffer_unordered(MAX_BALANCE_READS)
+        .collect()
+        .await;
     Some(HotWallet {
         address: to_lower_hex(&address),
         balances,

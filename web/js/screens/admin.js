@@ -1,6 +1,6 @@
 import {
   ADMIN_LIST_LIMIT, DEPOSIT_STATUSES, SERIES_PERIODS, WITHDRAWAL_STATUSES,
-  adminMode, aggregateSeries, assetSeries, bucketRanges, commonValue, healthReport, netFlow, playerSeries, readAdmin,
+  adminMode, aggregateSeries, assetSeries, bucketRanges, walletComparison, healthReport, netFlow, playerSeries, readAdmin,
   readOpenWithdrawals, relativeChange, signedChange, splitAssets, sumRows, topParts, usdMicro,
 } from '../core/admin.js';
 import { h, ltr, render } from '../core/dom.js';
@@ -8,7 +8,7 @@ import { assetLabel, fmtDateTime, fmtInt, fmtList, fmtPercent } from '../core/fo
 import { dateFormat, t } from '../core/i18n.js';
 import { go } from '../core/router.js';
 import { allAssets, assetById, assetsChanged } from '../core/store.js';
-import { button } from '../ui/button.js';
+import { button, iconButton } from '../ui/button.js';
 import { sk } from '../ui/components.js';
 import { detailDialog } from './admin-detail.js';
 import { healthStrip } from './admin-health.js';
@@ -63,33 +63,57 @@ function facts(entries) {
     h('div', null, h('dt', null, t(label)), h('dd', null, value))));
 }
 
-function table(label, headings, rows) {
+function table(label, headings, rows, numeric = []) {
+  const alignment = (i) => numeric.includes(headings[i]) ? 'num' : null;
   return h('div', { class: 'admin-table', tabindex: 0, role: 'region', 'aria-label': t(label) },
     h('table', null,
-      h('thead', null, h('tr', null, headings.map((title) => h('th', { scope: 'col' }, t(title))))),
-      h('tbody', null, rows.map((cells) => h('tr', null, cells.map((cell) => h('td', null, cell)))))));
+      h('thead', null, h('tr', null, headings.map((title, i) => h('th', { scope: 'col', class: alignment(i) }, t(title))))),
+      h('tbody', null, rows.map((cells) => h('tr', null, cells.map((cell, i) => h('td', { class: alignment(i) }, cell)))))));
 }
 
-function activity(isDeposit, rows) {
+const statusBadge = (status) => h('span', { class: 'admin-status', dataset: { status } }, statusLabel(status));
+
+function activityDialog() {
+  const title = h('h2', { id: 'admin-record-title' });
+  const body = h('div', { class: 'admin-record-body' });
+  const el = h('dialog', { class: 'admin-record', 'aria-labelledby': title.id, closedby: 'any',
+    onclose: () => { if (!el.open) render(body); },
+  }, h('header', null, title, iconButton({ icon: 'close', label: t('admin.closeDetail'), onclick: () => el.close() })), body);
+  return {
+    el,
+    close() { if (el.open) el.close(); render(body); },
+    open(row, isDeposit, chain) {
+      title.textContent = t(isDeposit ? 'admin.deposits' : 'admin.withdrawals');
+      const reason = isDeposit ? row.reason : row.error;
+      render(body,
+        h('div', { class: 'admin-asset-head' }, assetName(row.asset), statusBadge(row.status)),
+        facts([
+          ['admin.recorded', date(row.created_at)], ['pref.amounts.chips', count(row.chips)],
+          ['admin.baseUnits', count(row.amount)], isDeposit ? ['admin.dust', count(row.dust)] : ['admin.withdrawalFee', count(row.fee)],
+        ]),
+        reason && h('p', { class: 'msg', dataset: { kind: 'error' } }, reason),
+        facts([
+          ['admin.account', accountRef(row.account, { full: true })],
+          ['admin.recordId', code(isDeposit ? row.transfer : row.id)],
+          ...(!isDeposit ? [['common.network', ltr(chain)], ['admin.destination', addressRef(chain, row.address, { full: true })]] : []),
+          ['admin.transaction', txRef(chain, isDeposit ? row.tx : row.tx_hash, { full: true })],
+        ]));
+      el.showModal();
+      body.scrollTop = 0;
+    },
+  };
+}
+
+function activity(isDeposit, rows, record) {
   if (!rows.length) return caption(t('admin.noActivity', { limit: fmtInt(ADMIN_LIST_LIMIT) }));
   const chainOf = (row) => (isDeposit ? assetById(row.asset)?.chain_id : row.chain_id);
   return table(isDeposit ? 'admin.deposits' : 'admin.withdrawals',
-    ['admin.recorded', 'admin.account', 'combo.label', 'lobby.status', 'pref.amounts.chips', 'admin.baseUnits', 'admin.transaction', 'admin.details'],
+    ['admin.details', 'lobby.status', 'pref.amounts.chips', 'combo.label', 'admin.recorded', 'admin.account', 'admin.transaction'],
     rows.map((row) => [
-      date(row.created_at), accountRef(row.account), assetName(row.asset), statusLabel(row.status), count(row.chips), count(row.amount),
+      button({ label: t('admin.details'), size: 'sm', onclick: () => record.open(row, isDeposit, chainOf(row)) }),
+      statusBadge(row.status), count(row.chips), assetName(row.asset), date(row.created_at), accountRef(row.account),
       txRef(chainOf(row), isDeposit ? row.tx : row.tx_hash),
-      h('details', null, h('summary', null, t('admin.details')),
-        facts([
-          ['admin.recordId', code(isDeposit ? row.transfer : row.id)],
-          ['admin.transaction', txRef(chainOf(row), isDeposit ? row.tx : row.tx_hash, { full: true })],
-          ...(isDeposit ? [['admin.dust', count(row.dust)]] : [
-            ['common.network', ltr(row.chain_id)],
-            ['admin.destination', addressRef(row.chain_id, row.address, { full: true })],
-            ['admin.withdrawalFee', count(row.fee)],
-          ]),
-        ]),
-        (isDeposit ? row.reason : row.error) && caption(isDeposit ? row.reason : row.error)),
-    ]));
+    ]), ['pref.amounts.chips']);
 }
 
 // Placeholders are built from the same containers and row counts as content.
@@ -145,6 +169,7 @@ export function mountAdmin(root) {
   const filters = { withdrawals: '', deposits: '' };
   const specs = {};
   const detail = detailDialog();
+  const record = activityDialog();
 
   const refresh = button({ label: t('admin.refresh'), onclick: () => load(allKeys()) });
   const lockButton = button({ label: t('admin.lock'), variant: 'ghost', onclick: () => lock() });
@@ -177,7 +202,7 @@ export function mountAdmin(root) {
   const secondary = (ctx, parts, total) => (ctx.agg
     ? { sub: partsText(parts), subTip: [partsText(parts), excludedNote(ctx)].filter(Boolean).join('. ') }
     : { sub: approx(ctx, total) });
-  const scopeText = (ctx, timed) => [ctx.agg ? t('admin.allAssets') : symbolOf(ctx.row.asset), t(MODES[mode]), timed ? t(PERIODS[days]) : null].filter(Boolean).join(' · ');
+  const scopeText = (ctx, timed) => [ctx.agg ? t('admin.allAssets') : nameOf(ctx.row.asset), t(MODES[mode]), timed ? t(PERIODS[days]) : null].filter(Boolean).join(' · ');
   const detailNote = (ctx, parts) => [parts && partsText(parts) && t('admin.detail.topParts', { parts: partsText(parts) }), excludedNote(ctx)].filter(Boolean).join('. ') || null;
   const periodControls = () => ({
     periods: Object.entries(PERIODS).map(([value, key]) => [value, t(key)]), period: days,
@@ -246,7 +271,7 @@ export function mountAdmin(root) {
       build(ctx) {
         const points = categories(FUNDS, (name) => field(ctx, [name]));
         const all = sumPoints(points);
-        return { spec: { kind: 'bars', unit: ctx.unit, subtitle: scopeText(ctx), points,
+        return { spec: { kind: 'bars', showShares: true, unit: ctx.unit, subtitle: scopeText(ctx), points,
           summary: { label: t('admin.snapshot'), value: ctx.unit.exact(all) },
           note: detailNote(ctx, ctx.agg ? sumRows(ctx.rows, Object.keys(FUNDS), assetById).parts : null) },
         summary: t('admin.total', { amount: ctx.unit.compact(all) }) };
@@ -259,24 +284,21 @@ export function mountAdmin(root) {
       } },
     { id: 'coverage', group: 'treasury', title: t('admin.chart.coverage'), modes: ONCHAIN, needs: ['treasury'],
       build(ctx) {
-        const { tr } = ctx;
-        const balances = tr.hot_wallet?.balances ?? {};
-        if (!tr.hot_wallet || !ctx.rows.some((row) => balances[row.asset])) return { empty: t('admin.noWallet') };
-        const covered = ctx.rows.filter((row) => balances[row.asset]?.chips != null && (!ctx.agg || ctx.included.includes(row.asset)));
-        if (!covered.length) return { error: Object.values(balances).find((balance) => balance.error)?.error || t('error.fallback') };
-        const wallet = covered.reduce((all, row) => all + commonValue(assetById(row.asset), balances[row.asset].chips), 0n);
-        const owed = ctx.agg ? sumRows(covered, Object.keys(FUNDS), assetById).total : sum(ctx.row, Object.keys(FUNDS));
-        const points = [{ label: t('admin.wallet'), value: ctx.agg ? wallet : big(balances[ctx.row.asset].chips) }, { label: t('admin.liabilities'), value: owed }];
+        if (!ctx.tr.hot_wallet) return { empty: t('admin.noWallet') };
+        const { wallet, owed, unreadable, available } = walletComparison(ctx, Object.keys(FUNDS), assetById);
+        const warning = unreadable.length ? t('admin.alert.unreadable', { assets: symbols(unreadable) }) : null;
+        if (!available) return { error: warning };
+        const points = [{ label: t('admin.wallet'), value: wallet }, { label: t('admin.liabilities'), value: owed }];
         return { spec: { kind: 'bars', unit: ctx.unit, subtitle: scopeText(ctx), points,
-          summary: { label: t('admin.wallet'), value: ctx.unit.exact(points[0].value) }, note: detailNote(ctx, null) },
-        summary: unitFoot(ctx) };
+          summary: { label: t('admin.wallet'), value: ctx.unit.exact(wallet) }, note: [warning, detailNote(ctx, null)].filter(Boolean).join('. ') },
+        summary: warning || unitFoot(ctx) };
       } },
     { id: 'revenueTime', group: 'revenue', timed: true, title: t('admin.chart.revenueTime'), modes: ALL, needs: ['treasury', 'series'], build: overTime('revenue') },
     { id: 'revenueSource', group: 'revenue', timed: true, title: t('admin.chart.revenueSource'), modes: ALL, needs: ['treasury', 'series'],
       build(ctx) {
         const points = categories(REVENUE, (name) => ctx.ser.kinds[name]);
         const all = sumPoints(points);
-        return { spec: { kind: 'bars', unit: ctx.unit, subtitle: scopeText(ctx, true), points, ...periodControls(),
+        return { spec: { kind: 'bars', showShares: true, unit: ctx.unit, subtitle: scopeText(ctx, true), points, ...periodControls(),
           summary: { label: t('admin.detail.totalIn', { period: t(PERIODS[days]) }), value: ctx.unit.exact(all) }, note: detailNote(ctx, null) },
         summary: t('admin.total', { amount: ctx.unit.compact(all) }) };
       } },
@@ -295,7 +317,7 @@ export function mountAdmin(root) {
     { id: 'withdrawalStatus', group: 'payments', title: t('admin.chart.withdrawalStatus'), modes: ONCHAIN, needs: ['treasury'], perAsset: false,
       build({ tr }) {
         const points = WITHDRAWAL_STATUSES.map((status) => ({ label: statusLabel(status), value: big(tr.withdrawals[status]) }));
-        return { spec: { kind: 'bars', unit: countUnit(), subtitle: t('admin.allAssets'), points,
+        return { spec: { kind: 'bars', showShares: true, unit: countUnit(), subtitle: t('admin.allAssets'), points,
           summary: { label: t('admin.snapshot'), value: fmtInt(sumPoints(points)) } }, summary: t('admin.allAssets') };
       } },
     { id: 'games', group: 'games', title: t('admin.chart.games'), modes: ALL, needs: ['treasury'], perAsset: false,
@@ -372,6 +394,7 @@ export function mountAdmin(root) {
     hasUnknown = false;
     filters.withdrawals = filters.deposits = '';
     detail.close();
+    record.close();
     actions.hidden = true;
     content.inert = true;
     input.value = '';
@@ -490,7 +513,7 @@ export function mountAdmin(root) {
     const scoped = (rows) => rows.filter((row) => assetMode(row.asset) === mode);
     const assets = scoped(tr?.assets ?? []);
     const choices = assets.length > 1 && mode !== 'unknown' ? [EVERY_ASSET, ...assets.map((row) => row.asset)] : assets.map((row) => row.asset);
-    if (!choices.includes(assetId)) assetId = choices[0] ?? null;
+    if (tr && !choices.includes(assetId)) assetId = choices[0] ?? null;
 
     // The same symbol on two networks needs the network to tell them apart.
     const twins = (id) => assets.filter((row) => symbolOf(row.asset) === symbolOf(id)).length > 1;
@@ -554,7 +577,7 @@ export function mountAdmin(root) {
       if (ctx.agg) {
         return table('admin.assetDetails', ['combo.label', 'admin.books', 'admin.openWithdrawals', 'admin.rejectedDeposits', 'admin.liabilities'],
           assets.map((entry) => [assetName(entry.asset), invariant(entry.invariant_ok), count(entry.open_withdrawals), count(entry.rejected_deposits),
-            count(sum(entry, Object.keys(FUNDS)))]));
+            count(sum(entry, Object.keys(FUNDS)))]), ['admin.openWithdrawals', 'admin.rejectedDeposits', 'admin.liabilities']);
       }
       return !row ? caption(t('admin.noAssets')) : [
         h('div', { class: 'admin-asset-head' }, assetName(row.asset), invariant(row.invariant_ok)),
@@ -581,7 +604,7 @@ export function mountAdmin(root) {
           balances.map(([id, balance]) => [assetName(id),
             balance.chips == null ? caption(balance.error || t('error.fallback')) : count(balance.chips),
             balance.base_units == null ? '—' : count(balance.base_units),
-            addressRef(assetById(id)?.chain_id, hotWallet.address, { onlyLinked: true, copy: false })]))];
+            addressRef(assetById(id)?.chain_id, hotWallet.address, { onlyLinked: true, copy: false })]), ['pref.amounts.chips', 'admin.baseUnits'])];
     });
     // Play assets do not normally have on-chain receipts or withdrawals.
     // Still render any rows the API actually classifies to such an asset.
@@ -589,11 +612,11 @@ export function mountAdmin(root) {
       const rows = reports[resource]?.data;
       p.el.hidden = mode === 'play' && !scoped(rows ?? []).length;
       if (p.el.hidden) render(p.body);
-      else fill(p, [resource], skTable(FEED_ROWS), () => activity(resource === 'deposits', scoped(rows)));
+      else fill(p, [resource], skTable(FEED_ROWS), () => activity(resource === 'deposits', scoped(rows), record));
     }
   }
 
-  render(root, page, dialog, detail.el);
+  render(root, page, dialog, detail.el, record.el);
   lock();
   // Leaving the document can put the entire DOM in the browser's back/forward
   // cache without destroying the SPA. Scrub it before that snapshot.

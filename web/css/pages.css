@@ -24,11 +24,11 @@
   background: var(--sun);
 }
 :is(.profile, .player-page, .cashier) .card > h2 .info-tip { margin-inline-start: auto; }
-:is(.cashier-head, .th-title, .identity, .welcome, .auth-client, .benchmark-head) h1 {
+:is(.cashier-head, .th-title, .identity, .welcome, .benchmark-head) h1 {
   font: 1000 clamp(26px, 4vw, 44px)/1.07 var(--headline);
   overflow-wrap: anywhere;
 }
-:is(.cashier-head, .th-title, .identity, .welcome, .auth-client, .benchmark-head) h1:dir(ltr) { letter-spacing: -.035em; }
+:is(.cashier-head, .th-title, .identity, .welcome, .benchmark-head) h1:dir(ltr) { letter-spacing: -.035em; }
 :is(.cashier-head, .welcome, .benchmark-head) h1 { text-transform: uppercase; }
 :is(.th-top, .cashier-head, .cta-card, .player-row, .ttable, .bal-row, .tx, .deposit-need, .auth-player, .auth-client) {
   display: flex;
@@ -36,7 +36,7 @@
   gap: clamp(8px, 1.5vw, 16px);
   min-width: 0;
 }
-:is(.th-title, .cta-text, .pr-name, .tt-name, .bal-name, .tx-main, .ak-main, .auth-player > span, .auth-client > div) {
+:is(.th-title, .cta-text, .pr-name, .tt-name, .bal-name, .tx-main, .ak-main, .auth-player > span:last-child, .auth-client > div) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 3px;
@@ -553,28 +553,38 @@
 .snippet-head { font-size: 13px; }
 .snippet pre { margin: 0; padding: 12px; font: 12px/1.6 var(--mono); white-space: pre; overflow-x: auto; }
 .agent-fold summary:focus-visible, .agent-quote:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.auth-page { min-height: 100%; align-content: center; justify-items: center; }
+.auth-page { min-height: 100%; align-content: safe center; justify-items: center; }
 .auth-page > .auth-card {
-  width: min(100%, var(--dialog-w));
+  width: min(100%, 640px);
+  overflow-wrap: anywhere;
   padding: var(--pad);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 18px;
 }
-.auth-head, .auth-return, .auth-scope li, .auth-client h1 { display: flex; align-items: center; gap: 8px; }
-.auth-head { border-bottom: 2px solid; padding-bottom: 12px; }
+.auth-head, .auth-return, .auth-scope li, .auth-info { display: flex; align-items: center; gap: 8px; }
+.auth-head { border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+.auth-head h1 { font: 800 16px/1.25 var(--headline); text-transform: none; letter-spacing: normal; }
+.auth-card > .msg:empty { display: none; }
 .auth-card .join-card { background: var(--surface-2); box-shadow: none; }
 .auth-head .brand-mark { width: 32px; height: 32px; }
-.auth-client h1 { font-size: 26px; }
+.auth-client { align-items: start; }
+.auth-client h2 { font: 900 clamp(22px, 5vw, 30px)/1.12 var(--headline); }
 .auth-client p { color: var(--text-2); font-size: 14px; }
-.auth-client .auth-return { font-size: 13px; }
-.auth-scope, .auth-scope ul { display: grid; gap: 10px; }
+.auth-client .auth-return { font-size: 13px; font-weight: 650; margin-block-start: 4px; }
+.auth-scope, .auth-scope ul { display: grid; gap: 10px; align-items: start; }
+.auth-scope { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); align-items: stretch; }
+.auth-scope > :is(.auth-can, .auth-cannot) { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 14px; }
+.auth-scope h3 { font-size: 15px; margin-block-end: 10px; }
+.auth-can { background: color-mix(in srgb, var(--ok) 7%, transparent); }
+.auth-cannot { background: var(--surface-2); }
+.auth-info { grid-column: 1 / -1; font-size: 13px; color: var(--text-2); }
+.auth-info svg { width: 20px; height: 20px; flex: none; }
 .auth-scope li { align-items: start; font-size: 14px; }
 .auth-scope li svg, .auth-return svg { width: 18px; height: 18px; flex: none; }
 .auth-can svg, .auth-client .is-verified { color: var(--ok); }
-.auth-scope .auth-cannot { border-top: 1px dashed var(--line-strong); padding-top: 10px; }
 .auth-cannot svg { color: var(--danger); }
-.auth-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 10px; }
+.auth-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .auth-actions .btn { min-height: var(--h-lg); }
 .auth-done { display: grid; justify-items: center; gap: 12px; text-align: center; }
 

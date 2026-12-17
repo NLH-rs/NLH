@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.22.3] - 2026-12-17
+
+### Changed
+
+- The OAuth page shows the app, return destination, player and permission limits before approval.
+- The admin dashboard opens transaction details in a separate dialog, keeps column headings visible and reads wallet balances concurrently with a bounded number of RPCs.
+
+### Fixed
+
+- Signed-out visitors can cancel OAuth requests. Consent errors no longer display arbitrary URL text.
+- Wallet comparisons distinguish unavailable balances from zero and compare only matching assets. Refresh keeps the selected asset.
+- Chart dialogs preserve expanded tables on resize, show fractional averages and omit misleading shares for independent quantities.
+
 ## [0.22.2] - 2026-12-17
 
 ### Changed

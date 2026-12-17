@@ -19,7 +19,6 @@ import { brandMark, roomName } from '../ui/brand.js';
 import { button } from '../ui/button.js';
 import { avatar, emptyState, errorText, messageSlot, sk, skeleton } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
-import { infoTip } from '../ui/tooltip.js';
 import { joinPanel } from '../ui/join.js';
 
 /** What a connected agent may and may not do: the agent key's scope (`auth.can.<n>`, `auth.cannot.<n>`). */
@@ -49,15 +48,17 @@ export function mountAuthorize(root, route) {
   let alive = true;
   let leaving = false; // allowed or denied: on the way back to the app
 
-  const shell = (...body) => h('section', { class: 'auth-card', 'aria-labelledby': 'auth-title' }, h('header', { class: 'auth-head' }, brandMark(), h('span', null, roomName())), ...body);
+  const shell = (...body) => h('section', { class: 'auth-card', 'aria-labelledby': 'auth-title' },
+    h('header', { class: 'auth-head' }, brandMark(), h('h1', { id: 'auth-title' }, t('title.authorize'))), ...body);
 
   function fail(title, text) {
+    request = null;
     render(page, shell(emptyState({ iconName: 'agent', title, text, action: button({ label: t('auth.goLobby'), icon: 'cash', variant: 'secondary', collapse: false, href: '/' }) })));
   }
 
   if (failure || !requestId) {
     const code = FAILURES.has(failure) ? failure : 'none';
-    fail(t(`auth.fail.${code}.title`), route.params.get('error_description') ?? t(`auth.fail.${code}.text`));
+    fail(t(`auth.fail.${code}.title`), t(`auth.fail.${code}.text`));
     return { destroy() {} };
   }
 
@@ -94,50 +95,65 @@ export function mountAuthorize(root, route) {
       h(
         'div',
         null,
-        h('h1', { id: 'auth-title' }, c.name, infoTip({ text: t('auth.info'), label: t('auth.infoLabel') })),
+        h('h2', null, h('bdi', null, c.name)),
         h('p', { class: 'auth-wants' }, t('auth.wants', { room: roomName() })),
         // A verified app is one whose identity is its own https address (a
         // client ID metadata document): name that domain, then where it returns.
         c.verified ? h('p', { class: 'auth-return is-verified' }, icon('shield'), h('span', null, t('auth.verified', { host: hostOf(c.id) }))) : null,
-        h('p', { class: 'auth-return' }, icon('external'), h('span', null, t('auth.returns', { host: request.redirect_host }))),
+        h('p', { class: 'auth-return' }, icon('external'), h('span', null, t('auth.returns', { host: `\u2068${request.redirect_host}\u2069` }))),
       ),
     );
   }
 
   function scope() {
+    const group = (kind, keys, mark) => h('section', { class: `auth-${kind}` },
+      h('h3', null, t(`auth.${kind}Label`)),
+      h('ul', null, keys.map((key) => h('li', null, icon(mark), h('span', null, t(key))))));
     return h(
       'div',
       { class: 'auth-scope' },
-      h('ul', { class: 'auth-can', 'aria-label': t('auth.canLabel') }, CAN.map((key) => h('li', null, icon('check'), h('span', null, t(key))))),
-      h('ul', { class: 'auth-cannot', 'aria-label': t('auth.cannotLabel') }, CANNOT.map((key) => h('li', null, icon('close'), h('span', null, t(key))))),
+      group('can', CAN, 'check'), group('cannot', CANNOT, 'close'),
+      h('aside', { class: 'auth-info', 'aria-label': t('auth.infoLabel') }, icon('agent'), t('auth.info')),
     );
   }
 
-  let msg = null; // the message slot under the buttons
+  const msg = messageSlot();
+  let pending = false;
 
   /** Allow or deny; the API says where to go next, and the page goes there. */
   function decide(button, allow) {
-    if (leaving) return;
-    const other = button.parentElement.querySelector(allow ? '.auth-deny' : '.auth-allow');
-    button.disabled = other.disabled = true;
+    if (!alive || pending || leaving || !request) return;
+    pending = true;
+    msg.clear();
+    const signedIn = session.signedIn;
+    const player = session.id;
+    const card = button.closest('.auth-card');
+    card.inert = true;
+    card.setAttribute('aria-busy', 'true');
     button.classList.add('is-busy');
     api
       .post(`/v1/oauth/requests/${encodeURIComponent(requestId)}/${allow ? 'approve' : 'deny'}`, {}, allow ? undefined : { auth: false })
       .then(({ redirect_to: target }) => {
+        if (!alive) return;
         leaving = true;
         render(page, shell(h('div', { class: 'auth-done', role: 'status' }, h('span', { class: 'spinner' }), h('p', null, t(allow ? 'auth.connected' : 'auth.cancelled', { host: request.redirect_host })))));
         location.assign(target);
       })
       .catch((error) => {
-        button.disabled = other.disabled = false;
+        if (!alive) return;
+        pending = false;
+        card.inert = false;
+        card.removeAttribute('aria-busy');
         button.classList.remove('is-busy');
         if (error.status === 404) return fail(t('auth.expired.title'), t('auth.expired.text'));
-        msg?.error(errorText(error));
+        if (signedIn !== session.signedIn || player !== session.id) paint();
+        else button.focus({ preventScroll: true });
+        msg.error(errorText(error));
       });
   }
 
   function paint() {
-    if (!request || leaving) return;
+    if (!alive || !request || pending || leaving) return;
     if (!session.signedIn) {
       render(
         page,
@@ -146,11 +162,11 @@ export function mountAuthorize(root, route) {
           scope(),
           joinPanel({ title: t('auth.firstPlayer'), intro: t('auth.firstPlayerInfo'), onReady: paint }),
           button({ label: t('common.cancel'), icon: 'close', variant: 'ghost', block: true, collapse: false, class: 'auth-deny', onclick: (event) => decide(event.currentTarget, false) }),
+          msg.el,
         ),
       );
       return;
     }
-    msg = messageSlot();
     const deny = button({ label: t('auth.deny'), icon: 'close', variant: 'secondary', size: 'lg', collapse: false, class: 'auth-deny', onclick: () => decide(deny, false) });
     const allow = button({ label: t('auth.allow'), icon: 'check', variant: 'primary', size: 'lg', class: 'auth-allow', onclick: () => decide(allow, true) });
     render(
@@ -163,7 +179,6 @@ export function mountAuthorize(root, route) {
         msg.el,
       ),
     );
-    allow.focus({ preventScroll: true });
   }
 
   const off = sessionChanged.on(paint);

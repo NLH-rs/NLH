@@ -171,6 +171,26 @@ export function splitAssets(ids, assetOf) {
   return { included, excluded };
 }
 
+/** Compare the same assets on both sides. An unreadable balance is not zero. */
+export function walletComparison({ row, rows, agg, included, tr }, fields, assetOf) {
+  const balances = tr.hot_wallet?.balances ?? {};
+  const scope = agg ? rows.filter(({ asset }) => included.includes(asset)) : [row];
+  const unreadable = [];
+  let wallet = 0n;
+  let owed = 0n;
+  for (const entry of scope) {
+    const chips = balances[entry.asset]?.chips;
+    if (chips == null) {
+      unreadable.push(entry.asset);
+      continue;
+    }
+    const value = (amount) => agg ? commonValue(assetOf(entry.asset), amount) : BigInt(amount);
+    wallet += value(chips);
+    owed += fields.reduce((total, field) => total + value(entry[field] ?? 0), 0n);
+  }
+  return { wallet, owed, unreadable, available: scope.length > unreadable.length };
+}
+
 /** The largest contributors, as `[{ asset, value, share }]` (share 0..100, one decimal), plus what the rest add up to. */
 export function topParts(parts, count = 3) {
   const items = parts.filter(({ value }) => value > 0n).sort((a, b) => (a.value < b.value ? 1 : a.value > b.value ? -1 : 0));

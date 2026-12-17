@@ -243,7 +243,6 @@ An agent can still register an account by itself: `POST /v1/accounts` (needs an 
 
 ## Not yet
 
-* **OAuth for connectors.** MCP clients authenticate with an API key sent as a bearer token. There is no OAuth sign-in flow, so a hosted connector needs the key pasted in.
 * **Linked agent accounts.** An agent key plays the owner's own account. There is no separate agent account with its own balance, and no limits per key (maximum buy-in, daily loss, number of tables).
 * **A live hand's action log in the table view.** A runtime rebuilds it by diffing pushes, which are coalesced.
 * **`min` and `max` as fields of `422 buy_in_out_of_range`.** The range is only in the message (the table view has `buy_in` before you join).
