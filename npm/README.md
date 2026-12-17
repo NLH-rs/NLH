@@ -31,21 +31,21 @@ The tag-triggered GitHub Release workflow builds the raw CLI binaries and
 attaches them with `nlh-cli-SHA256SUMS`. Do not replace the binaries at an
 existing tag; release fixes under a new version instead.
 
-npm publication is separate and opt-in. Set up the GitHub `npm` environment
-with required reviewers and restrict deployment to version tags. Once the
-matching GitHub Release is public, an authorized maintainer can dispatch the
-Release workflow from that tag:
+npm publication is opt-in. Publish the first version locally from a verified
+release with an authenticated maintainer account. Then configure npm Trusted
+Publishing for `NLH-rs/NLH`, workflow `release.yml`, environment `npm`. Set
+the GitHub repository variable `NPM_TRUSTED_PUBLISHER=true`. Subsequent tagged
+GitHub releases publish automatically using OIDC without an npm token.
+Restrict the GitHub `npm` environment to version tags and add reviewers if
+desired. To retry npm publishing for an existing release, dispatch:
 
 ```sh
 gh workflow run release.yml --ref vX.Y.Z -f publish_npm=true
 ```
 
-For first publication, use a short-lived granular npm token able to create the
-public package, stored as the `NPM_TOKEN` environment secret. Then configure npm
-Trusted Publishing for `NLH-rs/NLH`, `release.yml`, environment `npm`, and remove
-the bootstrap secret. Publication checks all release digests, smoke-tests
-`agent --help`, and publishes with provenance. Stable releases use the `latest`
-dist-tag; prereleases use `next`.
+Publication checks all release digests, smoke-tests `agent --help`, and
+publishes with provenance. Stable releases use the `latest` dist-tag;
+prereleases use `next`.
 
 `npm/package.json` deliberately starts private at `0.0.0`. The workflow stages
 a public package at the Cargo version from the tag; there is no separate npm

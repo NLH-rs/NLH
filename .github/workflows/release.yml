@@ -222,7 +222,7 @@ jobs:
 
   github-release:
     name: GitHub release
-    needs: [publish-image, crates, build-cli]
+    needs: [publish-image, build-cli]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -258,8 +258,12 @@ jobs:
 
   publish-npm:
     name: Publish nlh to npm
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_npm && github.repository == 'NLH-rs/NLH'
-    needs: version
+    if: >-
+      !cancelled() && github.repository == 'NLH-rs/NLH' &&
+      vars.NPM_TRUSTED_PUBLISHER == 'true' && needs.version.result == 'success' &&
+      ((github.event_name == 'push' && needs.github-release.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' && inputs.publish_npm))
+    needs: [version, github-release]
     runs-on: ubuntu-24.04
     environment: npm
     permissions:
@@ -290,16 +294,10 @@ jobs:
           npm pkg delete private
           node launcher.cjs agent --help
           npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
-      - name: Publish with provenance
+      - name: Publish with npm trusted publishing
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/nlh-npmrc
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          if [[ -n "$NODE_AUTH_TOKEN" ]]; then
-            # Bootstrap only. Once trusted publishing is configured, remove NPM_TOKEN.
-            printf '%s\n' "//registry.npmjs.org/:_authToken=\${NODE_AUTH_TOKEN}" > "$NPM_CONFIG_USERCONFIG"
-          fi
           dist_tag=latest
           if [[ "${VERSION%%+*}" == *-* ]]; then dist_tag=next; fi
           npm publish "$RUNNER_TEMP/nlh-$VERSION.tgz" --ignore-scripts --provenance \
