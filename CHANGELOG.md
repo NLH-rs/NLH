@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.19] - 2026-12-17
+
+### Fixed
+
+- The *Play money* tag in the Cash and Tournaments hero no longer changes the
+  hero height when it appears: it is exactly one tagline line tall.
+
 ## [0.21.18] - 2026-12-17
 
 ### Changed

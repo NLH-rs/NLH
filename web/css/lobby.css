@@ -38,7 +38,8 @@
 .mine-chip.other { background: transparent; border-style: dashed; }
 .mine-mode { margin-inline-start: 6px; padding: 1px 6px; border-radius: var(--r-pill); font: 700 11px/1.4 var(--mono); font-style: normal; background: var(--surface-2); color: var(--text-2); }
 .mode-tag {
-  padding: 1px 8px; border: 1.5px solid var(--ink); border-radius: var(--r-pill);
+  /* Exactly one line of the tagline (1.4em): showing the tag never makes the hero taller. */
+  padding: 0 8px; line-height: calc(1.4em - 3px); border: 1.5px solid var(--ink); border-radius: var(--r-pill);
   background: var(--ink); color: var(--sun); letter-spacing: normal;
 }
 .mode-tag[hidden] { display: none; }
