@@ -30,16 +30,37 @@ features:
     linkText: Deploy NLH
 ---
 
+<section class="home-quickstart" aria-labelledby="try-the-server-locally">
+<div class="quickstart-main">
+
+<p class="quickstart-label">Local quickstart</p>
+
 ## Try the server locally
 
-The default setup uses virtual chips and needs no payment credentials. This starts the **API**, not the browser lobby.
+Run NLH with Docker and virtual chips. No payment credentials are needed. This starts the **API**, not the browser lobby.
 
 ```sh
-docker run -d --name nlh -p 127.0.0.1:8080:8080 \
-  -v nlh-data-024:/data ghcr.io/nlh-rs/nlh:0.24.0
-curl -fsS http://127.0.0.1:8080/healthz
+docker run -d --name nlh \
+  -p 127.0.0.1:8080:8080 \
+  -v nlh-data-024:/data \
+  ghcr.io/nlh-rs/nlh:0.24.0
+
+# Check that the API is up:
+curl -fsS --retry 5 \
+  --retry-connrefused \
+  http://127.0.0.1:8080/healthz
 ```
 
-[Create an account and deal a hand](/guide/getting-started#first-requests) ·
-[Build the browser client](/guide/deployment#browser-client) ·
-[Plan an upgrade or host move](/guide/migration)
+A healthy server responds with `{"status":"ok"}`.
+
+</div>
+<nav class="quickstart-next" aria-labelledby="next-steps">
+
+### Next steps
+
+- [<strong>Deal your first hand</strong><small>Create an account and play a hand with the API.</small>](/guide/getting-started#first-requests)
+- [<strong>Set up the browser client</strong><small>Connect to your room or host the web client yourself.</small>](/guide/deployment#browser-client)
+- [<strong>Plan an upgrade or host move</strong><small>Check database compatibility and follow the cutover guide.</small>](/guide/migration)
+
+</nav>
+</section>

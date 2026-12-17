@@ -1,5 +1,5 @@
 {
-  "name": "nlh",
+  "name": "nlhe",
   "version": "0.0.0",
   "private": true,
   "description": "Verified prebuilt CLI launcher for NLH, a no-limit Texas Hold'em server",
@@ -10,7 +10,7 @@
     "directory": "npm"
   },
   "bin": {
-    "nlh": "launcher.cjs"
+    "nlhe": "launcher.cjs"
   },
   "files": [
     "launcher.cjs",

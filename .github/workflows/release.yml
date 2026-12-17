@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_npm:
-        description: Publish nlh to npm from this existing release tag
+        description: Publish the NLH launcher from this existing release tag
         type: boolean
         default: false
       rebuild_macos_x64_tag:
@@ -309,7 +309,7 @@ jobs:
           retention-days: 7
 
   publish-npm:
-    name: Publish nlh to npm
+    name: Publish the NLH launcher to npm
     if: >-
       !cancelled() && github.repository == 'NLH-rs/NLH' &&
       vars.NPM_TRUSTED_PUBLISHER == 'true' && needs.version.result == 'success' &&
@@ -329,6 +329,7 @@ jobs:
         with:
           node-version: 24
       - name: Verify existing release and pack launcher
+        id: npm-pack
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -345,12 +346,15 @@ jobs:
           npm pkg set "version=$VERSION"
           npm pkg delete private
           node launcher.cjs agent --help
-          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
+          archive=$(npm pack --json --ignore-scripts --pack-destination "$RUNNER_TEMP" |
+            jq -er '.[0].filename')
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
       - name: Publish with npm trusted publishing
         env:
           VERSION: ${{ needs.version.outputs.version }}
+          ARCHIVE: ${{ steps.npm-pack.outputs.archive }}
         run: |
           dist_tag=latest
           if [[ "${VERSION%%+*}" == *-* ]]; then dist_tag=next; fi
-          npm publish "$RUNNER_TEMP/nlh-$VERSION.tgz" --ignore-scripts --provenance \
+          npm publish "$RUNNER_TEMP/$ARCHIVE" --ignore-scripts --provenance \
             --access public --registry=https://registry.npmjs.org --tag "$dist_tag"
