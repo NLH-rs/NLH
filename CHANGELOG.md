@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.5] - 2026-12-17
+
+### Fixed
+
+- Token marks have no border, and the ETH, POL and BNB faces fill the coin like
+  the USDC and USDT ones instead of shrinking inside filter chips.
+
 ## [0.21.4] - 2026-12-17
 
 ### Changed

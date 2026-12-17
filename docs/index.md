@@ -36,7 +36,7 @@ The default setup uses virtual chips and needs no payment credentials. This star
 
 ```sh
 docker run -d --name nlh -p 127.0.0.1:8080:8080 \
-  -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.21.4
+  -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.21.5
 curl -fsS http://127.0.0.1:8080/healthz
 ```
 

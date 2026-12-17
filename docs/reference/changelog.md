@@ -2,6 +2,8 @@
 
 Release notes are kept in the repository: see [CHANGELOG.md](https://github.com/NLH-rs/NLH/blob/main/CHANGELOG.md).
 
+0.21.5 removes the token-mark border and evens out coin face sizes.
+
 0.21.4 makes the leaderboard asset and sort strips icon-only.
 
 0.21.3 gives the leaderboard the same layout and filter controls as Cash and Tournaments.
