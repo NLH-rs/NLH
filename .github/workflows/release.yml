@@ -190,8 +190,9 @@ jobs:
       matrix:
         include:
           - platform: macos-x64
-            runner: macos-26-intel
+            runner: macos-26
             extension: ''
+            target: x86_64-apple-darwin
           - platform: macos-arm64
             runner: macos-26
             extension: ''
@@ -207,15 +208,29 @@ jobs:
         env:
           ASSET: nlh-cli-${{ matrix.platform }}${{ matrix.extension }}
           EXTENSION: ${{ matrix.extension }}
+          RUST_TARGET: ${{ matrix.target }}
           VERSION: ${{ needs.version.outputs.version }}
           MACOSX_DEPLOYMENT_TARGET: '13.0'
         run: |
           rustup toolchain install 1.100.0 --profile minimal
-          cargo +1.100.0 build --locked --release --bin nlh
+          command_prefix=()
+          target_dir=target
+          if [[ -n "$RUST_TARGET" ]]; then
+            rustup target add --toolchain 1.100.0 "$RUST_TARGET"
+            CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+              cargo +1.100.0 build --locked --release --target "$RUST_TARGET" --bin nlh
+            target_dir="target/$RUST_TARGET"
+            if ! arch -x86_64 /usr/bin/true; then
+              sudo softwareupdate --install-rosetta --agree-to-license
+            fi
+            command_prefix=(arch -x86_64)
+          else
+            cargo +1.100.0 build --locked --release --bin nlh
+          fi
           mkdir cli
-          cp "target/release/nlh$EXTENSION" "cli/$ASSET"
-          test "$("cli/$ASSET" --version)" = "nlh $VERSION"
-          "cli/$ASSET" agent --help > /dev/null
+          cp "$target_dir/release/nlh$EXTENSION" "cli/$ASSET"
+          test "$("${command_prefix[@]}" "cli/$ASSET" --version)" = "nlh $VERSION"
+          "${command_prefix[@]}" "cli/$ASSET" agent --help > /dev/null
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cli-${{ matrix.platform }}
