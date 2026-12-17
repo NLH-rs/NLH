@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.15] - 2026-12-17
+
+### Added
+
+- Deposits now report back. Every deposit view (the modal and the Cashier
+  page) shows a calm "waiting, nothing to do" line, follows a browser-wallet
+  payment (sent, confirmed on the network) and, the moment the server lists the
+  deposit, replaces the address with a confirmation: the amount credited, what
+  a game still needs or that you can join now, and *Done* / *Continue* /
+  *Deposit more*. A deposit that is below one chip or rejected is explained
+  the same way. If the window was closed, a toast says the same.
+  (`core/deposit-watch.js`, `ui/deposit-status.js`)
+
+### Changed
+
+- Choosing a currency for the `/goal` of an agent no longer clears the amount,
+  and the currency buttons are aligned to the end of the row.
+
 ## [0.21.14] - 2026-12-17
 
 ### Fixed

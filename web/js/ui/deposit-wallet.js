@@ -33,7 +33,7 @@ function walletMark(wallet) {
  * is never removed once shown. `signal` ends discovery, wallet listeners and any
  * payment still in flight.
  */
-export function depositWallet(needed, signal) {
+export function depositWallet(needed, signal, { onPhase } = {}) {
   let address = null;
   let wallets = [];
   let selected = 0;
@@ -58,6 +58,7 @@ export function depositWallet(needed, signal) {
     const text = phase === 'error' ? t(ERRORS[reason] ?? ERRORS.failed) : STATUS[phase] ? t(STATUS[phase]) : notice ?? '';
     status.textContent = text;
     status.dataset.state = phase;
+    onPhase?.(phase);
     cancel.hidden = !flow.busy;
     if (flow.busy) element.setAttribute('aria-busy', 'true');
     else element.removeAttribute('aria-busy');

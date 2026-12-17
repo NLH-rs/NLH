@@ -24,10 +24,8 @@ export function promptBox({ invitation, token, label = t('agents.copyMessage') }
     type: 'button', class: 'chip', role: 'radio', 'data-tip': key, 'aria-label': key,
     onclick() {
       if (symbol === key) return;
+      // The amount stays: the message below always names the currency chosen beside it.
       symbol = key;
-      // An amount in one currency must never become authorization in another.
-      limit.value = '';
-      limit.focus();
       update();
     },
   }, tokenMark(allAssets().find(a => a.symbol === key && inMode(a.id)), '', { badge: false })));

@@ -10,7 +10,9 @@ import { applyRoomDocument, loadRoom, roomChanged } from './js/core/room.js';
 import { isPrivate, parse, routeChanged } from './js/core/router.js';
 import { sessionChanged } from './js/core/session.js';
 import { account, loadAssets, startSync } from './js/core/store.js';
+import { followDeposits } from './js/core/deposit-watch.js';
 import { fail } from './js/ui/components.js';
+import { announceDeposits } from './js/ui/deposit-status.js';
 import { bootSkeleton } from './js/ui/boot.js';
 import { roomName } from './js/ui/brand.js';
 import { paintDock } from './js/ui/dock.js';
@@ -123,6 +125,9 @@ async function start() {
   // and, for a short grace period, the branding, never for one after the other.
   const roomReady = loadRoom();
   const assetsReady = loadAssets().catch(fail);
+  // Before the first account read, so that read is the baseline and later deposits are announced.
+  followDeposits(account);
+  announceDeposits();
   startSync();
   await Promise.all([assetsReady, Promise.race([roomReady, new Promise((resolve) => setTimeout(resolve, BRANDING_GRACE_MS))])]);
   routeChanged.on((route, info) => show(route, info));

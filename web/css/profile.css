@@ -46,7 +46,7 @@
 .profile .prompt-goal [type="checkbox"] { cursor: pointer; }
 .profile .prompt-goal .input { width: 5.5rem; min-width: 0; font-variant-numeric: tabular-nums; }
 .profile .goal-value { justify-self: end; max-inline-size: 100%; }
-.profile .goal-tokens { flex: 1 1 0; min-width: 0; gap: 4px; }
+.profile .goal-tokens { flex: 1 1 0; min-width: 0; gap: 4px; justify-content: safe flex-end; }
 .profile .goal-tokens .chip[disabled] { opacity: .5; }
 .profile .goal-tokens .chip .token-mark { width: 28px; height: 28px; font-size: 8px; }
 .profile .prompt-goal .input[aria-invalid="true"] { border-color: var(--danger); }

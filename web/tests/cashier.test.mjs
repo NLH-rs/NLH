@@ -96,6 +96,7 @@ const { parse, routeChanged } = await import('../js/core/router.js');
 const { session } = await import('../js/core/session.js');
 const { account, loadAssets } = await import('../js/core/store.js');
 const { t } = await import('../js/core/i18n.js');
+const { depositArrived } = await import('../js/core/deposit-watch.js');
 
 const real = { id: 'usdc', symbol: 'USDC', kind: 'token', chain_id: 1, chain: 'Ethereum', unit: 1, decimals: 0 };
 const other = { ...real, id: 'eth', symbol: 'ETH', chain_id: 10, chain: 'Optimism' };
@@ -365,14 +366,34 @@ test('generic deposit switches networks in place and copies the full address wit
   const copy = dialog.querySelector('.copy');
   copy.click();
   await tick();
-  assert.equal(dialog.querySelector('[role="status"]').textContent, t('common.copyBlocked'));
+  assert.equal(dialog.querySelector('.deposit-feedback').textContent, t('common.copyBlocked'));
   copy.click();
   await tick();
   assert.deepEqual(writes, [destination, destination]);
-  assert.equal(dialog.querySelector('[role="status"]').textContent, '');
+  assert.equal(dialog.querySelector('.deposit-feedback').textContent, '');
   assert.equal(copy.textContent, t('common.copied'));
   ctx.mock.timers.tick(2000);
   assert.equal(copy.textContent, t('cashier.copyAddress'));
+});
+
+test('an arriving deposit is confirmed in the open dialog, and "deposit more" returns to waiting', async (ctx) => {
+  const info = { address: destination, chains: [{ chain_id: 1, name: 'Ethereum', assets: [real.id] }] };
+  ctx.mock.method(globalThis, 'fetch', async (url) => Response.json(new URL(url).pathname === '/v1/assets' ? [real, other, play] : info));
+  await loadAssets();
+  openDeposit();
+  const dialog = document.body.querySelector('dialog');
+  ctx.after(() => dialog.close());
+  await tick();
+  const status = dialog.querySelector('.deposit-status');
+  assert.equal(status.dataset.state, 'waiting');
+  assert.equal(status.textContent, t('cashier.depositWaiting'));
+  depositArrived.emit([{ transfer: 'tx-1', asset: real.id, amount: '10000000', chips: 10, status: 'credited' }]);
+  assert.equal(status.dataset.state, 'done');
+  assert.match(status.textContent, new RegExp(t('cashier.depositReceived')));
+  assert.match(status.textContent, /USDC/);
+  const more = status.querySelectorAll('button').find((node) => node.textContent === t('cashier.depositMore'));
+  more.click();
+  assert.equal(status.dataset.state, 'waiting');
 });
 
 test('a targeted deposit opens the browser wallet with the exact shortfall', async (ctx) => {

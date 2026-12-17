@@ -132,3 +132,23 @@ label.wallet-choice { cursor: pointer; }
   .deposit .deposit-main { grid-template-columns: 180px minmax(0, 1fr); }
   .deposit :is(.qr-frame, .sk-qr) { width: 100%; }
 }
+
+/* Deposit status: a quiet waiting line, then the result in place of the address. */
+.deposit-status { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid var(--line); }
+.deposit-status p { margin: 0; font-size: 13px; font-weight: 650; color: var(--text-2); line-height: 1.4; }
+.deposit-pulse { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); animation: deposit-pulse 1.6s ease-in-out infinite; }
+@keyframes deposit-pulse { 50% { opacity: .35; scale: .75; } }
+@media (prefers-reduced-motion: reduce) { .deposit-pulse { animation: none; } }
+.deposit-status[data-state="done"] { display: grid; justify-items: center; text-align: center; gap: 12px; padding: 22px 16px; border-color: var(--ok); animation: wallet-in 200ms ease-out; }
+.deposit-done-mark { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--ok); color: var(--surface-solid, #fff); }
+.deposit-done-mark.is-warning { background: var(--warn); }
+.deposit-done-mark svg { width: 30px; height: 30px; }
+.deposit-done-body { display: grid; gap: 6px; justify-items: center; }
+.deposit-done-body strong { font: 900 20px/1.2 var(--headline); }
+.deposit-done-body ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.deposit-done-body li { font-size: 15px; font-weight: 700; }
+.deposit-done-body li.warning { color: var(--warn); }
+.deposit-next { font-weight: 750; color: var(--text); }
+.deposit-done-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; width: 100%; }
+.deposit-done-actions .btn { flex: 1 1 auto; max-width: 100%; }
+.deposit-content:has(> .deposit-status[data-state="done"]) > :not(.deposit-status) { display: none; }

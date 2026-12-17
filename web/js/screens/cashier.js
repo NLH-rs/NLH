@@ -16,6 +16,7 @@ import { account, allAssets, assetById, assetsChanged, refreshAccount } from '..
 import { button, iconButton, setButton } from '../ui/button.js';
 import { chainLogo, chainOfNetwork, explorerTxUrl } from '../ui/chains.js';
 import { assetCombobox, busy, cardTitle, chips, confirmButton, emptyState, errorText, expandableSearch, messageSlot, notify, segmented, sk, skeleton, tokenAmountField, tokenMark, VirtualList } from '../ui/components.js';
+import { depositStatus } from '../ui/deposit-status.js';
 import { depositWallet } from '../ui/deposit-wallet.js';
 import { icon } from '../ui/icons.js';
 import { joinPanel } from '../ui/join.js';
@@ -319,7 +320,7 @@ export function openDeposit(assetId = null, chipsNeeded = 0) {
   );
   let cleanup = null;
   function show() {
-    if (session.signedIn) cleanup = paintDeposit(body, assetId, neededChips(chipsNeeded), true);
+    if (session.signedIn) cleanup = paintDeposit(body, assetId, neededChips(chipsNeeded), true, () => dialog.close());
     else render(body, guestCard());
   }
   const offSession = sessionChanged.on(() => {
@@ -363,7 +364,7 @@ function depositCopy(address) {
   return [copy, feedback];
 }
 
-function paintDeposit(body, wanted, needed = 0, modal = false) {
+function paintDeposit(body, wanted, needed = 0, modal = false, onDone = null) {
   const onchain = allAssets().filter(isOnchain);
   const card = depositCard(null, modal);
   const slot = card.querySelector('.deposit-slot');
@@ -377,7 +378,8 @@ function paintDeposit(body, wanted, needed = 0, modal = false) {
   let alive = true;
   const walletDiscovery = new AbortController();
   // Discovery starts now, during the address request, so the block is known before the first paint.
-  const wallet = depositWallet(wantedAsset ? needed : 0, walletDiscovery.signal);
+  const status = depositStatus({ asset: wantedAsset, needed: wantedAsset ? needed : 0, onDone });
+  const wallet = depositWallet(wantedAsset ? needed : 0, walletDiscovery.signal, { onPhase: (phase) => status.setPhase(phase) });
 
   async function load() {
     render(slot, depositSkeleton(wanted, needed));
@@ -437,7 +439,7 @@ function paintDeposit(body, wanted, needed = 0, modal = false) {
       note.textContent = t('cashier.depositInfo', { chain: name });
     }
     showNetwork(first);
-    renderContent(network, !wantedAsset && accepts,
+    renderContent(status.el, network, !wantedAsset && accepts,
       h('div', { class: 'deposit-main' },
         h('div', { class: 'qr-frame' }, qr),
         h('div', { class: 'deposit-info' }, title,
@@ -458,6 +460,7 @@ function paintDeposit(body, wanted, needed = 0, modal = false) {
   function close() {
     alive = false;
     walletDiscovery.abort();
+    status.destroy();
   }
   if (modal) return close;
   paintRecent();
