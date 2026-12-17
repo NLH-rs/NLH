@@ -20,7 +20,7 @@ Already running a room? See [Upgrades and migration](./migration) for a single-w
 
 ## The image
 
-`ghcr.io/nlh-rs/nlh:0.21.0` (also tagged `latest`; each release publishes `X.Y.Z` and `latest` for `linux/amd64` and `linux/arm64`) is built `FROM scratch`: one static musl binary at `/usr/local/bin/nlh` plus two directories, about 14 MB and roughly 2 MiB of resident memory when idle. There is no shell, no `curl` and no CA bundle (outbound HTTPS uses compiled-in roots).
+`ghcr.io/nlh-rs/nlh:0.24.0` (each release publishes its version and updates `latest`, for `linux/amd64` and `linux/arm64`) is built `FROM scratch`: one static musl binary at `/usr/local/bin/nlh` plus two directories. There is no shell, no `curl` and no CA bundle (outbound HTTPS uses compiled-in roots).
 
 * Runs as user `65532:65532`. `/data` is the working directory and a `VOLUME`, owned by that user, so a fresh **named** volume inherits the right ownership. For a bind mount, `chown 65532:65532` the directory.
 * `NLH_BIND=0.0.0.0:8080` is preset and port 8080 is exposed, as are `3478/udp` and `3478/tcp` for [voice chat](./voice) (nothing listens there until voice has a public address). Without `NLH_CONFIG` the built-in defaults serve play chips and keep the database in `/data/nlh.sqlite`.
@@ -30,7 +30,7 @@ Already running a room? See [Upgrades and migration](./migration) for a single-w
 Quick start with play chips:
 
 ```sh
-docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.21.0
+docker run -d --name nlh -p 8080:8080 -v nlh-data-024:/data ghcr.io/nlh-rs/nlh:0.24.0
 ```
 
 ## Docker Compose
@@ -40,7 +40,7 @@ A hardened service with a config file, a named volume on `/data` and secrets fro
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.21.0
+    image: ghcr.io/nlh-rs/nlh:0.24.0
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -52,7 +52,7 @@ services:
       NLH_PAYOUT_PRIVATE_KEY_FILE: /run/secrets/payout_key
       NLH_ADMIN_TOKEN_FILE: /run/secrets/admin_token
     volumes:
-      - nlh-data:/data
+      - nlh-data-024:/data
       - ./nlh.toml:/etc/nlh/nlh.toml:ro
     secrets: [payroof_token, payroof_webhook, payout_key, admin_token]
     ports:
@@ -67,7 +67,7 @@ services:
       start_period: 10s
 
 volumes:
-  nlh-data:
+  nlh-data-024:
 
 secrets:
   payroof_token: { file: ./secrets/payroof_token }
