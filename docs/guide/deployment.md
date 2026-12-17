@@ -158,7 +158,7 @@ browser and native apps. The Rust API does not bundle the UI.
 
 - **Standalone:** open [the browser client](https://nlh-rs.github.io/) and
   enter your API origin, or open a link such as
-  `https://nlh-rs.github.io/?server=https%3A%2F%2Fapi.example.com#/tournament/xyz?1`.
+  `https://nlh-rs.github.io/?server=api.example.com#/tournament/xyz?1`.
   The outer query selects the room; the route query carries invitation `1`.
 - **Preset:** build the client with an API origin as the default room.
 - **Hosted:** serve `web/dist/` in path mode. Forward API and WebSocket
@@ -208,4 +208,4 @@ Alternatively stop nlh (`docker stop`, which checkpoints the WAL) and copy the v
 * Run one instance per database.
 * Probe `GET /healthz` (liveness, no dependencies) and `GET /readyz` (database, and the RPC node of every `[[chains]]` entry; `503 not_ready` otherwise).
 * Monitor `GET /v1/admin/treasury`: `invariant_ok` must stay `true`, look at `rejected_deposits` (received but uncredited deposits) and the house `revenue`, and watch the hot wallet balances and the `pending` and `signed` withdrawal counts.
-* Schema migrations are applied automatically at startup. A database written by a newer nlh is refused.
+* Schema migrations are applied automatically at startup. The 0.24.0 baseline requires a fresh database when coming from older releases; see [Upgrades and migration](./migration#legacy-ledgers).

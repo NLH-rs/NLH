@@ -2,6 +2,8 @@
 
 Release notes are kept in the repository: see [CHANGELOG.md](https://github.com/NLH-rs/NLH/blob/main/CHANGELOG.md).
 
+0.24.0 consolidates the pre-release SQLite schema and requires a [fresh database](../guide/migration#legacy-ledgers).
+
 0.23.0 moves the browser and native apps to the [client repository](https://github.com/NLH-rs/NLH-rs.github.io), adds standalone room selection and moves the agent runtime into `nlh agent`.
 
 0.21.9 adds the privacy policy and terms pages, a footer with the repository link, icon-only networks on phones and token buttons for the agent goal.

@@ -332,7 +332,7 @@ fn record_stats(conn: &Connection, hand: &HandRow, player: &HandPlayer) -> Resul
     Ok(())
 }
 
-fn record_players(conn: &Connection, hand: &HandRow, update_stats: bool) -> Result<()> {
+fn record_players(conn: &Connection, hand: &HandRow) -> Result<()> {
     for p in &hand.players {
         if p.big_blind == 0 {
             return Err(StoreError::Invariant("zero big blind".into()));
@@ -343,21 +343,9 @@ fn record_players(conn: &Connection, hand: &HandRow, update_stats: bool) -> Resu
             params![hand.id, p.player, to_i64(hand.ended_at)?, hand.asset,
                     hand.tournament.is_some(), p.agent_only, p.net as f64 / p.big_blind as f64],
         )?;
-        if inserted != 0 && update_stats {
+        if inserted != 0 {
             record_stats(conn, hand, p)?;
         }
-    }
-    Ok(())
-}
-
-pub(super) fn backfill_players(conn: &Connection, rebuild_stats: bool) -> Result<()> {
-    let mut stmt = conn.prepare_cached("SELECT detail FROM hands")?;
-    let mut rows = stmt.query([])?;
-    while let Some(row) = rows.next()? {
-        let stored: crate::history::StoredHand =
-            serde_json::from_str(&row.get::<_, String>(0)?).map_err(invalid_stats)?;
-        let hand = stored.to_row().map_err(invalid_stats)?;
-        record_players(conn, &hand, rebuild_stats)?;
     }
     Ok(())
 }
@@ -381,7 +369,7 @@ impl Tx<'_> {
                 hand.detail,
             ],
         )?;
-        record_players(self.conn(), hand, true)
+        record_players(self.conn(), hand)
     }
 
     /// The JSON document of one hand.

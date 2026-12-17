@@ -72,32 +72,14 @@ pub use treasury::{AssetTreasury, TreasuryReport};
 pub use withdrawals::{Withdrawal, WithdrawalStatus};
 
 /// Embedded migrations, applied in order; `PRAGMA user_version` is the number applied.
-pub const MIGRATIONS: &[(&str, &str)] = &[
-    (
-        "0001_accounts",
-        include_str!("../../migrations/0001_accounts.sql"),
-    ),
-    (
-        "0002_payments",
-        include_str!("../../migrations/0002_payments.sql"),
-    ),
-    (
-        "0003_games",
-        include_str!("../../migrations/0003_games.sql"),
-    ),
-    (
-        "0004_player_segments",
-        include_str!("../../migrations/0004_player_segments.sql"),
-    ),
-    (
-        "0005_benchmarks",
-        include_str!("../../migrations/0005_benchmarks.sql"),
-    ),
-    (
-        "0006_withdrawal_safeguards",
-        include_str!("../../migrations/0006_withdrawal_safeguards.sql"),
-    ),
-];
+pub const MIGRATIONS: &[(&str, &str)] = &[(
+    "0001_initial",
+    include_str!("../../migrations/0001_initial.sql"),
+)];
+
+/// SQLite header marker (`NLH\0`), distinguishing the new baseline from
+/// legacy databases that also used `user_version = 1`.
+const APPLICATION_ID: i32 = i32::from_be_bytes(*b"NLH\0");
 
 /// Store failures. The API maps them onto HTTP statuses: `NotFound` 404,
 /// `UnknownPlayer` 404 `player_not_found`, `Invalid`, `InsufficientFunds` and
@@ -341,30 +323,35 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         usize::try_from(version).map_err(|_| StoreError::Setup("negative user_version".into()))?;
     if applied > MIGRATIONS.len() {
         return Err(StoreError::Setup(format!(
-            "database schema version {applied} is newer than this build ({})",
+            "database schema version {applied} exceeds this build's maximum ({}); back it up and configure a fresh database or use a compatible build",
             MIGRATIONS.len()
         )));
     }
-    if applied > 0
-        && !tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('accounts') WHERE name='invite_number')",
-            [],
-            |r| r.get::<_, bool>(0),
-        )?
-    {
+    let application_id: i32 = tx.pragma_query_value(None, "application_id", |r| r.get(0))?;
+    if applied == 0 {
+        let has_schema =
+            tx.query_row("SELECT EXISTS(SELECT 1 FROM main.sqlite_schema)", [], |r| {
+                r.get::<_, bool>(0)
+            })?;
+        if application_id != 0 || has_schema {
+            return Err(StoreError::Setup(
+                "unversioned database is not empty: back it up and configure a fresh database"
+                    .into(),
+            ));
+        }
+    } else if application_id != APPLICATION_ID {
         return Err(StoreError::Setup(
-            "legacy ledger: back it up and configure a fresh database for this release".into(),
+            "unrecognized database format: back it up and configure a fresh database for this release"
+                .into(),
         ));
     }
-    let mut rebuild_stats = false;
     for (name, sql) in &MIGRATIONS[applied..] {
         tx.execute_batch(sql)
             .map_err(|e| StoreError::Setup(format!("migration {name}: {e}")))?;
-        rebuild_stats |= *name == "0004_player_segments";
-        if *name == "0005_benchmarks" {
-            hands::backfill_players(&tx, rebuild_stats)?;
-        }
         tracing::info!(migration = name, "applied database migration");
+    }
+    if applied == 0 {
+        tx.pragma_update(None, "application_id", APPLICATION_ID)?;
     }
     if applied < MIGRATIONS.len() {
         tx.pragma_update(
@@ -471,25 +458,28 @@ mod tests {
     use super::{fixtures::*, *};
 
     #[test]
-    fn open_applies_all_migrations_and_is_idempotent() {
+    fn open_installs_baseline_and_is_idempotent() {
+        assert_eq!(MIGRATIONS.len(), 1);
         let dir = tempfile::tempdir().expect("dir");
         let cfg = DatabaseConfig {
             path: dir.path().join("t.sqlite").to_string_lossy().into(),
             busy_timeout_ms: 1000,
         };
         let s = Store::open(&cfg).expect("open");
-        let (v, mode, sync, fk): (i64, String, i64, i64) = s
+        let (v, app, mode, sync, fk): (i64, i32, String, i64, i64) = s
             .with_read(|tx| {
                 let c = tx.conn();
                 Ok((
                     c.pragma_query_value(None, "user_version", |r| r.get(0))?,
+                    c.pragma_query_value(None, "application_id", |r| r.get(0))?,
                     c.pragma_query_value(None, "journal_mode", |r| r.get(0))?,
                     c.pragma_query_value(None, "synchronous", |r| r.get(0))?,
                     c.pragma_query_value(None, "foreign_keys", |r| r.get(0))?,
                 ))
             })
             .expect("pragmas");
-        assert_eq!(v as usize, MIGRATIONS.len());
+        assert_eq!(v, 1);
+        assert_eq!(app, APPLICATION_ID);
         assert_eq!(mode, "wal");
         assert_eq!(sync, 2, "synchronous=FULL");
         assert_eq!(fk, 1);
@@ -515,17 +505,35 @@ mod tests {
     #[test]
     fn failed_migration_rolls_back_everything() {
         let mut conn = Connection::open_in_memory().expect("c");
-        {
-            let tx = Transaction::new(&mut conn, TransactionBehavior::Immediate).expect("tx");
-            tx.execute_batch(MIGRATIONS[0].1).expect("first");
-            tx.commit().expect("commit");
+        // Leave room for the first table but not all the schema objects.
+        conn.pragma_update_and_check(None, "max_page_count", 10, |r| r.get::<_, i64>(0))
+            .expect("page limit");
+        let err = migrate(&mut conn).expect_err("schema must hit the page limit");
+        assert!(
+            matches!(err, StoreError::Setup(message) if message.contains("database or disk is full"))
+        );
+        assert!(schema_of(&conn).is_empty());
+        assert_eq!(schema_header(&conn), (0, 0));
+    }
+
+    #[test]
+    fn legacy_and_nonempty_unversioned_schemas_are_rejected() {
+        for version in 0..=6 {
+            let mut conn = Connection::open_in_memory().expect("c");
+            // invite_number was the old layout guard and was present in
+            // the legacy version 1 whose version now collides with ours.
+            conn.execute_batch("CREATE TABLE accounts (invite_number INTEGER PRIMARY KEY)")
+                .expect("legacy table");
+            conn.pragma_update(None, "user_version", version)
+                .expect("version");
+            let schema = schema_of(&conn);
+            let err = migrate(&mut conn).expect_err("incompatible");
+            assert!(
+                matches!(err, StoreError::Setup(message) if message.contains("configure a fresh database"))
+            );
+            assert_eq!(schema_of(&conn), schema);
+            assert_eq!(schema_header(&conn), (version, 0));
         }
-        // Re-applying 0001 (user_version still 0) fails; version stays unchanged.
-        assert!(migrate(&mut conn).is_err());
-        let v: i64 = conn
-            .pragma_query_value(None, "user_version", |r| r.get(0))
-            .expect("v");
-        assert_eq!(v, 0);
     }
 
     #[test]
@@ -549,138 +557,136 @@ mod tests {
         assert!(a2.payout_address.is_none() && !a2.auto_withdraw);
     }
 
-    /// Dumps tables, indexes and triggers (name -> normalised SQL) of a database.
+    fn schema_header(c: &Connection) -> (i64, i64) {
+        (
+            c.pragma_query_value(None, "user_version", |r| r.get(0))
+                .expect("version"),
+            c.pragma_query_value(None, "application_id", |r| r.get(0))
+                .expect("application id"),
+        )
+    }
+
+    /// Dumps tables, indexes and triggers (name -> SQL) of a database.
     fn schema_of(c: &Connection) -> Vec<(String, String)> {
         let mut st = c
             .prepare("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name")
             .expect("prepare");
-        st.query_map([], |r| {
-            let sql: String = r.get(1)?;
-            Ok((
-                r.get(0)?,
-                sql.split_whitespace().collect::<Vec<_>>().join(" "),
-            ))
-        })
-        .expect("query")
-        .map(|r| r.expect("row"))
-        .collect()
+        st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .expect("query")
+            .map(|r| r.expect("row"))
+            .collect()
     }
 
     #[test]
-    fn migration_0006_upgrades_a_version_5_database() {
-        assert_eq!(MIGRATIONS.len(), 6);
-        assert_eq!(MIGRATIONS[5].0, "0006_withdrawal_safeguards");
+    fn baseline_has_final_schema_objects() {
+        let s = store();
+        s.with_read(|tx| {
+            let mut stmt = tx.conn().prepare(
+                "SELECT name FROM sqlite_schema
+                 WHERE type = ?1 AND sql IS NOT NULL AND name NOT GLOB 'sqlite_*'
+                 ORDER BY name",
+            )?;
+            for (kind, expected) in [
+                (
+                    "table",
+                    "accounts agent_keys balances deposit_addresses escrow game_snapshots
+                     hand_players hands journal oauth_clients oauth_tokens payout_addresses
+                     payout_nonces player_notes player_stats playthrough receipts revenue
+                     tournament_results withdrawals",
+                ),
+                (
+                    "index",
+                    "accounts_created accounts_invited_by accounts_name_key agent_keys_account
+                     agent_keys_default agent_keys_oauth game_snapshots_kind hand_players_agent_time
+                     hand_players_hand hand_players_time hands_game hands_recent hands_tournament
+                     journal_account journal_buy_ins journal_once journal_ref oauth_clients_age
+                     oauth_tokens_expiry oauth_tokens_key receipts_account receipts_status
+                     revenue_once revenue_report revenue_time withdrawals_account
+                     withdrawals_chain_status withdrawals_confirmed withdrawals_nonce withdrawals_status",
+                ),
+                (
+                    "trigger",
+                    "accounts_invite_kept accounts_name_key_kept accounts_name_key_required
+                     journal_apply journal_escrow_asset journal_no_delete journal_no_update
+                     receipts_no_delete receipts_no_update revenue_apply revenue_escrow_asset
+                     revenue_no_delete revenue_no_update withdrawals_available_at
+                     withdrawals_fee_revenue withdrawals_hold withdrawals_immutable
+                     withdrawals_insert_pending withdrawals_no_delete withdrawals_refund
+                     withdrawals_signed_immutable withdrawals_status_machine",
+                ),
+            ] {
+                let names: Vec<String> = stmt
+                    .query_map([kind], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                assert_eq!(names.join(" "), expected.split_whitespace().collect::<Vec<_>>().join(" "), "{kind} names");
+            }
+            Ok(())
+        })
+        .expect("inspect baseline");
+    }
+
+    #[test]
+    fn baseline_preserves_withdrawal_safeguards_and_accounting() {
         let mut conn = Connection::open_in_memory().expect("mem");
         conn.pragma_update(None, "foreign_keys", true).expect("fk");
-        for (_, sql) in &MIGRATIONS[..5] {
-            conn.execute_batch(sql).expect("apply");
-        }
-        conn.pragma_update(None, "user_version", 5).expect("v5");
-        let (a1, a2) = (
-            "11111111-0000-0000-0000-000000000001",
-            "22222222-0000-0000-0000-000000000002",
-        );
-        let (addr1, addr2) = ("0xaaaa", "0xbbbb");
-        for (n, id, created, payout) in [(1, a1, 1_000, Some(addr1)), (2, a2, 2_000, None::<&str>)]
-        {
-            conn.execute(
-                "INSERT INTO accounts (id, name, token_hash, payout_address, created_at, name_key)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?2)",
-                rusqlite::params![id, format!("p{n}"), vec![n as u8; 32], payout, created],
-            )
-            .expect("account");
-        }
-        for acct in [a1, a2] {
-            conn.execute(
-                "INSERT INTO journal (account, asset, kind, delta, ref, created_at)
-                 VALUES (?1, 'usdt', 'deposit', 1000, 'seed', 1)",
-                [acct],
-            )
-            .expect("fund");
-        }
-        for (id, acct, addr, created) in [
-            ("w-pending", a1, addr1, 5_000),
-            ("w-confirmed", a2, addr2, 6_000),
-        ] {
-            conn.execute(
-                "INSERT INTO withdrawals (id, account, asset, chain, chips, fee, amount, address, created_at, updated_at)
-                 VALUES (?1, ?2, 'usdt', 1, 100, 1, '100', ?3, ?4, ?4)",
-                rusqlite::params![id, acct, addr, created],
-            )
-            .expect("withdrawal");
-        }
-        conn.execute(
-            "UPDATE withdrawals SET status = 'signed', nonce = 0, raw_tx = '0x01', tx_hash = '0x02' WHERE id = 'w-confirmed'",
-            [],
-        )
-        .expect("sign");
-        conn.execute(
-            "UPDATE withdrawals SET status = 'confirmed' WHERE id = 'w-confirmed'",
-            [],
-        )
-        .expect("confirm");
-
         migrate(&mut conn).expect("migrate");
-
-        let v: i64 = conn
-            .pragma_query_value(None, "user_version", |r| r.get(0))
-            .expect("v");
-        assert_eq!(v, 6);
-        let avail = |id: &str| -> (i64, i64) {
-            conn.query_row(
-                "SELECT available_at, created_at FROM withdrawals WHERE id = ?1",
-                [id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .expect("row")
-        };
-        assert_eq!(avail("w-pending"), (5_000, 5_000));
-        assert_eq!(avail("w-confirmed"), (6_000, 6_000));
-        let seen: Vec<(String, String, i64)> = conn
-            .prepare("SELECT account, address, first_seen_at FROM payout_addresses ORDER BY account, address")
-            .expect("prepare")
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            .expect("query")
-            .map(|r| r.expect("row"))
-            .collect();
-        assert_eq!(
-            seen,
-            vec![
-                (a1.to_owned(), addr1.to_owned(), 1_000),
-                (a2.to_owned(), addr2.to_owned(), 2_000),
-            ]
+        conn.execute_batch(
+            "INSERT INTO accounts (id, name, name_key, token_hash, created_at)
+             VALUES ('a', 'A', 'a', zeroblob(32), 1);
+             INSERT INTO journal (account, asset, kind, delta, ref, created_at)
+             VALUES ('a', 'usdt', 'deposit', 1000, 'seed', 2);
+             INSERT INTO payout_addresses VALUES ('a', '0xaaaa', 9);
+             INSERT INTO playthrough VALUES ('a', 'usdt', 50, 10);",
+        )
+        .expect("seed");
+        assert!(
+            conn.execute("INSERT INTO playthrough VALUES ('a', 'usdc', 5, 10)", [])
+                .is_err()
         );
-
-        // New tables and rules are usable; the invariant is enforced for new rows.
-        conn.execute("INSERT INTO playthrough (account, asset, deposited, turnover) VALUES (?1, 'usdt', 50, 10)", [a1])
-            .expect("playthrough");
-        assert!(conn
-            .execute("INSERT INTO playthrough (account, asset, deposited, turnover) VALUES (?1, 'usdc', 5, 10)", [a1])
-            .is_err());
-        conn.execute("INSERT INTO payout_addresses (account, address, first_seen_at) VALUES (?1, '0xcccc', 9)", [a1])
-            .expect("address");
-        let insert = |avail: i64| {
+        for sql in [
+            "INSERT INTO payout_addresses VALUES ('a', '0xaaaa', 10)",
+            "INSERT INTO payout_addresses VALUES ('missing', '0xbbbb', 10)",
+        ] {
+            assert!(conn.execute(sql, []).is_err());
+        }
+        let insert = |id: &str, available: i64| {
             conn.execute(
                 "INSERT INTO withdrawals (id, account, asset, chain, chips, fee, amount, address, created_at, updated_at, available_at)
-                 VALUES (?1, ?2, 'usdt', 1, 1, 0, '1', ?3, 10, 10, ?4)",
-                rusqlite::params![format!("w-{avail}"), a1, addr1, avail],
+                 VALUES (?1, 'a', 'usdt', 1, 100, 1, '100', '0xaaaa', 10, 10, ?2)",
+                rusqlite::params![id, available],
             )
         };
-        assert!(insert(9).is_err(), "available_at >= created_at");
-        insert(10).expect("ok");
+        assert!(
+            insert("too-early", 9).is_err(),
+            "available_at >= created_at"
+        );
+        insert("w-cancelled", 10).expect("immediately available");
+        insert("w-confirmed", 11).expect("delayed");
         assert!(
             conn.execute(
-                "UPDATE withdrawals SET available_at = 99 WHERE id = 'w-pending'",
+                "UPDATE withdrawals SET available_at = 99 WHERE id = 'w-confirmed'",
                 []
             )
             .is_err(),
             "available_at is immutable"
         );
-
-        // A fresh database reaches the same schema.
-        let mut fresh = Connection::open_in_memory().expect("mem");
-        migrate(&mut fresh).expect("fresh");
-        assert_eq!(schema_of(&conn), schema_of(&fresh));
+        conn.execute_batch(
+            "UPDATE withdrawals SET status = 'signed', nonce = 0, raw_tx = '0x01', tx_hash = '0x02'
+             WHERE id = 'w-confirmed';
+             UPDATE withdrawals SET status = 'confirmed' WHERE id = 'w-confirmed';
+             UPDATE withdrawals SET status = 'cancelled' WHERE id = 'w-cancelled';",
+        )
+        .expect("transitions");
+        let (balance, fee): (i64, i64) = conn
+            .query_row(
+                "SELECT balances.chips, revenue.chips FROM balances, revenue
+                 WHERE balances.account = 'a' AND balances.asset = 'usdt'
+                   AND revenue.kind = 'withdrawal_fee' AND revenue.ref = 'w-confirmed'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .expect("ledger");
+        assert_eq!((balance, fee), (899, 1), "hold, refund and fee triggers");
     }
 
     #[test]

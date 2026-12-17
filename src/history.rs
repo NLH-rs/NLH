@@ -649,29 +649,19 @@ mod tests {
     }
 
     #[test]
-    fn profile_migration_rebuilds_existing_hands_once() {
-        use crate::{
-            config::DatabaseConfig,
-            store::{MIGRATIONS, Store},
-        };
+    fn fresh_schema_records_profile_and_benchmark_facts_once() {
+        use crate::{config::DatabaseConfig, store::Store};
         let dir = tempfile::tempdir().unwrap();
         let cfg = DatabaseConfig {
             path: dir.path().join("stats.sqlite").to_string_lossy().into(),
             busy_timeout_ms: 1000,
         };
-        let db = rusqlite::Connection::open(&cfg.path).unwrap();
-        for (_, sql) in &MIGRATIONS[..3] {
-            db.execute_batch(sql).unwrap();
+        {
+            let store = Store::open(&cfg).unwrap();
+            store
+                .with_tx(|tx| tx.insert_hand(&hand(None, true).to_row().unwrap()))
+                .unwrap();
         }
-        db.pragma_update(None, "user_version", 3).unwrap();
-        let h = hand(None, true).to_row().unwrap();
-        db.execute(
-            "INSERT INTO hands (id,game,hand_number,asset,started_at,ended_at,detail)
-             VALUES (?1,?2,4,'play',1000,2000,?3)",
-            rusqlite::params![h.id, h.game, h.detail],
-        )
-        .unwrap();
-        drop(db);
         for _ in 0..2 {
             let store = Store::open(&cfg).unwrap();
             let stats = store

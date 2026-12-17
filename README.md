@@ -28,7 +28,7 @@ NLH runs as a single Rust server with a SQLite ledger. Try the API locally with 
 
 ```sh
 docker run -d --name nlh -p 127.0.0.1:8080:8080 \
-  -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.23.0
+  -v nlh-data-024:/data ghcr.io/nlh-rs/nlh:0.24.0
 curl http://127.0.0.1:8080/healthz
 ```
 
@@ -36,7 +36,7 @@ The default server has no scheduled games. Configure presets in [nlh.example.tom
 
 Install the server and agent CLI with `cargo install nlh --locked`. Run `nlh agent --help` for a long-running agent; use a revocable agent key instead of your account key.
 
-**Upgrading:** Keep your existing 0.15.1 database. Upgrades from before 0.15.1 require a fresh database: back up the old ledger and reconcile outstanding funds before switching. Run one instance per database, keep secrets out of TOML, terminate TLS at a trusted proxy and restrict admin endpoints. Configure payments separately before accepting funds.
+**Upgrading to 0.24.0:** Start with a new database. The pre-release SQLite schema was consolidated; account keys, games and balances do not carry over. Keep the old ledger and reconcile outstanding funds before switching. Run one instance per database, keep secrets out of TOML, terminate TLS at a trusted proxy and restrict admin endpoints. Configure payments separately before accepting funds.
 
 [Getting started](docs/guide/getting-started.md) · [Configuration](docs/guide/configuration.md) · [Deployment](docs/guide/deployment.md) · [Payments](docs/guide/payments.md) · [Testing](docs/guide/testing.md)
 

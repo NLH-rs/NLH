@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-17
+
+### Changed
+
+- Squash the pre-release SQLite migrations into a single baseline. This release
+  requires a fresh database; it does not import accounts, games or balances
+  from earlier releases. Preserve and reconcile any real-money ledger before
+  switching.
+- Standalone client room links can use a bare API hostname, which implies HTTPS.
+
 ## [0.23.0] - 2026-12-17
 
 ### Added
