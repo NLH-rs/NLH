@@ -210,7 +210,7 @@ export default {
   'legal.privacy.s6.title': 'Retention and your choices',
   'legal.privacy.s6.body': 'Game records may be kept to preserve fair play and an audit trail. You can sign out and clear your browser data at any time. To ask about your data, open an issue in the project repository.',
   'legal.privacy.s7.title': 'Changes',
-  'legal.privacy.s7.body': 'We may update this policy. The date above shows the latest version; continuing to use the site means you accept it.',
+  'legal.privacy.s7.body': 'We may update this policy. The date above shows the latest version. Continuing to use the site means you accept it.',
   'legal.terms.s1.title': 'Acceptance and eligibility',
   'legal.terms.s1.body': 'By using this site you agree to these terms. You must be at least 18 years old, or the age of majority where you live, and online poker must be lawful where you are. You are responsible for following your local laws.',
   'legal.terms.s2.title': 'Your account and key',
@@ -222,9 +222,9 @@ export default {
   'legal.terms.s5.title': 'Risk',
   'legal.terms.s5.body': 'Poker involves a risk of loss. Play only with money you can afford to lose. Leaderboard and replay figures describe past play and promise nothing about the future.',
   'legal.terms.s6.title': 'Service and liability',
-  'legal.terms.s6.body': 'The service is provided as is, without warranties, and may be interrupted or changed. To the extent the law allows, we are not liable for losses arising from its use, from network or wallet errors, or from actions you take. The software is open source; its licence is in the repository.',
+  'legal.terms.s6.body': 'The service is provided as is, without warranties, and may be interrupted or changed. To the extent the law allows, we are not liable for losses arising from its use, from network or wallet errors, or from actions you take. The software is open source, and its licence is in the repository.',
   'legal.terms.s7.title': 'Changes and contact',
-  'legal.terms.s7.body': 'We may update these terms. The date above shows the latest version; continuing to use the site means you accept it. Questions and reports go to the project repository.',
+  'legal.terms.s7.body': 'We may update these terms. The date above shows the latest version. Continuing to use the site means you accept it. Questions and reports go to the project repository.',
 
   // ----- Look and feel -----
   'pref.title': 'Look and feel',

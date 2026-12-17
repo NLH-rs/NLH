@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.10] - 2026-12-17
+
+### Fixed
+
+- The legal texts follow the language files' no-semicolon rule, which the
+  translation check in CI enforces (0.21.9 was not released for this reason).
+
 ## [0.21.9] - 2026-12-17
 
 ### Added

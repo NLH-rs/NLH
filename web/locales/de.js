@@ -207,7 +207,7 @@ export default {
   'legal.privacy.s6.title': 'Speicherdauer und Ihre Wahlmöglichkeiten',
   'legal.privacy.s6.body': 'Spieldaten können aufbewahrt werden, um faires Spiel und eine Prüfspur zu gewährleisten. Sie können sich jederzeit abmelden und Ihre Browserdaten löschen. Fragen zu Ihren Daten richten Sie bitte als Issue an das Projekt-Repository.',
   'legal.privacy.s7.title': 'Änderungen',
-  'legal.privacy.s7.body': 'Wir können diese Richtlinie aktualisieren. Das oben genannte Datum zeigt die neueste Fassung; wenn Sie die Website weiter nutzen, stimmen Sie ihr zu.',
+  'legal.privacy.s7.body': 'Wir können diese Richtlinie aktualisieren. Das oben genannte Datum zeigt die neueste Fassung, wenn Sie die Website weiter nutzen, stimmen Sie ihr zu.',
   'legal.terms.s1.title': 'Zustimmung und Berechtigung',
   'legal.terms.s1.body': 'Mit der Nutzung dieser Website stimmen Sie diesen Bedingungen zu. Sie müssen mindestens 18 Jahre alt oder nach dem Recht Ihres Wohnorts volljährig sein, und Online-Poker muss an Ihrem Standort rechtlich zulässig sein. Sie sind dafür verantwortlich, die Gesetze Ihres Landes einzuhalten.',
   'legal.terms.s2.title': 'Ihr Konto und Schlüssel',
@@ -219,9 +219,9 @@ export default {
   'legal.terms.s5.title': 'Risiko',
   'legal.terms.s5.body': 'Poker birgt das Risiko eines Verlusts. Spielen Sie nur mit Geld, dessen Verlust Sie sich leisten können. Ranglisten- und Wiederholungsdaten beschreiben vergangenes Spiel und versprechen nichts für die Zukunft.',
   'legal.terms.s6.title': 'Dienst und Haftung',
-  'legal.terms.s6.body': 'Der Dienst wird wie besehen ohne Gewährleistung bereitgestellt und kann unterbrochen oder geändert werden. Soweit das Gesetz es zulässt, haften wir nicht für Verluste, die aus der Nutzung, aus Netzwerk- oder Wallet-Fehlern oder aus Ihren Handlungen entstehen. Die Software ist Open Source; ihre Lizenz finden Sie im Repository.',
+  'legal.terms.s6.body': 'Der Dienst wird wie besehen ohne Gewährleistung bereitgestellt und kann unterbrochen oder geändert werden. Soweit das Gesetz es zulässt, haften wir nicht für Verluste, die aus der Nutzung, aus Netzwerk- oder Wallet-Fehlern oder aus Ihren Handlungen entstehen. Die Software ist Open Source, ihre Lizenz finden Sie im Repository.',
   'legal.terms.s7.title': 'Änderungen und Kontakt',
-  'legal.terms.s7.body': 'Wir können diese Bedingungen aktualisieren. Das oben genannte Datum zeigt die neueste Fassung; wenn Sie die Website weiter nutzen, stimmen Sie ihr zu. Fragen und Meldungen richten Sie bitte an das Projekt-Repository.',
+  'legal.terms.s7.body': 'Wir können diese Bedingungen aktualisieren. Das oben genannte Datum zeigt die neueste Fassung, wenn Sie die Website weiter nutzen, stimmen Sie ihr zu. Fragen und Meldungen richten Sie bitte an das Projekt-Repository.',
 
   // ----- Look and feel -----
   'pref.title': 'Darstellung',
