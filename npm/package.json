@@ -1,5 +1,5 @@
 {
-  "name": "nlhe",
+  "name": "pokeroom",
   "version": "0.0.0",
   "private": true,
   "description": "Verified prebuilt CLI launcher for NLH, a no-limit Texas Hold'em server",
@@ -10,7 +10,7 @@
     "directory": "npm"
   },
   "bin": {
-    "nlhe": "launcher.cjs"
+    "pokeroom": "launcher.cjs"
   },
   "files": [
     "launcher.cjs",
