@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.6] - 2026-12-17
+
+### Changed
+
+- Leaderboard on narrow screens follows the Cash layout: search beside the
+  Play money switch, then the pickers. From, through and minimum hands are
+  captioned boxes.
+- Changing a leaderboard filter updates the page in place and keeps the scroll
+  position (`go(path, { scroll: false })`); a stale response no longer
+  overwrites a newer one.
+
+### Fixed
+
+- The leaderboard total no longer breaks onto two lines in the poster on narrow
+  screens, and its skeleton matches the final number and label.
+- `chips()` reads its selection at click time, so a chip updated in place
+  still reacts.
+
 ## [0.21.5] - 2026-12-17
 
 ### Fixed

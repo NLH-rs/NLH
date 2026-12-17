@@ -2,6 +2,8 @@
 
 Release notes are kept in the repository: see [CHANGELOG.md](https://github.com/NLH-rs/NLH/blob/main/CHANGELOG.md).
 
+0.21.6 tidies the leaderboard filters on phones and keeps the scroll position when they change.
+
 0.21.5 removes the token-mark border and evens out coin face sizes.
 
 0.21.4 makes the leaderboard asset and sort strips icon-only.

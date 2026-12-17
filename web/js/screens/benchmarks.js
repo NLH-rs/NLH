@@ -52,38 +52,62 @@ function results({ players, total }, offset, path) {
 }
 
 export function mountBenchmarks(host, { params }) {
-  const offset = /^\d+$/.test(params.get('offset')) ? Number(params.get('offset')) : 0;
-  const filters = readFilters(params);
+  let offset = 0;
+  let filters = readFilters(params);
+  const read = next => {
+    offset = /^\d+$/.test(next.get('offset')) ? Number(next.get('offset')) : 0;
+    filters = readFilters(next);
+  };
+  read(params);
   const path = start => benchmarkPath(filters, start);
+  // A filter change updates this screen in place (see `update`), so the page keeps its scroll position.
   const open = next => {
     if (next === location.pathname + location.search) load();
-    else go(next);
+    else go(next, { scroll: false });
   };
   // A chip applies at once and keeps whatever else is typed in the form.
   const choose = patch => open(benchmarkPath({ ...filters, ...typed(), ...patch }, 0));
+  // Every control repaints from `filters`, so the form follows the address without being rebuilt.
+  const syncs = [];
 
   // The same icon pickers, mode switch and chip strips as Cash and Tournaments.
-  const picker = (name, label, items) => h('div', { class: `format-picker rank-picker-${items.length}`, role: 'radiogroup', 'aria-label': label },
-    items.map(item => h('label', null,
-      h('input', { type: 'radio', name: `rank-${name}`, value: item.key, 'data-tip': item.tip ?? item.label, 'aria-label': item.label, checked: filters[name] === item.key,
-        onchange() { choose({ [name]: item.key }); } }),
-      icon(item.icon))));
+  const picker = (name, label, items) => {
+    const el = h('div', { class: `format-picker rank-picker-${items.length}`, role: 'radiogroup', 'aria-label': label },
+      items.map(item => h('label', null,
+        h('input', { type: 'radio', name: `rank-${name}`, value: item.key, 'data-tip': item.tip ?? item.label, 'aria-label': item.label, checked: filters[name] === item.key,
+          onchange() { choose({ [name]: item.key }); } }),
+        icon(item.icon))));
+    syncs.push(() => el.querySelectorAll('input').forEach(input => { input.checked = input.value === filters[name]; }));
+    return el;
+  };
   // Icon-only strips: each button's name is its tooltip and accessible label.
-  const strip = (name, label, items) => h('div', { class: 'network-strip' },
-    chips({ items, value: filters[name], label, className: 'chips-icons', onChange: value => choose({ [name]: value }) }));
-  const field = (name, label, props) => h('input', { name, id: `rank-${name}`, class: 'input', value: filters[name], 'aria-label': label, placeholder: label, 'data-tip': label, ...props });
+  const strip = (name, label, items) => {
+    const el = h('div', { class: 'network-strip' },
+      chips({ items, value: filters[name], label, className: 'chips-icons', onChange: value => choose({ [name]: value }) }));
+    syncs.push(() => el.querySelectorAll('.chip').forEach((chip, i) => chip.setAttribute('aria-checked', String(items[i].key === filters[name]))));
+    return el;
+  };
+  // A captioned box: the caption stays visible once a value is set, unlike a placeholder.
+  const field = (name, label, props) => {
+    const input = h('input', { name, id: `rank-${name}`, class: 'input', value: filters[name], ...props });
+    syncs.push(() => { input.value = filters[name]; });
+    return h('label', { class: 'rank-field', for: `rank-${name}` }, h('span', null, label), input);
+  };
   const play = hasPlay() ? allAssets().find(a => a.kind === 'play') : null;
   const realAssets = allAssets().filter(a => a.kind !== 'play');
-  const reset = () => (location.search ? go('/benchmarks') : form.reset());
+  const reset = () => (location.search ? go('/benchmarks', { scroll: false }) : form.reset());
+  const practice = play ? h('button', { type: 'button', class: 'practice', 'aria-pressed': String(filters.asset === play.id), onclick: () => choose({ asset: filters.asset === play.id ? '' : play.id }) }, h('i'), t('network.play')) : null;
+  if (practice) syncs.push(() => practice.setAttribute('aria-pressed', String(filters.asset === play.id)));
+  const search = h('input', { name: 'player', class: 'search-input', type: 'search', dir: 'auto', value: filters.player, placeholder: t('benchmark.player'), 'aria-label': t('benchmark.player'), autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search' });
+  syncs.push(() => { search.value = filters.player; });
 
   const form = h('form', { class: 'rank-filters' },
     h('div', { class: 'catalog-tools rank-tools' },
-      h('label', { class: 'search' }, icon('search'),
-        h('input', { name: 'player', class: 'search-input', type: 'search', dir: 'auto', value: filters.player, placeholder: t('benchmark.player'), 'aria-label': t('benchmark.player'), autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search' })),
+      h('label', { class: 'search' }, icon('search'), search),
       picker('mode', t('common.player'), [{ key: 'all', label: t('benchmark.all'), icon: 'users' }, { key: 'agent', label: t('benchmark.agent'), icon: 'agent', tip: `${t('benchmark.agent')}: ${t('benchmark.agentInfo')}` }]),
       picker('kind', t('benchmark.games'), [{ key: 'all', label: t('benchmark.games'), icon: 'layers' }, { key: 'cash', label: t('nav.cash'), icon: 'cash' }, { key: 'tournament', label: t('nav.tournaments'), icon: 'trophy' }]),
       picker('order', t('benchmark.order'), [{ key: 'desc', label: `${t('benchmark.order')}: ${t('benchmark.desc')}`, icon: 'down_arrow' }, { key: 'asc', label: `${t('benchmark.order')}: ${t('benchmark.asc')}`, icon: 'up_arrow' }]),
-      play ? h('button', { type: 'button', class: 'practice', 'aria-pressed': String(filters.asset === play.id), onclick: () => choose({ asset: filters.asset === play.id ? '' : play.id }) }, h('i'), t('network.play')) : null,
+      practice,
       button({ type: 'submit', label: t('benchmark.apply'), icon: 'check', iconOnly: true, variant: 'ghost', class: 'view-switch' })),
     h('div', { class: 'rank-strips' },
       realAssets.length ? strip('asset', t('benchmark.assets'), [{ key: '', label: t('benchmark.assets'), icon: 'grid' }, ...realAssets.map(a => ({ key: a.id, label: assetLabel(a), mark: tokenMark(a) }))]) : null,
@@ -92,14 +116,15 @@ export function mountBenchmarks(host, { params }) {
     h('div', { class: 'catalog-tools rank-dates' },
       field('from', t('benchmark.from'), { type: 'date', min: '1970-01-01' }),
       field('to', t('benchmark.to'), { type: 'date', min: '1970-01-01' }),
-      field('min_hands', t('benchmark.min'), { type: 'number', min: 1, placeholder: t('benchmark.min') }),
+      field('min_hands', t('benchmark.min'), { type: 'number', min: 1, inputmode: 'numeric', placeholder: '1' }),
       button({ label: t('benchmark.reset'), icon: 'refresh', iconOnly: true, variant: 'ghost', class: 'view-switch', onclick: reset })));
   function typed() {
     const data = new FormData(form);
     return Object.fromEntries(['player', 'from', 'to', 'min_hands'].map(name => [name, data.get(name) ?? '']));
   }
 
-  const total = h('span', { class: 'metric' }, sk('line', 'rank-total'));
+  const totalSkeleton = () => [sk('line', 'rank-total-n'), sk('line', 'rank-total-l')];
+  const total = h('span', { class: 'metric' }, totalSkeleton());
   const output = h('section', { class: 'rank-results', 'aria-live': 'polite' });
   render(host, h('div', { class: 'catalog benchmarks' },
     h('header', { class: 'poster poster-leaderboard' },
@@ -139,20 +164,30 @@ export function mountBenchmarks(host, { params }) {
     old.addEventListener('animationend', done, { once: true });
     setTimeout(done, 400);
   }
+  let latest = 0;
   async function load() {
+    const mine = ++latest;
     if (!output.querySelector('.is-loading')) show(placeholder(offset));
     try {
       const data = await fetchBenchmarks(benchmarkQuery(new URLSearchParams(filters), offset));
-      if (!active) return;
+      if (!active || mine !== latest) return;
       render(total, [h('b', null, fmtInt(data.total)), h('small', null, t('tournament.players'))]);
       if (offset && !data.players.length) go(benchmarkPath(filters, 0), { replace: true });
       else show(results(data, offset, path));
     } catch (error) {
-      if (!active) return;
-      render(total);
+      if (!active || mine !== latest) return;
+      render(total, totalSkeleton());
       render(output, h('div', { class: 'rank-sheet' }, errorText(error), button({ label: t('common.tryAgain'), icon: 'refresh', onclick: load })));
     }
   }
   if (validate()) load();
-  return { destroy() { active = false; } };
+  return {
+    update(next) {
+      read(next.params);
+      syncs.forEach(sync => sync());
+      if (validate()) load();
+      return true;
+    },
+    destroy() { active = false; },
+  };
 }

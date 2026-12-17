@@ -96,7 +96,8 @@ let navigated = false;
 export const hasNavigated = () => navigated;
 
 /** Moves to `path` (with an optional query) without reloading the page. */
-export function go(path, { replace = false } = {}) {
+/** `scroll: false` keeps the reader's place when a screen updates itself in place (filters). */
+export function go(path, { replace = false, scroll = true } = {}) {
   const target = new URL(path, location.href);
   if (!sameSite(target)) {
     location.assign(target.href);
@@ -107,7 +108,7 @@ export function go(path, { replace = false } = {}) {
   navigated = true;
   if (replace) history.replaceState(null, '', next);
   else history.pushState(null, '', next);
-  routeChanged.emit(parse(), { navigation: true });
+  routeChanged.emit(parse(), { navigation: true, scroll });
 }
 
 /** Whether a click on `link` is an ordinary same-page navigation the app handles itself. */

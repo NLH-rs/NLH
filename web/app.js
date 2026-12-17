@@ -73,13 +73,13 @@ function paintChrome() {
   dock.setAttribute('aria-label', t('nav.main'));
 }
 
-function show(route, { navigation = false } = {}) {
+function show(route, { navigation = false, scroll = true } = {}) {
   app.classList.toggle('immersive', IMMERSIVE.has(route.name));
   app.classList.toggle('focused', FOCUSED.has(route.name));
   paintDock(dock, route);
   routeMeta(route);
   if (current?.name === route.name && current.screen.update?.(route) === true) {
-    if (navigation) screenEl.scrollTop = 0;
+    if (navigation && scroll) screenEl.scrollTop = 0;
     return;
   }
   current?.screen.destroy?.();
