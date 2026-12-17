@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.4] - 2026-12-17
+
+### Changed
+
+- Leaderboard assets are icon-only token marks and sorting is icon-only, with
+  assets first and sorting on the same line on wide screens. Apply uses a
+  check icon. `chips()` accepts an `item.mark` node.
+
 ## [0.21.3] - 2026-12-17
 
 ### Changed

@@ -8,7 +8,7 @@ import { allAssets } from '../core/store.js';
 import { hasPlay } from '../core/mode.js';
 import { roomTagline } from '../ui/brand.js';
 import { button } from '../ui/button.js';
-import { avatar, chips, emptyState, errorText, sk } from '../ui/components.js';
+import { avatar, chips, emptyState, errorText, sk, tokenMark } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 
 const signed = n => fmtNumber(n, { maximumFractionDigits: 2, signDisplay: 'exceptZero' });
@@ -68,8 +68,9 @@ export function mountBenchmarks(host, { params }) {
       h('input', { type: 'radio', name: `rank-${name}`, value: item.key, 'data-tip': item.tip ?? item.label, 'aria-label': item.label, checked: filters[name] === item.key,
         onchange() { choose({ [name]: item.key }); } }),
       icon(item.icon))));
+  // Icon-only strips: each button's name is its tooltip and accessible label.
   const strip = (name, label, items) => h('div', { class: 'network-strip' },
-    chips({ items, value: filters[name], label, onChange: value => choose({ [name]: value }) }));
+    chips({ items, value: filters[name], label, className: 'chips-icons', onChange: value => choose({ [name]: value }) }));
   const field = (name, label, props) => h('input', { name, id: `rank-${name}`, class: 'input', value: filters[name], 'aria-label': label, placeholder: label, 'data-tip': label, ...props });
   const play = hasPlay() ? allAssets().find(a => a.kind === 'play') : null;
   const realAssets = allAssets().filter(a => a.kind !== 'play');
@@ -83,10 +84,11 @@ export function mountBenchmarks(host, { params }) {
       picker('kind', t('benchmark.games'), [{ key: 'all', label: t('benchmark.games'), icon: 'layers' }, { key: 'cash', label: t('nav.cash'), icon: 'cash' }, { key: 'tournament', label: t('nav.tournaments'), icon: 'trophy' }]),
       picker('order', t('benchmark.order'), [{ key: 'desc', label: `${t('benchmark.order')}: ${t('benchmark.desc')}`, icon: 'down_arrow' }, { key: 'asc', label: `${t('benchmark.order')}: ${t('benchmark.asc')}`, icon: 'up_arrow' }]),
       play ? h('button', { type: 'button', class: 'practice', 'aria-pressed': String(filters.asset === play.id), onclick: () => choose({ asset: filters.asset === play.id ? '' : play.id }) }, h('i'), t('network.play')) : null,
-      button({ type: 'submit', label: t('benchmark.apply'), icon: 'filter', iconOnly: true, variant: 'ghost', class: 'view-switch' })),
-    strip('sort', t('benchmark.sort'), [{ key: 'bb_per_100', label: 'BB/100' }, { key: 'net_bb', label: t('benchmark.net') },
-      { key: 'hands', label: t('benchmark.hands') }, { key: 'last_played', label: t('benchmark.last') }, { key: 'name', label: t('common.player') }]),
-    realAssets.length ? strip('asset', t('benchmark.assets'), [{ key: '', label: t('benchmark.assets') }, ...realAssets.map(a => ({ key: a.id, label: assetLabel(a) }))]) : null,
+      button({ type: 'submit', label: t('benchmark.apply'), icon: 'check', iconOnly: true, variant: 'ghost', class: 'view-switch' })),
+    h('div', { class: 'rank-strips' },
+      realAssets.length ? strip('asset', t('benchmark.assets'), [{ key: '', label: t('benchmark.assets'), icon: 'grid' }, ...realAssets.map(a => ({ key: a.id, label: assetLabel(a), mark: tokenMark(a) }))]) : null,
+      strip('sort', t('benchmark.sort'), [{ key: 'bb_per_100', label: 'BB/100', icon: 'bolt' }, { key: 'net_bb', label: t('benchmark.net'), icon: 'chip' },
+        { key: 'hands', label: t('benchmark.hands'), icon: 'hash' }, { key: 'last_played', label: t('benchmark.last'), icon: 'clock' }, { key: 'name', label: t('common.player'), icon: 'profile' }])),
     h('div', { class: 'catalog-tools rank-dates' },
       field('from', t('benchmark.from'), { type: 'date', min: '1970-01-01' }),
       field('to', t('benchmark.to'), { type: 'date', min: '1970-01-01' }),

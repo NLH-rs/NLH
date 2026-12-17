@@ -187,7 +187,7 @@ export function chips({ items, value, onChange, label, className = '' }) {
           'aria-checked': String(item.key === value),
           onclick: () => item.key !== value && onChange(item.key),
         },
-        item.chain !== undefined ? chainLogo(item.chain) : item.icon ? icon(item.icon) : null,
+        item.mark ?? (item.chain !== undefined ? chainLogo(item.chain) : item.icon ? icon(item.icon) : null),
         h('span', { class: 'chip-label' }, item.label),
         item.count !== undefined ? h('span', { class: 'chip-count' }, fmtInt(item.count)) : null,
       ),

@@ -77,3 +77,10 @@ a.rank-row:hover .rank-player bdi { text-decoration: underline; }
   .rank-metric:last-child { grid-column: 1 / -1; }
 }
 .rank-tools .search, .rank-dates .input { box-sizing: border-box; }
+
+/* Assets then sorting share one line on wide screens; each strip scrolls on its own if it must. */
+.rank-strips { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 18px; }
+.rank-strips .network-strip { margin: 0; min-width: 0; max-width: 100%; }
+.rank-strips .network-strip:first-child:not(:only-child) { flex: 0 1 auto; }
+.rank-strips .chip .token-mark { width: 28px; height: 28px; font-size: 8px; }
+@media (min-width: 821px) { .rank-strips { flex-wrap: nowrap; } .rank-strips .network-strip:last-child { flex: none; margin-inline-start: auto; } }
