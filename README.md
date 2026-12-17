@@ -38,7 +38,7 @@ NLH runs as a single Rust server with a SQLite ledger. Try the API locally with 
 
 ```sh
 docker run -d --name nlh -p 127.0.0.1:8080:8080 \
-  -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.21.10
+  -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.21.11
 curl http://127.0.0.1:8080/healthz
 ```
 

@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.11] - 2026-12-17
+
+### Changed
+
+- The /goal currency buttons show the plain coin without a network badge, on
+  one line with the checkbox and amount (the row scrolls when there are many
+  currencies). `tokenMark()` takes `{ badge: false }`.
+
 ## [0.21.10] - 2026-12-17
 
 ### Fixed

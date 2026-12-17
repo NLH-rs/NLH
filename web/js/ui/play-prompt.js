@@ -30,7 +30,7 @@ export function promptBox({ invitation, token, label = t('agents.copyMessage') }
       limit.focus();
       update();
     },
-  }, tokenMark(allAssets().find(a => a.symbol === key && inMode(a.id)))));
+  }, tokenMark(allAssets().find(a => a.symbol === key && inMode(a.id)), '', { badge: false })));
   const currency = h('div', { class: 'goal-tokens chips chips-icons', role: 'radiogroup', 'aria-label': t('pref.amounts.coin') }, tokens);
   const warning = infoTip({ text: t('agents.loop'), label: t('common.about', { topic: '/goal' }) });
   const error = h('p', { class: 'field-error', id: `goal-error-${++promptId}`, role: 'status' });

@@ -3,7 +3,7 @@
   --prompt-font: 13px;
   --prompt-leading: 1.55;
   --prompt-inset: 10px;
-  --prompt-goal-min: 112px;
+  --prompt-goal-min: 60px;
 }
 .profile .profile-columns { gap: var(--page-gap); }
 .profile .identity-head { display: flex; align-items: center; gap: 2px; min-width: 0; }
@@ -24,8 +24,8 @@
 .key-dialog .btn-label { overflow-wrap: anywhere; }
 .profile .agent-prompt { gap: 10px; }
 .profile .prompt-goal {
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
   min-block-size: var(--prompt-goal-min);
@@ -44,13 +44,13 @@
 }
 .profile .prompt-goal label { cursor: pointer; font-family: var(--mono); }
 .profile .prompt-goal [type="checkbox"] { cursor: pointer; }
-.profile .prompt-goal .input { width: 7rem; min-width: 0; font-variant-numeric: tabular-nums; }
+.profile .prompt-goal .input { width: 5.5rem; min-width: 0; font-variant-numeric: tabular-nums; }
 .profile .goal-value { justify-self: end; max-inline-size: 100%; }
-.profile .goal-tokens { grid-column: 1 / -1; min-width: 0; }
+.profile .goal-tokens { flex: 1 1 0; min-width: 0; gap: 4px; }
 .profile .goal-tokens .chip[disabled] { opacity: .5; }
 .profile .goal-tokens .chip .token-mark { width: 28px; height: 28px; font-size: 8px; }
 .profile .prompt-goal .input[aria-invalid="true"] { border-color: var(--danger); }
-.profile .prompt-goal .field-error { grid-column: 1 / -1; color: var(--danger); text-align: end; }
+.profile .prompt-goal .field-error { flex-basis: 100%; color: var(--danger); text-align: end; }
 .profile .agent-prompt p { margin: 0; line-height: 1.5; }
 .profile .agent-fold[open] .agent-fold:not([open]) > summary > svg { rotate: none; }
 .profile .agents :is(.agent-keys li, .snippet-head) { flex-wrap: wrap; overflow-wrap: anywhere; }
@@ -148,12 +148,9 @@
   .profile .agent-quote { max-block-size: calc(8lh + 2 * var(--prompt-inset) + 2px); }
 }
 @media (max-width: 480px) {
-  .page.profile { --prompt-goal-min: 156px; }
-  .profile .prompt-goal { grid-template-columns: auto minmax(0, 1fr); }
-  .profile .prompt-goal > .info-tip { justify-self: start; }
   .profile .prompt-goal :is(label, .goal-value) { gap: 4px; }
-  .profile .goal-value { grid-column: 1 / -1; justify-self: stretch; }
-  .profile .goal-value input.input { flex: 1; }
+  .profile .prompt-goal .input { width: 4.5rem; }
+  .profile .goal-tokens .chip { min-width: 34px; }
 }
 .profile .prefs .card { gap: 10px; }
 .profile .prefs .toggle:first-child { border: 0; padding: 0; }

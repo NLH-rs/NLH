@@ -149,13 +149,14 @@ function tokenFace(symbol, play) {
   return h('span', { class: 'tm-symbol' }, symbol.slice(0, 3));
 }
 
-export function tokenMark(asset, className = '') {
+/** The printed coin. `badge: false` leaves the network off, for a token that is not tied to one. */
+export function tokenMark(asset, className = '', { badge = true } = {}) {
   const symbol = asset?.symbol ?? '?';
   return h(
     'span',
     { class: `token-mark ${className}`, 'aria-hidden': 'true', vars: { hue: hue(symbol) } },
     tokenFace(symbol.toUpperCase(), asset?.kind === 'play'),
-    isOnchain(asset) || asset?.chain ? assetChainLogo(asset, { className: 'tm-chain' }) : null,
+    badge && (isOnchain(asset) || asset?.chain) ? assetChainLogo(asset, { className: 'tm-chain' }) : null,
   );
 }
 
