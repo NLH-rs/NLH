@@ -18,7 +18,7 @@
 .deposit-network .chip { min-height: 36px; max-width: 100%; white-space: normal; text-align: start; }
 .deposit-network .chip[aria-pressed="true"] { background: var(--sel-bg); color: var(--accent-text); border-color: var(--accent); }
 .deposit-wallet {
-  padding: 10px 12px;
+  padding: 4px 12px;
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
@@ -42,10 +42,15 @@
   min-inline-size: 0;
   border: 0;
   margin: 0;
-  padding: 10px 0 0;
+  padding: 4px 0 6px;
 }
 .deposit-wallet-fields > .deposit-wallet-token { grid-column: 1 / -1; }
+.deposit-wallet > summary small { color: var(--muted); font-weight: 650; font-size: 13px; }
 .deposit-wallet-coins { padding: 0; }
+.deposit-wallet .deposit-wallet-amount { position: relative; display: block; }
+.deposit-wallet-amount .input, .deposit-wallet-amount input { padding-inline-end: 56px; }
+.deposit-wallet-unit { position: absolute; inset-inline-end: 12px; inset-block: 0; display: grid; align-items: center; color: var(--muted); font: 750 13px var(--font); pointer-events: none; }
+.deposit-wallet input[aria-invalid="true"] { border-color: var(--danger); }
 .deposit-wallet-coins .chip .token-mark { width: 28px; height: 28px; font-size: 8px; }
 .deposit-wallet-fields .btn { min-height: var(--h); }
 @media (max-width: 480px) {
@@ -58,7 +63,8 @@
 @media (prefers-reduced-motion: reduce) { .deposit-wallet:not([hidden]) { animation: none; } }
 .deposit .sk-wallet { min-height: 54px; border-radius: var(--r-sm); }
 .deposit-wallet-token:empty, .deposit-wallet-status:empty, .deposit-wallet-feedback:empty { display: none; }
-.deposit-wallet-choices { display: flex; flex-wrap: wrap; gap: 6px; padding-block-start: 8px; }
+.deposit-wallet-choices { display: flex; flex-wrap: wrap; gap: 6px; padding-block-start: 4px; }
+.deposit-wallet-choices:empty { display: none; }
 .wallet-choice {
   display: inline-flex;
   align-items: center;
@@ -78,7 +84,7 @@ label.wallet-choice { cursor: pointer; }
 .wallet-choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .wallet-choice input { position: absolute; opacity: 0; inline-size: 1px; block-size: 1px; }
 .wallet-mark { flex: none; width: 20px; height: 20px; border-radius: 4px; object-fit: contain; }
-.deposit-wallet-feedback { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-block-start: 8px; }
+.deposit-wallet-feedback { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-block: 0 6px; }
 .deposit-wallet-feedback p { margin: 0; flex: 1 1 200px; font-size: 14px; font-weight: 650; }
 .deposit-wallet-status[data-state="error"] { color: var(--danger); }
 .deposit-wallet-status:is([data-state="submitted"], [data-state="confirmed"]) { color: var(--ok); }

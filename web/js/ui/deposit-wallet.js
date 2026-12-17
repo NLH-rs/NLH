@@ -48,7 +48,8 @@ export function depositWallet(needed, signal) {
   const submit = button({ label: t('cashier.walletReview'), icon: 'send', variant: 'primary', type: 'submit', collapse: false });
   const form = h('form', { onsubmit: pay }, choices, fields, h('div', { class: 'deposit-wallet-feedback' }, status, cancel));
   fields.append(token, amount, submit);
-  const element = h('details', { class: 'deposit-wallet', hidden: true }, h('summary', null, walletMark({}), h('span', null, t('cashier.walletOpen'))), form);
+  const summary = h('summary', null, walletMark({}), h('span', null, t('cashier.walletOpen')));
+  const element = h('details', { class: 'deposit-wallet', hidden: true }, summary, form);
   let unwatch = () => {};
 
   const flow = createWalletFlow({ onChange: paintFlow });
@@ -64,11 +65,13 @@ export function depositWallet(needed, signal) {
   }
 
   function ready() {
-    // Only an open wallet prompt locks the form, and Cancel always releases it.
-    submit.disabled = flow.busy || !wallets.length || !(chipsFromToken(input?.value, asset) > 0);
+    // Only an open wallet prompt locks the form, and Cancel always releases it. An unusable amount
+    // is explained when the button is pressed, never by a button that stays dead.
+    submit.disabled = flow.busy || !wallets.length;
   }
 
   function edited() {
+    input?.removeAttribute('aria-invalid');
     if (flow.state.status !== 'idle') flow.reset();
     else ready();
   }
@@ -79,9 +82,9 @@ export function depositWallet(needed, signal) {
     input.required = true;
     input.maxLength = 110;
     if (prefill) input.value = tokenAmountPlain(prefill, asset);
-    render(amount, h('label', null, t('amount.inToken', { symbol: asset.symbol }), input));
+    // One compact box: the coin's symbol sits at its end, and the full name is the field's label.
+    render(amount, h('label', { class: 'deposit-wallet-amount' }, h('span', { class: 'sr-only' }, t('amount.inToken', { symbol: asset.symbol })), input, h('span', { class: 'deposit-wallet-unit', 'aria-hidden': 'true' }, asset.symbol)));
     flow.reset();
-    // `reset` is silent while idle, and the prefilled amount may already be payable.
     ready();
   }
 
@@ -102,7 +105,14 @@ export function depositWallet(needed, signal) {
     event.preventDefault();
     const wallet = wallets[selected];
     const chips = chipsFromToken(input.value, asset);
-    if (flow.busy || signal.aborted || !address || !wallet || !(chips > 0)) return;
+    if (flow.busy || signal.aborted || !address || !wallet) return;
+    if (!(chips > 0)) {
+      input.setAttribute('aria-invalid', 'true');
+      input.focus();
+      status.dataset.state = 'error';
+      status.textContent = `${t('amount.inToken', { symbol: asset.symbol })} > 0`;
+      return;
+    }
     if (await flow.start(wallet.provider, asset, address, chips) && !signal.aborted && input) {
       input.value = '';
       ready();
@@ -130,9 +140,11 @@ export function depositWallet(needed, signal) {
 
   function paintWallets() {
     const many = wallets.length > 1;
+    // With one wallet its picture heads the block; with several they are choices.
+    summary.replaceChildren(walletMark(many ? {} : wallets[0] ?? {}), h('span', null, t('cashier.walletOpen')), many || !wallets[0]?.name ? null : h('small', null, wallets[0].name));
     render(choices, wallets.map((wallet, index) => {
       const name = h('span', null, wallet.name ?? t('cashier.wallet'));
-      if (!many) return h('div', { class: 'wallet-choice' }, walletMark(wallet), name);
+      if (!many) return null;
       const radio = h('input', { type: 'radio', name: 'deposit-wallet', value: index, checked: index === selected,
         onchange: () => { selected = index; listen(wallet.provider); flow.reset(); paintWallets(); } });
       return h('label', { class: 'wallet-choice' }, radio, walletMark(wallet), name);

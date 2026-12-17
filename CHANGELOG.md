@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.14] - 2026-12-17
+
+### Fixed
+
+- *Review in wallet* is disabled only while a wallet prompt is open. It no
+  longer depends on the amount field, so it cannot stay dead after Cancel or a
+  declined request; pressing it with no usable amount focuses the field and
+  says what is missing.
+
+### Changed
+
+- The browser-wallet deposit block is more compact: the wallet picture and name
+  in the header, the symbol inside the amount box, no separate wallet row for a
+  single wallet and tighter spacing.
+
 ## [0.21.13] - 2026-12-17
 
 ### Fixed
