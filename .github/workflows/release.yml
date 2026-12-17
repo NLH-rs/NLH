@@ -9,6 +9,9 @@ on:
         description: Publish nlh to npm from this existing release tag
         type: boolean
         default: false
+      rebuild_macos_x64_tag:
+        description: Existing version tag to rebuild on Apple silicon (Intel macOS CLI only)
+        type: string
 
 concurrency:
   group: release-${{ github.ref }}
@@ -255,6 +258,40 @@ jobs:
           files: cli/nlh-cli-*
           fail_on_unmatched_files: true
           overwrite_files: false
+
+  rebuild-macos-x64:
+    name: Recover Intel macOS CLI
+    if: github.event_name == 'workflow_dispatch' && inputs.rebuild_macos_x64_tag != ''
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.rebuild_macos_x64_tag }}
+          persist-credentials: false
+      - name: Cross-compile and smoke-test the Intel binary
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '13.0'
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+          SOURCE_TAG: ${{ inputs.rebuild_macos_x64_tag }}
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal --target x86_64-apple-darwin
+          version=$(cargo +1.100.0 metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "nlh") | .version')
+          test "$SOURCE_TAG" = "v$version"
+          cargo +1.100.0 build --locked --release --target x86_64-apple-darwin --bin nlh
+          mkdir cli
+          cp target/x86_64-apple-darwin/release/nlh cli/nlh-cli-macos-x64
+          if ! arch -x86_64 /usr/bin/true; then
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
+          test "$(arch -x86_64 cli/nlh-cli-macos-x64 --version)" = "nlh $version"
+          arch -x86_64 cli/nlh-cli-macos-x64 agent --help > /dev/null
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-macos-x64
+          path: cli/nlh-cli-macos-x64
+          if-no-files-found: error
+          retention-days: 7
 
   publish-npm:
     name: Publish nlh to npm
