@@ -102,7 +102,7 @@ jobs:
           container=$(docker run --detach --read-only --publish 127.0.0.1::8080 nlh:ci)
           trap 'docker logs "$container"; docker rm -f "$container" >/dev/null' EXIT
           address=$(docker port "$container" 8080/tcp)
-          curl --retry 20 --retry-connrefused --retry-delay 1 --max-time 3 \
+          curl --retry 20 --retry-all-errors --retry-delay 1 --max-time 3 \
             --fail --silent --show-error "http://$address/healthz" | jq -e '.status == "ok"'
           test "$(docker inspect --format '{{.Config.User}}' nlh:ci)" = 65532:65532
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

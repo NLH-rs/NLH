@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-17
+
+### Fixed
+
+- The image smoke test in CI retries on every transient error: the first request
+  could reach the container a moment before the server listened and be reset,
+  which failed the 0.22.0 release before it was published. 0.22.1 carries
+  everything announced under 0.22.0.
+
 ## [0.22.0] - 2026-12-17
 
 ### Added
