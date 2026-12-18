@@ -58,6 +58,9 @@ pub struct StoredPlayer {
     /// At least one accepted agent decision and no owner decisions.
     #[serde(default)]
     pub agent_only: bool,
+    /// Private index input; never stored in the history document or sent to a viewer.
+    #[serde(skip)]
+    pub(crate) agent_key: Option<Uuid>,
     /// Seat index.
     pub seat: usize,
     /// Account id.
@@ -108,6 +111,7 @@ impl StoredHand {
                 let player = (*player)?;
                 Some(StoredPlayer {
                     agent_only: false,
+                    agent_key: None,
                     seat,
                     player,
                     name: names.get(&player).cloned().unwrap_or_default(),
@@ -128,9 +132,14 @@ impl StoredHand {
         }
     }
 
-    pub(crate) fn take_decisions(&mut self, decisions: &mut BTreeMap<Uuid, bool>) {
+    pub(crate) fn take_decisions(
+        &mut self,
+        decisions: &mut BTreeMap<Uuid, bool>,
+        keys: &mut BTreeMap<Uuid, Uuid>,
+    ) {
         for p in &mut self.players {
             p.agent_only = decisions.remove(&p.player).unwrap_or_default();
+            p.agent_key = keys.remove(&p.player);
         }
     }
 
@@ -152,6 +161,7 @@ impl StoredHand {
                     let mut facts =
                         HandPlayer::from_record(p.player.to_string(), p.seat, &self.record);
                     facts.agent_only = p.agent_only;
+                    facts.agent_key = p.agent_key;
                     facts
                 })
                 .collect(),
@@ -590,12 +600,14 @@ mod tests {
             players: vec![
                 StoredPlayer {
                     agent_only: false,
+                    agent_key: None,
                     seat: 0,
                     player: A,
                     name: "ann".into(),
                 },
                 StoredPlayer {
                     agent_only: false,
+                    agent_key: None,
                     seat: 2,
                     player: B,
                     name: "bob".into(),

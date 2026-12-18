@@ -59,7 +59,7 @@ const MAX_COLOR: usize = 64;
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RoomConfig {
-    /// Initial lobby selection until the visitor chooses a mode in Settings.
+    /// Initial lobby selection when both modes are available and no choice is saved.
     pub play_money_default: bool,
     /// The room's name: page titles, the lobby, the centre of the felt.
     pub name: String,

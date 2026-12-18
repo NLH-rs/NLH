@@ -73,6 +73,7 @@ pub async fn deposit_address(
     State(state): State<AppState>,
     auth: Authed,
 ) -> Result<Json<DepositAddressInfo>, ApiError> {
+    let permit = state.admit_new_activity().await?;
     let Some(payroof) = state.payroof() else {
         return Err(ApiError::not_found(
             "deposits are not enabled on this server",
@@ -119,7 +120,7 @@ pub async fn deposit_address(
     let gate = state.allocation_lock(&account);
     let result = {
         let _turn = gate.lock().await;
-        allocate(&state, payroof, &account).await
+        allocate(&state, payroof, &account, permit).await
     };
     drop(gate);
     state.release_allocation_lock(&account);
@@ -131,6 +132,7 @@ async fn allocate(
     state: &AppState,
     payroof: &crate::payroof::PayroofClient,
     account: &str,
+    permit: tokio::sync::OwnedRwLockReadGuard<bool>,
 ) -> Result<crate::store::DepositAddress, ApiError> {
     // Another request may have finished while this one waited for its turn.
     let id = account.to_owned();
@@ -149,6 +151,7 @@ async fn allocate(
     let id = account.to_owned();
     state
         .blocking(move |s| {
+            let _permit = permit;
             s.store()
                 .with_tx(|tx| {
                     tx.insert_deposit_address(
@@ -200,6 +203,7 @@ pub async fn request_withdrawal(
     auth: OwnerAuthed,
     ApiJson(body): ApiJson<WithdrawalRequest>,
 ) -> Result<(StatusCode, Json<Withdrawal>), ApiError> {
+    let permit = state.admit_new_activity().await?;
     let asset = state
         .config()
         .asset(&body.asset)
@@ -209,6 +213,7 @@ pub async fn request_withdrawal(
     let id = auth.account.id.clone();
     let withdrawal = state
         .blocking(move |s| {
+            let _permit = permit;
             s.store()
                 .with_tx(|tx| {
                     tx.request_withdrawal(

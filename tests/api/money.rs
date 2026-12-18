@@ -348,6 +348,138 @@ async fn cash_outs_queue_an_auto_withdrawal() {
 }
 
 #[tokio::test]
+async fn deploy_drain_settles_cash_preserves_auto_withdraw_and_credits_webhooks() {
+    let m = money_app().await;
+    let app = &m.app;
+    let (a, b) = (app.signup("a").await, app.signup("b").await);
+    for (p, transfer) in [(&a, "before-a"), (&b, "before-b")] {
+        assert_eq!(
+            app.deposit(p, transfer, FIVE_THOUSAND_CHIPS).await,
+            StatusCode::NO_CONTENT
+        );
+    }
+    let (_, addr) = app.get("/v1/deposit-address", Some(&a.token)).await;
+    let status = app
+        .call(
+            "PUT",
+            "/v1/me/payout",
+            Some(&a.token),
+            Some(json!({"address": PAYOUT, "auto_withdraw": true})),
+        )
+        .await
+        .0;
+    assert_eq!(status, StatusCode::OK);
+
+    let seat = json!({"preset": "ETH 1/2", "buy_in": 100});
+    let (s, table) = app.post("/v1/tables/seat", &a.token, seat.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{table}");
+    let id = table["id"].as_str().expect("table id");
+    let (s, result) = app
+        .post(
+            &format!("/v1/tables/{id}/join"),
+            &b.token,
+            json!({"buy_in": 100}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{result}");
+    app.tick(0);
+
+    let drain = |token, draining| {
+        app.call(
+            "PUT",
+            "/v1/admin/drain",
+            Some(token),
+            Some(json!({"draining": draining})),
+        )
+    };
+    let (s, v) = drain(&a.token, true).await;
+    assert_error(s, &v, StatusCode::UNAUTHORIZED, "unauthorized");
+    let (s, v) = drain(ADMIN_TOKEN, true).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["cash_hands"], 1);
+    assert_eq!(v["ready_to_stop"], false);
+    for (s, v) in [
+        app.get("/v1/deposit-address", Some(&a.token)).await,
+        app.post("/v1/tables/seat", &a.token, seat).await,
+        app.post(
+            &format!("/v1/tables/{id}/rebuy"),
+            &a.token,
+            json!({"chips": 25}),
+        )
+        .await,
+        app.post(
+            "/v1/withdrawals",
+            &a.token,
+            json!({"asset": "eth", "chips": 100}),
+        )
+        .await,
+        app.call("POST", "/v1/accounts", None, Some(json!({"name": "c"})))
+            .await,
+    ] {
+        assert_error(s, &v, StatusCode::SERVICE_UNAVAILABLE, "draining");
+    }
+    assert_eq!(m.payroof.calls.load(Ordering::SeqCst), 2);
+
+    let event = deposit_event(
+        "evt-during",
+        "trf-during",
+        addr["reference"].as_str().expect("reference"),
+        addr["address"].as_str().expect("address"),
+        FIVE_THOUSAND_CHIPS,
+    );
+    for _ in 0..2 {
+        let (s, _, v) = app
+            .send(webhook_request(&event, app.now_secs(), "evt-during", true))
+            .await;
+        assert_eq!(s, StatusCode::NO_CONTENT, "{v}");
+    }
+    assert_eq!(app.balance(&a, "eth").await, 9_900);
+
+    let settled = play_hand(app, id, &[&a, &b], Style::Fold).await;
+    assert_eq!(settled["table"]["hand_number"], 1);
+    app.tick(10_000);
+    let (_, table) = app.get(&format!("/v1/tables/{id}"), Some(&a.token)).await;
+    assert_eq!(table["table"]["hand_live"], false);
+    assert_eq!(table["table"]["hand_number"], 1, "no next deal");
+    let (_, v) = app.get("/v1/admin/drain", Some(ADMIN_TOKEN)).await;
+    assert_eq!(v["ready_to_stop"], true);
+    let seat = table["table"]["you"].as_u64().expect("seat") as usize;
+    let stack = table["table"]["seats"][seat]["stack"]
+        .as_u64()
+        .expect("stack");
+    let (s, v) = app
+        .post_empty(&format!("/v1/tables/{id}/leave"), &a.token)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(app.balance(&a, "eth").await, 9_900);
+    let (_, v) = app.get("/v1/withdrawals", Some(&a.token)).await;
+    assert_eq!(v.as_array().expect("withdrawals").len(), 1);
+    assert_eq!(v[0]["status"], "pending", "cash-out queued auto-withdraw");
+    assert_eq!(v[0]["chips"], stack - 1);
+    assert_eq!(v[0]["fee"], 1);
+    let wid = v[0]["id"].as_str().expect("withdrawal id");
+    let (s, v) = app
+        .call(
+            "DELETE",
+            &format!("/v1/withdrawals/{wid}"),
+            Some(&a.token),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["status"], "cancelled");
+    assert_eq!(app.balance(&a, "eth").await, 9_900 + stack);
+    app.assert_books();
+
+    let (s, v) = drain(ADMIN_TOKEN, false).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["draining"], false);
+    let (s, v) = app.get("/v1/deposit-address", Some(&a.token)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["address"], addr["address"]);
+}
+
+#[tokio::test]
 async fn admin_treasury_matches_the_ledger() {
     let m = money_app().await;
     let app = &m.app;

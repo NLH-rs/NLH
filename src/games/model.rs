@@ -45,6 +45,11 @@ pub(super) struct Meta {
     /// until a decision; false once the owner has acted in this hand.
     #[serde(default)]
     pub agent_only: Option<BTreeMap<Uuid, bool>>,
+    /// Only players whose accepted decisions all came from one known key.
+    /// Old snapshots lack this, so an in-flight hand with earlier decisions
+    /// will not be attributed to a key.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub agent_keys: BTreeMap<Uuid, Uuid>,
 }
 
 /// Who is behind an action: the account owner (full token) or an AI agent
@@ -53,24 +58,32 @@ pub(super) struct Meta {
 pub enum Control {
     /// The full account token.
     Owner,
-    /// An agent key.
-    Agent,
+    /// An agent key, by its stable internal id.
+    Agent(Uuid),
 }
 
 impl Meta {
     pub fn accepted_action(&mut self, player: Uuid, by: Control) {
         self.set_control(player, by);
-        *self
-            .agent_only
-            .get_or_insert_default()
-            .entry(player)
-            .or_insert(true) &= by == Control::Agent;
+        let decisions = self.agent_only.get_or_insert_default();
+        let first = !decisions.contains_key(&player);
+        let agent = matches!(by, Control::Agent(_));
+        *decisions.entry(player).or_insert(true) &= agent;
+        match by {
+            Control::Agent(key) if first => {
+                self.agent_keys.insert(player, key);
+            }
+            Control::Agent(key) if self.agent_keys.get(&player) == Some(&key) => {}
+            _ => {
+                self.agent_keys.remove(&player);
+            }
+        }
     }
 
     /// Records who made a player's latest action.
     pub fn set_control(&mut self, player: Uuid, by: Control) {
         match by {
-            Control::Agent => self.agents.insert(player),
+            Control::Agent(_) => self.agents.insert(player),
             Control::Owner => self.agents.remove(&player),
         };
     }
@@ -154,7 +167,10 @@ impl CashEntry {
         };
         for hand in self.table.take_completed() {
             let mut stored = StoredHand::new(origin, hand, &self.meta.names);
-            stored.take_decisions(self.meta.agent_only.get_or_insert_default());
+            stored.take_decisions(
+                self.meta.agent_only.get_or_insert_default(),
+                &mut self.meta.agent_keys,
+            );
             self.pending_hands.push(stored);
         }
         let table = &self.table;
@@ -179,7 +195,10 @@ impl TournamentEntry {
         };
         for hand in self.tournament.take_completed() {
             let mut stored = StoredHand::new(origin, hand, &self.meta.names);
-            stored.take_decisions(self.meta.agent_only.get_or_insert_default());
+            stored.take_decisions(
+                self.meta.agent_only.get_or_insert_default(),
+                &mut self.meta.agent_keys,
+            );
             self.pending_hands.push(stored);
         }
         self.stamp_tables();
@@ -646,4 +665,37 @@ pub struct ActionRequest {
     pub revision: u64,
     /// `{"type":"fold"|"check"|"call"|"all_in"}` or `{"type":"raise","to":N}`.
     pub action: Action,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn key_attribution_requires_known_matching_decisions_across_restart() {
+        let old = Uuid::new_v4();
+        let player = Uuid::new_v4();
+        let owner_first = Uuid::new_v4();
+        let key = Uuid::new_v4();
+        let different = Uuid::new_v4();
+        let mut meta: Meta = serde_json::from_value(serde_json::json!({
+            "name": "table", "asset": "play", "created_at": 0,
+            "agent_only": { (old.to_string()): true }
+        }))
+        .unwrap();
+        meta.accepted_action(old, Control::Agent(key));
+        meta.accepted_action(player, Control::Agent(key));
+        meta.accepted_action(owner_first, Control::Owner);
+        let mut restored: Meta =
+            serde_json::from_value(serde_json::to_value(meta).unwrap()).unwrap();
+        restored.accepted_action(player, Control::Agent(key));
+        assert_eq!(restored.agent_keys, BTreeMap::from([(player, key)]));
+        restored.accepted_action(player, Control::Agent(different));
+        restored.accepted_action(player, Control::Agent(key));
+        restored.accepted_action(owner_first, Control::Agent(key));
+        assert!(restored.agent_keys.is_empty());
+        let account_agent = restored.agent_only.unwrap();
+        assert!(account_agent[&old] && account_agent[&player]);
+        assert!(!account_agent[&owner_first]);
+    }
 }

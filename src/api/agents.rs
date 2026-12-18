@@ -3,10 +3,10 @@
 //! An agent key authenticates as the owner's account for playing but cannot
 //! withdraw, change the payout settings, rotate the token or manage keys (see
 //! [`auth`](super::auth) for the scope rule). All endpoints here are owner
-//! only: an agent key cannot mint or revoke keys, not even itself.
+//! only: an agent key cannot mint, edit or revoke keys, not even itself.
 
 use axum::{Json, extract::State, http::StatusCode};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
 
 use super::{
@@ -126,6 +126,50 @@ pub async fn create(
             created_at: key.created_at,
         }),
     ))
+}
+
+/// Body of `PATCH /v1/me/agent-keys/{id}`. Omit fields to leave them alone.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateAgentKey {
+    #[serde(default, deserialize_with = "present_name")]
+    name: Option<String>,
+    #[serde(default, deserialize_with = "present_label")]
+    benchmark_label: Option<Option<String>>,
+}
+
+fn present_name<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(d).map(Some)
+}
+
+fn present_label<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
+}
+
+/// Edits key metadata (200), without rotating the secret. An explicit
+/// `benchmark_label: null` hides the key from public benchmarks.
+pub async fn update(
+    State(state): State<AppState>,
+    auth: OwnerAuthed,
+    ApiPath(key): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<UpdateAgentKey>,
+) -> Result<Json<AgentKey>, ApiError> {
+    state
+        .blocking(move |s| {
+            s.store()
+                .with_tx(|tx| {
+                    tx.update_agent_key(
+                        &auth.account.id,
+                        &key.to_string(),
+                        body.name.as_deref(),
+                        body.benchmark_label.as_ref().map(|label| label.as_deref()),
+                        &s.config().accounts,
+                    )
+                })
+                .map(Json)
+                .map_err(ApiError::from)
+        })
+        .await
 }
 
 /// `DELETE /v1/me/agent-keys/{id}`: revokes a key at once (204). Owner only;

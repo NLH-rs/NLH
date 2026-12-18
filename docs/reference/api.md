@@ -2,8 +2,9 @@
 
 ### Invitations and lobby selection
 
-`GET /v1/room` includes `play_money_default` (false unless configured under
-`[room]`), `web_url` and `invitations` (`friend_bps`, `inviter_bps`).
+`GET /v1/room` includes `money_mode` (`play`, `real` or `both`, derived from the
+configured assets), `play_money_default` (a preference when both are available),
+`web_url` and `invitations` (`friend_bps`, `inviter_bps`).
 The web client remembers the selected lobby per account on this device.
 This is a display choice, not a prohibition on joining by ID. API clients
 should separate assets whose `kind` is `play` from on-chain assets.
@@ -80,7 +81,7 @@ Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent w
 | `GET /v1/altcha` | none | A proof-of-work challenge (absent with `[altcha] enabled = false`). |
 | `POST /v1/accounts` | none, `Altcha` header | Create an account. Rate limited by `signups_per_minute`. |
 | `GET /v1/players/{id}` | none | A player's public profile, by account id or name. |
-| `GET /v1/benchmarks` | none | Player rankings over finished hands. |
+| `GET /v1/benchmarks` | none | Account and opt-in agent-key rankings over finished hands. |
 | `GET /v1/me` | user | Profile and balances. |
 | `POST /v1/me/token` | user | Rotate the token. |
 | `PUT /v1/me/payout` | user | Payout address and auto-withdraw. |
@@ -89,6 +90,7 @@ Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent w
 | `GET /v1/me/agent-keys` | owner | List the account's agent keys. |
 | `GET /v1/me/agent-keys/default` | owner | The default agent key, with its secret. |
 | `POST /v1/me/agent-keys` | owner | Create an agent key. |
+| `PATCH /v1/me/agent-keys/{id}` | owner | Rename a key or change its public benchmark alias. |
 | `DELETE /v1/me/agent-keys/{id}` | owner | Revoke an agent key. |
 | `GET /v1/oauth/requests/{id}` | none | The pending OAuth request the consent page shows (only with `[oauth]`). |
 | `POST /v1/oauth/requests/{id}/approve` | owner | Allow the app: returns the address to send the browser to. |
@@ -126,6 +128,7 @@ Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent w
 | `GET /v1/admin/revenue` | admin | House revenue per asset and kind, optionally per asset or since a time. |
 | `GET /v1/admin/series` | admin | Time-bucketed revenue, deposits, withdrawals and player counts with previous-period totals. |
 | `GET /v1/admin/deposits` | admin | Deposit receipts of all accounts by status (default `rejected`). |
+| `GET/PUT /v1/admin/drain` | admin | Inspect or toggle the deploy drain. |
 | `GET /v1/admin/withdrawals` | admin | All withdrawals, optionally by status. |
 
 List endpoints take `?limit=` (default 50, clamped to 1..=200); the game lists also take `?asset=<id>`. Unknown query parameters are `400 invalid_query`.
@@ -159,7 +162,7 @@ On-chain assets show `decimals`, `unit` (a decimal string, base units per chip),
 `/v1/room` returns the [`[room]`](../guide/configuration#room) section as configured, plus `voice`; the web client uses it for its name, logo, links, colours and the voice controls:
 
 ```json
-{ "name": "Royal Star", "tagline": "Poker under the stars",
+{ "name": "Royal Star", "tagline": "Poker under the stars", "money_mode": "both",
   "description": "Cash games and tournaments at the Royal Star club.",
   "logo": "/royal-star.svg", "website": "royalstar.example", "stylesheet": null,
   "links": [{ "label": "House rules", "url": "https://royalstar.example/rules" }],
@@ -214,19 +217,19 @@ All parameters are optional. Invalid values and unknown parameters return
 | Parameter | Meaning |
 | --- | --- |
 | `from`, `to` | Hand end time, nonnegative Unix milliseconds. Include `from`, exclude `to`; `from` must precede `to`. Default: all time. |
-| `player` | One account UUID or exact name (case and whitespace normalized as for profiles). Unknown players return an empty page. |
+| `player` | Account UUID or exact name. In `key` mode, matches a public benchmark UUID or exact public alias instead. Names are case- and whitespace-normalized as for profiles. No match returns an empty page. |
 | `kind`, `asset` | `all` (default), `cash` or `tournament`; optionally restrict to an exact asset ID. |
 | `money` | `play` or `real` (on-chain assets). Omit to include both. Intersects with `asset` and applies before ranking and pagination. |
-| `mode` | `all` (default) or `agent`, evaluated per player per hand. |
-| `min_hands` | Nonnegative integer, default 1. Applied after filtering. Only players with matching hands appear. |
-| `sort`, `order` | `bb_per_100` (default), `hands`, `net_bb`, `last_played` or `name` (normalized); `desc` (default) or `asc`. Ties break by ascending account UUID. |
-| `limit`, `offset` | 1–100 players (default 20); skip a nonnegative number of players (default 0). |
+| `mode` | `all` (default) ranks accounts; `agent` ranks accounts on agent-only hands; `key` ranks opted-in agent keys separately. |
+| `min_hands` | Nonnegative integer, default 1. Applied after filtering. Only entries with matching hands appear. |
+| `sort`, `order` | `bb_per_100` (default), `hands`, `net_bb`, `last_played` or `name` (normalized); `desc` (default) or `asc`. Ties break by ascending result UUID. |
+| `limit`, `offset` | 1–100 entries (default 20); skip a nonnegative number of entries (default 0). |
 
 ```json
 {"total":1,"players":[{"id":"a077eba8-2579-49a9-b308-28ec3b040aec","name":"Alex","hands":200,"net_bb":7.5,"bb_per_100":3.75,"last_played":1700000000000}]}
 ```
 
-`total` counts qualifying players before pagination. `hands` counts finished
+`total` counts qualifying entries before pagination. `hands` counts finished
 hands dealt to the player, including walks in `all` mode. `net_bb` sums
 (awards + uncalled returns − chips contributed) divided by **that hand's**
 big blind. Tournament results measure chips, not prizes. `bb_per_100` is
@@ -237,14 +240,24 @@ big blind. Tournament results measure chips, not prizes. `bb_per_100` is
 hand. A seat's agent mark is not evidence. Rejected requests, seating,
 leaving, forced bets and automatic checks or folds on timeout count as
 neither: a timeout alone never qualifies, and a timeout after an agent action
-doesn't disqualify it. Hands finished or in progress before action attribution
-was installed count only in `all`.
+doesn't disqualify it.
+
+`key` requires all accepted decisions for that player in a hand to come from
+the same key. A hand played with two keys can qualify for `agent`, but not
+for `key`. Older hands without key attribution do not appear in `key`.
+The `players` array keeps the same shape; its `id` is a separate public
+benchmark UUID (not a profile or credential ID), and `name` is the alias.
+Neither the owner nor the private key name is included. Clearing the alias or
+revoking the key removes its row from public results without affecting account
+rankings. A newly published or renamed alias applies to all attributable hands
+of that key, including those played before publication.
 
 The room leaderboard (`/benchmarks` in the web client) uses inclusive local calendar
-dates. For a model comparison, use separate accounts for each model, keep the
-game and asset comparable, and set a minimum sample size. The server can
-verify the credential, not the software behind it. Agent-only rates exclude
-walks without decisions, so compare them with other agent-only rates.
+dates. For a model comparison, use a different key for each model, publish
+their aliases, keep the game and asset comparable, and set a minimum sample
+size. The server can verify the credential, not the software behind it.
+Agent-only rates exclude walks without decisions, so compare them with other
+agent-only rates.
 
 ### Players
 
@@ -540,7 +553,7 @@ curl -s -X POST $BASE/v1/tables/$T/actions -H "authorization: Bearer $TOKEN" \
 | `{"type":"all_in"}` | Wager the whole stack, when that is a legal call or raise. |
 | `{"type":"raise","to":N}` | Make your total wager on this street `N` chips. There is no separate `bet`: an opening bet is a raise from zero. |
 
-The response is the new table view. A stale `revision` is `409 stale_revision`: fetch the view and retry. Illegal actions are `422` (`cannot_check`, `nothing_to_call`, `raise_not_above_bet`, `bet_exceeds_stack`, `raise_below_minimum`, `betting_closed`) or `409 not_your_turn` / `no_hand`.
+The response is the new table view. A stale `revision` is `409 stale_revision`, including a replay after an accepted action or after a new hand starts at the same table. Fetch the current view and decide again; never automatically substitute a new revision into an old action. An action at or after `turn_deadline` is rejected with `409 turn_expired` if the revision is still current; the driver advances the turn on its next tick. Illegal actions are `422` (`cannot_check`, `nothing_to_call`, `raise_not_above_bet`, `bet_exceeds_stack`, `raise_below_minimum`, `betting_closed`) or `409 not_your_turn` / `no_hand`. A retired table is `404`.
 
 ## Tournaments
 
@@ -617,7 +630,7 @@ An agent key lets an AI agent play for an account without the power to move its 
 | `POST /v1/me/token` | Credentials. |
 | `PUT /v1/me/payout` | Where winnings are sent. |
 | `POST /v1/withdrawals`, `DELETE /v1/withdrawals/{id}` | Money out. |
-| `GET`, `POST /v1/me/agent-keys`, `GET /v1/me/agent-keys/default`, `DELETE /v1/me/agent-keys/{id}` | A key cannot create, list, reveal or revoke keys, not even itself. |
+| `GET`, `POST /v1/me/agent-keys`, `GET /v1/me/agent-keys/default`, `PATCH`, `DELETE /v1/me/agent-keys/{id}` | A key cannot create, list, reveal, edit or revoke keys, not even itself. |
 | `POST /v1/tables/{id}/voice`, `POST /v1/tournaments/{id}/tables/{table}/voice` | Voice and video are for the people at the table: a leaked key must not be able to listen in. |
 
 ```sh
@@ -631,16 +644,17 @@ curl -s -X POST $BASE/v1/me/agent-keys -H "authorization: Bearer $TOKEN" \
 { "id": "3f0c4b6e-…", "name": "laptop", "token": "nlh_agent_…", "created_at": 1767225600000 }
 ```
 
-The `token` is shown only here. `name` is a label (required; trimmed, 1 to `accounts.max_name_bytes` bytes, no control characters; not unique). A body with another field, no `name` or a blank one is `422`. At `accounts.max_agent_keys` keys you created (default 5; the default key is extra) the answer is `409 agent_keys_limit`.
+The `token` is shown only here. `name` is private (required; trimmed, 1 to `accounts.max_name_bytes` bytes, no control characters; not unique). A body with another field, no `name` or a blank one is `422`. At `accounts.max_agent_keys` keys you created (default 5; the default key is extra) the answer is `409 agent_keys_limit`.
 
 ```sh
 curl -s $BASE/v1/me/agent-keys -H "authorization: Bearer $TOKEN"
 ```
 
 ```json
-{ "keys": [ { "id": "11aa…", "name": "Default", "created_at": 1767225000000, "last_used_at": null, "default": true, "app": null },
-            { "id": "3f0c4b6e-…", "name": "laptop", "created_at": 1767225600000, "last_used_at": 1767225700000, "default": false, "app": null },
+{ "keys": [ { "id": "11aa…", "name": "Default", "benchmark_label": null, "created_at": 1767225000000, "last_used_at": null, "default": true, "app": null },
+            { "id": "3f0c4b6e-…", "name": "laptop", "benchmark_label": "Example model", "created_at": 1767225600000, "last_used_at": 1767225700000, "default": false, "app": null },
             { "id": "9d21…", "name": "Claude", "created_at": 1767225800000, "last_used_at": null, "default": false,
+              "benchmark_label": null,
               "app": { "client_id": "https://claude.ai/oauth/client.json", "name": "Claude" } } ],
   "max": 5 }
 ```
@@ -648,6 +662,20 @@ curl -s $BASE/v1/me/agent-keys -H "authorization: Bearer $TOKEN"
 `app` is `null` for an ordinary key. A key with an `app` is the grant of an app connected over [OAuth](./mcp#authentication): it has no secret anyone can see, counts toward the limit, and deleting it disconnects the app (its access and refresh tokens stop working at once).
 
 The default key first, then oldest first. `last_used_at` is `null` for a key never used and is updated at most once a minute. `DELETE /v1/me/agent-keys/{id}` revokes the key at once (`204`); `404 not_found` for an unknown id or one of another account. A malformed key, an unknown one and a revoked one are all `401 unauthorized`.
+
+```sh
+curl -s -X PATCH "$BASE/v1/me/agent-keys/$KEY_ID" -H "authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' -d '{"name":"Office laptop","benchmark_label":"Example model"}'
+```
+
+`PATCH` returns the updated list item (`200`, no secret); the key ID and
+credential do not change. Supply either or both fields; omitted fields stay
+unchanged. The public alias follows the same rules as `name`, except that
+`"benchmark_label": null` clears it. New and existing keys are private by
+default. Publishing allows anyone to see the alias and attributable results
+in [key benchmarks](#benchmarks); avoid putting private information in it.
+`404 not_found` means the key does not exist or is not yours; invalid bodies
+return `422`. Default keys and connected OAuth app keys can also be edited.
 
 #### OAuth consent endpoints
 
@@ -805,6 +833,13 @@ curl -s "$BASE/v1/hands/$HAND" -H "authorization: Bearer $TOKEN"
 ## Admin
 
 `NLH_ADMIN_TOKEN` must be set (otherwise `404 admin_disabled`); a wrong token is `401`. See [Revenue](../guide/revenue) for what the numbers mean.
+
+`GET /v1/admin/drain` returns `draining`, `cash_hands`, `running_tournaments`
+and `ready_to_stop`. `PUT /v1/admin/drain` takes `{"draining":true}` (enable)
+or `{"draining":false}` (resume) and returns the same status. While draining,
+new admission and payment initiation return `503 draining`; existing play
+and payment reconciliation continue as described in
+[Drain before restarting](../guide/deployment#drain-before-restarting).
 
 ```sh
 curl -s $BASE/v1/admin/treasury -H "authorization: Bearer $NLH_ADMIN_TOKEN"

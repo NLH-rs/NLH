@@ -245,14 +245,36 @@ async fn stale_revision_is_a_409_and_wrong_player_is_a_409() {
     // Nothing changed through any of the rejected requests.
     let (_, again) = app.get(&format!("/v1/tables/{table}"), None).await;
     assert_eq!(again["revision"], revision);
-    let (s, _) = app
+    let fold = json!({"revision": revision, "action": {"type": "fold"}});
+    let (s, finished) = app.post(&path, &acting.token, fold.clone()).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(finished["table"]["hand_live"], false);
+    let (s, v) = app.post(&path, &acting.token, fold.clone()).await;
+    assert_error(s, &v, StatusCode::CONFLICT, "stale_revision");
+    app.tick(1_000); // Next hand at the same table.
+    let (_, next) = app.get(&format!("/v1/tables/{table}"), None).await;
+    assert_eq!(next["table"]["hand_live"], true);
+    let (s, v) = app.post(&path, &acting.token, fold).await;
+    assert_error(s, &v, StatusCode::CONFLICT, "stale_revision");
+    let (_, after) = app.get(&format!("/v1/tables/{table}"), None).await;
+    assert_eq!(after["revision"], next["revision"]);
+    // The clock reached the cutoff but the driver has not ticked yet.
+    app.clock.set(next["turn_deadline"].as_u64().unwrap());
+    let index = next["table"]["hand"]["actor"].as_u64().unwrap() as usize;
+    let id = next["table"]["seats"][index]["player"].as_str().unwrap();
+    let actor = if id == a.id.to_string() { &a } else { &b };
+    let (s, v) = app
         .post(
             &path,
-            &acting.token,
-            json!({"revision": revision, "action": {"type": "call"}}),
+            &actor.token,
+            json!({"revision": next["revision"], "action": {"type": "fold"}}),
         )
         .await;
-    assert_eq!(s, StatusCode::OK);
+    assert_error(s, &v, StatusCode::CONFLICT, "turn_expired");
+    assert_eq!(
+        app.get(&format!("/v1/tables/{table}"), None).await.1["revision"],
+        next["revision"],
+    );
     app.assert_books();
 }
 

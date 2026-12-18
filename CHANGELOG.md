@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-18
+
+### Added
+
+- Rooms report play-only, real-only or mixed availability based on configured assets.
+- Account owners can rename agent keys without rotating them and publish optional aliases for per-key model benchmarks.
+- The private admin drain pauses admission, new cash hands and new payout signing while active play and payment reconciliation finish.
+
+### Fixed
+
+- Cash and tournament actions reject expired turns even before the next driver tick.
+
+### Upgrade
+
+- Startup applies an additive SQLite migration for key benchmarks. Account rankings and balances are preserved; past hands without key attribution are not backfilled.
+
 ## [0.26.0] - 2026-12-18
 
 ### Added

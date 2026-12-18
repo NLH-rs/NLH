@@ -53,6 +53,9 @@ use crate::{
 /// Why a game operation failed. The API layer maps these onto HTTP statuses.
 #[derive(Debug, thiserror::Error)]
 pub enum GameError {
+    /// New play is paused for an operator-controlled deploy.
+    #[error("the room is draining for maintenance")]
+    Draining,
     /// The poker rules rejected the operation.
     #[error("{0}")]
     Rule(#[from] RuleError),
@@ -73,6 +76,9 @@ pub enum GameError {
         /// Revision the caller sent.
         given: u64,
     },
+    /// The driver has not yet advanced the expired turn.
+    #[error("the turn deadline has passed")]
+    TurnExpired,
     /// A configured capacity is exhausted.
     #[error("capacity reached: {0}")]
     Capacity(&'static str),

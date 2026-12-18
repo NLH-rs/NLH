@@ -382,12 +382,25 @@ Recurring sit and go or multi-table templates; a new one opens whenever none of 
 
 Lobby tournaments have no owner, so nobody can start them early and they start only when full: `min_entrants` only matters for tournaments created through the API, where the owner may start once `min_entrants` have registered. See [Games](./games#tournaments).
 
+## Money modes
+
+The available modes follow `[[assets]]`, not the presence of lobby tables:
+
+- **Play money only:** configure only `kind = "play"` assets, or omit `[[assets]]` to use the default. No on-chain payment setup is needed.
+- **Real money only:** configure one or more `native` or `erc20` assets and no `play` asset. Remove any play-money lobby presets and price sources for removed assets.
+- **Both:** configure both kinds. `room.play_money_default` sets the initial browser selection if a visitor has no saved choice. With a single mode there is no switch.
+
+To add the first real-money asset to a play-only room, configure the chains, Payroof, assets, payment secrets and any lobby presets. Validate with `nlh check-config`, then follow the [upgrade runbook](./migration) for a short, single-writer restart; the file is not hot-reloaded. For assets that are already configured, players can create tables through the API without a restart. Lobby presets are read at startup.
+
+Do not remove an asset from an existing database while it has stored games: the server rejects those snapshots on startup. Retire the games first; for on-chain assets, settle balances and pending payouts and reconcile late deposits before decommissioning the payment setup.
+
 ## `[room]`
 
 How the [web client](./deployment) presents the room: its name, logo, links and look. Everything is optional and served by [`GET /v1/room`](../reference/api#service). The web client applies it on load and caches it, so returning visitors see the room's look before the first request.
 
 | Key | Default | Description |
 |---|---|---|
+| `play_money_default` | `false` | Select Play money initially when both modes are available and there is no saved choice. |
 | `name` | `"NLH"` | 1 to 24 characters. Page titles, the lobby, the welcome card and the centre of the felt. |
 | `tagline` | `"No-Limit Hold’em"` | Up to 48 characters, after the name in titles and on the felt. |
 | `description` | a sentence | Up to 280 characters: the welcome card and the page's meta description. |

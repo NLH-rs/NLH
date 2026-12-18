@@ -851,20 +851,28 @@ impl Tournament {
     pub fn turn_marks(&self) -> Vec<(Uuid, super::TurnMark)> {
         self.tables
             .iter()
-            .filter(|t| t.hand_live)
-            .filter_map(|t| {
-                let seat = t.hand.as_ref()?.actor()?;
-                let entrant = (*t.seats.get(seat)?)?;
-                Some((
-                    self.entrants[entrant].player,
-                    super::TurnMark {
-                        table: t.id,
-                        hand: t.hand_number,
-                        since: t.turn_started_at,
-                    },
-                ))
-            })
+            .filter_map(|t| self.mark_for(t))
             .collect()
+    }
+
+    pub(crate) fn turn_mark_at(&self, table: u32) -> Option<(Uuid, super::TurnMark)> {
+        self.mark_for(&self.tables[self.table_index(table)?])
+    }
+
+    fn mark_for(&self, t: &Table) -> Option<(Uuid, super::TurnMark)> {
+        if !t.hand_live {
+            return None;
+        }
+        let seat = t.hand.as_ref()?.actor()?;
+        let entrant = (*t.seats.get(seat)?)?;
+        Some((
+            self.entrants[entrant].player,
+            super::TurnMark {
+                table: t.id,
+                hand: t.hand_number,
+                since: t.turn_started_at,
+            },
+        ))
     }
 
     /// Overview of every table.

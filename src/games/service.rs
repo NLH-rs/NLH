@@ -48,11 +48,32 @@ pub(super) const KIND_TOURNAMENT: &str = "tournament";
 pub(super) struct Registry {
     pub cash: BTreeMap<Uuid, CashEntry>,
     pub tournaments: BTreeMap<Uuid, TournamentEntry>,
+    pub draining: bool,
     /// Memory of the `[fair_play]` rules (not persisted).
     pub fair: FairState,
     /// Which games each player sits in (see [`super::seats`]); written only
     /// by [`Games::publish`] and the load.
     pub seats: SeatIndex,
+}
+
+impl Registry {
+    fn admit(&self) -> Result<(), GameError> {
+        if self.draining {
+            Err(GameError::Draining)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn active_play(&self) -> (usize, usize) {
+        let cash_hands = self.cash.values().filter(|e| e.table.hand_live()).count();
+        let tournaments = self
+            .tournaments
+            .values()
+            .filter(|e| e.tournament.phase() == Phase::Running)
+            .count();
+        (cash_hands, tournaments)
+    }
 }
 
 /// A ledger movement between a player's balance and a game's escrow.
@@ -297,6 +318,19 @@ impl Games {
     pub fn counts(&self) -> (usize, usize) {
         let reg = self.lock();
         (reg.cash.len(), reg.tournaments.len())
+    }
+
+    /// Turns game admission and cash dealing off or on, serialized with all
+    /// game mutations. Returns live cash hands and running tournaments.
+    pub(crate) fn set_draining(&self, draining: bool) -> (usize, usize) {
+        let mut reg = self.lock();
+        reg.draining = draining;
+        reg.active_play()
+    }
+
+    /// Live cash hands and running tournaments, from one registry snapshot.
+    pub(crate) fn active_play(&self) -> (usize, usize) {
+        self.lock().active_play()
     }
 
     // ---- commit machinery -------------------------------------------------
@@ -592,6 +626,7 @@ impl Games {
                 ended_at: None,
                 agents: BTreeSet::new(),
                 agent_only: Some(BTreeMap::new()),
+                agent_keys: BTreeMap::new(),
             },
             table,
             revision: 1,
@@ -622,6 +657,7 @@ impl Games {
                 ended_at: None,
                 agents: BTreeSet::new(),
                 agent_only: Some(BTreeMap::new()),
+                agent_keys: BTreeMap::new(),
             },
             tournament,
             revision: 1,
@@ -901,6 +937,7 @@ impl Games {
         let rake = self.cfg.rake.policy(req.big_blind, None, None)?;
         let table = CashTable::new(req.config(rake))?;
         let mut reg = self.lock();
+        reg.admit()?;
         self.check_table_capacity(&reg)?;
         self.check_owner_quota(&reg, owner)?;
         let mut entry = self.new_cash_entry(name, &req.asset, Some(owner), None, table, now);
@@ -937,6 +974,7 @@ impl Games {
         now: u64,
     ) -> Result<TableDetail, GameError> {
         let mut reg = self.lock();
+        reg.admit()?;
         let e = reg.cash.get(&id).ok_or(GameError::NotFound("table"))?;
         let allowed = self.allowed_buy_in(&reg, e, player, now);
         if !e.table.contains(player) {
@@ -970,6 +1008,7 @@ impl Games {
         now: u64,
     ) -> Result<TableDetail, GameError> {
         let mut reg = self.lock();
+        reg.admit()?;
         self.mutate_cash(
             &mut reg,
             id,
@@ -1023,6 +1062,7 @@ impl Games {
                         given: req.revision,
                     });
                 }
+                check_turn_deadline(e.table.turn_mark(), player, now, &self.timing)?;
                 let outs = e.table.act(player, req.action.clone(), now)?;
                 moves.extend(Move::cash_outs(outs));
                 e.meta.accepted_action(player, by);
@@ -1045,6 +1085,7 @@ impl Games {
         now: u64,
     ) -> Result<TableDetail, GameError> {
         let mut reg = self.lock();
+        reg.admit()?;
         let target = self.quick_seat_target(&reg, req)?;
         let presets: Vec<&CashPreset> = match target {
             Target::Preset(name) => self
@@ -1297,6 +1338,7 @@ impl Games {
         let fee = self.cfg.tournaments.fee_for(req.entry_fee);
         let tournament = Tournament::new(req.config(fee))?;
         let mut reg = self.lock();
+        reg.admit()?;
         self.check_tournament_capacity(&reg)?;
         self.check_owner_quota(&reg, owner)?;
         let entry = self.new_tournament_entry(name, &req.asset, Some(owner), None, tournament, now);
@@ -1328,6 +1370,7 @@ impl Games {
         now: u64,
     ) -> Result<TournamentDetail, GameError> {
         let mut reg = self.lock();
+        reg.admit()?;
         if self.entrant_conflict(&reg, id, player, ip) {
             return Err(RuleError::SameAddress.into());
         }
@@ -1380,6 +1423,7 @@ impl Games {
         now: u64,
     ) -> Result<TournamentDetail, GameError> {
         let mut reg = self.lock();
+        reg.admit()?;
         self.mutate_tournament(
             &mut reg,
             id,
@@ -1447,6 +1491,7 @@ impl Games {
                         given: req.revision,
                     });
                 }
+                check_turn_deadline(e.tournament.turn_mark_at(table), player, now, &self.timing)?;
                 let update = e.tournament.act(table, player, req.action.clone(), now)?;
                 e.meta.accepted_action(player, by);
                 if let Some(prizes) = update.settlement {
@@ -1457,6 +1502,21 @@ impl Games {
             |e| tournament_detail(e, Some(player), now),
         )
     }
+}
+
+fn check_turn_deadline(
+    mark: Option<(Uuid, TurnMark)>,
+    player: Uuid,
+    now: u64,
+    timing: &TableTiming,
+) -> Result<(), GameError> {
+    if let Some((actor, mark)) = mark
+        && actor == player
+        && now >= mark.since.saturating_add(timing.turn_timeout_ms)
+    {
+        return Err(GameError::TurnExpired);
+    }
+    Ok(())
 }
 
 /// Allow at least the normal wait for the next deal and its first turn.

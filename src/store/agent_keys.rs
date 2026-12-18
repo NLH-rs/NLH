@@ -48,7 +48,7 @@ use sha2::Sha256;
 
 use super::{
     CachedSql, Result, StoreError, Tx,
-    accounts::{Account, hash_token, validate_name},
+    accounts::{Account, hash_token, name_key, validate_name},
     to_i64, to_u64,
 };
 use crate::config::AccountsConfig;
@@ -66,10 +66,12 @@ pub const DEFAULT_KEY_NAME: &str = "Default";
 /// An agent key as listed to its owner (the secret is never exposed again).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AgentKey {
-    /// Key id (UUID), used to revoke it.
+    /// Private key id (UUID), used to edit or revoke it.
     pub id: String,
-    /// The owner's label for the key.
+    /// The owner's private name for the key.
     pub name: String,
+    /// Optional public alias on per-key benchmarks; `null` keeps it private.
+    pub benchmark_label: Option<String>,
     /// Creation time, Unix ms.
     pub created_at: u64,
     /// Last authenticated use, Unix ms (at most a minute stale); `null` if unused.
@@ -99,6 +101,49 @@ pub struct AgentLogin {
     pub key: String,
     /// When the key was last recorded as used, Unix ms.
     pub last_used_at: Option<u64>,
+}
+
+const KEY_COLUMNS: &str = "id, name, created_at, last_used_at, is_default, oauth_client, oauth_client_name, benchmark_label";
+
+struct KeyRow {
+    id: String,
+    name: String,
+    created_at: i64,
+    last_used_at: Option<i64>,
+    default: bool,
+    client: Option<String>,
+    app_name: Option<String>,
+    benchmark_label: Option<String>,
+}
+
+impl KeyRow {
+    fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            created_at: row.get(2)?,
+            last_used_at: row.get(3)?,
+            default: row.get(4)?,
+            client: row.get(5)?,
+            app_name: row.get(6)?,
+            benchmark_label: row.get(7)?,
+        })
+    }
+
+    fn into_key(self) -> Result<AgentKey> {
+        Ok(AgentKey {
+            id: self.id,
+            name: self.name,
+            benchmark_label: self.benchmark_label,
+            created_at: to_u64(self.created_at)?,
+            last_used_at: self.last_used_at.map(to_u64).transpose()?,
+            default: self.default,
+            app: self.client.map(|client_id| AgentApp {
+                name: self.app_name.unwrap_or_else(|| client_id.clone()),
+                client_id,
+            }),
+        })
+    }
 }
 
 /// Cheap syntax check performed before touching the database.
@@ -161,6 +206,7 @@ impl Tx<'_> {
         let key = AgentKey {
             id,
             name: name.to_owned(),
+            benchmark_label: None,
             created_at: now,
             last_used_at: None,
             default: false,
@@ -183,38 +229,24 @@ impl Tx<'_> {
         let existing = self
             .conn()
             .query_row_cached(
-                "SELECT id, name, created_at, last_used_at, token_hash FROM agent_keys
-                  WHERE account = ?1 AND is_default = 1",
+                &format!(
+                    "SELECT {KEY_COLUMNS}, token_hash FROM agent_keys
+                     WHERE account = ?1 AND is_default = 1"
+                ),
                 [account],
-                |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, i64>(2)?,
-                        r.get::<_, Option<i64>>(3)?,
-                        r.get::<_, Vec<u8>>(4)?,
-                    ))
-                },
+                |r| Ok((KeyRow::read(r)?, r.get::<_, Vec<u8>>(8)?)),
             )
             .optional()?;
-        if let Some((id, name, created_at, last_used_at, hash)) = existing {
-            let token = derive_default_token(account_token, &id);
+        if let Some((key, hash)) = existing {
+            let token = derive_default_token(account_token, &key.id);
             let current = hash_token(&token);
             if hash != current {
                 self.conn().execute_cached(
                     "UPDATE agent_keys SET token_hash = ?1 WHERE id = ?2",
-                    params![current.as_slice(), id],
+                    params![current.as_slice(), key.id],
                 )?;
             }
-            let key = AgentKey {
-                id,
-                name,
-                created_at: to_u64(created_at)?,
-                last_used_at: last_used_at.map(to_u64).transpose()?,
-                default: true,
-                app: None,
-            };
-            return Ok((key, token));
+            return Ok((key.into_key()?, token));
         }
         self.create_default_agent_key(account, account_token, now)
     }
@@ -242,6 +274,7 @@ impl Tx<'_> {
         let key = AgentKey {
             id,
             name: DEFAULT_KEY_NAME.to_owned(),
+            benchmark_label: None,
             created_at: now,
             last_used_at: None,
             default: true,
@@ -275,37 +308,61 @@ impl Tx<'_> {
 
     /// The account's keys: the default key first, then oldest first.
     pub fn agent_keys(&self, account: &str) -> Result<Vec<AgentKey>> {
-        let mut stmt = self.conn().prepare_cached(
-            "SELECT id, name, created_at, last_used_at, is_default, oauth_client, oauth_client_name
-               FROM agent_keys
-              WHERE account = ?1 ORDER BY is_default DESC, created_at, id",
-        )?;
-        let rows = stmt.query_map([account], |r| {
-            Ok((
-                r.get(0)?,
-                r.get(1)?,
-                r.get(2)?,
-                r.get::<_, Option<i64>>(3)?,
-                r.get::<_, i64>(4)?,
-                r.get::<_, Option<String>>(5)?,
-                r.get::<_, Option<String>>(6)?,
-            ))
-        })?;
-        rows.map(|row| {
-            let (id, name, created_at, last_used_at, default, client, app_name) = row?;
-            Ok(AgentKey {
-                id,
-                name,
-                created_at: to_u64(created_at)?,
-                last_used_at: last_used_at.map(to_u64).transpose()?,
-                default: default != 0,
-                app: client.map(|client_id| AgentApp {
-                    name: app_name.unwrap_or_else(|| client_id.clone()),
-                    client_id,
-                }),
-            })
-        })
-        .collect()
+        let mut stmt = self.conn().prepare_cached(&format!(
+            "SELECT {KEY_COLUMNS} FROM agent_keys
+             WHERE account = ?1 ORDER BY is_default DESC, created_at, id"
+        ))?;
+        stmt.query_map([account], KeyRow::read)?
+            .map(|row| row?.into_key())
+            .collect()
+    }
+
+    /// Updates owner-facing metadata without changing the key or its secret.
+    /// For the public label, `None` leaves it alone and `Some(None)` hides it.
+    pub fn update_agent_key(
+        &self,
+        account: &str,
+        id: &str,
+        name: Option<&str>,
+        benchmark_label: Option<Option<&str>>,
+        limits: &AccountsConfig,
+    ) -> Result<AgentKey> {
+        if name.is_none() && benchmark_label.is_none() {
+            return Err(StoreError::Invalid(
+                "provide a name or benchmark_label".into(),
+            ));
+        }
+        let name = name.map(|s| validate_name(s, limits)).transpose()?;
+        let label = benchmark_label
+            .flatten()
+            .map(|s| validate_name(s, limits))
+            .transpose()?;
+        let public_id = label.map(|_| uuid::Uuid::new_v4().to_string());
+        self.conn()
+            .query_row_cached(
+                &format!(
+                    "UPDATE agent_keys
+                        SET name = coalesce(?1, name),
+                            benchmark_label = CASE WHEN ?2 THEN ?3 ELSE benchmark_label END,
+                            benchmark_name_key = CASE WHEN ?2 THEN ?4 ELSE benchmark_name_key END,
+                            benchmark_id = coalesce(benchmark_id, ?5)
+                      WHERE account = ?6 AND id = ?7
+                      RETURNING {KEY_COLUMNS}"
+                ),
+                params![
+                    name,
+                    benchmark_label.is_some(),
+                    label,
+                    label.map(name_key),
+                    public_id,
+                    account,
+                    id
+                ],
+                KeyRow::read,
+            )
+            .optional()?
+            .ok_or(StoreError::NotFound)?
+            .into_key()
     }
 
     /// Revokes a key of `account`; it stops working at once (an OAuth grant

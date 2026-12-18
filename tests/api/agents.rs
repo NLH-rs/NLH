@@ -64,8 +64,8 @@ async fn benchmarks_use_accepted_decisions_not_the_seat_mark() {
     let id = heads_up(&app, &a, &b).await;
     let view = table(&app, &id, None).await;
     let (first, other) = actor_first(&view, &a, &b);
-    let (_, first_key) = agent_key(&app, first, "first").await;
-    let (_, other_key) = agent_key(&app, other, "other").await;
+    let (first_id, first_key) = agent_key(&app, first, "first").await;
+    let (other_id, other_key) = agent_key(&app, other, "other").await;
     let actions = format!("/v1/tables/{id}/actions");
     for (token, action) in [
         (&first.token, json!({"type":"call"})),
@@ -132,6 +132,114 @@ async fn benchmarks_use_accepted_decisions_not_the_seat_mark() {
         let (_, page) = app.get(&format!("/v1/benchmarks?{filter}"), None).await;
         assert_eq!(page, json!({"total":0,"players":[]}));
     }
+
+    let key_benchmarks = "/v1/benchmarks?mode=key";
+    let (_, hidden) = app.get(key_benchmarks, None).await;
+    assert_eq!(hidden, json!({"total":0,"players":[]}));
+    for (owner, key_id) in [(first, &first_id), (other, &other_id)] {
+        let (s, body) = app
+            .call(
+                "PATCH",
+                &format!("/v1/me/agent-keys/{key_id}"),
+                Some(&owner.token),
+                Some(json!({"name":" private nickname ","benchmark_label":" Model One "})),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{body}");
+        assert_eq!(body["id"], *key_id);
+        assert_eq!(body["name"], "private nickname");
+        assert_eq!(body["benchmark_label"], "Model One");
+        assert!(body.get("token").is_none());
+    }
+    // The owner+key decisions on the first seat don't qualify. The other
+    // key's earlier hand becomes visible only under its public alias.
+    let (s, published) = app
+        .get(&format!("{key_benchmarks}&player=model%20one"), None)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{published}");
+    let public_id = published["players"][0]["id"].as_str().expect("public id");
+    assert!(public_id.parse::<uuid::Uuid>().is_ok());
+    assert_ne!(public_id, other_id);
+    assert_ne!(public_id, other.id.to_string());
+    assert_eq!(
+        published,
+        json!({"total":1,"players":[{
+            "id":public_id,"name":"Model One","hands":1,"net_bb":1.0,
+            "bb_per_100":100.0,"last_played":START
+        }]})
+    );
+    for private in [&other_id, &other.id.to_string(), &other.name] {
+        let (_, page) = app
+            .get(&format!("{key_benchmarks}&player={private}"), None)
+            .await;
+        assert_eq!(page["total"], 0, "{page}");
+    }
+    let path = format!("/v1/me/agent-keys/{other_id}");
+    for (auth, want) in [
+        (None, StatusCode::UNAUTHORIZED),
+        (Some(other_key.as_str()), StatusCode::FORBIDDEN),
+        (Some(first.token.as_str()), StatusCode::NOT_FOUND),
+    ] {
+        let (s, body) = app
+            .call("PATCH", &path, auth, Some(json!({"name":"no"})))
+            .await;
+        assert_eq!(s, want, "{body}");
+    }
+    for body in [
+        json!({}),
+        json!({"name":""}),
+        json!({"name":null}),
+        json!({"benchmark_label":" "}),
+    ] {
+        let (s, reply) = app
+            .call("PATCH", &path, Some(&other.token), Some(body))
+            .await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{reply}");
+    }
+    let (s, renamed) = app
+        .call(
+            "PATCH",
+            &path,
+            Some(&other.token),
+            Some(json!({"name":"new private"})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{renamed}");
+    assert_eq!(renamed["benchmark_label"], "Model One");
+    assert_eq!(app.get("/v1/me", Some(&other_key)).await.0, StatusCode::OK);
+    let (s, _) = app
+        .call(
+            "PATCH",
+            &path,
+            Some(&other.token),
+            Some(json!({"benchmark_label":null})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        app.get(key_benchmarks, None).await.1,
+        json!({"total":0,"players":[]})
+    );
+    let (s, _) = app
+        .call(
+            "PATCH",
+            &path,
+            Some(&other.token),
+            Some(json!({"benchmark_label":"Model Two"})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, page) = app
+        .get(&format!("{key_benchmarks}&player={public_id}"), None)
+        .await;
+    assert_eq!(page["players"][0]["name"], "Model Two");
+    assert_eq!(page["players"][0]["hands"], 1);
+    assert_eq!(
+        app.call("DELETE", &path, Some(&other.token), None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(app.get(key_benchmarks, None).await.1["total"], 0);
+    assert_eq!(app.get("/v1/benchmarks?mode=agent", None).await.1, v);
 }
 
 #[tokio::test]

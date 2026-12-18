@@ -998,7 +998,7 @@ start = "full"
 # optional; served by GET /v1/room. Images and stylesheets must be paths on the
 # web client's own origin or data:image/ URIs, so the site's CSP still holds.
 [room]
-play_money_default = false     # start in real-money mode; users can switch in Profile
+play_money_default = false     # default selection when both play and on-chain assets are configured
 name = "NLH"                   # 1..=24 characters: titles, lobby, the centre of the felt
 tagline = "No-Limit Hold’em"   # up to 48 characters
 description = "No-Limit Hold’em cash games and tournaments with play chips and crypto on many networks."

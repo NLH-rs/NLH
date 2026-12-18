@@ -13,7 +13,7 @@ use super::{
     state::AppState,
 };
 use crate::{
-    config::{AssetConfig, ChainConfig, Config, RoomConfig},
+    config::{AssetConfig, AssetKind, ChainConfig, Config, RoomConfig},
     games::PlayerGames,
     store::{Account, validate_name},
 };
@@ -108,9 +108,18 @@ fn serialize<T: Serialize>(value: &T) -> Bytes {
 pub struct RoomInfo {
     #[serde(flatten)]
     room: RoomConfig,
+    money_mode: MoneyMode,
     voice: VoiceInfo,
     web_url: Option<String>,
     invitations: InvitationRates,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum MoneyMode {
+    Play,
+    Real,
+    Both,
 }
 
 #[derive(Debug, Serialize)]
@@ -137,8 +146,17 @@ pub async fn room(State(state): State<AppState>) -> Response {
 
 /// The body of `GET /v1/room`; `voice` is whether voice chat runs.
 pub(super) fn room_document(cfg: &Config, voice: bool) -> Bytes {
+    let money_mode = match (
+        cfg.assets.iter().any(|asset| asset.kind == AssetKind::Play),
+        cfg.has_onchain_assets(),
+    ) {
+        (true, true) => MoneyMode::Both,
+        (false, true) => MoneyMode::Real,
+        (_, false) => MoneyMode::Play, // Valid configurations have at least one asset.
+    };
     serialize(&RoomInfo {
         room: cfg.room.clone(),
+        money_mode,
         web_url: cfg.server.web_url.clone(),
         invitations: InvitationRates {
             inviter_bps: cfg.referrals.inviter_bps,
@@ -183,11 +201,13 @@ pub async fn create_account(
     proof: Proof,
     ApiJson(body): ApiJson<CreateAccount>,
 ) -> Result<(StatusCode, Json<CreatedAccount>), ApiError> {
+    let permit = state.admit_new_activity().await?;
     // A malformed name is refused before the proof is spent.
     validate_name(&body.name, &state.config().accounts)?;
     proof.require(&state)?;
     let created = state
         .blocking(move |s| {
+            let _permit = permit;
             let cfg = s.config();
             s.store()
                 .with_tx(|tx| {
@@ -355,9 +375,11 @@ pub async fn set_payout(
     auth: OwnerAuthed,
     ApiJson(body): ApiJson<PayoutSettings>,
 ) -> Result<Json<Account>, ApiError> {
+    let permit = state.admit_new_activity().await?;
     let id = auth.account.id.clone();
     let account = state
         .blocking(move |s| {
+            let _permit = permit;
             s.store()
                 .with_tx(|tx| {
                     tx.set_payout_settings(

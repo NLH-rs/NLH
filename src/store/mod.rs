@@ -72,10 +72,16 @@ pub use treasury::{AssetTreasury, TreasuryReport};
 pub use withdrawals::{Withdrawal, WithdrawalStatus};
 
 /// Embedded migrations, applied in order; `PRAGMA user_version` is the number applied.
-pub const MIGRATIONS: &[(&str, &str)] = &[(
-    "0001_initial",
-    include_str!("../../migrations/0001_initial.sql"),
-)];
+pub const MIGRATIONS: &[(&str, &str)] = &[
+    (
+        "0001_initial",
+        include_str!("../../migrations/0001_initial.sql"),
+    ),
+    (
+        "0002_key_benchmarks",
+        include_str!("../../migrations/0002_key_benchmarks.sql"),
+    ),
+];
 
 /// SQLite header marker (`NLH\0`), distinguishing the new baseline from
 /// legacy databases that also used `user_version = 1`.
@@ -459,7 +465,6 @@ mod tests {
 
     #[test]
     fn open_installs_baseline_and_is_idempotent() {
-        assert_eq!(MIGRATIONS.len(), 1);
         let dir = tempfile::tempdir().expect("dir");
         let cfg = DatabaseConfig {
             path: dir.path().join("t.sqlite").to_string_lossy().into(),
@@ -478,7 +483,7 @@ mod tests {
                 ))
             })
             .expect("pragmas");
-        assert_eq!(v, 1);
+        assert_eq!(v, MIGRATIONS.len() as i64);
         assert_eq!(app, APPLICATION_ID);
         assert_eq!(mode, "wal");
         assert_eq!(sync, 2, "synchronous=FULL");
@@ -597,8 +602,9 @@ mod tests {
                 (
                     "index",
                     "accounts_created accounts_invited_by accounts_name_key agent_keys_account
-                     agent_keys_default agent_keys_oauth game_snapshots_kind hand_players_agent_time
-                     hand_players_hand hand_players_time hands_game hands_recent hands_tournament
+                     agent_keys_benchmark_id agent_keys_default agent_keys_oauth game_snapshots_kind
+                     hand_players_agent_time hand_players_hand hand_players_key_time hand_players_time
+                     hands_game hands_recent hands_tournament
                      journal_account journal_buy_ins journal_once journal_ref oauth_clients_age
                      oauth_tokens_expiry oauth_tokens_key receipts_account receipts_status
                      revenue_once revenue_report revenue_time withdrawals_account

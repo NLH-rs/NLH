@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     auth::AdminAuth,
-    error::{ApiError, ApiQuery},
+    error::{ApiError, ApiJson, ApiQuery},
     money::{DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT},
     state::AppState,
 };
@@ -21,6 +21,67 @@ use crate::{
         ReceiptStatus, Window, Withdrawal, WithdrawalStatus,
     },
 };
+
+/// Deploy drain status, independent of dependency readiness (`/readyz`).
+#[derive(Debug, Serialize)]
+pub struct DrainStatus {
+    /// Whether admission and new cash deals and payments are paused.
+    pub draining: bool,
+    /// Live cash hands.
+    pub cash_hands: usize,
+    /// Tournaments that started and have not yet settled.
+    pub running_tournaments: usize,
+    /// Drain is on and no play remains in progress.
+    pub ready_to_stop: bool,
+}
+
+fn drain_status(draining: bool, (cash_hands, running_tournaments): (usize, usize)) -> DrainStatus {
+    DrainStatus {
+        draining,
+        cash_hands,
+        running_tournaments,
+        ready_to_stop: draining && cash_hands == 0 && running_tournaments == 0,
+    }
+}
+
+/// `GET /v1/admin/drain`: one snapshot of drain progress.
+pub async fn drain(
+    State(state): State<AppState>,
+    _admin: AdminAuth,
+) -> Result<Json<DrainStatus>, ApiError> {
+    let gate = state.drain_gate().read_owned().await;
+    state
+        .blocking(move |s| Ok(Json(drain_status(*gate, s.games().active_play()))))
+        .await
+}
+
+/// Body of `PUT /v1/admin/drain`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetDrain {
+    /// `true` to drain, `false` to resume admission.
+    pub draining: bool,
+}
+
+/// `PUT /v1/admin/drain`: enable or abort a drain for this process.
+pub async fn set_drain(
+    State(state): State<AppState>,
+    _admin: AdminAuth,
+    ApiJson(body): ApiJson<SetDrain>,
+) -> Result<Json<DrainStatus>, ApiError> {
+    let mut gate = state.drain_gate().write_owned().await;
+    state
+        .blocking(move |s| {
+            let counts = s.games().set_draining(body.draining);
+            let changed = *gate != body.draining;
+            *gate = body.draining;
+            if changed {
+                tracing::info!(draining = body.draining, "operator changed deploy drain");
+            }
+            Ok(Json(drain_status(body.draining, counts)))
+        })
+        .await
+}
 
 /// On-chain balance of the payout wallet for one asset.
 #[derive(Debug, Serialize)]

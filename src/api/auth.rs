@@ -198,7 +198,7 @@ impl Authed {
     pub fn control(&self) -> Control {
         match self.scope {
             Scope::Owner => Control::Owner,
-            Scope::Agent(_) => Control::Agent,
+            Scope::Agent(key) => Control::Agent(key),
         }
     }
 

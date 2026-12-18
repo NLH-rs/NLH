@@ -606,6 +606,10 @@ impl CashTable {
     /// "due now". The runtime ticks only tables that are due, so an idle
     /// table costs one comparison per tick instead of a clone.
     pub fn next_due(&self, timing: &TableTiming) -> Option<u64> {
+        self.next_due_with_deal(timing, true)
+    }
+
+    pub(crate) fn next_due_with_deal(&self, timing: &TableTiming, allow_deal: bool) -> Option<u64> {
         if self.hand_live {
             let hand = self.hand.as_ref()?;
             let actor_leaves = hand.actor().is_some_and(|actor| {
@@ -621,7 +625,7 @@ impl CashTable {
         }
         // Either the next hand is dealt or the finished one stops being shown,
         // both once the display window has passed.
-        (self.funded() >= 2 || self.hand.is_some()).then(|| {
+        (self.hand.is_some() || (allow_deal && self.funded() >= 2)).then(|| {
             self.hand_ended_at
                 .map_or(0, |ended| ended.saturating_add(self.pause(timing)))
         })
@@ -631,6 +635,15 @@ impl CashTable {
     /// turn (check if legal, else fold), and deals when due. Safe to call as
     /// often as desired; it does nothing when nothing is due.
     pub fn tick(&mut self, now: u64, timing: &TableTiming) -> TickOutcome {
+        self.tick_with_deal(now, timing, true)
+    }
+
+    pub(crate) fn tick_with_deal(
+        &mut self,
+        now: u64,
+        timing: &TableTiming,
+        allow_deal: bool,
+    ) -> TickOutcome {
         let mut out = TickOutcome::default();
         let rake_before = self.rake_taken;
         out.changed |= self.advance(now, &mut out.cash_outs);
@@ -639,7 +652,7 @@ impl CashTable {
             out.changed = true;
             self.advance(now, &mut out.cash_outs);
         }
-        if self.ready_to_deal(now, timing) {
+        if allow_deal && self.ready_to_deal(now, timing) {
             match self.deal(now) {
                 Ok(outs) => {
                     out.dealt = true;
@@ -649,7 +662,7 @@ impl CashTable {
                 Err(err) => debug_assert!(false, "ready table failed to deal: {err}"),
             }
         } else if self.result_expired(now, timing) {
-            // Nobody to deal to: the result has been on show long enough.
+            // No hand is being dealt: the result has been on show long enough.
             self.hand = None;
             out.changed = true;
         }

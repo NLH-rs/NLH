@@ -18,9 +18,55 @@ that can reach that private API; you do not need to publish admin endpoints.
 
 Already running a room? See [Upgrades and migration](./migration) for a single-writer cutover, including backups, player downtime and payment reconciliation.
 
+## Drain before restarting
+
+Announce the maintenance window and ask players not to send deposits. Use
+the admin token on a private listener or over a private tunnel. Don't
+publish this write endpoint through the public proxy. For example, on the
+server with `NLH_ADMIN_TOKEN` already in the shell environment:
+
+```sh
+admin_url=http://127.0.0.1:8080/v1/admin/drain
+curl --fail-with-body -sS "$admin_url" -H "Authorization: Bearer $NLH_ADMIN_TOKEN" \
+  -X PUT -H 'Content-Type: application/json' -d '{"draining":true}'
+curl --fail-with-body -sS "$admin_url" -H "Authorization: Bearer $NLH_ADMIN_TOKEN"
+```
+
+1. Poll that GET until `ready_to_stop` is `true`. Cash tables finish their
+   live hands under the normal action clocks but deal no more. Already
+   running tournaments play to their normal settlement, including new
+   hands, so plan for the longest tournament; there is no forced finish
+   or deadline. Players can still leave a cash table, unregister from a
+   tournament that hasn't started, or have its owner cancel it.
+2. Keep the webhook reachable during the drain and maintain Payroof
+   delivery/retries across the short outage. The drain refuses signups,
+   new games, seats, rebuys, registrations and starts. Deposit-address
+   requests, payout settings and new withdrawal requests are also
+   refused (`503 draining`). Previously issued addresses still accept
+   on-chain transfers, and valid confirmed webhooks still credit them.
+   Pending withdrawals retain their holds and can still be cancelled;
+   the worker does not sign them until service resumes. Already-signed
+   withdrawals are tracked and may rebroadcast the same bytes. Cash-outs
+   and prizes still follow each player's auto-withdraw settings; any
+   automatic payout is queued as pending but not signed during drain.
+3. Check treasury and outstanding payment statuses if the room handles
+   real money. `ready_to_stop` describes **gameplay**, not an empty
+   ledger or a stopped webhook. Seated stacks, unopened registrations,
+   balances and payout state persist in SQLite. Stop the old instance
+   with `SIGTERM`, wait for it to exit, and use the single-writer cutover
+   and backup procedure in [Upgrades and migration](./migration). Start
+   the replacement on the same current database with the payment
+   configuration intact, verify readiness and reconcile any webhook
+   deliveries and payouts from the window.
+
+Drain does not change `/readyz` or shut down the listener. It is local to
+the process and off after restart. To abort before stopping, send the same
+PUT with `{"draining":false}`. If a PUT times out, check GET before deciding
+whether to retry.
+
 ## The image
 
-`ghcr.io/nlh-rs/nlh:0.26.0` (each release publishes its version and updates `latest`, for `linux/amd64` and `linux/arm64`) is built `FROM scratch`: one static musl binary at `/usr/local/bin/nlh` plus two directories. There is no shell, no `curl` and no CA bundle (outbound HTTPS uses compiled-in roots).
+`ghcr.io/nlh-rs/nlh:0.27.0` (each release publishes its version and updates `latest`, for `linux/amd64` and `linux/arm64`) is built `FROM scratch`: one static musl binary at `/usr/local/bin/nlh` plus two directories. There is no shell, no `curl` and no CA bundle (outbound HTTPS uses compiled-in roots).
 
 * Runs as user `65532:65532`. `/data` is the working directory and a `VOLUME`, owned by that user, so a fresh **named** volume inherits the right ownership. For a bind mount, `chown 65532:65532` the directory.
 * `NLH_BIND=0.0.0.0:8080` is preset and port 8080 is exposed, as are `3478/udp` and `3478/tcp` for [voice chat](./voice) (nothing listens there until voice has a public address). Without `NLH_CONFIG` the built-in defaults serve play chips and keep the database in `/data/nlh.sqlite`.
@@ -30,7 +76,7 @@ Already running a room? See [Upgrades and migration](./migration) for a single-w
 Quick start with play chips:
 
 ```sh
-docker run -d --name nlh -p 8080:8080 -v nlh-data-024:/data ghcr.io/nlh-rs/nlh:0.26.0
+docker run -d --name nlh -p 8080:8080 -v nlh-data-024:/data ghcr.io/nlh-rs/nlh:0.27.0
 ```
 
 ## Docker Compose
@@ -40,7 +86,7 @@ A hardened service with a config file, a named volume on `/data` and secrets fro
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.26.0
+    image: ghcr.io/nlh-rs/nlh:0.27.0
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]

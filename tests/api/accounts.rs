@@ -190,6 +190,7 @@ async fn room_defaults_and_configured_branding() {
     let (status, room) = app.get("/v1/room", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(room["name"], "NLH");
+    assert_eq!(room["money_mode"], "play");
     assert_eq!(room["play_money_default"], false);
     assert_eq!(
         room["invitations"],
@@ -233,4 +234,27 @@ accent = "rgb(160 40 30)"
     assert_eq!(room["theme"]["felt"], "room");
     assert_eq!(room["theme"]["dark"]["accent"], "#c0392b");
     assert_eq!(room["theme"]["light"]["accent"], "rgb(160 40 30)");
+}
+
+#[tokio::test]
+async fn room_money_modes_follow_assets_not_lobby_presets() {
+    use nlh::{Clock, config::Config, store::Store};
+
+    let mut cfg = Config::from_toml_str(&money_config(
+        "http://127.0.0.1:4001",
+        "http://127.0.0.1:4002",
+    ))
+    .unwrap();
+    cfg.lobby.cash.clear();
+    cfg.room.play_money_default = true;
+    for mode in ["both", "real"] {
+        if mode == "real" {
+            cfg.assets.retain(|asset| asset.is_onchain());
+        }
+        let store = Store::open(&cfg.database).unwrap();
+        let app = App::with_store(cfg.clone(), &secrets(true), store, Clock::manual(START));
+        let (status, room) = app.get("/v1/room", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(room["money_mode"], mode);
+    }
 }

@@ -15,7 +15,7 @@
 //! | `GET /v1/players/{id}` | none | a player's public profile (by id or name) |
 //! | `GET /v1/benchmarks` | none | player rankings over finished hands |
 //! | `GET /v1/me`, `POST /v1/me/token`, `PUT /v1/me/payout` | player (token rotation and payout: owner only) | account |
-//! | `GET/POST /v1/me/agent-keys`, `GET /v1/me/agent-keys/default`, `DELETE /v1/me/agent-keys/{id}` | owner only | scoped keys for AI agents |
+//! | `GET/POST /v1/me/agent-keys`, `GET /v1/me/agent-keys/default`, `PATCH/DELETE /v1/me/agent-keys/{id}` | owner only | scoped keys for AI agents |
 //! | `GET /v1/me/turns?wait=` | player | long poll: seats that are to act |
 //! | `POST /mcp` | none for discovery, player for `tools/call`; with OAuth a credential for everything | MCP server for AI agents |
 //! | `GET /.well-known/oauth-protected-resource[/mcp]`, `GET /.well-known/oauth-authorization-server`, `GET /authorize`, `POST /token`, `POST /register`, `POST /revoke` | none | OAuth 2.1 for MCP clients, when `[oauth]` is on (see [`oauth`]) |
@@ -32,6 +32,7 @@
 //! | `GET/POST /v1/tournaments`, `GET /v1/tournaments/{id}`, `.../register`, `.../unregister`, `.../start`, `.../cancel`, `.../tables/{table}`, `.../tables/{table}/actions` | mixed | tournaments |
 //! | `GET /v1/ws`, `POST /v1/ws/ticket` | token, ticket or none | WebSocket push |
 //! | `GET /v1/admin/treasury`, `/revenue`, `/series`, `/withdrawals`, `/deposits` | admin | operations |
+//! | `GET/PUT /v1/admin/drain` | admin | inspect or toggle the deploy drain |
 //!
 //! Player routes accept the account token or an agent key (`nlh_agent_...`);
 //! owner-only routes refuse agent keys with 403 `agent_key_forbidden` (see
@@ -137,7 +138,10 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/v1/me/agent-keys", get(agents::list).post(agents::create))
         .route("/v1/me/agent-keys/default", get(agents::default_key))
-        .route("/v1/me/agent-keys/{id}", delete(agents::revoke))
+        .route(
+            "/v1/me/agent-keys/{id}",
+            delete(agents::revoke).patch(agents::update),
+        )
         .route("/v1/me/turns", get(turns::get))
         .route("/v1/players/{id}", get(players::get))
         .route("/v1/benchmarks", get(players::benchmarks))
@@ -187,7 +191,8 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/admin/withdrawals", get(admin::withdrawals))
         .route("/v1/admin/revenue", get(admin::revenue))
         .route("/v1/admin/series", get(admin::series))
-        .route("/v1/admin/deposits", get(admin::deposits));
+        .route("/v1/admin/deposits", get(admin::deposits))
+        .route("/v1/admin/drain", get(admin::drain).put(admin::set_drain));
     let app = if state.altcha().is_some() {
         app.route("/v1/altcha", get(altcha::challenge))
     } else {
@@ -249,7 +254,13 @@ fn cors_layer(origins: &[String], oauth: bool) -> tower_http::cors::CorsLayer {
     };
     CorsLayer::new()
         .allow_origin(allow_origin)
-        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+        ])
         .allow_headers([
             header::AUTHORIZATION,
             header::CONTENT_TYPE,

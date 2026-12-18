@@ -28,13 +28,16 @@
 //! Database calls are short blocking calls on the worker task.
 
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
 use alloy_primitives::{Address, B256, U256};
 use alloy_signer_local::PrivateKeySigner;
-use tokio::sync::watch;
+use tokio::sync::{RwLock, watch};
 
 use crate::{
     chain::{
@@ -103,6 +106,7 @@ pub struct PayoutWorker<R: ChainRpc> {
     /// The assets of this chain.
     assets: Vec<AssetConfig>,
     chain_verified: AtomicBool,
+    drain: Option<Arc<RwLock<bool>>>,
 }
 
 fn is_transport(e: &ChainError) -> bool {
@@ -137,7 +141,15 @@ impl<R: ChainRpc> PayoutWorker<R> {
                 .collect(),
             chain,
             chain_verified: AtomicBool::new(false),
+            drain: None,
         })
+    }
+
+    /// Pauses signing pending withdrawals during a deploy drain. Already
+    /// signed bytes remain eligible for receipt tracking and rebroadcast.
+    pub(crate) fn with_drain(mut self, drain: Arc<RwLock<bool>>) -> Self {
+        self.drain = Some(drain);
+        self
     }
 
     /// The EIP-155 id of the worker's chain.
@@ -279,6 +291,11 @@ impl<R: ChainRpc> PayoutWorker<R> {
     }
 
     async fn sign_pending(&self, now: u64, report: &mut TickReport) -> Result<(), PayoutError> {
+        if let Some(drain) = &self.drain
+            && *drain.read().await
+        {
+            return Ok(());
+        }
         let chain = self.chain.id;
         let in_flight = self
             .store
@@ -321,6 +338,16 @@ impl<R: ChainRpc> PayoutWorker<R> {
                 break;
             }
             let chain_nonce = self.rpc.pending_nonce(self.address()).await?;
+            // Serialize signing with the transition. Never hold the gate
+            // across RPC: once the bytes are durable, broadcasting them is
+            // recovery work even if the drain is enabled in the meantime.
+            let permit = match &self.drain {
+                Some(drain) => Some(drain.read().await),
+                None => None,
+            };
+            if permit.as_ref().is_some_and(|draining| **draining) {
+                break;
+            }
             let signed = self.store.with_tx(|tx| {
                 let nonce = tx.reserve_nonce(chain, chain_nonce)?;
                 let req = TransferRequest {
@@ -339,6 +366,7 @@ impl<R: ChainRpc> PayoutWorker<R> {
                 tx.mark_signed(&w.id, nonce, &signed.raw, &hash, now)?;
                 Ok((signed, nonce))
             })?;
+            drop(permit);
             let (signed, nonce) = signed;
             report.signed += 1;
             tracing::info!(withdrawal = %w.id, nonce, hash = %signed.hash, "payout signed");
@@ -665,6 +693,34 @@ mod tests {
             store.with_read(|tx| tx.balance(&acct, "eth")).expect("bal"),
             50_000 - 2010
         );
+    }
+
+    #[tokio::test]
+    async fn deploy_drain_reconciles_signed_payouts_without_signing_pending_ones() {
+        let (store, acct) = setup(50_000, "eth");
+        let fake = Fake::new();
+        let cfg = config();
+        let drain = Arc::new(RwLock::new(false));
+        let w = worker(&store, &fake, &cfg).with_drain(drain.clone());
+        let sent = request(&store, &acct, "eth", 2000);
+        assert_eq!(w.tick(10).await.expect("tick").signed, 1);
+        let hash = fake.sent_hashes()[0];
+        fake.mine(hash, true);
+        fake.with(|f| f.head += 1);
+
+        let pending = request(&store, &acct, "eth", 3000);
+        *drain.write().await = true;
+        let report = w.tick(11).await.expect("draining tick");
+        assert_eq!((report.confirmed, report.signed), (1, 0));
+        assert_eq!(get(&store, &sent.id).status, WithdrawalStatus::Confirmed);
+        assert_eq!(get(&store, &pending.id).status, WithdrawalStatus::Pending);
+        assert_eq!(fake.sent_hashes(), vec![hash]);
+        treasury_ok(&store);
+
+        *drain.write().await = false;
+        assert_eq!(w.tick(12).await.expect("resumed tick").signed, 1);
+        assert_eq!(get(&store, &pending.id).status, WithdrawalStatus::Broadcast);
+        treasury_ok(&store);
     }
 
     #[tokio::test]

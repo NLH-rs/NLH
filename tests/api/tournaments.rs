@@ -14,6 +14,73 @@ fn mtt(name: &str, fee: u64, min: u64, max: u64) -> Value {
     })
 }
 
+#[tokio::test]
+async fn deploy_drain_finishes_running_tournaments_but_keeps_registrations_refundable() {
+    let app = App::play("[tournaments]\ninactivity_timeout_secs = 25");
+    let (a, b) = (app.signup("a").await, app.signup("b").await);
+    let mut paths = Vec::new();
+    for (name, max) in [("Running", 2), ("Registering", 4)] {
+        let mut req = mtt(name, 100, 2, max);
+        req["blinds"] = json!([[100, 200]]);
+        req["payouts_bps"] = json!([10_000]);
+        let (s, v) = app.post("/v1/tournaments", &a.token, req).await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+        paths.push(format!("/v1/tournaments/{}", v["id"].as_str().expect("id")));
+    }
+    let [running, registering] = paths.as_slice() else {
+        unreachable!()
+    };
+    for (path, p) in [(running, &a), (running, &b), (registering, &a)] {
+        let (s, v) = app.post_empty(&format!("{path}/register"), &p.token).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+    }
+    assert_eq!(app.balance(&a, "play").await, 9_780);
+    let (s, v) = app
+        .call(
+            "PUT",
+            "/v1/admin/drain",
+            Some(ADMIN_TOKEN),
+            Some(json!({"draining": true})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["running_tournaments"], 1);
+    assert_eq!(v["ready_to_stop"], false);
+    for (s, v) in [
+        app.post_empty(&format!("{registering}/register"), &b.token)
+            .await,
+        app.post_empty(&format!("{registering}/start"), &a.token)
+            .await,
+        app.post("/v1/tournaments", &a.token, mtt("No new events", 100, 2, 4))
+            .await,
+    ] {
+        assert_error(s, &v, StatusCode::SERVICE_UNAVAILABLE, "draining");
+    }
+    let (s, v) = app
+        .post_empty(&format!("{registering}/unregister"), &a.token)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["tournament"]["phase"], "registering");
+    assert_eq!(app.balance(&a, "play").await, 9_890, "full entry refund");
+
+    app.tick(1_000);
+    let (s, v) = app.get(running, None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["tournament"]["tables"][0]["hand_live"], true);
+    for _ in 0..4 {
+        app.tick(10_000);
+    }
+    let (_, v) = app.get(running, None).await;
+    assert_eq!(v["tournament"]["phase"], "finished");
+    let (_, v) = app.get("/v1/admin/drain", Some(ADMIN_TOKEN)).await;
+    assert_eq!(v["ready_to_stop"], true);
+    assert_eq!(
+        app.balance(&a, "play").await + app.balance(&b, "play").await,
+        19_980
+    );
+    app.assert_books();
+}
+
 /// Ticks and plays random legal actions through the API until the tournament
 /// finishes. Also checks that actions at one table do not make revisions at
 /// another table stale.
@@ -486,6 +553,18 @@ async fn tournament_inactivity_allows_http_return_and_settles_once_after_restart
     assert_eq!(finished["tournament"]["phase"], "finished");
     assert_eq!(finished["tournament"]["finished_inactive"], true);
     assert_eq!(finished["tournament"]["tables"][0]["hand_number"], 3);
+    let (status, replay) = app
+        .post(
+            &actions,
+            &returning.token,
+            json!({"revision": view["revision"], "action": {"type": "call"}}),
+        )
+        .await;
+    assert_error(status, &replay, StatusCode::CONFLICT, "stale_revision");
+    assert_eq!(
+        app.get(&path, None).await.1["revision"],
+        finished["revision"]
+    );
     assert_eq!(
         finished["tournament"]["standings"]
             .as_array()

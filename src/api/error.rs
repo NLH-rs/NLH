@@ -188,6 +188,9 @@ impl From<StoreError> for ApiError {
 impl From<GameError> for ApiError {
     fn from(e: GameError) -> Self {
         match e {
+            GameError::Draining => {
+                Self::new(StatusCode::SERVICE_UNAVAILABLE, "draining", e.to_string())
+            }
             GameError::Rule(r) => r.into(),
             GameError::Store(s) => s.into(),
             GameError::NotFound("game") => {
@@ -197,6 +200,9 @@ impl From<GameError> for ApiError {
             GameError::Forbidden(m) => Self::new(StatusCode::FORBIDDEN, "forbidden", m),
             GameError::Stale { .. } => {
                 Self::new(StatusCode::CONFLICT, "stale_revision", e.to_string())
+            }
+            GameError::TurnExpired => {
+                Self::new(StatusCode::CONFLICT, "turn_expired", e.to_string())
             }
             GameError::Capacity(_) => {
                 Self::new(StatusCode::SERVICE_UNAVAILABLE, "capacity", e.to_string())

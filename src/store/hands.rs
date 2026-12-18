@@ -11,6 +11,7 @@ use crate::poker::engine::{HandRecord, LoggedAction, LoggedKind, Street};
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct HandPlayer {
     pub(crate) agent_only: bool,
+    pub(crate) agent_key: Option<uuid::Uuid>,
     player: String,
     vpip: bool,
     pfr: bool,
@@ -338,10 +339,11 @@ fn record_players(conn: &Connection, hand: &HandRow) -> Result<()> {
             return Err(StoreError::Invariant("zero big blind".into()));
         }
         let inserted = conn.execute_cached(
-            "INSERT INTO hand_players (hand, player, ended_at, asset, tournament, agent_only, net_bb)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT DO NOTHING",
+            "INSERT INTO hand_players (hand, player, ended_at, asset, tournament, agent_only, net_bb, agent_key)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT DO NOTHING",
             params![hand.id, p.player, to_i64(hand.ended_at)?, hand.asset,
-                    hand.tournament.is_some(), p.agent_only, p.net as f64 / p.big_blind as f64],
+                    hand.tournament.is_some(), p.agent_only, p.net as f64 / p.big_blind as f64,
+                    p.agent_key.map(|key| key.to_string())],
         )?;
         if inserted != 0 {
             record_stats(conn, hand, p)?;

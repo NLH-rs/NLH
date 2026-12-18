@@ -6,6 +6,7 @@ use std::{
 };
 
 use alloy_primitives::Address;
+use tokio::sync::{OwnedRwLockReadGuard, RwLock};
 
 use super::{
     documents::Documents,
@@ -58,6 +59,9 @@ struct Inner {
     rpcs: BTreeMap<u64, HttpRpc>,
     hot_wallet: Option<Address>,
     allocations: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Serializes account/payment admission with admin changes. The game
+    /// driver uses the mirrored flag under the game registry lock instead.
+    drain: Arc<RwLock<bool>>,
     ws: Arc<WsShared>,
     altcha: Option<Altcha>,
     voice: Option<Voice>,
@@ -148,6 +152,7 @@ impl AppState {
             rpcs,
             hot_wallet,
             allocations: Mutex::new(HashMap::new()),
+            drain: Arc::new(RwLock::new(false)),
             ws,
             altcha,
             voice,
@@ -180,6 +185,21 @@ impl AppState {
     /// The time source.
     pub fn clock(&self) -> &Clock {
         &self.0.clock
+    }
+
+    pub(crate) fn drain_gate(&self) -> Arc<RwLock<bool>> {
+        Arc::clone(&self.0.drain)
+    }
+
+    /// Hold the permit through admission, including any detached blocking
+    /// commit, so a successful drain cannot race that work.
+    pub(super) async fn admit_new_activity(&self) -> Result<OwnedRwLockReadGuard<bool>, ApiError> {
+        let permit = self.drain_gate().read_owned().await;
+        if *permit {
+            Err(ApiError::from(GameError::Draining))
+        } else {
+            Ok(permit)
+        }
     }
 
     pub(super) fn admin_secret(&self) -> Option<&Secret> {

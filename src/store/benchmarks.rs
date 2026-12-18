@@ -5,7 +5,7 @@ use rusqlite::{params_from_iter, types::Value};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{Result, Tx, to_u64};
+use super::{Result, Tx, name_key, to_u64};
 use crate::config::Money;
 
 #[derive(Debug, Deserialize)]
@@ -13,6 +13,7 @@ use crate::config::Money;
 enum Mode {
     All,
     Agent,
+    Key,
 }
 
 #[derive(Debug, Deserialize)]
@@ -82,7 +83,25 @@ impl Tx<'_> {
     ) -> Result<Rankings> {
         let mut args = Vec::<Value>::new();
         let mut filters = Vec::new();
-        if let Some(key) = &q.player {
+        let by_key = matches!(q.mode, Some(Mode::Key));
+        if by_key {
+            filters.push("agent_key IS NOT NULL");
+            if let Some(key) = &q.player {
+                if let Ok(id) = key.parse::<Uuid>() {
+                    filters.push(
+                        "agent_key IN (SELECT id FROM agent_keys WHERE benchmark_label IS NOT NULL
+                                       AND (benchmark_id = ? OR benchmark_name_key = ?))",
+                    );
+                    args.push(id.to_string().into());
+                } else {
+                    filters.push(
+                        "agent_key IN (SELECT id FROM agent_keys WHERE benchmark_label IS NOT NULL
+                                       AND benchmark_name_key = ?)",
+                    );
+                }
+                args.push(name_key(key).into());
+            }
+        } else if let Some(key) = &q.player {
             let account = match key.parse::<Uuid>() {
                 Ok(id) => self.account(&id.to_string())?,
                 Err(_) => None,
@@ -149,15 +168,28 @@ impl Tx<'_> {
 
         // Count before paging. The left join preserves the total even for
         // an offset beyond the last row. Only fixed SQL fragments interpolate.
+        let (group, identities) = if by_key {
+            (
+                "agent_key",
+                "SELECT id AS subject, benchmark_id AS id, benchmark_label AS name,
+                        benchmark_name_key AS name_key
+                 FROM agent_keys WHERE benchmark_label IS NOT NULL",
+            )
+        } else {
+            (
+                "player",
+                "SELECT id AS subject, id, name, name_key FROM accounts",
+            )
+        };
         let sql = format!(
             "WITH scores AS (
-                SELECT player, count(*) AS hands, sum(net_bb) AS net_bb,
+                SELECT {group} AS subject, count(*) AS hands, sum(net_bb) AS net_bb,
                        max(ended_at) AS last_played
                 FROM hand_players WHERE {predicate}
-                GROUP BY player HAVING count(*) >= ?
+                GROUP BY {group} HAVING count(*) >= ?
              ), ranked AS MATERIALIZED (
                 SELECT id, name, name_key, hands, net_bb, 100.0 * net_bb / hands AS bb_per_100,
-                       last_played FROM scores JOIN accounts ON id = player
+                       last_played FROM scores JOIN ({identities}) USING (subject)
              ), page AS (
                 SELECT * FROM ranked ORDER BY {sort} {order}, id LIMIT ? OFFSET ?
              )
@@ -182,5 +214,61 @@ impl Tx<'_> {
             }
         }
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{CachedSql, fixtures::*};
+    use rusqlite::params;
+
+    #[test]
+    fn identically_labeled_keys_on_one_account_rank_separately() {
+        let store = store();
+        let account = account(&store, "owner");
+        let cfg = cfg();
+        store
+            .with_tx(|tx| {
+                let mut issued = Vec::new();
+                for i in 0..2 {
+                    let (key, _) = tx.create_agent_key(&account.id, "private", &cfg.accounts, 0)?;
+                    tx.update_agent_key(
+                        &account.id,
+                        &key.id,
+                        None,
+                        Some(Some("Public label")),
+                        &cfg.accounts,
+                    )?;
+                    // Insert one attributed hand per key. Cash history and auth
+                    // exercise the same index in the API integration test.
+                    let hand = Uuid::new_v4().to_string();
+                    tx.conn().execute_cached(
+                        "INSERT INTO hands (id, game, hand_number, asset, started_at, ended_at, detail)
+                         VALUES (?1, 'table', ?2, 'play', 0, ?2, '{}')",
+                        params![hand, i + 1],
+                    )?;
+                    tx.conn().execute_cached(
+                        "INSERT INTO hand_players (hand, player, ended_at, asset, tournament, agent_only, net_bb, agent_key)
+                         VALUES (?1, ?2, ?3, 'play', 0, 1, 2.0, ?4)",
+                        params![hand, account.id, i + 1, key.id],
+                    )?;
+                    issued.push(key.id);
+                }
+                let q = serde_json::from_value(serde_json::json!({"mode":"key", "player":"public label"})).unwrap();
+                let result = tx.benchmarks(&q, None)?;
+                assert_eq!(result.total, 2);
+                assert_ne!(result.players[0].id, result.players[1].id);
+                for row in &result.players {
+                    assert_eq!((row.name.as_str(), row.hands), ("Public label", 1));
+                    assert!(!issued.contains(&row.id));
+                }
+                let q = serde_json::from_value(serde_json::json!({"mode":"agent"})).unwrap();
+                let result = tx.benchmarks(&q, None)?;
+                assert_eq!(result.total, 1);
+                assert_eq!((result.players[0].id.as_str(), result.players[0].hands), (account.id.as_str(), 2));
+                Ok(())
+            })
+            .unwrap();
     }
 }

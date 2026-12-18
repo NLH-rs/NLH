@@ -39,18 +39,19 @@ impl Games {
     /// desired: it persists nothing when nothing is due.
     pub fn tick(&self, now: u64) -> TickReport {
         let mut reg = self.lock();
+        let allow_deal = !reg.draining;
         self.expire_cash_outs(&mut reg, now);
         let mut staged = Vec::new();
         // Only games that are due are cloned and ticked; the rest cost one
         // comparison (see `CashTable::next_due`).
-        for e in reg
-            .cash
-            .values()
-            .filter(|e| e.table.next_due(&self.timing).is_some_and(|due| due <= now))
-        {
+        for e in reg.cash.values().filter(|e| {
+            e.table
+                .next_due_with_deal(&self.timing, allow_deal)
+                .is_some_and(|due| due <= now)
+        }) {
             let mut next = e.clone();
             let rake_before = next.table.rake_taken();
-            let out = next.table.tick(now, &self.timing);
+            let out = next.table.tick_with_deal(now, &self.timing, allow_deal);
             if !(out.changed || !out.cash_outs.is_empty()) {
                 continue;
             }
@@ -98,7 +99,9 @@ impl Games {
             moves.extend(Move::entries(phase_before, &next.tournament));
             staged.push(Staged::Tournament(Box::new(next), moves));
         }
-        self.maintain_lobby(&reg, now, &mut staged);
+        if !reg.draining {
+            self.maintain_lobby(&reg, now, &mut staged);
+        }
         self.flush(&mut reg, staged, now)
     }
 
