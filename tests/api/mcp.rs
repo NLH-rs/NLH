@@ -1,5 +1,7 @@
 //! The MCP server, `/llms.txt` and `/skill.md`.
 
+use std::{sync::atomic::Ordering, time::Duration};
+
 use axum::{
     body::Body,
     http::{HeaderMap, Request, StatusCode, header},
@@ -142,6 +144,7 @@ async fn tools_are_listed_without_authentication() {
         names,
         [
             "get_account",
+            "get_deposit_address",
             "list_games",
             "take_seat",
             "list_tournaments",
@@ -160,13 +163,30 @@ async fn tools_are_listed_without_authentication() {
     for t in tools {
         assert_eq!(t["inputSchema"]["type"], "object", "{t}");
         assert!(t["description"].as_str().is_some_and(|d| !d.is_empty()));
-        assert!(t["annotations"]["openWorldHint"] == false);
+        assert_eq!(
+            t["annotations"]["openWorldHint"],
+            t["name"] == "get_deposit_address",
+            "{t}"
+        );
         assert!(
             t["annotations"]["readOnlyHint"].is_boolean(),
             "{} has a readOnlyHint",
             t["name"]
         );
     }
+    let deposit = tools
+        .iter()
+        .find(|t| t["name"] == "get_deposit_address")
+        .expect("deposit");
+    let input = &deposit["inputSchema"];
+    assert_eq!(input["required"], json!(["asset"]));
+    assert_eq!(input["additionalProperties"], false);
+    let properties = input["properties"].as_object().expect("properties");
+    assert_eq!(properties.len(), 1);
+    assert_eq!(properties["asset"]["type"], "string");
+    assert_eq!(deposit["annotations"]["readOnlyHint"], false);
+    assert_eq!(deposit["annotations"]["idempotentHint"], true);
+    assert_eq!(deposit["annotations"]["destructiveHint"], false);
     let act = tools.iter().find(|t| t["name"] == "act").expect("act");
     assert_eq!(
         act["inputSchema"]["required"],
@@ -496,6 +516,118 @@ async fn tool_calls_need_a_valid_key() {
         assert!(result["structuredContent"].get(field).is_none(), "{field}");
     }
     assert!(text(&result).contains("alice") && text(&result).contains("play 10000"));
+}
+
+#[tokio::test]
+async fn deposit_addresses_are_account_scoped_and_shared_with_http() {
+    let payroof = payroof_mock(Duration::ZERO).await;
+    let chain_rpc = rpc_mock().await;
+    let mut config = money_config(&payroof.url, &chain_rpc.url);
+    config.push_str(
+        r#"
+[[assets]]
+id = "usdc-anvil"
+kind = "erc20"
+chain = 31337
+symbol = "USDC"
+contract = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+decimals = 6
+unit = "10000"
+"#,
+    );
+    let app = App::new(&config, &secrets(true));
+    let (alice, bob) = (app.signup("alice").await, app.signup("bob").await);
+    let (_, ka) = agent_key(&app, &alice, "bot").await;
+    let (_, kb) = agent_key(&app, &bob, "bot").await;
+    let tool = "get_deposit_address";
+
+    let native = call(&app, &ka, tool, json!({"asset": "eth"})).await;
+    assert_eq!(native["isError"], false, "{native}");
+    let address = native["structuredContent"]["address"]
+        .as_str()
+        .expect("address");
+    assert_eq!(
+        native["structuredContent"],
+        json!({
+            "address": address, "asset": "eth", "symbol": "ETH", "kind": "native",
+            "chain": "eip155:31337", "chain_id": 31337, "chain_name": "Anvil",
+            "contract": null, "decimals": 18, "unit": "1000000000000"
+        })
+    );
+    let again = call(&app, &ka, tool, json!({"asset": "eth"})).await;
+    assert_eq!(again["isError"], false, "{again}");
+    assert_eq!(again["structuredContent"], native["structuredContent"]);
+
+    let token = call(&app, &ka, tool, json!({"asset": "usdc-anvil"})).await;
+    assert_eq!(token["isError"], false, "{token}");
+    assert_eq!(
+        token["structuredContent"],
+        json!({
+            "address": address, "asset": "usdc-anvil", "symbol": "USDC", "kind": "erc20",
+            "chain": "eip155:31337", "chain_id": 31337, "chain_name": "Anvil",
+            "contract": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", "decimals": 6, "unit": "10000"
+        })
+    );
+    let (status, http) = app.get("/v1/deposit-address", Some(&alice.token)).await;
+    assert_eq!(status, StatusCode::OK, "{http}");
+    assert_eq!(http["address"], address);
+    assert_eq!(
+        address,
+        mock_address(http["reference"].as_str().expect("reference"))
+    );
+    assert_eq!(payroof.calls.load(Ordering::SeqCst), 1);
+
+    // Allocating over HTTP first also works, and Bob's key sees only Bob's address.
+    let (status, http) = app.get("/v1/deposit-address", Some(&bob.token)).await;
+    assert_eq!(status, StatusCode::OK, "{http}");
+    let other = call(&app, &kb, tool, json!({"asset": "eth"})).await;
+    assert_eq!(other["isError"], false, "{other}");
+    assert_eq!(other["structuredContent"]["address"], http["address"]);
+    assert_ne!(other["structuredContent"]["address"], address);
+    assert_eq!(payroof.calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn deposit_address_rejects_unauthenticated_and_invalid_requests() {
+    let m = money_app().await;
+    let app = &m.app;
+    let (alice, bob) = (app.signup("alice").await, app.signup("bob").await);
+    let (_, key) = agent_key(app, &alice, "bot").await;
+    let tool = "get_deposit_address";
+    let (status, headers, body) = rpc(
+        app,
+        None,
+        &[],
+        &request(
+            1,
+            "tools/call",
+            json!({"name": tool, "arguments": {"asset": "eth"}}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    assert_eq!(headers[header::WWW_AUTHENTICATE], "Bearer");
+    assert_eq!(body["error"]["code"], -32001);
+
+    for arguments in [
+        json!({}),
+        json!({"asset": 31337}),
+        json!({"asset": "unknown"}),
+        json!({"asset": "ETH"}),
+        json!({"asset": " eth "}),
+        json!({"asset": "play"}),
+        json!({"asset": "eth", "extra": true}),
+        json!({"asset": "eth", "account": bob.id}),
+    ] {
+        let result = call(app, &key, tool, arguments.clone()).await;
+        assert_eq!(result["isError"], true, "{arguments}: {result}");
+        assert!(
+            text(&result).contains("invalid_request"),
+            "{arguments}: {result}"
+        );
+        assert!(result.get("structuredContent").is_none(), "{result}");
+    }
+    assert_eq!(m.payroof.calls.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]

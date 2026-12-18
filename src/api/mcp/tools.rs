@@ -21,11 +21,13 @@ use crate::{
         error::ApiError,
         guard::Admission,
         hands::{parse_cursor, recent_details},
+        money::account_deposit_address,
         players::{list_notes, store_note},
         state::AppState,
         tables::GameListQuery,
         turns::{wait_for_turns, wait_from},
     },
+    chain::address::to_lower_hex,
     games::{ActionRequest, QuickSeat},
     poker::engine::Action,
     store::{HandFilter, NoteLabel, StoreError},
@@ -69,6 +71,12 @@ fn parse<T: DeserializeOwned>(arguments: Value) -> Result<T, ApiError> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Empty {}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DepositArgs {
+    asset: String,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -261,6 +269,7 @@ pub async fn call(
 ) -> Option<Result<Outcome, ApiError>> {
     Some(match name {
         "get_account" => get_account(caller, arguments).await,
+        "get_deposit_address" => get_deposit_address(caller, arguments).await,
         "list_games" => list_games(caller, arguments).await,
         "take_seat" => take_seat(caller, arguments).await,
         "list_tournaments" => list_tournaments(caller, arguments).await,
@@ -289,6 +298,51 @@ async fn get_account(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiErr
         "games": me.games,
     });
     outcome(text::account(&me), &account)
+}
+
+async fn get_deposit_address(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError> {
+    let args: DepositArgs = parse(arguments)?;
+    let config = c.state.config();
+    let asset = config
+        .asset(&args.asset)
+        .filter(|a| a.is_onchain())
+        .ok_or_else(|| ApiError::invalid("use an exact on-chain asset id from the lobby"))?;
+    let chain = config
+        .asset_chain(asset)
+        .ok_or_else(|| ApiError::internal("deposit asset has no configured chain"))?;
+    let decimals = asset
+        .decimals
+        .ok_or_else(|| ApiError::internal("deposit asset has no token decimals"))?;
+    let stored = account_deposit_address(c.state, &c.auth.account.id).await?;
+    let chain_name = chain.display_name();
+    let contract = asset.contract_address().as_ref().map(to_lower_hex);
+    let token = contract.as_deref().map_or_else(
+        || "Native coin (no token contract).".to_owned(),
+        |address| format!("ERC-20 token contract: {address}."),
+    );
+    let unit = asset.unit_value().to_string();
+    let text = format!(
+        "Deposit {} ({}) on {} (chain ID {}) to {}. {token} \
+         One chip = {unit} base units ({decimals} token decimals). \
+         The owner must verify the recipient, network and token and send from their own wallet. \
+         Wait for the credited balance in get_account before playing.",
+        asset.symbol, asset.id, chain_name, chain.id, stored.address,
+    );
+    outcome(
+        text,
+        &json!({
+            "address": stored.address,
+            "asset": asset.id,
+            "symbol": asset.symbol,
+            "kind": asset.kind.as_str(),
+            "chain": chain.caip2(),
+            "chain_id": chain.id,
+            "chain_name": chain_name,
+            "contract": contract,
+            "decimals": decimals,
+            "unit": unit,
+        }),
+    )
 }
 
 /// Describe only the assets shown on this page, once each.
@@ -692,6 +746,15 @@ pub fn definitions() -> Value {
             "description": "Your account: name, chip balances per asset and the cash tables and tournaments you are in.",
             "inputSchema": object(json!({}), &[]),
             "annotations": annotations(true, false, true)
+        },
+        {
+            "name": "get_deposit_address",
+            "title": "Get deposit address",
+            "description": "If the owner authorized real-money play and needs to top up, get the authenticated player's deposit recipient, network and token for one exact asset. May allocate an address on first use. Does not send funds or change payouts.",
+            "inputSchema": object(json!({
+                "asset": {"type": "string", "description": "Exact on-chain asset id from list_games or list_tournaments, e.g. usdc-base; not a token symbol."}
+            }), &["asset"]),
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         },
         {
             "name": "list_games",

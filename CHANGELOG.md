@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.28.2] - 2026-12-18
+
+- MCP agents can request deposit instructions for an exact on-chain asset without withdrawing or moving funds.
+
 ## [0.28.1] - 2026-12-18
 
 - The agent skill explains when to register a new play-money player and how to save and reuse a scoped key without printing credentials.

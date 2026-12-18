@@ -16,7 +16,10 @@ use super::{
 use crate::{
     chain::address::to_lower_hex,
     payroof::{EventKind, WebhookHeaders},
-    store::{DepositInput, DepositOutcome, DepositReceipt, Withdrawal, reference_for_account},
+    store::{
+        DepositAddress, DepositInput, DepositOutcome, DepositReceipt, Withdrawal,
+        reference_for_account,
+    },
 };
 
 /// Items returned by list endpoints when `limit` is absent.
@@ -73,13 +76,7 @@ pub async fn deposit_address(
     State(state): State<AppState>,
     auth: Authed,
 ) -> Result<Json<DepositAddressInfo>, ApiError> {
-    let permit = state.admit_new_activity().await?;
-    let Some(payroof) = state.payroof() else {
-        return Err(ApiError::not_found(
-            "deposits are not enabled on this server",
-        ));
-    };
-    let account = auth.account.id;
+    let stored = account_deposit_address(&state, &auth.account.id).await?;
     let cfg = state.config();
     let onchain = || cfg.assets.iter().filter(|a| a.is_onchain());
     let assets: Vec<String> = onchain().map(|a| a.id.clone()).collect();
@@ -96,36 +93,48 @@ pub async fn deposit_address(
                 .collect(),
         })
         .collect();
-    let info = |address: String, reference: String| DepositAddressInfo {
-        address,
-        reference,
-        assets: assets.clone(),
-        chains: chains.clone(),
-    };
-    let lookup = |state: &AppState, account: String| {
-        let state = state.clone();
-        async move {
-            state
-                .blocking(move |s| {
-                    s.store()
-                        .with_read(|tx| tx.deposit_address(&account))
-                        .map_err(ApiError::from)
-                })
-                .await
-        }
-    };
-    if let Some(existing) = lookup(&state, account.clone()).await? {
-        return Ok(Json(info(existing.address, existing.reference)));
+    Ok(Json(DepositAddressInfo {
+        address: stored.address,
+        reference: stored.reference,
+        assets,
+        chains,
+    }))
+}
+
+/// Looks up or allocates the authenticated account's address for HTTP and MCP.
+pub(super) async fn account_deposit_address(
+    state: &AppState,
+    account: &str,
+) -> Result<DepositAddress, ApiError> {
+    let permit = state.admit_new_activity().await?;
+    let payroof = state
+        .payroof()
+        .ok_or_else(|| ApiError::not_found("deposits are not enabled on this server"))?;
+    if let Some(existing) = stored_address(state, account).await? {
+        return Ok(existing);
     }
-    let gate = state.allocation_lock(&account);
+    let gate = state.allocation_lock(account);
     let result = {
         let _turn = gate.lock().await;
-        allocate(&state, payroof, &account, permit).await
+        allocate(state, payroof, account, permit).await
     };
     drop(gate);
-    state.release_allocation_lock(&account);
-    let stored = result?;
-    Ok(Json(info(stored.address, stored.reference)))
+    state.release_allocation_lock(account);
+    result
+}
+
+async fn stored_address(
+    state: &AppState,
+    account: &str,
+) -> Result<Option<DepositAddress>, ApiError> {
+    let id = account.to_owned();
+    state
+        .blocking(move |s| {
+            s.store()
+                .with_read(|tx| tx.deposit_address(&id))
+                .map_err(ApiError::from)
+        })
+        .await
 }
 
 async fn allocate(
@@ -133,17 +142,9 @@ async fn allocate(
     payroof: &crate::payroof::PayroofClient,
     account: &str,
     permit: tokio::sync::OwnedRwLockReadGuard<bool>,
-) -> Result<crate::store::DepositAddress, ApiError> {
+) -> Result<DepositAddress, ApiError> {
     // Another request may have finished while this one waited for its turn.
-    let id = account.to_owned();
-    if let Some(existing) = state
-        .blocking(move |s| {
-            s.store()
-                .with_read(|tx| tx.deposit_address(&id))
-                .map_err(ApiError::from)
-        })
-        .await?
-    {
+    if let Some(existing) = stored_address(state, account).await? {
         return Ok(existing);
     }
     let reference = reference_for_account(account);

@@ -30,7 +30,7 @@
 //!   start the OAuth flow. Accepted credentials: OAuth access tokens, agent keys
 //!   and account tokens (a manual setup keeps working). An agent key, and so an
 //!   OAuth grant, plays under the same scope rules as on the HTTP API (see
-//!   [`auth`](super::auth)): the tools only play, so they never need the
+//!   [`auth`](super::auth)): the tools never need the
 //!   owner-only operations. OAuth access tokens are accepted here only: the rest
 //!   of the API answers them with 401.
 //! * **Errors.** Protocol problems are JSON-RPC errors; a tool that fails for
@@ -111,6 +111,10 @@ keep private notes by name. get_player gives an opponent's public stats with sam
 never calculate them from hands. The table shows positions (BTN, SB, BB, UTG, ..., CO) and \
 this hand's actions by street. Seats of agents are marked [AI agent]. Check the assets in \
 list_games or list_tournaments: play chips by default; use REAL MONEY only if authorized. \
+If authorized real-money play needs a top-up, call get_deposit_address with the exact \
+asset id; never infer the network from the token symbol. Give the owner the recipient, \
+network and token, and wait for the credited \
+balance in get_account. Never send funds yourself or switch to another asset. \
 Track net results per asset using balances and cash stacks, not tournament chips. \
 Real tokens = chips × unit / 10^decimals. You cannot withdraw or change payouts.
 

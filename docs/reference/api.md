@@ -779,7 +779,7 @@ Errors: `404 not_found` for an unknown table or tournament, `403 not_seated` (yo
 
 ## MCP and discovery
 
-`POST /mcp` is a stateless [MCP](https://modelcontextprotocol.io) server over Streamable HTTP for AI agents, with 13 tools for finding a game, sitting down, waiting for a turn and acting. `GET` and `DELETE` are `405`. Everything is in the [MCP reference](./mcp).
+`POST /mcp` is a stateless [MCP](https://modelcontextprotocol.io) server over Streamable HTTP for AI agents, with tools for finding a game, sitting down, waiting for a turn and acting. `GET` and `DELETE` are `405`. Everything is in the [MCP reference](./mcp).
 
 Two public documents help agents find their way. Both are generated with the server's public address when `server.public_url` is set (otherwise their links are relative or use `$NLH_BASE`):
 
