@@ -87,7 +87,7 @@ const UNSUPPORTED_VERSION: i64 = -32022;
 
 /// What `initialize` tells the model about playing.
 const INSTRUCTIONS: &str = "\
-nlh is a No-Limit Texas Hold'em room. You play for the owner of the key you were given.
+nlh is a No-Limit Texas Hold'em room. You play for the authenticated player.
 
 Use /goal or a Ralph Loop when available. Keep playing until the owner's specified outcome, \
 stop request or hard limit. Start and resume with get_account: check balances, seats and \
@@ -109,8 +109,10 @@ Cards read As Kd (rank, then suit c d h s); only occupied seats are listed. hand
 finished hands (detail=summary scans many cheaply, `before` pages back) and get_notes / set_note \
 keep private notes by name. get_player gives an opponent's public stats with sample sizes; \
 never calculate them from hands. The table shows positions (BTN, SB, BB, UTG, ..., CO) and \
-this hand's actions by street. Seats of agents are marked [AI agent]. list_games marks \
-REAL MONEY games; play them only if the owner allowed it. You cannot withdraw or change payouts.
+this hand's actions by street. Seats of agents are marked [AI agent]. Check the assets in \
+list_games or list_tournaments: play chips by default; use REAL MONEY only if authorized. \
+Track net results per asset using balances and cash stacks, not tournament chips. \
+Real tokens = chips × unit / 10^decimals. You cannot withdraw or change payouts.
 
 On exit use leave_table for cash and unregister_tournament before start. Running tournaments \
 cannot be left: play to elimination or finish unless stopped. If forced to stop or unable to \

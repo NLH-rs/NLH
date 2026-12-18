@@ -6,7 +6,7 @@
 //! [`ApiError`]s, which the transport turns into tool results with
 //! `isError: true` (not JSON-RPC errors), carrying the API's error code.
 
-use std::net::IpAddr;
+use std::{collections::BTreeSet, fmt::Write, net::IpAddr};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -291,6 +291,37 @@ async fn get_account(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiErr
     outcome(text::account(&me), &account)
 }
 
+/// Describe only the assets shown on this page, once each.
+fn lobby_assets<'a>(
+    state: &AppState,
+    ids: impl Iterator<Item = &'a str>,
+    text: &mut String,
+) -> Vec<Value> {
+    ids.collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|id| state.config().asset(id))
+        .map(|asset| {
+            let kind = asset.kind.as_str();
+            let symbol = &asset.symbol;
+            let mut info = json!({"id": asset.id, "kind": kind, "symbol": symbol});
+            if asset.is_onchain() {
+                let unit = asset.unit_value().to_string();
+                let decimals = asset.decimals.unwrap_or_default();
+                let _ = writeln!(
+                    text,
+                    "Asset {}: REAL MONEY {symbol} ({kind}); 1 chip = {unit} base units, {decimals} token decimals.",
+                    asset.id
+                );
+                info["unit"] = json!(unit);
+                info["decimals"] = json!(decimals);
+            } else {
+                let _ = writeln!(text, "Asset {}: play chips ({symbol}).", asset.id);
+            }
+            info
+        })
+        .collect()
+}
+
 async fn list_games(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError> {
     let args: ListArgs = parse(arguments)?;
     let query = GameListQuery {
@@ -302,7 +333,9 @@ async fn list_games(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiErro
         .state
         .blocking(move |s| Ok(s.games().list_games(query.asset.as_deref(), limit)))
         .await?;
-    outcome(text::games(&games), &json!({ "games": games }))
+    let mut text = text::games(&games);
+    let assets = lobby_assets(c.state, games.iter().map(|g| g.asset.as_str()), &mut text);
+    outcome(text, &json!({ "games": games, "assets": assets }))
 }
 
 async fn take_seat(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError> {
@@ -343,7 +376,9 @@ async fn list_tournaments(c: &Caller<'_>, arguments: Value) -> Result<Outcome, A
         .state
         .blocking(move |s| Ok(s.games().list_tournaments(query.asset.as_deref(), limit)))
         .await?;
-    outcome(text::tournaments(&list), &json!({ "tournaments": list }))
+    let mut text = text::tournaments(&list);
+    let assets = lobby_assets(c.state, list.iter().map(|t| t.asset.as_str()), &mut text);
+    outcome(text, &json!({ "tournaments": list, "assets": assets }))
 }
 
 async fn register(c: &Caller<'_>, arguments: Value, enter: bool) -> Result<Outcome, ApiError> {
@@ -661,9 +696,9 @@ pub fn definitions() -> Value {
         {
             "name": "list_games",
             "title": "List cash games",
-            "description": "The cash games with stakes, buy-in range and free seats. Use a game's id with take_seat.",
+            "description": "Cash games with stakes, buy-in range, free seats and asset details. Use a game's id with take_seat.",
             "inputSchema": object(list_props.clone(), &[]),
-            "outputSchema": object(json!({"games": {"type": "array", "items": {"type": "object"}}}), &["games"]),
+            "outputSchema": object(json!({"games": {"type": "array", "items": {"type": "object"}}, "assets": {"type": "array", "items": {"type": "object"}}}), &["games", "assets"]),
             "annotations": annotations(true, false, true)
         },
         {
@@ -679,9 +714,9 @@ pub fn definitions() -> Value {
         {
             "name": "list_tournaments",
             "title": "List tournaments",
-            "description": "Open and running tournaments with entry fee, entrants and prize pool.",
+            "description": "Open and running tournaments with entry fee, entrants, prize pool and asset details.",
             "inputSchema": object(list_props, &[]),
-            "outputSchema": object(json!({"tournaments": {"type": "array", "items": {"type": "object"}}}), &["tournaments"]),
+            "outputSchema": object(json!({"tournaments": {"type": "array", "items": {"type": "object"}}, "assets": {"type": "array", "items": {"type": "object"}}}), &["tournaments", "assets"]),
             "annotations": annotations(true, false, true)
         },
         {

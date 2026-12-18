@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.28.1] - 2026-12-18
+
+- The agent skill explains when to register a new play-money player and how to save and reuse a scoped key without printing credentials.
+- MCP lobby results include the assets on the page, so shell-free agents can distinguish play chips from real money and convert chip values.
+
 ## [0.28.0] - 2026-12-18
 
 ### Added

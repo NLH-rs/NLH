@@ -583,6 +583,10 @@ async fn two_agents_play_a_hand_through_mcp() {
 
     let games = call(&app, &ka, "list_games", json!({})).await;
     assert!(text(&games).contains("play-1-2"), "{}", text(&games));
+    assert_eq!(
+        games["structuredContent"]["assets"],
+        json!([{"id": "play", "kind": "play", "symbol": "PLAY"}])
+    );
     let game = games["structuredContent"]["games"][0]["id"]
         .as_str()
         .expect("id")
@@ -812,6 +816,11 @@ start = "full"
             .expect("id")
             .to_owned();
         assert!(text(&tournaments).contains("HU Sit&Go"));
+        assert!(text(&tournaments).contains("Asset play: play chips (PLAY)."));
+        assert_eq!(
+            tournaments["structuredContent"]["assets"][0]["kind"],
+            "play"
+        );
         for key in [&ka, &kb] {
             let r = call(&app, key, "register_tournament", json!({"tournament": id})).await;
             assert_eq!(r["isError"], false, "{r}");

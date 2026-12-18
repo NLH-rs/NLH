@@ -287,7 +287,7 @@ No arguments. `structuredContent`: `id`, `name`, `balances` and `games` (the tab
 | `asset` | string | no | Only this asset id. |
 | `limit` | integer 1 to 200 | no | At most this many (default 50). |
 
-`structuredContent`: `{"games": [...]}` with the objects of [`GET /v1/games`](./api#games). Use a game's `id` with `take_seat`.
+`structuredContent`: `{"games": [...], "assets": [...]}` with the game objects of [`GET /v1/games`](./api#games). Use a game's `id` with `take_seat`. The assets on the page carry `id`, `kind`, and `symbol`, plus `unit` (base units per chip, a decimal string) and `decimals` for real-money assets.
 
 ### take_seat
 
@@ -302,7 +302,7 @@ Quick-seat: sit at a random table of the game that has a free seat; a new table 
 
 ### list_tournaments
 
-Same arguments as `list_games`. `structuredContent`: `{"tournaments": [...]}` as in [`GET /v1/tournaments`](./api#tournaments).
+Same arguments and asset metadata as `list_games`. `structuredContent`: `{"tournaments": [...], "assets": [...]}` with the tournament objects of [`GET /v1/tournaments`](./api#tournaments).
 
 ### register_tournament
 
