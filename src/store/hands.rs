@@ -389,8 +389,29 @@ impl Tx<'_> {
         before: Option<(u64, &str)>,
         limit: usize,
     ) -> Result<Vec<String>> {
+        self.list_hands_in(filter, None, before, limit)
+    }
+
+    /// [`Self::list_hands`] limited to hands played in one of `assets` (when
+    /// given): the play-money or the real-money assets, so the two never mix.
+    pub fn list_hands_in(
+        &self,
+        filter: &HandFilter,
+        assets: Option<&[String]>,
+        before: Option<(u64, &str)>,
+        limit: usize,
+    ) -> Result<Vec<String>> {
         let mut args: Vec<Value> = Vec::new();
         let mut conds: Vec<String> = Vec::new();
+        if let Some(assets) = assets {
+            if assets.is_empty() {
+                return Ok(Vec::new());
+            }
+            let first = args.len() + 1;
+            args.extend(assets.iter().map(|a| Value::from(a.clone())));
+            let marks: Vec<String> = (first..=args.len()).map(|i| format!("?{i}")).collect();
+            conds.push(format!("h.asset IN ({})", marks.join(", ")));
+        }
         let from = match filter {
             HandFilter::All => "hands h",
             HandFilter::Table(id) => {
@@ -689,6 +710,20 @@ mod tests {
             ["h2"]
         );
         assert_eq!(s.with_read(|tx| tx.hands_played("a")).unwrap(), 3);
+        // Limited to some assets: the rows here are all play money.
+        let only = |assets: &[&str]| -> Vec<String> {
+            let assets: Vec<String> = assets.iter().map(|a| (*a).to_owned()).collect();
+            s.with_read(|tx| {
+                tx.list_hands_in(&HandFilter::Player("a".into()), Some(&assets), None, 10)
+            })
+            .unwrap()
+            .iter()
+            .map(|d| d[7..9].to_owned())
+            .collect()
+        };
+        assert_eq!(only(&["play"]), ["h4", "h2", "h1"]);
+        assert_eq!(only(&["usdc", "eth"]), Vec::<String>::new());
+        assert_eq!(only(&[]), Vec::<String>::new());
         assert_eq!(
             s.with_read(|tx| tx.hand("h2")).unwrap().as_deref(),
             Some("{\"id\":\"h2\"}")

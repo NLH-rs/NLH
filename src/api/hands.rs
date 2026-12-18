@@ -13,6 +13,7 @@ use super::{
     state::AppState,
 };
 use crate::{
+    config::AssetKind,
     history::{Cursor, HandDetail, HandSummary, RevealPolicy, StoredHand, Viewer},
     store::HandFilter,
 };
@@ -35,6 +36,9 @@ pub struct HandsQuery {
     /// Only hands this player was dealt into.
     #[serde(default)]
     pub player: Option<Uuid>,
+    /// Only hands played for `play` money or for `real` money (on-chain assets).
+    #[serde(default)]
+    pub money: Option<Money>,
     /// The `next` cursor of the previous page.
     #[serde(default)]
     pub before: Option<String>,
@@ -45,6 +49,26 @@ pub struct HandsQuery {
     /// `As Kd`, players and winners by name).
     #[serde(default)]
     pub format: Format,
+}
+
+/// Which money a hand list covers (`?money=`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Money {
+    /// Play-money assets.
+    Play,
+    /// Real-money (on-chain) assets.
+    Real,
+}
+
+/// The room's assets of one kind of money.
+fn money_assets(config: &crate::config::Config, money: Money) -> Vec<String> {
+    config
+        .assets
+        .iter()
+        .filter(|a| (a.kind == AssetKind::Play) == (money == Money::Play))
+        .map(|a| a.id.clone())
+        .collect()
 }
 
 /// Response of `GET /v1/hands`.
@@ -82,12 +106,14 @@ pub async fn list(
     state
         .blocking(move |s| {
             // One more than asked tells whether another page exists.
+            let assets = q.money.map(|m| money_assets(s.config(), m));
             let rows = s
                 .store()
                 .with_read(|tx| {
                     let before = before.map(|c| (c.ended_at, c.id.to_string()));
-                    tx.list_hands(
+                    tx.list_hands_in(
                         &filter,
+                        assets.as_deref(),
                         before.as_ref().map(|(at, id)| (*at, id.as_str())),
                         limit + 1,
                     )

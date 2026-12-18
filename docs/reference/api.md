@@ -767,7 +767,7 @@ curl -s "$BASE/v1/hands?table=$T&limit=20"
 curl -s "$BASE/v1/hands/$HAND" -H "authorization: Bearer $TOKEN"
 ```
 
-`GET /v1/hands` lists summaries, newest first (by end time), with at most one filter: `table=<uuid>` (a cash table), `tournament=<uuid>` (every table of it) or `player=<uuid>` (hands the account was dealt into); no filter lists recent hands of everyone. `limit` is `1..=100` (default 20, out-of-range values are clamped); `before` takes the `next` of the previous page (`400 invalid_cursor` for anything else).
+`GET /v1/hands` lists summaries, newest first (by end time), with at most one filter: `table=<uuid>` (a cash table), `tournament=<uuid>` (every table of it) or `player=<uuid>` (hands the account was dealt into); no filter lists recent hands of everyone. `money=play` or `money=real` combines with any of them and keeps only hands played for play money or for on-chain (real) assets, so the two never mix. `limit` is `1..=100` (default 20, out-of-range values are clamped); `before` takes the `next` of the previous page (`400 invalid_cursor` for anything else).
 
 ```json
 { "hands": [ { "id": "5b0d…", "table": "9d2e…", "tournament": null, "table_number": null,

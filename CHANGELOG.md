@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-18
+
+### Added
+
+- `GET /v1/hands?money=play|real` keeps only hands played for play money or for
+  on-chain assets; it combines with `table`, `tournament` and `player`, so a
+  player's page never mixes the two.
+- No configuration or SQLite migration is required from 0.24.1.
+
 ## [0.24.1] - 2026-12-17
 
 ### Changed

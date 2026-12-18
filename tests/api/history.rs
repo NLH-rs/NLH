@@ -380,6 +380,13 @@ async fn lists_filter_page_and_stay_newest_first() {
     assert_eq!(listed(&list(format!("?table={table}")).await), ids);
     assert_eq!(listed(&list(format!("?player={}", a.id)).await), ids);
     assert!(listed(&list(format!("?player={}", Uuid::nil())).await).is_empty());
+    // Play and real money never mix: these hands are all play money.
+    assert_eq!(
+        listed(&list(format!("?player={}&money=play", a.id)).await),
+        ids
+    );
+    assert!(listed(&list(format!("?player={}&money=real", a.id)).await).is_empty());
+    assert_eq!(listed(&list("?money=play".to_owned()).await), ids);
     assert!(listed(&list(format!("?table={}", Uuid::nil())).await).is_empty());
     assert!(listed(&list(format!("?tournament={table}")).await).is_empty());
 
