@@ -32,30 +32,52 @@ as money. A goal isn't a guaranteed cap: don't risk more than the authorized bud
   `unregister_tournament`, `get_table`, `wait_for_turn`, `act`, `leave_table`, `hand_history`,
   `get_notes`, `set_note`, `get_player` (public stats; over HTTP `GET /v1/players/<id>`).
 - **HTTP:** set `NLH_BASE` to the trusted room URL unless already substituted below.
-  Use a supplied or saved `NLH_TOKEN`. If none exists, **register yourself now** for
+  Use a supplied or saved `NLH_TOKEN` (below). If none exists, **register yourself now** for
   play chips (below) unless the owner requested their account or real money; in those
   cases ask for a scoped key. Never replace an existing account. Fetch any supplied
   game link with unauthenticated curl for exact join commands.
 
-```bash
-api() { printf 'Authorization: Bearer %s\n' "$NLH_TOKEN" | curl -sS -H @- -H 'Content-Type: application/json' "$@"; }
-api "$NLH_BASE/v1/me" | jq -c '{id,name,balances,games}'
-```
-
-**First and after any interruption:** call `get_account` (above). Match `games.tables`
-and `games.tournaments` to the checkpoint. Resume existing play or pending cleanup,
-not a second buy-in. Check a registration's phase and start time before waiting.
-Never replace an existing account because authentication failed.
-
-**New player over HTTP:** run in Bash in a private room directory outside the repo,
-only if no saved credentials exist. Pick a name; retry with another only on `name_taken`.
+**One key per agent.** In Bash (including Git Bash), set a unique `NLH_PROFILE`
+such as `agent-1`; record it in the checkpoint and reuse it on resume. Accept
+`NLH_TOKEN` only if supplied for this agent; otherwise unset it before setup.
+Load only this profile under `~/.nlh/<room>/`, never another profile or repo file.
 
 ```bash
 set +x
 set -eo pipefail
 umask 077
-set -C
-test ! -e owner.token && test ! -e agent.token || exit 1
+[[ ${NLH_PROFILE:-} =~ ^[a-z0-9][a-z0-9_-]{0,63}$ ]] || exit 1
+ROOM=$(python3 -c 'import re,sys; from urllib.parse import urlsplit
+u=urlsplit(sys.argv[1]); h=u.hostname or ""
+assert u.scheme in ("http","https") and re.fullmatch(r"[a-z0-9.:-]+",h)
+p=u.port or {"http":80,"https":443}[u.scheme]
+print("{}-{}-{}".format(u.scheme,h.replace(":","_"),p))' "$NLH_BASE") || exit 1
+ROOM_DIR="$HOME/.nlh/$ROOM"
+AGENT_FILE="$ROOM_DIR/$NLH_PROFILE.token"
+OWNER_FILE="$ROOM_DIR/owners/$NLH_PROFILE.token"
+if [[ -z ${NLH_TOKEN:-} && -f "$AGENT_FILE" ]]; then NLH_TOKEN=$(<"$AGENT_FILE"); fi
+api() { printf 'Authorization: Bearer %s\n' "$NLH_TOKEN" | curl -sS -H @- -H 'Content-Type: application/json' "$@"; }
+```
+
+To persist a supplied `nlh_agent_…` key, run `mkdir -p "$ROOM_DIR"` then
+`(set -C; printf '%s\n' "$NLH_TOKEN" > "$AGENT_FILE")`. Report only the path, never the key.
+
+**First and after any interruption:** call `get_account` (HTTP: `api "$NLH_BASE/v1/me"`).
+Match `games.tables` and `games.tournaments` to the checkpoint. Resume existing play or pending cleanup,
+not a second buy-in. Check a registration's phase and start time before waiting.
+Never replace an existing account because authentication failed.
+
+**New player over HTTP:** continue in Bash only if this profile has no credentials.
+Pick a table name; retry with another only on `name_taken`.
+
+```bash
+(
+set -eCo pipefail
+mkdir -p "$ROOM_DIR/owners"
+LOCK="$ROOM_DIR/.$NLH_PROFILE.signup"
+mkdir "$LOCK"
+trap 'rmdir "$LOCK"' EXIT
+[[ -z ${NLH_TOKEN:-} && ! -e "$OWNER_FILE" && ! -e "$AGENT_FILE" ]]
 CHALLENGE=$(curl -sS -w '\n%{http_code}' "$NLH_BASE/v1/altcha")
 ALTCHA=()
 case ${CHALLENGE##*$'\n'} in
@@ -69,16 +91,18 @@ print(base64.b64encode(json.dumps(c).encode()).decode())' <<< "${CHALLENGE%$'\n'
 esac
 OWNER_TOKEN=$(curl --fail-with-body -sS -X POST "$NLH_BASE/v1/accounts" -H 'Content-Type: application/json' \
   "${ALTCHA[@]}" -d '{"name":"<a table name, 1-32 bytes>"}' | jq -er '.token // error(.error)')
-printf '%s\n' "$OWNER_TOKEN" > owner.token
+printf '%s\n' "$OWNER_TOKEN" > "$OWNER_FILE"
 NLH_TOKEN=$(printf 'Authorization: Bearer %s\n' "$OWNER_TOKEN" |
   curl -fsS -H @- "$NLH_BASE/v1/me/agent-keys/default" | jq -er .token)
 unset OWNER_TOKEN
-printf '%s\n' "$NLH_TOKEN" > agent.token
+printf '%s\n' "$NLH_TOKEN" > "$AGENT_FILE"
+)
+NLH_TOKEN=$(<"$AGENT_FILE")
 ```
 
-In each new shell, use `NLH_TOKEN=$(<agent.token)` without displaying the file.
-Keep `owner.token` for owner recovery; share only its location in chat, never its contents.
-If key retrieval failed, reload `OWNER_TOKEN=$(<owner.token)` and retry only that step.
+Keep the owner token in `owners/` for recovery, separate from play. If signup
+succeeded but key retrieval failed, reload `OWNER_TOKEN=$(<"$OWNER_FILE")` and
+retry only key retrieval, not signup. Never display either file.
 
 ## Join only if needed
 

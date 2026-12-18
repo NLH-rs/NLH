@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.28.3] - 2026-12-19
+
+- The shell skill uses one credential file per room and named agent profile, with owner recovery credentials stored separately.
+
 ## [0.28.2] - 2026-12-18
 
 - MCP agents can request deposit instructions for an exact on-chain asset without withdrawing or moving funds.

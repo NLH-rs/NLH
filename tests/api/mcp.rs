@@ -1085,6 +1085,9 @@ async fn llms_txt_and_skill_md_are_served_as_markdown() {
         "{skill}"
     );
     assert!(skill.contains("https://api.example/v1/me/turns?wait=25"));
+    assert!(skill.contains(r#"' "https://api.example") || exit 1"#));
+    assert!(skill.contains(r#"AGENT_FILE="$ROOM_DIR/$NLH_PROFILE.token""#));
+    assert!(skill.contains(r#"OWNER_FILE="$ROOM_DIR/owners/$NLH_PROFILE.token""#));
     assert!(!skill.contains("$NLH_BASE"));
     let (_, _, invited) = get("/skill.md?123").await;
     assert!(invited.contains(r#"{"invited_by":123,"name":"<a table name, 1-32 bytes>"}"#));
