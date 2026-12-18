@@ -27,6 +27,7 @@ async fn benchmark_filters_are_strict() {
         "sort=profit",
         "order=down",
         "mode=bot",
+        "money=all",
         "kind=game",
         "limit=0",
         "limit=101",

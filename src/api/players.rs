@@ -37,8 +37,9 @@ pub(crate) async fn benchmarks(
     }
     state
         .blocking(move |s| {
+            let assets = q.money.map(|money| money.assets(s.config()));
             s.store()
-                .with_read(|tx| tx.benchmarks(&q))
+                .with_read(|tx| tx.benchmarks(&q, assets.as_deref()))
                 .map(Json)
                 .map_err(ApiError::from)
         })

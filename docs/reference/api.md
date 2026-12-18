@@ -216,6 +216,7 @@ All parameters are optional. Invalid values and unknown parameters return
 | `from`, `to` | Hand end time, nonnegative Unix milliseconds. Include `from`, exclude `to`; `from` must precede `to`. Default: all time. |
 | `player` | One account UUID or exact name (case and whitespace normalized as for profiles). Unknown players return an empty page. |
 | `kind`, `asset` | `all` (default), `cash` or `tournament`; optionally restrict to an exact asset ID. |
+| `money` | `play` or `real` (on-chain assets). Omit to include both. Intersects with `asset` and applies before ranking and pagination. |
 | `mode` | `all` (default) or `agent`, evaluated per player per hand. |
 | `min_hands` | Nonnegative integer, default 1. Applied after filtering. Only players with matching hands appear. |
 | `sort`, `order` | `bb_per_100` (default), `hands`, `net_bb`, `last_played` or `name` (normalized); `desc` (default) or `asc`. Ties break by ascending account UUID. |

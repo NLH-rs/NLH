@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-18
+
+### Added
+
+- `GET /v1/benchmarks?money=play|real` filters by money mode before aggregation
+  and pagination, independently of the agent-only and asset filters.
+- Document how to run the browser client and API on one HTTPS origin without
+  routing WebSockets, Payroof, MCP or OAuth into the SPA.
+- No SQLite migration or configuration change is required to upgrade.
+
 ## [0.25.0] - 2026-12-18
 
 ### Added

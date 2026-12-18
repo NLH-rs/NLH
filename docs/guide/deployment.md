@@ -20,7 +20,7 @@ Already running a room? See [Upgrades and migration](./migration) for a single-w
 
 ## The image
 
-`ghcr.io/nlh-rs/nlh:0.24.0` (each release publishes its version and updates `latest`, for `linux/amd64` and `linux/arm64`) is built `FROM scratch`: one static musl binary at `/usr/local/bin/nlh` plus two directories. There is no shell, no `curl` and no CA bundle (outbound HTTPS uses compiled-in roots).
+`ghcr.io/nlh-rs/nlh:0.26.0` (each release publishes its version and updates `latest`, for `linux/amd64` and `linux/arm64`) is built `FROM scratch`: one static musl binary at `/usr/local/bin/nlh` plus two directories. There is no shell, no `curl` and no CA bundle (outbound HTTPS uses compiled-in roots).
 
 * Runs as user `65532:65532`. `/data` is the working directory and a `VOLUME`, owned by that user, so a fresh **named** volume inherits the right ownership. For a bind mount, `chown 65532:65532` the directory.
 * `NLH_BIND=0.0.0.0:8080` is preset and port 8080 is exposed, as are `3478/udp` and `3478/tcp` for [voice chat](./voice) (nothing listens there until voice has a public address). Without `NLH_CONFIG` the built-in defaults serve play chips and keep the database in `/data/nlh.sqlite`.
@@ -30,7 +30,7 @@ Already running a room? See [Upgrades and migration](./migration) for a single-w
 Quick start with play chips:
 
 ```sh
-docker run -d --name nlh -p 8080:8080 -v nlh-data-024:/data ghcr.io/nlh-rs/nlh:0.24.0
+docker run -d --name nlh -p 8080:8080 -v nlh-data-024:/data ghcr.io/nlh-rs/nlh:0.26.0
 ```
 
 ## Docker Compose
@@ -40,7 +40,7 @@ A hardened service with a config file, a named volume on `/data` and secrets fro
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.24.0
+    image: ghcr.io/nlh-rs/nlh:0.26.0
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -160,10 +160,14 @@ browser and native apps. The Rust API does not bundle the UI.
   enter your API origin, or open a link such as
   `https://nlh-rs.github.io/?server=api.example.com#/tournament/xyz?1`.
   The outer query selects the room; the route query carries invitation `1`.
-- **Preset:** build the client with an API origin as the default room.
-- **Hosted:** serve `web/dist/` in path mode. Forward API and WebSocket
-  requests to NLH and rewrite browser routes to the SPA entry point. A
-  same-origin deployment needs no API CORS exception.
+- **Separate web origin:** publish the standalone hash build on any static
+  host, or use `NLH_WEB_MODE=path` and an SPA fallback for clean URLs.
+  `NLH_SERVER_URL=https://api.example.com` locks either build to that room;
+  otherwise users choose their room.
+- **Same origin:** build with `NLH_WEB_MODE=hosted` and split traffic at the
+  proxy as shown below. The client always uses the origin that served it.
+- **API only:** run [the binary or container](./getting-started#run-it) and
+  connect from a native app, a separately hosted browser client, or MCP.
 
 See the [client deployment instructions](https://github.com/NLH-rs/NLH-rs.github.io/blob/main/web/README.md)
 for build settings. For a cross-origin browser or native client, allow its
@@ -178,6 +182,80 @@ A browser link such as
 `https://play.example.com/#/tournament/xyz?1` is instead read by JavaScript;
 the client applies it on account creation in the selected room. None of
 these links should contain account or agent keys.
+
+### Same-origin example (Caddy)
+
+In the client checkout, run with Node 24 or newer:
+
+```sh
+NLH_WEB_MODE=hosted NLH_WEB_ORIGIN=https://poker.example.com/ node web/build.mjs --check
+```
+
+Publish `web/dist/` at `/srv/nlh-web` and configure NLH:
+
+```toml
+[server]
+public_url = "https://poker.example.com"
+web_url = "https://poker.example.com"
+web_routing = "path"
+```
+
+Do not set `NLH_SERVER_URL` for a hosted build. No browser API CORS exception
+is needed on the shared origin. Reserve backend routes **before** the SPA
+fallback and use `reverse_proxy`, not `handle_path`, so `/v1` stays intact:
+
+```caddy
+poker.example.com {
+    root * /srv/nlh-web
+    @webhook {
+        method POST
+        path /v1/payroof/webhook
+    }
+    @private path /v1/admin /v1/admin/* /v1/payroof /v1/payroof/*
+    @backend path /v1 /v1/* /mcp /mcp/* /healthz /readyz /llms.txt /skill.md /.well-known/* /token /register /revoke
+    @oauthStart {
+        method GET
+        path /authorize
+        query response_type=*
+    }
+    @shared path_regexp ^(/|/table/[^/]+|/tournament/[^/]+(/table/[0-9]+)?)$
+    @guide expression `{method}.matches('^(GET|HEAD)$') && ({http.request.header.User-Agent}.matches('(?i)^(curl|wget)') || {http.request.header.Accept}.matches('(?i)text/(markdown|plain)'))`
+
+    route {
+        reverse_proxy @webhook 127.0.0.1:8080
+        respond @private 404
+        reverse_proxy @backend 127.0.0.1:8080
+        reverse_proxy @oauthStart 127.0.0.1:8080
+        handle @shared {
+            header +Vary Accept
+            header +Vary User-Agent
+            reverse_proxy @guide 127.0.0.1:8080
+        }
+        @hand path /hand/*
+        @table path /table/* /cash/* /tournament/*/table/*
+        @tournament path /tournament/*
+        rewrite @hand /hand.html
+        rewrite @table /table.html
+        rewrite @tournament /tournament.html
+        try_files {path} /index.html
+        file_server
+    }
+}
+```
+
+`/v1/ws` upgrades on the same proxy. `/authorize?response_type=code…` is
+OAuth initiation; `/authorize?request=…` and `/authorize?error=…` go to the
+client. `/`, `/table/<id>` and `/tournament/<id>` serve HTML to browsers and
+Markdown to agents requesting it, including curl and wget. Hash fragments
+never reach the server: give command-line agents the API's game URL rather
+than a hash link.
+
+When moving an existing deployment, keep the old API host forwarding to the
+same server if you still have REST or webhook consumers there. Repoint MCP
+clients to the new URL and reconnect OAuth clients: their issuer and protected
+resource changed. If the browser origin stays the same, use the client build
+setting `NLH_ROOM_STORAGE_ORIGIN` to preserve that room's local account and
+preference keys. Do not use it for a different room.
 
 ### Search indexing
 

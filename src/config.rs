@@ -887,6 +887,27 @@ impl WithdrawalsConfig {
     }
 }
 
+/// Money mode for public game and hand statistics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Money {
+    /// Play-money assets.
+    Play,
+    /// Real-money (on-chain) assets.
+    Real,
+}
+
+impl Money {
+    pub(crate) fn assets(self, config: &Config) -> Vec<String> {
+        config
+            .assets
+            .iter()
+            .filter(|a| (a.kind == AssetKind::Play) == (self == Self::Play))
+            .map(|a| a.id.clone())
+            .collect()
+    }
+}
+
 /// Asset kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "lowercase")]

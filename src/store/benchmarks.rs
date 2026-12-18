@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{Result, Tx, to_u64};
+use crate::config::Money;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -48,6 +49,7 @@ pub(crate) struct BenchmarkQuery {
     pub player: Option<String>,
     mode: Option<Mode>,
     kind: Option<Kind>,
+    pub money: Option<Money>,
     pub asset: Option<String>,
     min_hands: Option<u32>,
     sort: Option<Sort>,
@@ -73,7 +75,11 @@ struct Ranking {
 }
 
 impl Tx<'_> {
-    pub(crate) fn benchmarks(&self, q: &BenchmarkQuery) -> Result<Rankings> {
+    pub(crate) fn benchmarks(
+        &self,
+        q: &BenchmarkQuery,
+        assets: Option<&[String]>,
+    ) -> Result<Rankings> {
         let mut args = Vec::<Value>::new();
         let mut filters = Vec::new();
         if let Some(key) = &q.player {
@@ -102,6 +108,15 @@ impl Tx<'_> {
         if let Some(asset) = &q.asset {
             filters.push("asset = ?");
             args.push(asset.clone().into());
+        }
+        let asset_filter;
+        if let Some(assets) = assets {
+            if assets.is_empty() {
+                return Ok(Rankings::default());
+            }
+            asset_filter = format!("asset IN ({})", vec!["?"; assets.len()].join(", "));
+            filters.push(&asset_filter);
+            args.extend(assets.iter().cloned().map(Value::from));
         }
         if matches!(q.mode, Some(Mode::Agent)) {
             filters.push("agent_only = 1");

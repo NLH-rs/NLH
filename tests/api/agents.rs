@@ -86,7 +86,9 @@ async fn benchmarks_use_accepted_decisions_not_the_seat_mark() {
     // hand: the small blind times out and the big blind gets a walk.
     app.tick(1_000);
     app.tick(10_001);
-    let (s, v) = app.get("/v1/benchmarks?mode=agent", None).await;
+    let (s, v) = app
+        .get("/v1/benchmarks?mode=agent&money=play&asset=play", None)
+        .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(
         v,
@@ -125,6 +127,7 @@ async fn benchmarks_use_accepted_decisions_not_the_seat_mark() {
         "min_hands=3",
         "player=nobody",
         "asset=other",
+        "money=real&asset=play",
     ] {
         let (_, page) = app.get(&format!("/v1/benchmarks?{filter}"), None).await;
         assert_eq!(page, json!({"total":0,"players":[]}));
