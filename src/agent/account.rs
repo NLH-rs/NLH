@@ -306,7 +306,7 @@ mod tests {
         );
         for url in [
             "https://other.test/room",
-            "http://example.test/room",
+            "http://localhost/room",
             "https://example.test/different",
         ] {
             assert!(load_token(&path, &api::base_url(url).unwrap()).is_err());

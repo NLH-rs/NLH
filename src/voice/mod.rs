@@ -179,18 +179,22 @@ impl Voice {
             return Err(VoiceError::InvalidSdp("offer is too large".into()));
         }
         let (reply, answer) = oneshot::channel();
-        self.tx
-            .send(Join {
-                room,
-                player,
-                sdp: offer,
-                reply,
-            })
+        let join = Join {
+            room,
+            player,
+            sdp: offer,
+            reply,
+        };
+        // One deadline for queueing behind a busy SFU and for its answer.
+        let exchange = async {
+            self.tx
+                .send(join)
+                .await
+                .map_err(|_| VoiceError::Unavailable)?;
+            answer.await.map_err(|_| VoiceError::Unavailable)?
+        };
+        tokio::time::timeout(REPLY_TIMEOUT, exchange)
             .await
-            .map_err(|_| VoiceError::Unavailable)?;
-        match tokio::time::timeout(REPLY_TIMEOUT, answer).await {
-            Ok(Ok(result)) => result,
-            _ => Err(VoiceError::Unavailable),
-        }
+            .unwrap_or(Err(VoiceError::Unavailable))
     }
 }

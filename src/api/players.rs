@@ -150,39 +150,46 @@ pub async fn get(
     state
         .blocking(move |s| {
             s.store()
-                .with_read(|tx| {
-                    let by_id = match key.parse::<Uuid>() {
-                        Ok(id) => tx.account(&id.to_string())?,
-                        Err(_) => None,
-                    };
-                    let account = match by_id {
-                        Some(account) => account,
-                        None => tx
-                            .account_by_name(&key)?
-                            .ok_or(crate::store::StoreError::UnknownPlayer)?,
-                    };
-                    let stats = tx.player_stats(&account.id)?;
-                    Ok(Profile {
-                        hands_played: stats.hands,
-                        stats: stats.into(),
-                        segments: tx
-                            .player_segments(&account.id)?
-                            .into_iter()
-                            .map(|(context, stats)| Segment {
-                                context,
-                                hands_played: stats.hands,
-                                stats: stats.into(),
-                            })
-                            .collect(),
-                        id: account.id,
-                        name: account.name,
-                        created_at: account.created_at,
-                    })
-                })
+                .with_read(|tx| profile(tx, &key))
                 .map(Json)
                 .map_err(ApiError::from)
         })
         .await
+}
+
+/// A player's public profile by account id, or by name (compared
+/// case-insensitively) when `key` is not the id of an account.
+pub(crate) fn profile(
+    tx: &crate::store::Tx<'_>,
+    key: &str,
+) -> Result<Profile, crate::store::StoreError> {
+    let by_id = match key.parse::<Uuid>() {
+        Ok(id) => tx.account(&id.to_string())?,
+        Err(_) => None,
+    };
+    let account = match by_id {
+        Some(account) => account,
+        None => tx
+            .account_by_name(key)?
+            .ok_or(crate::store::StoreError::UnknownPlayer)?,
+    };
+    let stats = tx.player_stats(&account.id)?;
+    Ok(Profile {
+        hands_played: stats.hands,
+        stats: stats.into(),
+        segments: tx
+            .player_segments(&account.id)?
+            .into_iter()
+            .map(|(context, stats)| Segment {
+                context,
+                hands_played: stats.hands,
+                stats: stats.into(),
+            })
+            .collect(),
+        id: account.id,
+        name: account.name,
+        created_at: account.created_at,
+    })
 }
 
 /// Response of `GET /v1/me/notes`.

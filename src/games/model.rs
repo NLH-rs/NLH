@@ -360,6 +360,11 @@ pub struct GameInfo {
     pub id: String,
     /// Asset id the chips are denominated in.
     pub asset: String,
+    /// The asset's display symbol (`PLAY`, `ETH`, `USDC`, ...).
+    pub symbol: String,
+    /// Whether the chips are backed by crypto (`native`/`erc20` asset), not
+    /// play chips.
+    pub real_money: bool,
     /// Lobby preset that opens these tables; `None` for user-created tables.
     pub preset: Option<String>,
     /// Seats per table.

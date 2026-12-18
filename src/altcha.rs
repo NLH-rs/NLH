@@ -79,7 +79,8 @@ pub struct Challenge {
 
 impl Challenge {
     /// Finds the secret number by brute force, as a client does. Meant for
-    /// tests and tooling; a few hundred thousand hashes at most.
+    /// tests and tooling; it hashes up to `maxnumber + 1` times (at most
+    /// `ALTCHA_MAX_NUMBER + 1` with the default configuration and escalation).
     pub fn solve(&self) -> Option<u64> {
         let target = hex::decode(&self.challenge).ok()?;
         (0..=u64::from(self.maxnumber)).find(|&n| digest(&self.salt, n)[..] == target[..])

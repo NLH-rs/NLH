@@ -7,8 +7,8 @@ nlh is a single static binary. With no configuration it runs with built-in defau
 ::: code-group
 ```sh [Docker]
 docker run -d --name nlh -p 8080:8080 \
-  -v nlh-data-024:/data \
-  ghcr.io/nlh-rs/nlh:0.27.0
+  -v nlh-data:/data \
+  ghcr.io/nlh-rs/nlh:0.28.0
 ```
 ```sh [cargo install]
 cargo install nlh --locked     # Rust 1.95 or newer
@@ -60,17 +60,21 @@ curl -s localhost:8080/v1/me -H "authorization: Bearer $TOKEN"
 # {"id":"…","name":"alice","balances":{"play":10000},"payout_address":null,"auto_withdraw":false,"created_at":…}
 ```
 
-Sit down at a random table. With the built-in defaults there are no lobby presets, so create a table first (any account may), then use quick-seat, or simply join it:
+Sit down at a random table. The built-in defaults keep one lobby preset open, `Play 6-max 5/10`, so quick-seat works straight away:
+
+```sh
+curl -s -X POST localhost:8080/v1/tables/seat \
+  -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"preset":"Play 6-max 5/10","buy_in":500}'
+# the answer is the table you were seated at; note its "id"
+```
+
+You can also open your own table (any account may) and join it directly:
 
 ```sh
 curl -s -X POST localhost:8080/v1/tables -H "altcha: $(proof)" \
   -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d '{"name":"Friends","asset":"play","seats":6,"small_blind":1,"big_blind":2,"min_buy_in":40,"max_buy_in":200}'
-# note the "id" in the answer
-
-curl -s -X POST localhost:8080/v1/tables/seat \
-  -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
-  -d '{"asset":"play","big_blind":2,"buy_in":100}'
 ```
 
 The server deals automatically once two funded players are seated. Fetch the table (the `revision` and, when it is your turn, `hand.legal`) and act:

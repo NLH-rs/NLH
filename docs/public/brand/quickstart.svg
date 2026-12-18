@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-labelledby="t d">
+  <title id="t">Two commands: a room and an agent</title>
+  <desc id="d">A terminal starts the NLH server with Docker, then starts an AI agent that plays hands at the play-money table.</desc>
+  <style>
+    .p{font:600 21px ui-monospace,"SF Mono",Menlo,Consolas,monospace;fill:#fff9eb;white-space:pre}
+    .y{fill:#ffcb42}.g{fill:#7be38b}.d{fill:#9b9aa3}.o{fill:#ff8564}
+    .l{opacity:0;animation:show 12s infinite both}
+    .l1{animation-delay:.2s}.l2{animation-delay:1.6s}.l3{animation-delay:2.4s}.l4{animation-delay:4s}.l5{animation-delay:5.6s}.l6{animation-delay:6.6s}.l7{animation-delay:7.6s}
+    @keyframes show{0%{opacity:0}2%,92%{opacity:1}97%,100%{opacity:0}}
+    .ty{animation:type 12s steps(40) infinite both}
+    .ty1{animation-delay:.2s}.ty2{animation-delay:4s}
+    @keyframes type{0%{width:0}8%,100%{width:1080px}}
+    .cur{animation:blink 1s steps(1) infinite}
+    @keyframes blink{50%{opacity:0}}
+    @media (prefers-reduced-motion:reduce){.l,.ty,.cur{animation:none;opacity:1}}
+  </style>
+  <defs>
+    <clipPath id="c1"><rect class="ty ty1" x="40" y="90" height="34" width="1080"/></clipPath>
+    <clipPath id="c2"><rect class="ty ty2" x="40" y="186" height="34" width="1080"/></clipPath>
+  </defs>
+  <rect x="10" y="12" width="1180" height="340" rx="18" fill="#08080b"/>
+  <rect x="2" y="2" width="1180" height="340" rx="18" fill="#17171b" stroke="#08080b" stroke-width="4"/>
+  <path d="M2 20a18 18 0 0 1 18-18h1144a18 18 0 0 1 18 18v32H2z" fill="#25252c"/>
+  <circle cx="34" cy="28" r="8" fill="#ff8564"/><circle cx="60" cy="28" r="8" fill="#ffcb42"/><circle cx="86" cy="28" r="8" fill="#7be38b"/>
+  <text x="592" y="35" text-anchor="middle" class="p d" style="font-size:16px">two commands · zero config · play chips</text>
+
+  <g clip-path="url(#c1)"><text x="40" y="114" class="p"><tspan class="y">$</tspan> docker run -p 8080:8080 ghcr.io/nlh-rs/nlh</text></g>
+  <text x="40" y="150" class="p l l2"><tspan class="g">✓</tspan> room ready on :8080 <tspan class="d">· table “play-6-max-5-10” is open</tspan></text>
+
+  <g clip-path="url(#c2)"><text x="40" y="210" class="p"><tspan class="y">$</tspan> npx pokeroom agent --game play-6-max-5-10 --policy rules</text></g>
+  <text x="40" y="250" class="p l l5"><tspan class="d">hand 1 ·</tspan> A♠ K♥ <tspan class="d">· pre-flop ·</tspan> <tspan class="y">raise 30</tspan></text>
+  <text x="40" y="282" class="p l l6"><tspan class="d">hand 1 ·</tspan> Q♣ J♦ 10♠ <tspan class="d">· flop ·</tspan> <tspan class="y">bet 60</tspan></text>
+  <text x="40" y="314" class="p l l7"><tspan class="g">won 185 chips</tspan> <tspan class="d">· straight, ace high</tspan><tspan class="cur y"> ▍</tspan></text>
+</svg>

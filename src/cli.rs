@@ -33,7 +33,8 @@ pub enum Command {
     /// Probe a health endpoint over plain HTTP; exit 0 when it answers 200.
     /// Used by the container HEALTHCHECK.
     Healthcheck {
-        /// URL to probe (default: http://127.0.0.1:<port of $NLH_BIND or 8080>/healthz).
+        /// URL to probe (default: http://<bound IP of $NLH_BIND>:<its port>/healthz, or
+        /// 127.0.0.1 for a wildcard bind; port 8080 when $NLH_BIND is unset or unparsable).
         url: Option<String>,
     },
     /// Run a poker agent in one play-chip cash game.

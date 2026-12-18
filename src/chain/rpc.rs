@@ -197,12 +197,17 @@ impl HttpRpc {
             .await
             .map_err(|e| ChainError::Transport(e.without_url().to_string()))?;
         let status = resp.status();
-        let bytes = resp
-            .bytes()
+        let mut resp = resp;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = resp
+            .chunk()
             .await
-            .map_err(|e| ChainError::Transport(e.without_url().to_string()))?;
-        if bytes.len() > MAX_RESPONSE_BYTES {
-            return Err(ChainError::Decode("response too large".into()));
+            .map_err(|e| ChainError::Transport(e.without_url().to_string()))?
+        {
+            if chunk.len() > MAX_RESPONSE_BYTES - bytes.len() {
+                return Err(ChainError::Decode("response too large".into()));
+            }
+            bytes.extend_from_slice(&chunk);
         }
         let body: Value = match serde_json::from_slice(&bytes) {
             Ok(b) => b,
@@ -227,12 +232,6 @@ impl HttpRpc {
         body.get("result")
             .cloned()
             .ok_or_else(|| ChainError::Decode("missing result".into()))
-    }
-
-    /// `eth_maxPriorityFeePerGas` suggestion (not used by the worker, which
-    /// takes the priority fee from configuration).
-    pub async fn max_priority_fee(&self) -> Result<u128, ChainError> {
-        parse_quantity_u128(&self.call("eth_maxPriorityFeePerGas", json!([])).await?)
     }
 }
 
@@ -324,7 +323,9 @@ impl ChainRpc for HttpRpc {
         )?;
         let success = match r.get("status") {
             Some(s) if !s.is_null() => parse_quantity_u64(s)? == 1,
-            _ => true, // pre-Byzantium receipts carry no status
+            // Every supported chain is post-Byzantium; a receipt without a
+            // status is malformed, and must not confirm a payout.
+            _ => return Err(ChainError::Decode("receipt without status".into())),
         };
         Ok(Some(TxReceipt {
             success,

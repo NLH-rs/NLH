@@ -175,8 +175,8 @@ impl PayroofClient {
     }
 }
 
-/// Webhook failures; map `Missing*`, `Stale`, `BadSignature`, `IdMismatch` to 401
-/// and `Malformed` to 400.
+/// Webhook failures; map `Missing*`, `BadTimestamp`, `Stale`, `BadSignature`
+/// and `IdMismatch` to 401 and `Malformed` to 400.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum WebhookError {
     /// A required header is absent.
@@ -548,7 +548,9 @@ mod tests {
 
     #[test]
     fn signature_known_answer() {
-        // HMAC-SHA256 with 32 bytes of 0x07 over "1700000000.{}" computed independently.
+        // Checks that `sign` and `verify` agree on the `timestamp.body` format
+        // (HMAC-SHA256, 32 bytes of 0x07 as the key). It is not an independent
+        // known-answer vector: the expected digest is computed by the same code.
         let k = key();
         let sig = k.sign("1700000000", b"{}");
         assert_eq!(sig.len(), 64);

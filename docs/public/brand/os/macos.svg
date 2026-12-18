@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 232 64" width="232" height="64" role="img" aria-label="macOS: .dmg · universal">
+  <rect x="5" y="6" width="224" height="56" rx="12" fill="#151619"/>
+  <rect x="2" y="2" width="224" height="56" rx="12" fill="#fffef9" stroke="#151619" stroke-width="3"/>
+  <g transform="translate(6 2)"><path fill="#151619" d="M35.6 29.3c0-4.5 3.7-6.7 3.9-6.8-2.1-3.1-5.4-3.5-6.6-3.5-2.8-.3-5.4 1.6-6.8 1.6-1.4 0-3.6-1.6-5.9-1.6-3 .1-5.8 1.8-7.3 4.5-3.1 5.4-.8 13.4 2.2 17.8 1.5 2.1 3.2 4.5 5.5 4.4 2.2-.1 3-1.4 5.7-1.4s3.4 1.4 5.7 1.4c2.4 0 3.9-2.2 5.3-4.3 1.7-2.4 2.4-4.8 2.4-4.9-.1 0-4.6-1.8-4.1-7.2zM31.2 16.1c1.2-1.5 2-3.5 1.8-5.6-1.8.1-3.9 1.2-5.2 2.7-1.1 1.3-2.1 3.4-1.8 5.4 2 .2 4-1 5.2-2.5z"/></g>
+  <text x="66" y="28" style="font:900 19px 'Arial Black','Helvetica Neue',system-ui,sans-serif;fill:#151619">macOS</text>
+  <text x="66" y="47" style="font:600 14px ui-monospace,'SF Mono',Menlo,Consolas,monospace;fill:#44454c">.dmg · universal</text>
+</svg>

@@ -101,8 +101,12 @@ pub fn table(t: &AgentTable, now: u64) -> String {
         let _ = write!(out, " Blinds posted by seats {small} and {big}.");
     }
     out.push_str("\nSeats:\n");
+    let positions = positions(t);
     for seat in &t.seats {
         let _ = write!(out, "  {}: {}", seat.seat, seat.name);
+        if let Some((_, label)) = positions.iter().find(|(s, _)| *s == seat.seat) {
+            let _ = write!(out, " [{label}]");
+        }
         if t.you == Some(seat.seat) {
             out.push_str(" (you)");
         }
@@ -134,6 +138,17 @@ pub fn table(t: &AgentTable, now: u64) -> String {
         }
         out.push('\n');
     }
+    if !t.actions.is_empty() {
+        out.push_str("Actions (seat action [chips added [to street total]]):\n");
+        for street in &t.actions {
+            let _ = writeln!(
+                out,
+                "  {}: {}",
+                snake(&street.street),
+                street.actions.join(", ")
+            );
+        }
+    }
     if t.finished {
         let name_of = |seat: usize| {
             t.seats
@@ -154,20 +169,16 @@ pub fn table(t: &AgentTable, now: u64) -> String {
         (Some(a), Some(y)) if a == y => {
             out.push_str("YOUR TURN");
             if let Some(deadline) = t.turn_deadline {
-                let _ = write!(
-                    out,
-                    ": {}s left (turn_deadline {deadline}); act with revision {}",
-                    seconds_left(deadline, now),
-                    t.revision
-                );
+                let _ = write!(out, ": {}s left", seconds_left(deadline, now));
             }
             out.push_str(".\n");
             if let Some(legal) = &t.legal {
+                let mine = t.seats.iter().find(|s| s.seat == y).map_or(0, |s| s.bet);
                 let _ = writeln!(
                     out,
-                    "To call: {}. Bet to match: {}. Legal: {}.",
-                    legal.to_call,
+                    "Highest bet this street: {} (you have {mine} in). To call: {}. Legal: {}.",
                     t.bet,
+                    legal.to_call,
                     legal_text(legal)
                 );
             }
@@ -188,6 +199,44 @@ pub fn table(t: &AgentTable, now: u64) -> String {
         let _ = writeln!(out, "You are not seated. Buy-in range: {min}..{max}.");
     }
     let _ = writeln!(out, "Revision: {}.", t.revision);
+    out
+}
+
+/// Position labels (BTN, SB, BB, UTG, ..., CO) of the seats dealt into the
+/// current hand, by seat.
+fn positions(t: &AgentTable) -> Vec<(usize, &'static str)> {
+    let (Some(button), Some([sb, bb])) = (t.button, t.blind_seats) else {
+        return Vec::new();
+    };
+    if t.street.is_none() {
+        return Vec::new();
+    }
+    let mut out = vec![(bb, "BB")];
+    if sb == button {
+        out.push((sb, "BTN/SB"));
+    } else {
+        out.push((sb, "SB"));
+        out.push((button, "BTN"));
+    }
+    // Seats dealt in, clockwise from the big blind, before the button.
+    let size = t.size.max(1);
+    let rest: Vec<usize> = (1..size)
+        .map(|i| (bb + i) % size)
+        .take_while(|&seat| seat != button && seat != sb)
+        .filter(|&seat| t.seats.iter().any(|s| s.seat == seat && !s.waiting))
+        .collect();
+    const LABELS: [&[&str]; 7] = [
+        &[],
+        &["UTG"],
+        &["UTG", "CO"],
+        &["UTG", "HJ", "CO"],
+        &["UTG", "LJ", "HJ", "CO"],
+        &["UTG", "UTG+1", "LJ", "HJ", "CO"],
+        &["UTG", "UTG+1", "UTG+2", "LJ", "HJ", "CO"],
+    ];
+    if let Some(labels) = LABELS.get(rest.len()) {
+        out.extend(rest.into_iter().zip(labels.iter().copied()));
+    }
     out
 }
 
@@ -296,7 +345,11 @@ pub fn games(list: &[GameInfo]) -> String {
             out,
             "- {}: {} blinds {}/{}, {}-max, buy-in {}..{}, {} table(s), {} player(s), {} free seat(s)",
             g.id,
-            g.asset,
+            if g.real_money {
+                format!("REAL MONEY ({})", g.symbol)
+            } else {
+                "play chips".to_owned()
+            },
             g.small_blind,
             g.big_blind,
             g.seats,
@@ -438,6 +491,38 @@ pub fn hands(list: &[AgentHand], next: Option<&str>) -> String {
     out
 }
 
+/// A player's public stats on one line per measure.
+pub fn player(p: &crate::api::players::Profile) -> String {
+    use crate::api::players::Frequency;
+    let pct = |f: &Frequency| {
+        f.rate.map_or_else(
+            || format!("- (0/{})", f.sample_size),
+            |r| format!("{:.0}% ({}/{})", r * 100.0, f.count, f.sample_size),
+        )
+    };
+    let s = &p.stats;
+    let bb = s
+        .bb_per_100
+        .rate
+        .map_or_else(|| "-".to_owned(), |r| format!("{r:+.1}"));
+    format!(
+        "{} (id {}): {} hands. VPIP {}, PFR {}, 3-bet {}, fold to 3-bet {}, steal {}, \
+         flop c-bet {}, aggression {}, WTSD {}, W$SD {}, bb/100 {bb}.\n",
+        p.name,
+        p.id,
+        p.hands_played,
+        pct(&s.vpip),
+        pct(&s.pfr),
+        pct(&s.three_bet),
+        pct(&s.fold_to_three_bet),
+        pct(&s.ats),
+        pct(&s.flop_cbet),
+        pct(&s.aggression),
+        pct(&s.wtsd),
+        pct(&s.wsd),
+    )
+}
+
 /// The notes an account keeps.
 pub fn notes(list: &[Note]) -> String {
     if list.is_empty() {
@@ -451,4 +536,61 @@ pub fn notes(list: &[Note]) -> String {
         let _ = writeln!(out, "- {} (id {}){label}: {}", n.name, n.player, n.text);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::agent_view::AgentSeat;
+    use crate::poker::engine::Street;
+
+    fn table(size: usize, occupied: &[usize], button: usize, blinds: [usize; 2]) -> AgentTable {
+        AgentTable {
+            size,
+            button: Some(button),
+            blind_seats: Some(blinds),
+            street: Some(Street::Preflop),
+            seats: occupied
+                .iter()
+                .map(|&seat| AgentSeat {
+                    seat,
+                    ..AgentSeat::default()
+                })
+                .collect(),
+            ..AgentTable::default()
+        }
+    }
+
+    #[test]
+    fn positions_follow_the_button() {
+        let six = table(6, &[0, 1, 2, 3, 4, 5], 0, [1, 2]);
+        let mut got = positions(&six);
+        got.sort_unstable();
+        assert_eq!(
+            got,
+            [
+                (0, "BTN"),
+                (1, "SB"),
+                (2, "BB"),
+                (3, "UTG"),
+                (4, "HJ"),
+                (5, "CO")
+            ]
+        );
+        // Heads-up: the button posts the small blind.
+        let two = table(9, &[2, 7], 2, [2, 7]);
+        let mut got = positions(&two);
+        got.sort_unstable();
+        assert_eq!(got, [(2, "BTN/SB"), (7, "BB")]);
+        // Empty and sitting-out seats get no label.
+        let mut gap = table(6, &[0, 1, 2, 4], 0, [1, 2]);
+        gap.seats.push(AgentSeat {
+            seat: 5,
+            waiting: true,
+            ..AgentSeat::default()
+        });
+        let mut got = positions(&gap);
+        got.sort_unstable();
+        assert_eq!(got, [(0, "BTN"), (1, "SB"), (2, "BB"), (4, "UTG")]);
+    }
 }

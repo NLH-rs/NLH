@@ -71,6 +71,10 @@ pub(super) fn invitation(query: Option<&str>) -> Option<u64> {
 }
 
 /// `GET /skill.md?123`. Keep the regular skill on its zero-copy path.
+///
+/// The invitation is spliced into the first `{"name":` of the skill, which is
+/// the account-creation example in `skills/nlh-poker/SKILL.md`. Keep that
+/// example first in the file, or the number lands in the wrong JSON object.
 pub async fn skill(State(state): State<AppState>, RawQuery(query): RawQuery) -> Response {
     let Some(number) = invitation(query.as_deref()) else {
         return markdown(state.documents().skill.clone());

@@ -64,8 +64,10 @@ use super::{
     rng,
 };
 
-/// Default all-field inactivity window, in seconds.
+/// Default whole-field inactivity window, in seconds.
 pub const DEFAULT_INACTIVITY_TIMEOUT_SECS: u64 = 900;
+/// Longest blind level: a week.
+pub const MAX_LEVEL_SECS: u64 = 7 * 24 * 3600;
 
 /// Checks a blind schedule and returns the index of the first bad level with
 /// the reason. Each level needs `0 < small < big`, and from level to level the
@@ -145,8 +147,8 @@ impl TournamentConfig {
         if !self.entry_fee.checked_add(self.fee).is_some_and(fits) {
             return invalid("(entry_fee + fee) * max_entrants must fit i64");
         }
-        if self.level_secs == 0 || self.level_secs.checked_mul(1000).is_none() {
-            return invalid("level_secs must be positive");
+        if !(1..=MAX_LEVEL_SECS).contains(&self.level_secs) {
+            return invalid("level_secs must be between 1 and 604800 (a week)");
         }
         check_blind_schedule(&self.blinds)
             .map_err(|(_, reason)| RuleError::InvalidConfig(reason))?;
@@ -544,11 +546,6 @@ impl Tournament {
         self.entrants.iter().map(|e| e.player)
     }
 
-    /// Number of registered players.
-    pub fn entrant_count(&self) -> usize {
-        self.entrants.len()
-    }
-
     /// Whether `player` is registered.
     pub fn contains(&self, player: Uuid) -> bool {
         self.index_of(player).is_some()
@@ -772,7 +769,13 @@ impl Tournament {
                     None
                 }
             })
-            .chain(self.inactivity_deadline())
+            // A passed deadline only matters once every hand is over (see
+            // `tick`); counting it while hands run would make the driver tick
+            // this tournament on every pass until they end.
+            .chain(
+                self.inactivity_deadline()
+                    .filter(|_| self.tables.iter().all(Table::idle)),
+            )
             .min()
     }
 
@@ -913,7 +916,9 @@ impl Tournament {
             .flatten();
         let next_level_at = blind_level.and_then(|level| {
             (level.level < self.config.blinds.len()).then(|| {
-                self.started_at.unwrap_or(0) + level.level as u64 * self.config.level_secs * 1000
+                self.started_at.unwrap_or(0).saturating_add(
+                    (level.level as u64).saturating_mul(self.config.level_secs * 1000),
+                )
             })
         });
         TournamentView {

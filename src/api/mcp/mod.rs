@@ -107,8 +107,10 @@ decide again on the fresh state. Illegal actions are rejected; use only what the
 
 Cards read As Kd (rank, then suit c d h s); only occupied seats are listed. hand_history shows \
 finished hands (detail=summary scans many cheaply, `before` pages back) and get_notes / set_note \
-keep private notes by name. Use public GET /v1/players/<id> stats when available; never \
-calculate them from hands. Your seat is marked AI. You cannot withdraw or change payouts.
+keep private notes by name. get_player gives an opponent's public stats with sample sizes; \
+never calculate them from hands. The table shows positions (BTN, SB, BB, UTG, ..., CO) and \
+this hand's actions by street. Seats of agents are marked [AI agent]. list_games marks \
+REAL MONEY games; play them only if the owner allowed it. You cannot withdraw or change payouts.
 
 On exit use leave_table for cash and unregister_tournament before start. Running tournaments \
 cannot be left: play to elimination or finish unless stopped. If forced to stop or unable to \
@@ -590,7 +592,17 @@ fn tool_error(e: &ApiError) -> Value {
         "stale_revision" => {
             " The table has moved on: call wait_for_turn or get_table and decide again."
         }
-        "not_your_turn" | "hand_finished" | "no_hand" => " Your turn is over: call wait_for_turn.",
+        "not_your_turn" | "hand_finished" | "no_hand" | "turn_expired" => {
+            " Your turn is over: call wait_for_turn."
+        }
+        "cannot_check"
+        | "nothing_to_call"
+        | "raise_below_minimum"
+        | "raise_not_above_bet"
+        | "bet_exceeds_stack"
+        | "betting_closed" => {
+            " Illegal action: pick one from the legal list of the latest turn (raise `to` is the street total)."
+        }
         "unauthorized" => " The key is invalid or was revoked; tell the owner.",
         _ => "",
     };

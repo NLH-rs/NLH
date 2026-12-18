@@ -184,6 +184,9 @@ pub struct HandView {
     pub returns: Vec<UncalledReturn>,
     /// Chips the house took from this hand at settlement (zero until then).
     pub rake: u64,
+    /// Every blind and action so far, oldest first (public information).
+    #[serde(default)]
+    pub actions: Vec<LoggedAction>,
 }
 
 /// Public state of one seat in a hand.
@@ -453,8 +456,9 @@ pub struct Hand {
     initial: Vec<u64>,
     #[serde(default)]
     log: Vec<LoggedAction>,
-    // The best hand of every seat that showed down, by seat; empty until the
-    // hand is settled at a showdown (and in hands saved before it existed).
+    // The best hand of every seat, by seat, once the hand is settled (`None`
+    // for a seat that did not show); empty before that, and in hands saved
+    // before it existed.
     #[serde(default)]
     made: Vec<Option<MadeHand>>,
 }
@@ -689,13 +693,9 @@ impl Hand {
         });
     }
 
-    /// The timeout action: check when that is legal, otherwise fold. Returns
-    /// the acting seat and what was done, or `None` when nobody is to act.
-    pub fn act_on_timeout(&mut self) -> Option<(usize, Action)> {
-        self.act_on_timeout_at(0)
-    }
-
-    /// [`Hand::act_on_timeout`] stamping the action log with `now` (Unix ms).
+    /// The timeout action: check when that is legal, otherwise fold, stamping
+    /// the action log with `now` (Unix ms). Returns the acting seat and what
+    /// was done, or `None` when nobody is to act.
     pub fn act_on_timeout_at(&mut self, now: u64) -> Option<(usize, Action)> {
         let seat = self.actor?;
         if self.act_at(seat, Action::Check, now).is_ok() {
@@ -767,16 +767,6 @@ impl Hand {
     /// Whether all pots have been awarded.
     pub fn is_finished(&self) -> bool {
         self.finished
-    }
-
-    /// Whether `seat` was dealt cards in this hand.
-    pub fn dealt_in(&self, seat: usize) -> bool {
-        self.players.get(seat).is_some_and(|p| p.hole.is_some())
-    }
-
-    /// Seat holding the dealer button.
-    pub fn button(&self) -> usize {
-        self.button
     }
 
     /// Current stack of `seat` (chips behind; after the hand, final chips).
@@ -886,6 +876,7 @@ impl Hand {
                 .collect(),
             returns: self.returns.clone(),
             rake: self.rake,
+            actions: self.log.clone(),
         }
     }
 

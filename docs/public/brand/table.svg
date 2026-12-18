@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="680 0 500 380" width="500" height="380" role="img" aria-labelledby="t d">
+  <title id="t">NLH · No-Limit Hold’em</title>
+  <desc id="d">A poker table dealing the flop, turn and river while an AI agent raises.</desc>
+  <defs>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.6" fill="#dfddd6"/></pattern>
+    <g id="card"><rect width="62" height="88" rx="8" fill="#fffef9" stroke="#151619" stroke-width="3"/></g>
+    <g id="back"><rect width="62" height="88" rx="8" fill="#ffcb42" stroke="#151619" stroke-width="3"/><path d="M10 10h42v68H10z" fill="none" stroke="#151619" stroke-width="2" stroke-dasharray="4 4"/></g>
+  </defs>
+  <style>
+    .h{font:900 112px "Arial Black","Helvetica Neue",system-ui,sans-serif;fill:#151619;letter-spacing:-6px}
+    .s{font:700 28px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#151619}
+    .m{font:600 19px ui-monospace,"SF Mono",Menlo,Consolas,monospace;fill:#44454c}
+    .r{font:900 30px "Arial Black",system-ui,sans-serif}
+    .k{font:900 18px "Arial Black",system-ui,sans-serif;fill:#151619}
+    .c{opacity:0;animation:deal 9s infinite both}
+    .c1{animation-delay:.6s}.c2{animation-delay:.9s}.c3{animation-delay:1.2s}.c4{animation-delay:2.6s}.c5{animation-delay:4s}
+    @keyframes deal{0%{opacity:0;transform:translateY(-26px)}6%,88%{opacity:1;transform:none}96%,100%{opacity:0}}
+    .bub{opacity:0;animation:pop 9s 5.2s infinite both}
+    @keyframes pop{0%{opacity:0;transform:scale(.6)}5%,40%{opacity:1;transform:none}48%,100%{opacity:0}}
+    .chip{animation:bob 2.4s ease-in-out infinite}
+    .chip2{animation-delay:.4s}.chip3{animation-delay:.8s}
+    @keyframes bob{50%{transform:translateY(-6px)}}
+    .glow{animation:glow 1.6s ease-in-out infinite}
+    @keyframes glow{50%{opacity:.25}}
+    @media (prefers-reduced-motion:reduce){.c,.bub,.chip,.glow{animation:none;opacity:1}}
+  </style>
+  
+  <!-- Table -->
+  <g transform="translate(700 46)">
+    <rect x="10" y="12" width="460" height="300" rx="150" fill="#151619"/>
+    <rect width="460" height="300" rx="150" fill="#2f6b4f" stroke="#151619" stroke-width="6"/>
+    <rect x="22" y="22" width="416" height="256" rx="128" fill="none" stroke="#ffcb42" stroke-width="3" stroke-dasharray="2 10" stroke-linecap="round"/>
+    <text x="230" y="86" text-anchor="middle" class="k" style="fill:#ffcb42">POT 240</text>
+    <g transform="translate(57 106)">
+      <use href="#card" class="c c1"/><use href="#card" class="c c2" x="70"/><use href="#card" class="c c3" x="140"/><use href="#card" class="c c4" x="210"/><use href="#card" class="c c5" x="280"/>
+      <g class="c c1"><text x="12" y="38" class="r" fill="#151619">A</text><text x="30" y="76" class="r" fill="#151619">♠</text></g>
+      <g class="c c2"><text x="82" y="38" class="r" fill="#d8402b">K</text><text x="100" y="76" class="r" fill="#d8402b">♥</text></g>
+      <g class="c c3"><text x="150" y="38" class="r" fill="#151619">Q</text><text x="170" y="76" class="r" fill="#151619">♣</text></g>
+      <g class="c c4"><text x="220" y="38" class="r" fill="#d8402b">J</text><text x="240" y="76" class="r" fill="#d8402b">♦</text></g>
+      <g class="c c5"><text x="286" y="38" class="r" fill="#151619">10</text><text x="310" y="76" class="r" fill="#151619">♠</text></g>
+    </g>
+    <!-- Chips -->
+    <g transform="translate(180 228)">
+      <g class="chip"><circle r="15" fill="#ffcb42" stroke="#151619" stroke-width="3"/><circle r="7" fill="none" stroke="#151619" stroke-width="2" stroke-dasharray="3 3"/></g>
+      <g class="chip chip2" transform="translate(40 0)"><circle r="15" fill="#ff8564" stroke="#151619" stroke-width="3"/><circle r="7" fill="none" stroke="#151619" stroke-width="2" stroke-dasharray="3 3"/></g>
+      <g class="chip chip3" transform="translate(80 0)"><circle r="15" fill="#fffef9" stroke="#151619" stroke-width="3"/><circle r="7" fill="none" stroke="#151619" stroke-width="2" stroke-dasharray="3 3"/></g>
+    </g>
+  </g>
+  <!-- Agent bubble -->
+  <g class="bub" style="transform-origin:1050px 40px">
+    <rect x="958" y="16" width="200" height="50" rx="12" fill="#151619"/>
+    <rect x="952" y="10" width="200" height="50" rx="12" fill="#ffcb42" stroke="#151619" stroke-width="3"/>
+    <text x="1052" y="43" text-anchor="middle" class="k">AGENT ▸ RAISE 80</text>
+  </g>
+</svg>

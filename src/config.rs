@@ -62,6 +62,8 @@ pub const ALTCHA_MAX_PENDING_LIMIT: usize = 1_000_000;
 pub const MIN_REVEAL_AFTER_SECS: u64 = 60;
 /// Fewest bytes of `NLH_ALTCHA_HMAC_KEY`.
 pub const ALTCHA_KEY_MIN_BYTES: usize = 32;
+/// Minimum length of `NLH_ADMIN_TOKEN`: it guards the whole room.
+pub const ADMIN_TOKEN_MIN_BYTES: usize = 32;
 
 /// Environment variable naming the config file.
 pub const ENV_CONFIG: &str = "NLH_CONFIG";
@@ -190,8 +192,9 @@ pub struct ServerConfig {
     /// `text` or `json` logs.
     pub log_format: LogFormat,
     /// Browser origins allowed to call the API cross-origin (CORS), such as
-    /// `https://play.example.com`; `["*"]` allows any origin. Empty disables
-    /// CORS, which is right when the front end is served from the same origin.
+    /// `https://play.example.com`; `["*"]` allows any origin. Defaults to
+    /// [`OFFICIAL_CLIENT_ORIGINS`]. Empty disables CORS, which is right when
+    /// the front end is served from the same origin.
     /// Credentials travel in the `Authorization` header, never in cookies, so
     /// a wildcard does not expose sessions to other sites.
     pub cors_origins: Vec<String>,
@@ -241,6 +244,15 @@ impl WebRouting {
     }
 }
 
+/// The official web client and its native shells; the default
+/// `server.cors_origins`, so any room opens in them without configuration.
+/// Safe because credentials travel in the `Authorization` header, not cookies.
+pub const OFFICIAL_CLIENT_ORIGINS: [&str; 3] = [
+    "https://nlh-rs.github.io",
+    "tauri://localhost",
+    "http://tauri.localhost",
+];
+
 impl Default for ServerConfig {
     fn default() -> Self {
         Self {
@@ -257,7 +269,7 @@ impl Default for ServerConfig {
             expensive_per_minute: 60,
             auth_failures_per_minute: 30,
             log_format: LogFormat::Text,
-            cors_origins: Vec::new(),
+            cors_origins: OFFICIAL_CLIENT_ORIGINS.map(String::from).to_vec(),
             trusted_proxies: Vec::new(),
             public_url: None,
             web_url: None,
@@ -1126,6 +1138,32 @@ pub struct LobbyConfig {
     pub tournaments: Vec<TournamentTemplate>,
 }
 
+impl LobbyConfig {
+    /// The lobby of a config without `[lobby]`: one rake-free 6-max play-chip
+    /// table when the room has the `play` asset, otherwise nothing.
+    pub fn starter(assets: &[AssetConfig]) -> Self {
+        let play = assets
+            .iter()
+            .any(|a| a.id == "play" && a.kind == AssetKind::Play);
+        let cash = play.then(|| CashPreset {
+            name: "Play 6-max 5/10".into(),
+            asset: "play".into(),
+            seats: 6,
+            small_blind: 5,
+            big_blind: 10,
+            min_buy_in: 200,
+            max_buy_in: 1000,
+            min_open: default_min_open(),
+            rake_bps: Some(0),
+            rake_cap_big_blinds: Some(0),
+        });
+        Self {
+            cash: cash.into_iter().collect(),
+            tournaments: Vec::new(),
+        }
+    }
+}
+
 fn default_assets() -> Vec<AssetConfig> {
     vec![AssetConfig {
         id: "play".into(),
@@ -1212,7 +1250,7 @@ impl Default for Config {
             withdrawals: WithdrawalsConfig::default(),
             assets: default_assets(),
             prices: PricesConfig::default(),
-            lobby: LobbyConfig::default(),
+            lobby: LobbyConfig::starter(&default_assets()),
             room: RoomConfig::default(),
             voice: VoiceConfig::default(),
             oauth: OauthConfig::default(),
@@ -1258,8 +1296,17 @@ fn valid_http_url(s: &str) -> bool {
 impl Config {
     /// Parses TOML (strict) and normalizes contract addresses to lowercase.
     /// Does not validate; call [`Config::validate`].
+    ///
+    /// Without a `[lobby]` table the room gets [`LobbyConfig::starter`], so a
+    /// fresh server has a table to sit at; any `[lobby]` (even empty) opts out.
     pub fn from_toml_str(text: &str) -> Result<Self, LoadError> {
-        let mut cfg: Self = toml::from_str(text).map_err(|e| LoadError::Parse(e.to_string()))?;
+        let parse = |e: toml::de::Error| LoadError::Parse(e.to_string());
+        let table: toml::Table = toml::from_str(text).map_err(parse)?;
+        let has_lobby = table.contains_key("lobby");
+        let mut cfg: Self = toml::from_str(text).map_err(parse)?;
+        if !has_lobby {
+            cfg.lobby = LobbyConfig::starter(&cfg.assets);
+        }
         cfg.normalize();
         Ok(cfg)
     }
@@ -1978,9 +2025,19 @@ impl Secrets {
                 message: format!("must be at least {ALTCHA_KEY_MIN_BYTES} bytes"),
             });
         }
+        let admin = read_secret(ENV_ADMIN_TOKEN, env)?;
+        if admin
+            .as_ref()
+            .is_some_and(|k| k.expose().len() < ADMIN_TOKEN_MIN_BYTES)
+        {
+            return Err(LoadError::Secret {
+                name: ENV_ADMIN_TOKEN,
+                message: format!("must be at least {ADMIN_TOKEN_MIN_BYTES} bytes"),
+            });
+        }
         Ok(Self {
             altcha_hmac_key: altcha,
-            admin_token: read_secret(ENV_ADMIN_TOKEN, env)?,
+            admin_token: admin,
             payroof_token: read_secret(ENV_PAYROOF_TOKEN, env)?,
             payroof_webhook_secret: webhook,
             payout_private_key: key,
@@ -2566,6 +2623,21 @@ mod tests {
     }
 
     #[test]
+    fn a_room_without_lobby_opens_one_play_table() {
+        let cfg = Config::default();
+        assert_eq!(cfg.lobby.cash.len(), 1);
+        assert_eq!(
+            crate::games::ids::slug(&cfg.lobby.cash[0].name),
+            "play-6-max-5-10"
+        );
+        assert_eq!(cfg.server.cors_origins, OFFICIAL_CLIENT_ORIGINS);
+        // Any [lobby] table, even an empty one, opts out.
+        let empty = Config::from_toml_str("[lobby]").expect("parse");
+        assert!(empty.lobby.cash.is_empty());
+        empty.validate().expect("valid");
+    }
+
+    #[test]
     fn unknown_keys_rejected() {
         assert!(Config::from_toml_str("[server]\nbogus = 1").is_err());
         assert!(Config::from_toml_str("bogus = 1").is_err());
@@ -2847,6 +2919,7 @@ mod tests {
 
     #[test]
     fn secrets_from_env_and_file() {
+        const ADMIN: &str = "admin-token-that-is-long-enough-32b";
         let dir = tempfile::tempdir().expect("dir");
         let f = dir.path().join("key");
         fs::write(&f, format!("{KEY}\n")).expect("write");
@@ -2855,12 +2928,14 @@ mod tests {
         let env = |k: &str| match k {
             "NLH_PAYOUT_PRIVATE_KEY_FILE" => Some(fpath.clone()),
             "NLH_PAYROOF_WEBHOOK_SECRET" => Some(whsec.clone()),
-            "NLH_ADMIN_TOKEN" => Some("  tok \n".into()),
+            "NLH_ADMIN_TOKEN" => Some(format!("  {ADMIN} \n")),
             _ => None,
         };
         let s = Secrets::load(&env).expect("load");
         assert_eq!(s.payout_private_key.as_ref().map(Secret::expose), Some(KEY));
-        assert_eq!(s.admin_token.as_ref().map(Secret::expose), Some("tok"));
+        assert_eq!(s.admin_token.as_ref().map(Secret::expose), Some(ADMIN));
+        let short = |k: &str| (k == "NLH_ADMIN_TOKEN").then(|| "tok".to_string());
+        assert!(Secrets::load(&short).is_err(), "short admin token");
         assert!(s.payroof_token.is_none());
         let cfg = example();
         let errs = s.check(&cfg).expect_err("token missing");

@@ -81,6 +81,12 @@ struct ListArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct PlayerArgs {
+    player: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct TakeSeatArgs {
     game: String,
     #[serde(default)]
@@ -266,6 +272,7 @@ pub async fn call(
         "leave_table" => leave_table(caller, arguments).await,
         "hand_history" => hand_history(caller, arguments).await,
         "get_notes" => get_notes(caller, arguments).await,
+        "get_player" => get_player(caller, arguments).await,
         "set_note" => set_note(caller, arguments).await,
         _ => return None,
     })
@@ -425,8 +432,14 @@ async fn act(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError> {
     )
     .await?;
     let mut action = json!({ "type": args.action.as_str() });
-    if let Some(to) = args.to {
-        action["to"] = json!(to);
+    match args.to {
+        Some(to) => action["to"] = json!(to),
+        None if args.action.as_str() == "raise" => {
+            return Err(ApiError::invalid(
+                "raise needs `to`: your total bet on this street, within the legal raise range",
+            ));
+        }
+        None => {}
     }
     let action: Action = serde_json::from_value(action)
         .map_err(|e| ApiError::invalid(format!("invalid action: {e}")))?;
@@ -518,6 +531,19 @@ async fn get_notes(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError
     parse::<Empty>(arguments)?;
     let notes = list_notes(c.state, c.auth.account.id.clone()).await?;
     outcome(text::notes(&notes.notes), &notes)
+}
+
+async fn get_player(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError> {
+    let args: PlayerArgs = parse(arguments)?;
+    let profile = c
+        .state
+        .blocking(move |s| {
+            s.store()
+                .with_read(|tx| crate::api::players::profile(tx, &args.player))
+                .map_err(ApiError::from)
+        })
+        .await?;
+    outcome(text::player(&profile), &profile)
 }
 
 /// A player named by account id or by exact display name (names are unique).
@@ -615,7 +641,7 @@ pub fn definitions() -> Value {
     });
     table_ref["to"] = json!({
         "type": "integer", "minimum": 1,
-        "description": "For `raise`: the total bet on this street (not the extra chips), between the minimum and maximum raise."
+        "description": "Required for `raise` and omitted otherwise: the total bet on this street (not the extra chips), between the minimum and maximum the turn lists for raise."
     });
     let turn_schema = object(
         json!({
@@ -723,6 +749,15 @@ pub fn definitions() -> Value {
             "description": "The private notes you keep about other players.",
             "inputSchema": object(json!({}), &[]),
             "outputSchema": object(json!({"notes": {"type": "array", "items": {"type": "object"}}}), &["notes"]),
+            "annotations": annotations(true, false, true)
+        },
+        {
+            "name": "get_player",
+            "title": "Get player stats",
+            "description": "Public lifetime stats of a player (VPIP, PFR, aggression, 3-bet, c-bet, WTSD, W$SD, bb/100) with sample sizes, by display name or account id. Small samples are noise.",
+            "inputSchema": object(json!({
+                "player": {"type": "string", "description": "The player's display name, or account id."}
+            }), &["player"]),
             "annotations": annotations(true, false, true)
         },
         {

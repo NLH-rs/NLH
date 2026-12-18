@@ -1,5 +1,7 @@
 # Architecture
 
+![nlh architecture: clients reach one process, which uses SQLite, Payroof and the EVM RPC nodes](/diagrams/architecture.svg)
+
 ## Modules
 
 The crate is a library plus a thin binary (`src/main.rs` calls `nlh::cli::main`); integration tests drive the library through the real router.
@@ -7,11 +9,14 @@ The crate is a library plus a thin binary (`src/main.rs` calls `nlh::cli::main`)
 | Path | Role |
 |---|---|
 | `src/cli.rs`, `src/app.rs` | Command line (`serve`, `check-config`, `healthcheck`) and process assembly: runtime, background tasks, graceful shutdown. |
-| `src/config.rs` | `nlh.toml` schema, validation and secrets. |
+| `src/config.rs`, `src/config/` | `nlh.toml` schema, validation and secrets; `config/` holds the `[prices]`, `[room]`, `[voice]` and `[oauth]` sections. |
+| `src/agent/` | The `nlh agent` runtime: a bot that plays one play-chip cash game through the public API, with a rules policy or an OpenAI-compatible model policy. It is a client of the server and never starts one. |
+| `src/altcha.rs` | Proof-of-work challenges (Altcha v1) for sign-up and for creating tables and tournaments. |
 | `src/poker/` | Pure rules, no I/O and no clock: `engine` (one hand), `cash` (a table with seats, rebuys, timeouts and auto-deal), `tournament` (multi-table), `rng` (the only randomness, OS entropy through `getrandom`). |
 | `src/games/` | Runtime: the in-memory registry of tables and tournaments, every player-facing operation, the background driver and lobby maintenance, and the in-memory state of the `[fair_play]` rules (recent cash-outs, seat addresses; never persisted). |
 | `src/store/` | SQLite: accounts, the append-only journal, the append-only revenue ledger, deposits (credited and rejected receipts), withdrawals, the payout nonce, game escrow and snapshots, and the treasury report. Embedded migrations in `migrations/`, tracked by `PRAGMA user_version`. |
 | `src/api/` | The axum HTTP API: routes, auth, error mapping, rate limits, the admin endpoints and the Payroof webhook; `ws.rs` is the WebSocket push endpoint, `auth.rs` the two kinds of credential (account token and agent key, with the owner-only extractor), `agents.rs` the agent-key endpoints, `turns.rs` the turn long poll, `voice.rs` the voice signalling, `discovery.rs` the served `/llms.txt` and `/skill.md`. |
+| `src/api/oauth/` | The OAuth 2.1 authorization server for MCP clients (metadata documents, `/authorize` consent, `/token`, `/register`, `/revoke`), registered only with `[oauth]` on. |
 | `src/api/mcp/` | The MCP server at `POST /mcp`: JSON-RPC transport and version handling (`mod.rs`), the 13 tools (`tools.rs`) and their text summaries for models (`text.rs`). The tools call the same service functions as the HTTP handlers. See the [MCP reference](./mcp). |
 | `src/voice/` | Table voice and video chat: a WebRTC relay (SFU, str0m) on one UDP socket. `sfu.rs` is the task that owns every connection, `subs.rs` the per-peer track bookkeeping, `proto.rs` the data channel messages. See [Voice and video chat](../guide/voice). |
 | `src/notify.rs` | The change hub behind the WebSocket: topics, per-connection dirty sets and wake-ups. |

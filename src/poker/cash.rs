@@ -8,8 +8,8 @@
 //! Chips enter through [`CashTable::join`] and [`CashTable::rebuy`] (the caller
 //! debits its ledger first) and leave only as [`CashOut`]s returned by the
 //! operation that removed a seat. Between those events
-//! [`CashTable::chips_in_play`] always equals buy-ins minus cash-outs, which is
-//! the escrow invariant.
+//! [`CashTable::chips_in_play`] always equals buy-ins minus cash-outs minus the
+//! rake taken ([`CashTable::rake_taken`]), which is the escrow invariant.
 //!
 //! # Lifecycle of a seat
 //! * Joining or rebuying is allowed at any time; a player who joins during a
@@ -26,7 +26,8 @@
 //!
 //! # Chip bookkeeping inside a hand
 //! While a hand is live, the chips of dealt-in seats live inside the [`Hand`];
-//! `Seat::stack` then only holds chips added afterwards by a rebuy. They are
+//! `Seat::stack` then only holds chips outside it: rebuys made during the hand
+//! and the buy-ins of players who joined after the deal. Dealt-in chips are
 //! merged back when the hand ends.
 
 use std::ops::RangeInclusive;
@@ -177,8 +178,8 @@ pub struct CashView {
     pub hand_ended_at: Option<u64>,
     /// The latest hand: live, or finished and still within its display window
     /// (the pause after it ended, see [`TableTiming::pause_after`], or until
-    /// the next deal if that comes first). Seat numbers match `seats`; a viewer sees hole cards only if
-    /// dealt into it.
+    /// the next deal if that comes first). Seat numbers match `seats`; a
+    /// viewer sees hole cards only if dealt into it.
     pub hand: Option<HandView>,
 }
 
@@ -199,8 +200,9 @@ pub struct CashTable {
     button: Option<usize>,
     last_big_blind: Option<Uuid>,
     /// Latest hand. It stays after it finishes so clients can see the result,
-    /// but only for the pause after it (`hand_delay_ms` or `showdown_delay_ms`): [`CashTable::tick`] drops it then if no
-    /// next hand was dealt, so an idle table never shows an old board.
+    /// but only for the pause after it (`hand_delay_ms` or
+    /// `showdown_delay_ms`): [`CashTable::tick`] drops it then if no next hand
+    /// was dealt, so an idle table never shows an old board.
     hand: Option<Hand>,
     /// `hand` is in progress (its chips are not yet back in the seats).
     hand_live: bool,
@@ -456,13 +458,11 @@ impl CashTable {
         {
             return Err(RuleError::PlayerLeaving);
         }
-        let total = self
-            .seat_total(index)
+        self.seat_total(index)
             .checked_add(amount)
             .filter(|total| (self.config.min_buy_in..=self.config.max_buy_in).contains(total))
             .filter(|_| amount > 0)
             .ok_or(RuleError::RebuyOutOfRange)?;
-        debug_assert!(total >= amount);
         self.seats[index].as_mut().expect("seat exists").stack += amount;
         Ok(())
     }
@@ -702,8 +702,8 @@ impl CashTable {
         }
     }
 
-    /// A finished hand is still shown although its display window (the pause
-    /// after it) is over.
+    /// Whether a finished hand has outlived its display window (the pause after
+    /// it), so `tick` must drop it.
     fn result_expired(&self, now: u64, timing: &TableTiming) -> bool {
         !self.hand_live && self.hand.is_some() && self.pause_over(now, timing)
     }

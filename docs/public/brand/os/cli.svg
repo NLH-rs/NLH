@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 232 64" width="232" height="64" role="img" aria-label="CLI · agent: npx · cargo">
+  <rect x="5" y="6" width="224" height="56" rx="12" fill="#151619"/>
+  <rect x="2" y="2" width="224" height="56" rx="12" fill="#fffef9" stroke="#151619" stroke-width="3"/>
+  <g transform="translate(6 2)"><rect x="9" y="13" width="38" height="30" rx="4" fill="#151619"/><path d="m15 22 6 5-6 5" fill="none" stroke="#ffcb42" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M24 34h10" stroke="#fffef9" stroke-width="3" stroke-linecap="round"/></g>
+  <text x="66" y="28" style="font:900 19px 'Arial Black','Helvetica Neue',system-ui,sans-serif;fill:#151619">CLI · agent</text>
+  <text x="66" y="47" style="font:600 14px ui-monospace,'SF Mono',Menlo,Consolas,monospace;fill:#44454c">npx · cargo</text>
+</svg>

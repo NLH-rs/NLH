@@ -2,7 +2,7 @@
 
 nlh reads one TOML file. Every key has a default, unknown keys are rejected (also inside `[[assets]]` and `[[lobby.*]]`), and validation reports **every** problem together with the offending key, for example `assets[1].unit: must be a positive integer`.
 
-The repository ships [`nlh.example.toml`](https://github.com/NLH-rs/NLH/blob/main/nlh.example.toml), a complete file with every key at its default, plus a realistic multi-chain setup you can trim: Ethereum, Base, Polygon, Arbitrum One and BNB Smart Chain with their native coins (ETH, POL, BNB), USDC and USDT, and a lobby of cash games and tournaments on every network (the `[[chains]]`, `[[assets]]` and lobby entries are examples to adapt; the tests parse and validate the file). With no file at all, nlh runs with built-in defaults: one `play` asset, no chain, no lobby.
+The repository ships [`nlh.example.toml`](https://github.com/NLH-rs/NLH/blob/main/nlh.example.toml), a complete file with every key at its default, plus a realistic multi-chain setup you can trim: Ethereum, Base, Polygon, Arbitrum One and BNB Smart Chain with their native coins (ETH, POL, BNB), USDC and USDT, and a lobby of cash games and tournaments on every network (the `[[chains]]`, `[[assets]]` and lobby entries are examples to adapt; the tests parse and validate the file). With no file at all, nlh runs with built-in defaults: one `play` asset, no chain, and one lobby preset, `Play 6-max 5/10` (see [Lobby](#lobby-presets-and-the-starter-table)).
 
 ## Command line
 
@@ -16,7 +16,7 @@ nlh healthcheck [URL]
 |---|---|
 | `nlh` / `nlh serve` | Run the server (the default). |
 | `nlh check-config` | Load the config **and** the secrets from the environment, validate both, print a summary and exit. Exit code 0 when valid, 1 otherwise. |
-| `nlh healthcheck [URL]` | Plain-HTTP probe, exit 0 only on a `200` answer. The default URL probes the address the server is bound to: the IP of `NLH_BIND` and its port, except that a wildcard bind (`0.0.0.0`, `[::]`) is probed through `127.0.0.1`. Without a usable `NLH_BIND` it is `http://127.0.0.1:8080/healthz`. This is the container `HEALTHCHECK`; the image has no `curl`. |
+| `nlh healthcheck [URL]` | Plain-HTTP probe, exit 0 only on a `200` answer. The default URL probes the address the server is bound to: the IP of `NLH_BIND` and its port, except that a wildcard bind (`0.0.0.0`, `[::]`) is probed through `127.0.0.1`. If `NLH_BIND` is unset or does not parse, it is `http://127.0.0.1:8080/healthz` (a port number in an unparsable value is still used). This is the container `HEALTHCHECK`; the image has no `curl`. |
 | `--config FILE`, `-c FILE` | Config path; global flag, valid before or after the subcommand. |
 | `--help`, `--version` | As usual. |
 
@@ -33,8 +33,11 @@ The config file is the first that applies of: `--config FILE`, `$NLH_CONFIG`, `.
 | Variable | Meaning |
 |---|---|
 | `NLH_CONFIG` | Config path (used when `--config` is absent). |
-| `NLH_BIND` | Overrides `server.bind`. It is the only setting that can be overridden from the environment; the image sets it to `0.0.0.0:8080`. |
+| `NLH_BIND` | Overrides `server.bind`. The image sets it to `0.0.0.0:8080`. |
+| `NLH_VOICE_PUBLIC_ADDR` | Overrides `voice.public_addr` and turns voice on (see [`[voice]`](#voice)). |
 | `RUST_LOG` | Log filter, default `info` (for example `RUST_LOG=nlh=debug`). |
+
+Apart from the secrets below, these two `NLH_*` variables are the only settings the environment overrides; everything else lives in the file.
 
 ## Secrets
 
@@ -42,7 +45,7 @@ Secrets are never read from the TOML file. Each one comes from the variable `NAM
 
 | Variable | Required | Format and purpose |
 |---|---|---|
-| `NLH_ADMIN_TOKEN` | no | Any string. Enables `/v1/admin/*`; without it those routes answer `404 admin_disabled`. |
+| `NLH_ADMIN_TOKEN` | no | At least 32 bytes (e.g. `openssl rand -hex 32`). Enables `/v1/admin/*`; without it those routes answer `404 admin_disabled`. |
 | `NLH_PAYROOF_TOKEN` | with an on-chain asset | Payroof API bearer token (needs the `references` permission). |
 | `NLH_PAYROOF_WEBHOOK_SECRET` | with an on-chain asset | `whsec_` followed by base64url of exactly 32 bytes. |
 | `NLH_PAYOUT_PRIVATE_KEY` | no | Hot wallet key, `0x` + 64 hex digits, used on every chain. Without it (or without `[[chains]]`, or with `payout.enabled = false`) the payout workers are off: withdrawals are accepted and held `pending`, but nothing is paid. |
@@ -66,11 +69,11 @@ docker run … -e NLH_PAYROOF_TOKEN_FILE=/run/secrets/payroof_token …
 | `requests_per_minute` | `6000` | Request budget per client IP per minute (`429 rate_limited`). Must be greater than 0. |
 | `signups_per_minute` | `10` | Account creation (`POST /v1/accounts`, `POST /register`) budget per client IP per minute. Must be greater than 0. |
 | `signups_per_hour` | `30` | The same per hour, which stops slow mass registration from one machine. Must be greater than 0. |
-| `expensive_per_minute` | `60` | Budget per client IP per minute for requests that allocate server resources: creating tables, tournaments and agent keys, WebSocket tickets, withdrawals and voice sessions. Must be greater than 0. |
+| `expensive_per_minute` | `60` | Budget per client IP per minute for requests that allocate server resources: creating tables, tournaments and agent keys, WebSocket tickets, withdrawals, voice sessions, and seating, rebuying and registering for tournaments (`/v1/tables/seat`, `join`, `rebuy`, `register`). Must be greater than 0. |
 | `auth_failures_per_minute` | `30` | Requests per client IP and minute that were answered `401`. Beyond it, requests that carry an `Authorization` header get `429` before any database lookup; anonymous requests are not affected. Must be greater than 0. |
 | `log_format` | `"text"` | `"text"` or `"json"`. |
 | `trusted_proxies` | `[]` | Reverse proxies, as IP addresses or CIDR blocks (`"172.30.53.2/32"`, `"10.0.0.0/8"`), whose `X-Forwarded-For` header names the client for rate limits. Empty: the TCP peer is the client. |
-| `cors_origins` | `[]` | Browser origins allowed to call the API cross-origin, such as `["https://play.example.com"]` (exact `scheme://host[:port]`, no path). `["*"]` allows any origin; that is safe because tokens travel in the `Authorization` header, never in cookies. Empty disables CORS, which suits a front end served from the same origin. |
+| `cors_origins` | the official clients | Browser origins allowed to call the API cross-origin. The default is `["https://nlh-rs.github.io", "tauri://localhost", "http://tauri.localhost"]`, so any room opens in the official browser and desktop clients. Use exact `scheme://host[:port]`, no path. `["*"]` allows any origin; that is safe because tokens travel in the `Authorization` header, never in cookies. `[]` disables CORS, which suits a front end served only from the same origin. |
 | `public_url` | unset | The origin clients reach this server at, such as `"https://api.example.com"` (no path, no trailing slash). `GET /llms.txt` and `GET /skill.md` use it for absolute links and to fill in the server address; `POST /mcp` also accepts browser requests from it. Unset: those documents link relatively. It is also the OAuth issuer (see [`[oauth]`](#oauth)). |
 | `web_url` | unset | The origin of the web client, such as `"https://play.example.com"` (no path or trailing slash). The server uses it for consent and signup links. Needed for [`[oauth]`](#oauth). |
 | `web_routing` | `"path"` | Browser link routing: `"path"` for `/authorize`; `"hash"` for standalone clients with `/#/authorize`. |
@@ -110,7 +113,18 @@ The limit tables are bounded in memory (at most 16384 addresses per window): whe
 | `finished_retention_secs` | `3600` | Finished or cancelled tournaments stay visible this long, then are closed. |
 | `max_games_per_account` | `5` | Tables plus active tournaments one account may own at a time. |
 
-All of these must be greater than 0.
+`max_tables`, `max_tournaments`, `turn_timeout_secs`, `max_missed_turns`, `tick_ms`, `idle_table_secs`, `finished_retention_secs` and `max_games_per_account` must be greater than 0. The two delays may be `0`; `showdown_delay_ms` must not be shorter than `hand_delay_ms`.
+
+## `[referrals]`
+
+Rewards for inviting players; the mechanics and the revenue split are in [Revenue](./revenue#player-invitations).
+
+| Key | Default | Description |
+|---|---|---|
+| `inviter_bps` | `500` | Share of real-money rake and fees paid to the account that invited a player, in basis points. |
+| `friend_bps` | `1000` | Share returned to the invited player. |
+
+Both are shares of real-money game revenue only. Set both to `0` to stop rewards; their sum may not exceed `10000`. `GET /v1/room` reports them as `invitations`.
 
 ## `[fair_play]`
 
@@ -161,7 +175,7 @@ Push updates over `GET /v1/ws`; see the [WebSocket reference](../reference/webso
 | `lobby_min_interval_ms` | `500` | Fewest milliseconds between two `lobby` updates on one connection. The lobby changes with every action at every table, so updates are spaced (the latest state is always sent, never a stale one); `0` sends every change. |
 | `max_ops_per_minute` | `120` | Client operations (subscribe, unsubscribe, ping) per connection per minute; beyond it the connection gets `rate_limited` errors. |
 
-Each connection may also send at most `server.requests_per_minute` operations per minute.
+The upgrade request itself counts against the per-address `server.requests_per_minute` budget like any other request; after it, only `max_ops_per_minute` limits the frames of a connection.
 
 ## `[voice]`
 
@@ -344,6 +358,17 @@ eth = [
 Configure up to 16 assets with 1–4 trusted HTTP(S) GET endpoints each. Prefer HTTPS and never put secrets in URLs. Each `pointer` is a JSON Pointer (omit for the root) selecting a positive finite number or numeric string in USD **per whole token**. Each refresh starts with the first source and stops at the first usable result. Requests allow 3 seconds and 64 KiB each, without redirects.
 
 The server refreshes in the background at startup and waits `refresh_secs` (15–3600, default 60) after each attempt. Failed refreshes retain the last good quote for at most `max_age_secs` since success (`refresh_secs`–86400, default 600). The cache is in memory only. Missing or expired prices are omitted; no feed is required for startup, readiness or play.
+
+## Lobby presets and the starter table
+
+The `[[lobby.cash]]` and `[[lobby.tournaments]]` entries below are the lobby. Their rule for a missing section:
+
+* **No `lobby` key at all** (also the built-in defaults): nlh adds a single starter preset, `Play 6-max 5/10` (6 seats, blinds 5/10, buy-in 200 to 1000, rake-free), when a `play` asset exists. Nothing is added for a real-money-only room.
+* **Any `[lobby]` or `[[lobby.*]]` entry** (even an empty `[lobby]`) opts out of the starter: the lobby is exactly what the file lists.
+
+::: tip
+To run a room with no lobby at all, write an empty `[lobby]` table.
+:::
 
 ## `[[lobby.cash]]`
 

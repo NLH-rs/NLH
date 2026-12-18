@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 262" role="img" aria-labelledby="hl-t hl-d">
+  <title id="hl-t">Hand lifecycle at a cash table</title>
+  <desc id="hl-d">The server deals a hand, runs the betting rounds, shows the hand or awards it when everyone else folds, takes the rake, pauses and deals the next hand.</desc>
+  <defs>
+    <marker id="hl-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="ah" d="M0 0 L10 5 L0 10 z"/>
+    </marker>
+  </defs>
+  <style>
+    .box { fill: none; stroke: #1f2328; stroke-width: 1.5; }
+    .end { fill: #1f2328; fill-opacity: .06; stroke: #1f2328; stroke-width: 1.5; }
+    .t { fill: #1f2328; font: 600 13px system-ui, -apple-system, sans-serif; }
+    .s { fill: #59636e; font: 400 11px system-ui, -apple-system, sans-serif; }
+    .ln { fill: none; stroke: #1f2328; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #1f2328; }
+    .run { stroke-dasharray: 8 6; animation: run 2s linear infinite; }
+    @keyframes run { to { stroke-dashoffset: -28; } }
+    @media (prefers-reduced-motion: reduce) { .run { animation: none; } }
+    @media (prefers-color-scheme: dark) {
+      .box, .ln, .end { stroke: #e6edf3; }
+      .end { fill: #e6edf3; }
+      .ah { fill: #e6edf3; }
+      .t { fill: #e6edf3; }
+      .s { fill: #9198a1; }
+    }
+  </style>
+
+  <!-- row 1: betting -->
+  <rect class="box" x="20" y="40" width="140" height="56" rx="8"/>
+  <text class="t" x="34" y="63">Deal</text>
+  <text class="s" x="34" y="81">blinds, hole cards</text>
+  <rect class="box" x="200" y="40" width="140" height="56" rx="8"/>
+  <text class="t" x="214" y="63">Preflop</text>
+  <text class="s" x="214" y="81">betting round</text>
+  <rect class="box" x="380" y="40" width="140" height="56" rx="8"/>
+  <text class="t" x="394" y="63">Flop</text>
+  <text class="s" x="394" y="81">3 board cards, betting</text>
+  <rect class="box" x="560" y="40" width="140" height="56" rx="8"/>
+  <text class="t" x="574" y="63">Turn</text>
+  <text class="s" x="574" y="81">4th card, betting</text>
+
+  <path class="ln" d="M160 68 H200" marker-end="url(#hl-arr)"/>
+  <path class="ln" d="M340 68 H380" marker-end="url(#hl-arr)"/>
+  <path class="ln" d="M520 68 H560" marker-end="url(#hl-arr)"/>
+
+  <!-- row 2: resolution and pause -->
+  <path class="ln" d="M630 96 V170" marker-end="url(#hl-arr)"/>
+  <rect class="box" x="560" y="170" width="140" height="56" rx="8"/>
+  <text class="t" x="574" y="193">River</text>
+  <text class="s" x="574" y="211">5th card, betting</text>
+  <rect class="box" x="380" y="170" width="140" height="56" rx="8"/>
+  <text class="t" x="394" y="193">Showdown</text>
+  <text class="s" x="394" y="211">shown, best five cards</text>
+  <rect class="box" x="200" y="170" width="140" height="56" rx="8"/>
+  <text class="t" x="214" y="193">Settle</text>
+  <text class="s" x="214" y="211">rake, pots, stacks</text>
+  <rect class="end" x="20" y="170" width="140" height="56" rx="8"/>
+  <text class="t" x="34" y="193">Pause</text>
+  <text class="s" x="34" y="211">then the next deal</text>
+
+  <path class="ln" d="M560 198 H520" marker-end="url(#hl-arr)"/>
+  <path class="ln" d="M380 198 H340" marker-end="url(#hl-arr)"/>
+  <path class="ln" d="M200 198 H160" marker-end="url(#hl-arr)"/>
+  <path class="ln run" d="M90 170 V96" marker-end="url(#hl-arr)"/>
+  <text class="s" x="98" y="138">next hand</text>
+
+  <!-- everyone else folds: no showdown -->
+  <path class="ln dash" d="M270 96 V170" marker-end="url(#hl-arr)"/>
+  <text class="s" x="278" y="138">everyone else folds: no showdown</text>
+
+  <text class="s" x="20" y="252">Each action has a clock (games.turn_timeout_secs). On timeout the server checks if that is legal, otherwise folds.</text>
+</svg>

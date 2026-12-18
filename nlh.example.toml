@@ -27,7 +27,7 @@ signups_per_hour = 30          # per client IP, slow mass registration
 expensive_per_minute = 60      # per client IP: creating tables, tournaments, agent keys, WebSocket tickets, withdrawals, voice sessions
 auth_failures_per_minute = 30  # per client IP: 401 answers; beyond it requests carrying credentials get 429 without a database lookup
 log_format = "text"            # "text" | "json"
-cors_origins = []              # browser origins allowed cross-origin, e.g. ["https://play.example.com"]; ["*"] = any
+cors_origins = ["https://nlh-rs.github.io", "tauri://localhost", "http://tauri.localhost"]  # official clients (default); [] = same origin only; ["*"] = any
 # public_url = "https://api.example.com"  # where clients reach this server (origin, no path); GET /llms.txt and /skill.md link to it; unset = relative links
 # web_url = "https://play.example.com"    # origin of the web client; hosts the OAuth consent page (needed for [oauth])
 # web_routing = "path"                   # use "hash" for a standalone client (such as GitHub Pages)

@@ -4,15 +4,16 @@
 //!   for everything, `server.signups_per_minute` (and `signups_per_hour`, in an
 //!   hourly window) for sign-ups and `POST /register`, which both create
 //!   records on demand, `server.expensive_per_minute` for the endpoints that
-//!   allocate resources (see [`Kind::of`]), and `POST /token` and
+//!   allocate resources or take a seat (see [`Kind::of`]), and `POST /token` and
 //!   `POST /revoke` a tenth of `requests_per_minute`, since MCP clients of many
 //!   people may share one address. A client that keeps sending bad
 //!   credentials (401) is cut off after `server.auth_failures_per_minute`
 //!   failures: its requests that carry credentials are refused before any
 //!   database lookup. Refusals are 429 with `retry-after`. The state is
 //!   bounded: at most [`MAX_TRACKED_PEERS`] addresses per window; beyond that
-//!   plain requests pass untracked and the limited kinds are refused. The client is the TCP peer, unless the peer is one
-//!   of `server.trusted_proxies`: then it is the right-most `X-Forwarded-For`
+//!   plain requests pass untracked and the limited kinds are refused. The
+//!   client is the TCP peer, unless the peer is one of
+//!   `server.trusted_proxies`: then it is the right-most `X-Forwarded-For`
 //!   entry that is not a trusted proxy itself.
 //! * At most `server.max_inflight` requests are handled at once (503 beyond).
 //!   A request that only sleeps, a turn long poll, hands its slot back with
@@ -23,6 +24,8 @@
 //!   endpoints that may wait for a turn (`GET /v1/me/turns`, `POST /mcp`) get
 //!   the longest wait they allow on top (see [`super::turns`]).
 //! * `GET /healthz` bypasses all of it, so liveness stays answerable under load.
+//!   Signed `POST /v1/payroof/webhook` deliveries skip the per-address budget
+//!   (the in-flight cap and timeout still apply).
 //! * Every response carries `cache-control: no-store` and
 //!   `x-content-type-options: nosniff`.
 //!
@@ -136,8 +139,11 @@ enum Kind {
     Signup,
     Token,
     /// Creates tables, tournaments, agent keys, tickets, withdrawals, voice
-    /// sessions.
+    /// sessions, or takes a seat (join, rebuy, tournament registration).
     Expensive,
+    /// Signed Payroof deliveries: authenticated by HMAC and sent from a few
+    /// provider addresses, so they skip the per-address budget.
+    Webhook,
 }
 
 impl Kind {
@@ -150,7 +156,16 @@ impl Kind {
                 "/v1/tables" | "/v1/tournaments" | "/v1/me/agent-keys" | "/v1/ws/ticket"
                 | "/v1/withdrawals",
             ) => Self::Expensive,
-            (&Method::POST, p) if p.ends_with("/voice") => Self::Expensive,
+            (&Method::POST, "/v1/payroof/webhook") => Self::Webhook,
+            (&Method::POST, p)
+                if p.ends_with("/voice")
+                    || p == "/v1/tables/seat"
+                    || (p.starts_with("/v1/tables/")
+                        && (p.ends_with("/join") || p.ends_with("/rebuy")))
+                    || (p.starts_with("/v1/tournaments/") && p.ends_with("/register")) =>
+            {
+                Self::Expensive
+            }
             _ => Self::Plain,
         }
     }
@@ -226,6 +241,9 @@ impl Budget {
         now: Instant,
     ) -> Result<(), Duration> {
         let remaining = self.roll(now);
+        if kind == Kind::Webhook {
+            return Ok(());
+        }
         let peer = network_ip(ip);
         let full = self.peers.len() >= MAX_TRACKED_PEERS && !self.peers.contains_key(&peer);
         if full {
@@ -250,7 +268,7 @@ impl Budget {
         }
         counts.requests += 1;
         match kind {
-            Kind::Plain => {}
+            Kind::Plain | Kind::Webhook => {}
             Kind::Signup => counts.signups += 1,
             Kind::Token => counts.tokens += 1,
             Kind::Expensive => counts.expensive += 1,

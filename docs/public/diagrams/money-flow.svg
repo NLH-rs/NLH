@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 280" role="img" aria-labelledby="mf-t mf-d">
+  <title id="mf-t">Deposit, play and withdraw flow</title>
+  <desc id="mf-d">A deposit is confirmed by Payroof and credited as chips, the chips are played, and a withdrawal is held, signed, broadcast and confirmed on chain. Cancelled and failed withdrawals are refunded.</desc>
+  <defs>
+    <marker id="mf-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="ah" d="M0 0 L10 5 L0 10 z"/>
+    </marker>
+  </defs>
+  <style>
+    .box { fill: none; stroke: #1f2328; stroke-width: 1.5; }
+    .hot { fill: #1f2328; fill-opacity: .06; stroke: #1f2328; stroke-width: 1.5; }
+    .t { fill: #1f2328; font: 600 13px system-ui, -apple-system, sans-serif; }
+    .s { fill: #59636e; font: 400 10.5px system-ui, -apple-system, sans-serif; }
+    .l { fill: #8a5a00; font: 700 11px system-ui, -apple-system, sans-serif; letter-spacing: .06em; }
+    .ln { fill: none; stroke: #1f2328; stroke-width: 1.5; }
+    .dash { stroke-dasharray: 5 4; }
+    .ah { fill: #1f2328; }
+    .step { animation: pulse 2.4s ease-in-out infinite; }
+    @keyframes pulse { 0%, 100% { fill-opacity: .06; } 50% { fill-opacity: .18; } }
+    @media (prefers-reduced-motion: reduce) { .step { animation: none; } }
+    @media (prefers-color-scheme: dark) {
+      .box, .ln, .hot { stroke: #e6edf3; }
+      .hot, .step { fill: #e6edf3; }
+      .ah { fill: #e6edf3; }
+      .t { fill: #e6edf3; }
+      .s { fill: #9198a1; }
+      .l { fill: #e0a526; }
+    }
+  </style>
+
+  <!-- chips lifecycle -->
+  <rect class="step hot" x="18" y="30" width="116" height="66" rx="8"/>
+  <text class="t" x="30" y="52">Deposit</text>
+  <text class="s" x="30" y="70">send to your address</text>
+  <text class="s" x="30" y="84">on any configured chain</text>
+
+  <rect class="step hot" x="159" y="30" width="116" height="66" rx="8"/>
+  <text class="t" x="171" y="52">Credited</text>
+  <text class="s" x="171" y="70">Payroof confirms it</text>
+  <text class="s" x="171" y="84">chips = amount ÷ unit</text>
+
+  <rect class="step hot" x="300" y="30" width="116" height="66" rx="8"/>
+  <text class="t" x="312" y="52">Play</text>
+  <text class="s" x="312" y="70">cash games and events</text>
+  <text class="s" x="312" y="84">turnover unlocks deposits</text>
+
+  <rect class="step hot" x="441" y="30" width="116" height="66" rx="8"/>
+  <text class="t" x="453" y="52">Withdraw</text>
+  <text class="s" x="453" y="70">chips + fee are held</text>
+  <text class="s" x="453" y="84">after the delays</text>
+
+  <rect class="step hot" x="582" y="30" width="116" height="66" rx="8"/>
+  <text class="t" x="594" y="52">Paid</text>
+  <text class="s" x="594" y="70">hot wallet sends</text>
+  <text class="s" x="594" y="84">chips × unit on chain</text>
+
+  <path class="ln" d="M134 63 H159" marker-end="url(#mf-arr)"/>
+  <path class="ln" d="M275 63 H300" marker-end="url(#mf-arr)"/>
+  <path class="ln" d="M416 63 H441" marker-end="url(#mf-arr)"/>
+  <path class="ln" d="M557 63 H582" marker-end="url(#mf-arr)"/>
+
+  <!-- withdrawal status -->
+  <text class="l" x="18" y="132">WITHDRAWAL STATUS</text>
+  <rect class="box" x="18" y="142" width="110" height="36" rx="18"/>
+  <text class="t" x="73" y="165" text-anchor="middle" style="font-size:12px">pending</text>
+  <rect class="box" x="166" y="142" width="110" height="36" rx="18"/>
+  <text class="t" x="221" y="165" text-anchor="middle" style="font-size:12px">signed</text>
+  <rect class="box" x="314" y="142" width="110" height="36" rx="18"/>
+  <text class="t" x="369" y="165" text-anchor="middle" style="font-size:12px">broadcast</text>
+  <rect class="box" x="462" y="142" width="110" height="36" rx="18"/>
+  <text class="t" x="517" y="165" text-anchor="middle" style="font-size:12px">confirmed</text>
+
+  <path class="ln" d="M128 160 H166" marker-end="url(#mf-arr)"/>
+  <path class="ln" d="M276 160 H314" marker-end="url(#mf-arr)"/>
+  <path class="ln" d="M424 160 H462" marker-end="url(#mf-arr)"/>
+
+  <!-- exits -->
+  <rect class="box dash" x="18" y="224" width="110" height="32" rx="16"/>
+  <text class="s" x="73" y="244" text-anchor="middle" style="font-size:11.5px">cancelled: refund</text>
+  <path class="ln dash" d="M73 178 V224" marker-end="url(#mf-arr)"/>
+
+  <rect class="box dash" x="314" y="224" width="110" height="32" rx="16"/>
+  <text class="s" x="369" y="244" text-anchor="middle" style="font-size:11.5px">failed: refund</text>
+  <path class="ln dash" d="M369 178 V224" marker-end="url(#mf-arr)"/>
+
+  <text class="s" x="462" y="244">Confirmed withdrawals book the fee</text>
+  <text class="s" x="462" y="258">as withdrawal_fee revenue.</text>
+</svg>

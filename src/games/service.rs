@@ -298,11 +298,6 @@ impl Games {
         Ok(())
     }
 
-    /// Pacing used by the driver.
-    pub fn timing(&self) -> &TableTiming {
-        &self.timing
-    }
-
     pub(super) fn lock(&self) -> MutexGuard<'_, Registry> {
         // Mutations work on clones, so a panic never leaves a half-applied game.
         self.reg.lock().unwrap_or_else(PoisonError::into_inner)
@@ -848,10 +843,13 @@ impl Games {
                 e.meta.lobby.clone(),
             );
             let (game, busiest) = games.entry(key).or_insert_with(|| {
+                let asset = self.cfg.asset(&e.meta.asset);
                 (
                     GameInfo {
                         id: ids::game_id(e.meta.lobby.as_deref(), &e.meta.asset, &c),
                         asset: e.meta.asset.clone(),
+                        symbol: asset.map_or_else(|| e.meta.asset.clone(), |a| a.symbol.clone()),
+                        real_money: asset.is_some_and(|a| a.kind != crate::config::AssetKind::Play),
                         preset: e.meta.lobby.clone(),
                         seats: c.seats,
                         small_blind: c.small_blind,
@@ -1033,6 +1031,7 @@ impl Games {
             |e, moves| {
                 let outs = e.table.leave(player, now)?;
                 moves.extend(Move::cash_outs(outs));
+                // The fold a leave may cause is the server's, not the agent's.
                 e.meta.set_control(player, Control::Owner);
                 Ok(())
             },
@@ -1153,11 +1152,13 @@ impl Games {
             self.note_seat(&mut reg, id, player, ip);
             return Ok(detail);
         }
-        if reg.cash.values().any(|e| {
-            matches(e) && in_range(&reg, e) && e.table.free_seats() > 0 && e.table.contains(player)
-        }) {
-            // Opening yet another table for someone who already sits at a
-            // matching one with room would only waste a table.
+        if reg
+            .cash
+            .values()
+            .any(|e| matches(e) && e.table.contains(player))
+        {
+            // One seat per game: never open another table for a player who
+            // already sits at a matching one, full or not.
             return Err(GameError::Rule(RuleError::AlreadySeated));
         }
         let preset_range = |reg: &Registry, c: &CashPreset| {
@@ -1182,8 +1183,20 @@ impl Games {
                 presets.iter().map(|c| preset_range(&reg, c)).collect()
             };
             if presets.is_empty() && ranges.iter().any(|r| r.contains(&buy_in)) {
-                // Tables of this game exist and take the buy-in, but are full.
-                return Err(RuleError::TableFull.into());
+                // Tables of this game exist and take the buy-in: either the
+                // free seats are barred by the address rule, or all are full.
+                let barred = reg.cash.values().any(|e| {
+                    matches(e)
+                        && e.table.free_seats() > 0
+                        && in_range(&reg, e)
+                        && self.seat_conflict(&reg, e.id, player, ip)
+                });
+                return Err(if barred {
+                    RuleError::SameAddress
+                } else {
+                    RuleError::TableFull
+                }
+                .into());
             }
             return Err(buy_in_error(&ranges));
         }

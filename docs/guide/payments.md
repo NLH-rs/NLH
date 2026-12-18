@@ -4,6 +4,8 @@ nlh supports native coins and ERC-20 tokens on any number of EVM chains (`[[chai
 
 Payments are enabled when at least one `native` or `erc20` asset is configured. That requires at least one `[[chains]]` entry, `[payroof]`, `NLH_PAYROOF_TOKEN` and `NLH_PAYROOF_WEBHOOK_SECRET`; `nlh check-config` tells you what is missing.
 
+![Money path: deposit, credited chips, play, withdrawal request, on-chain payment, with the withdrawal status states below](/diagrams/money-flow.svg)
+
 ## Units, chips and dust
 
 Each on-chain asset has a `unit`: base units per chip. Chips are integers (`u64`, never above `i64::MAX`); all game, balance and limit amounts are in chips.
@@ -136,6 +138,10 @@ The queued withdrawal goes to the saved payout address and then follows the norm
 For every asset: `deposits + play grants == balances + game escrow + withdrawal holds + confirmed withdrawn chips + house revenue`, where a confirmed withdrawal leaves as `chips` sent on chain plus its `fee` booked as revenue, and the sum of balances matches the append-only journal. `GET /v1/admin/treasury` reports `invariant_ok`, per-asset totals (sums are decimal strings, including `revenue` by kind, `dust` and the rejected deposits), withdrawal counts per status and the hot wallet's on-chain balances; `GET /v1/admin/revenue` and `GET /v1/admin/deposits` give the details. See [Revenue](./revenue#the-ledger-and-the-invariant).
 
 ## Hot-wallet security
+
+::: warning Dedicated key only
+Any transaction sent from the hot wallet outside nlh takes a nonce and can stall the payout queue. Use the key for nlh alone, and keep only a float in it.
+:::
 
 * The payout key lives only in a secret (`NLH_PAYOUT_PRIVATE_KEY_FILE`), never in the TOML or the image.
 * Keep only a float in the hot wallet: enough for a few hours of withdrawals plus gas. Watch `GET /v1/admin/treasury` for its balance and the pending count.

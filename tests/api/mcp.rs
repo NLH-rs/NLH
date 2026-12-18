@@ -153,6 +153,7 @@ async fn tools_are_listed_without_authentication() {
             "leave_table",
             "hand_history",
             "get_notes",
+            "get_player",
             "set_note"
         ]
     );

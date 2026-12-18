@@ -121,12 +121,45 @@ pub(super) fn base_url(input: &str) -> Result<Url> {
     {
         return Err("expected an HTTP(S) base URL without credentials, query, or fragment".into());
     }
+    // Bearer tokens and provider keys must not cross the internet in clear.
+    if url.scheme() == "http" && !local_host(&url) {
+        return Err(
+            "use https:// for a remote host (http:// is for localhost and private networks)".into(),
+        );
+    }
     // Force directory semantics so a prefix such as /poker is preserved.
     url.path_segments_mut()
         .expect("HTTP(S) is hierarchical")
         .pop_if_empty()
         .push("");
     Ok(url)
+}
+
+/// Loopback, private (RFC 1918, ULA, link-local) or `localhost`/`*.local`.
+fn local_host(url: &Url) -> bool {
+    use std::net::IpAddr;
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    match host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<IpAddr>()
+    {
+        Ok(IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+        Ok(IpAddr::V6(ip)) => {
+            ip.is_loopback()
+                || ip.is_unique_local()
+                || ip.is_unicast_link_local()
+                || ip
+                    .to_ipv4_mapped()
+                    .is_some_and(|v4| v4.is_loopback() || v4.is_private())
+        }
+        Err(_) => {
+            let d = host.trim_end_matches('.').to_ascii_lowercase();
+            d == "localhost" || d.ends_with(".localhost") || d.ends_with(".local")
+        }
+    }
 }
 
 pub(super) struct Api {
@@ -244,5 +277,8 @@ mod tests {
         );
         assert!(base_url("https://a:b@example.com/").is_err());
         assert!(base_url("https://example.com/?token=secret").is_err());
+        assert!(base_url("http://example.com/").is_err(), "remote http");
+        assert!(base_url("http://192.168.1.5:11434/v1").is_ok(), "LAN http");
+        assert!(base_url("http://127.0.0.1:8080").is_ok());
     }
 }

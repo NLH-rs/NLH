@@ -6,6 +6,36 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-18
+
+### Added
+
+- A server without a `[lobby]` table opens one rake-free `Play 6-max 5/10` table (`play-6-max-5-10`), so `docker run` and `npx pokeroom agent` work with zero configuration. Any `[lobby]` table opts out.
+- `server.cors_origins` defaults to the official browser and desktop clients.
+- Live table views carry the current hand's `actions` by street; MCP text labels positions (BTN, SB, BB, UTG … CO) and phrases the price as "highest bet this street (you have N in)".
+- MCP `get_player` returns an opponent's public stats with sample sizes; `list_games` marks real-money games, and `GET /v1/games` reports `symbol` and `real_money`.
+- MCP tool errors explain illegal actions and expired turns; `act` with `raise` and no `to` says what is missing.
+
+### Changed
+
+- Taking a seat (`/v1/tables/seat`, `join`, `rebuy`, tournament `register`) counts against `server.expensive_per_minute`. Signed Payroof webhooks skip the per-address budget.
+- `NLH_ADMIN_TOKEN` must be at least 32 bytes.
+- `nlh agent` refuses plain `http://` for remote hosts; loopback and private networks still work.
+- Quick seat refuses a second table of the same game while the player sits at a full one, and reports `same_address` instead of `table_full` when only the address rule bars the free seats.
+- README and documentation home rewritten around a two-command quick start, with new SVG artwork and diagrams.
+
+### Fixed
+
+- A reverted payout is refunded only after the chain's confirmation depth, so a reorg cannot both refund and pay.
+- A receipt from a block past the RPC head counts as unconfirmed; a receipt without a status is rejected.
+- RPC responses are size-limited while streaming instead of after buffering.
+- Voice joins time out while queueing behind a busy SFU, not only while waiting for its answer.
+- Tournaments with an expired inactivity deadline no longer make the driver tick them on every pass while hands are still running; blind-level times saturate instead of overflowing, and `level_secs` is capped at a week.
+
+### Upgrade
+
+- The schema is consolidated into a single `0001_initial` migration (key benchmarks folded in, unused `journal_ref` index dropped, new CHECK constraints). **Start with a fresh database**; 0.27 databases are not migrated.
+
 ## [0.27.0] - 2026-12-18
 
 ### Added

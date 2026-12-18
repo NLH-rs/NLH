@@ -44,7 +44,7 @@ pub enum Topic {
 /// Why a topic string could not be parsed.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 #[error(
-    "unknown topic {0:?}; expected lobby, account, table:<uuid>, tournament:<uuid> or tournament:<uuid>:table:<n>"
+    "unknown topic {0:?}; expected lobby, table:<uuid>, tournament:<uuid> or tournament:<uuid>:table:<n>"
 )]
 pub struct TopicError(String);
 

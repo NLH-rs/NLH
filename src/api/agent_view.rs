@@ -28,8 +28,8 @@ use uuid::Uuid;
 
 use crate::{
     games::{TableDetail, TournamentTableDetail, Turn, TurnView, Turns},
-    history::{HandDetail, HandSummary},
-    poker::engine::{HandCategory, HandView, LegalActions, LoggedKind, Street},
+    history::{DetailAction, HandDetail, HandSummary},
+    poker::engine::{HandCategory, HandView, LegalActions, LoggedAction, LoggedKind, Street},
 };
 
 const RANKS: [char; 13] = [
@@ -157,7 +157,7 @@ impl AgentLegal {
 }
 
 /// An occupied seat.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct AgentSeat {
     /// Seat index.
     pub seat: usize,
@@ -305,6 +305,10 @@ pub struct AgentTable {
     pub buy_in: Option<[u64; 2]>,
     /// The occupied seats.
     pub seats: Vec<AgentSeat>,
+    /// The current hand's blinds and actions by street, in the format of
+    /// [`AgentStreet`] (the board is in `board`, so `dealt` is left empty).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<AgentStreet>,
 }
 
 /// One occupied seat before the hand is merged in.
@@ -396,7 +400,11 @@ fn assemble(s: Shared<'_>) -> AgentTable {
         pot: hand.map_or(0, |h| h.pot),
         bet: hand.map_or(0, |h| h.current_bet),
         actor: hand.filter(|h| !h.finished).and_then(|h| h.actor),
-        legal: hand.and_then(|h| h.legal.as_ref()).map(AgentLegal::of),
+        legal: hand
+            .filter(|h| h.actor.is_some() && h.actor == s.you)
+            .and_then(|h| h.legal.as_ref())
+            .map(AgentLegal::of),
+        actions: hand.map_or_else(Vec::new, |h| group_streets(&h.actions, |_| &[][..])),
         seats,
         ..AgentTable::default()
     }
@@ -603,6 +611,74 @@ pub struct AgentHand {
     pub rake: u64,
 }
 
+/// The fields of an action log entry that [`group_streets`] renders.
+struct Act {
+    street: Street,
+    seat: usize,
+    kind: LoggedKind,
+    amount: u64,
+    to: u64,
+}
+
+impl From<&LoggedAction> for Act {
+    fn from(a: &LoggedAction) -> Self {
+        Self {
+            street: a.street,
+            seat: a.seat,
+            kind: a.kind,
+            amount: a.amount,
+            to: a.to,
+        }
+    }
+}
+
+impl From<&DetailAction> for Act {
+    fn from(a: &DetailAction) -> Self {
+        Self {
+            street: a.street,
+            seat: a.seat,
+            kind: a.kind,
+            amount: a.amount,
+            to: a.to,
+        }
+    }
+}
+
+/// Groups an action log by street. `dealt` gives the cards dealt at the
+/// start of a street.
+fn group_streets<'a, A: 'a>(
+    log: impl IntoIterator<Item = &'a A>,
+    dealt: impl Fn(Street) -> &'a [u8],
+) -> Vec<AgentStreet>
+where
+    Act: From<&'a A>,
+{
+    let mut streets: Vec<AgentStreet> = Vec::new();
+    for a in log.into_iter().map(Act::from) {
+        if streets.last().is_none_or(|t| t.street != a.street) {
+            streets.push(AgentStreet {
+                street: a.street,
+                dealt: cards(dealt(a.street)),
+                actions: Vec::new(),
+            });
+        }
+        let mut line = format!("{} {}", a.seat, snake(&a.kind));
+        if !matches!(a.kind, LoggedKind::Fold | LoggedKind::Check) {
+            line.push_str(&format!(" {}", a.amount));
+            if matches!(
+                a.kind,
+                LoggedKind::Bet | LoggedKind::Raise | LoggedKind::AllIn
+            ) {
+                line.push_str(&format!(" to {}", a.to));
+            }
+        }
+        if let Some(street) = streets.last_mut() {
+            street.actions.push(line);
+        }
+    }
+    streets
+}
+
 fn snake<T: Serialize>(value: &T) -> String {
     serde_json::to_value(value)
         .ok()
@@ -620,37 +696,16 @@ pub fn hand(d: &HandDetail, actions: bool) -> AgentHand {
             .find(|x| x.seat == seat)
             .map_or_else(|| format!("seat {seat}"), |x| x.name.clone())
     };
-    let mut streets: Vec<AgentStreet> = Vec::new();
-    if actions {
-        for a in &d.actions {
-            if streets.last().is_none_or(|t| t.street != a.street) {
-                let dealt = match a.street {
-                    Street::Preflop => None,
-                    Street::Flop => d.streets.flop.as_deref(),
-                    Street::Turn => d.streets.turn.as_deref(),
-                    Street::River => d.streets.river.as_deref(),
-                };
-                streets.push(AgentStreet {
-                    street: a.street,
-                    dealt: dealt.map_or_else(Vec::new, cards),
-                    actions: Vec::new(),
-                });
-            }
-            let mut line = format!("{} {}", a.seat, snake(&a.kind));
-            if !matches!(a.kind, LoggedKind::Fold | LoggedKind::Check) {
-                line.push_str(&format!(" {}", a.amount));
-                if matches!(
-                    a.kind,
-                    LoggedKind::Bet | LoggedKind::Raise | LoggedKind::AllIn
-                ) {
-                    line.push_str(&format!(" to {}", a.to));
-                }
-            }
-            if let Some(street) = streets.last_mut() {
-                street.actions.push(line);
-            }
-        }
-    }
+    let streets = if actions {
+        group_streets(&d.actions, |street| match street {
+            Street::Preflop => &[][..],
+            Street::Flop => d.streets.flop.as_deref().unwrap_or_default(),
+            Street::Turn => d.streets.turn.as_deref().unwrap_or_default(),
+            Street::River => d.streets.river.as_deref().unwrap_or_default(),
+        })
+    } else {
+        Vec::new()
+    };
     // What each seat won over all pots, with the first hand it showed.
     let mut won: BTreeMap<usize, AgentWinner> = BTreeMap::new();
     for w in d.pots.iter().flat_map(|p| &p.winners) {

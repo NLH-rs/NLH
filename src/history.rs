@@ -24,7 +24,8 @@
 //! showing them while the table still plays would let a colluding player at
 //! another seat, or a bot reading the public feed, see what opponents folded.
 //! Tournaments reveal only after they finish, since a tournament's later hands
-//! depend on its earlier ones for hours. See `docs/guide/hand-history.md`.
+//! depend on its earlier ones for hours. See "Hand history and replays" in
+//! `docs/guide/games.md`.
 
 use std::collections::BTreeMap;
 

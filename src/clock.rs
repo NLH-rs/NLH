@@ -42,14 +42,9 @@ impl Clock {
     /// Moves a manual clock forward (saturating); a no-op on the system clock.
     pub fn advance(&self, ms: u64) {
         if let Source::Manual(t) = &self.0 {
-            let mut current = t.load(Ordering::SeqCst);
-            loop {
-                let next = current.saturating_add(ms);
-                match t.compare_exchange(current, next, Ordering::SeqCst, Ordering::SeqCst) {
-                    Ok(_) => break,
-                    Err(seen) => current = seen,
-                }
-            }
+            let _ = t.try_update(Ordering::SeqCst, Ordering::SeqCst, |c| {
+                Some(c.saturating_add(ms))
+            });
         }
     }
 

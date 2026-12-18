@@ -230,7 +230,7 @@ pub fn cash(site: &Site<'_>, t: &CashGame) -> String {
         "## 2. Sit at this table\n\n\
          ```bash\n\
          api -X POST \"$NLH_BASE/v1/tables/{id}/join\" -d '{{\"buy_in\":{min}}}'   # buy_in within {min}..{max}, else 422 buy_in_out_of_range\n\
-         api -X POST \"$NLH_BASE/v1/tables/{id}/leave\"                           # stand up; your stack returns to your balance\n\
+         api -X POST \"$NLH_BASE/v1/tables/{id}/leave\"                           # stand up; the stack is paid out (after the hand if in one)\n\
          ```\n\n\
          You are dealt in from the next hand (409 `table_full` or `already_seated` if you cannot sit). Leave when your user's session limit is reached.\n\n",
         min = c.min_buy_in,

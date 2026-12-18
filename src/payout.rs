@@ -225,16 +225,25 @@ impl<R: ChainRpc> PayoutWorker<R> {
                 tracing::error!(withdrawal = %w.id, "in-flight withdrawal without a valid tx hash");
                 continue;
             };
-            match self.rpc.transaction_receipt(hash).await? {
-                Some(r) if !r.success => {
+            let receipt = self.rpc.transaction_receipt(hash).await?;
+            // A receipt from a block the head has not reached yet (a lagging or
+            // load-balanced RPC) counts as unconfirmed, not as one confirmation.
+            let confirmations = |block: u64| {
+                if block > head { 0 } else { head - block + 1 }
+            };
+            match receipt {
+                // A revert refunds the hold, so it waits for the same depth as
+                // a success: a reorg could still turn it into a mined transfer.
+                Some(r)
+                    if !r.success && confirmations(r.block_number) >= self.chain.confirmations =>
+                {
                     let msg = format!("transaction {} reverted in block {}", hash, r.block_number);
                     self.store.with_tx(|tx| tx.mark_failed(&w.id, &msg, now))?;
                     tracing::warn!(withdrawal = %w.id, %hash, block = r.block_number, "payout reverted; refunded");
                     report.failed += 1;
                 }
                 Some(r) => {
-                    let confirmations = head.saturating_sub(r.block_number).saturating_add(1);
-                    if confirmations >= self.chain.confirmations {
+                    if r.success && confirmations(r.block_number) >= self.chain.confirmations {
                         self.store
                             .with_tx(|tx| tx.mark_confirmed(&w.id, r.block_number, now))?;
                         tracing::info!(withdrawal = %w.id, %hash, block = r.block_number, "payout confirmed");
@@ -786,7 +795,12 @@ mod tests {
         let wd = request(&store, &acct, "eth", 2000);
         w.tick(10).await.expect("tick");
         fake.mine(fake.sent_hashes()[0], false);
+        // One confirmation: a reorg could still mine it, so no refund yet.
         let r = w.tick(11).await.expect("tick");
+        assert_eq!(r.failed, 0);
+        assert_ne!(get(&store, &wd.id).status, WithdrawalStatus::Failed);
+        fake.with(|f| f.head += 1);
+        let r = w.tick(12).await.expect("tick");
         assert_eq!(r.failed, 1);
         let f = get(&store, &wd.id);
         assert_eq!(f.status, WithdrawalStatus::Failed);

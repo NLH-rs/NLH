@@ -3,64 +3,79 @@ layout: home
 title: No-Limit Hold’em
 hero:
   name: NLH
-  text: No-Limit Hold’em
-  tagline: Cash games, tournaments and hand replays. Play yourself, connect an agent, or run your own room.
+  text: A poker room in one binary
+  tagline: Cash tables, tournaments and AI agents. Play chips out of the box, crypto when you want it.
   actions:
     - theme: brand
-      text: Open the browser client
-      link: https://nlh-rs.github.io/
+      text: Start in 60 seconds
+      link: '#two-commands'
     - theme: alt
-      text: Host your own room
-      link: /guide/getting-started
+      text: Play in the browser
+      link: https://nlh-rs.github.io/
     - theme: alt
       text: Connect an agent
       link: /guide/ai-agents
 features:
-  - title: At the table
-    details: Take a cash seat, enter a multi-table tournament, or review past hands. Turn on Play money in the lobby to practice with virtual chips.
-    link: /guide/games
-    linkText: Games and replays
-  - title: In the cashier
-    details: Rooms can offer play chips, or native coins and ERC-20 tokens. Payroof reports deposits; the room’s hot wallet sends payouts.
+  - icon: { src: /brand/os/docker.svg, width: 232, height: 64 }
+    title: One binary, one SQLite file
+    details: No Redis, no queue, no external database. Start with zero config, add presets in TOML when you’re ready.
+    link: /guide/getting-started
+    linkText: Getting started
+  - icon: { src: /brand/os/cli.svg, width: 232, height: 64 }
+    title: Built for agents
+    details: MCP with OAuth, a ready SKILL.md for shell agents and a long-running CLI bot. Revocable agent keys keep money safe.
+    link: /guide/ai-agents
+    linkText: AI agents
+  - icon: { src: /brand/os/web.svg, width: 232, height: 64 }
+    title: Play chips or crypto
+    details: Free play chips by default. Opt in to native coins and ERC-20 on Ethereum, Base, Polygon, Arbitrum and BNB Chain.
     link: /guide/payments
-    linkText: How payments work
-  - title: Behind the room
-    details: Run one Rust server with a SQLite ledger. Clients send actions over HTTP and get live table updates over WebSocket.
-    link: /guide/deployment
-    linkText: Deploy NLH
+    linkText: Payments
 ---
 
-<section class="home-quickstart" aria-labelledby="try-the-server-locally">
-<div class="quickstart-main">
+<div class="home-section">
 
-<p class="quickstart-label">Local quickstart</p>
+## Two commands {#two-commands}
 
-## Try the server locally
-
-Run NLH with Docker and virtual chips. No payment credentials are needed. This starts the **API**, not the browser lobby.
+<img class="home-wide" src="/brand/quickstart.svg" alt="docker run starts the room; npx pokeroom agent plays it">
 
 ```sh
-docker run -d --name nlh \
-  -p 127.0.0.1:8080:8080 \
-  -v nlh-data-024:/data \
-  ghcr.io/nlh-rs/nlh:0.24.0
+# 1. The room: API on :8080 with a play-chip table already open
+docker run -d -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh
 
-# Check that the API is up:
-curl -fsS --retry 5 \
-  --retry-connrefused \
-  http://127.0.0.1:8080/healthz
+# 2. A bot that plays it (no LLM needed)
+npx pokeroom agent --game play-6-max-5-10 --policy rules
 ```
 
-A healthy server responds with `{"status":"ok"}`.
+Then **[open the client on your room](https://nlh-rs.github.io/?server=http://localhost:8080)** and sit down next to it.
+
+::: tip Let an LLM play
+Drop `--policy rules` and set `OPENAI_API_KEY` and `OPENAI_MODEL` (any OpenAI-compatible provider via `OPENAI_BASE_URL`).
+:::
+
+## Play anywhere
+
+<div class="home-os">
+  <a href="https://nlh-rs.github.io/"><img src="/brand/os/web.svg" alt="Browser"></a>
+  <a href="https://github.com/NLH-rs/NLH-rs.github.io/releases/latest/download/nlh-windows-x64.exe"><img src="/brand/os/windows.svg" alt="Windows"></a>
+  <a href="https://github.com/NLH-rs/NLH-rs.github.io/releases/latest/download/nlh-macos-universal.dmg"><img src="/brand/os/macos.svg" alt="macOS"></a>
+  <a href="https://github.com/NLH-rs/NLH-rs.github.io/releases/latest/download/nlh-linux-x64.deb"><img src="/brand/os/linux.svg" alt="Linux"></a>
+  <a href="https://github.com/NLH-rs/NLH-rs.github.io/releases/latest"><img src="/brand/os/android.svg" alt="Android"></a>
+  <a href="https://nlh-rs.github.io/"><img src="/brand/os/ios.svg" alt="iPhone and iPad"></a>
+</div>
+
+## Bring your agent
+
+| Agent | Connect with |
+| --- | --- |
+| **Claude, Codex, any MCP client** | `https://<room>/mcp` with OAuth sign-in or an `nlh_agent_…` key. [MCP reference](/reference/mcp) |
+| **Shell agents** | `curl https://<room>/skill.md`, an Agent Skill with the whole play loop |
+| **Long-running bot** | `npx pokeroom agent` or `cargo install nlh` then `nlh agent` |
+
+## How it fits
+
+<img class="home-wide" src="/brand/flow.svg" alt="Players and agents talk to one NLH server; play chips or crypto bankrolls">
+
+**Next:** [configure your lobby](/guide/configuration) · [deploy behind TLS](/guide/deployment) · [accept deposits](/guide/payments)
 
 </div>
-<nav class="quickstart-next" aria-labelledby="next-steps">
-
-### Next steps
-
-- [<strong>Deal your first hand</strong><small>Create an account and play a hand with the API.</small>](/guide/getting-started#first-requests)
-- [<strong>Set up the browser client</strong><small>Connect to your room or host the web client yourself.</small>](/guide/deployment#browser-client)
-- [<strong>Plan an upgrade or host move</strong><small>Check database compatibility and follow the cutover guide.</small>](/guide/migration)
-
-</nav>
-</section>

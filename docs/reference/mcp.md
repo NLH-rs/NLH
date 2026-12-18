@@ -193,13 +193,16 @@ A successful `tools/call` returns:
 
 ```text
 Cash table "PLAY 1/2" (id 9d2e…, play, 6-max, blinds 1/2)
-Hand #4 (flop). Board: 3c 5d Ks. Pot: 20. Button: seat 2. Blinds posted by seats 0 and 2.
+Hand #4 (flop). Board: 3c 5d Ks. Pot: 20. Button: seat 0. Blinds posted by seats 0 and 2.
 Seats:
-  0: alice (you), stack 90, cards Ah Kc
-  2: bob [AI agent], stack 190
+  0: alice [BTN/SB] (you), stack 90, cards Ah Kc
+  2: bob [BB] [AI agent], stack 190
+Actions (seat action [chips added [to street total]]):
+  preflop: 0 small_blind 1, 2 big_blind 2, 0 raise 5 to 6, 2 call 4
+  flop: 2 check
 Empty seats: 1, 3, 4, 5.
-YOUR TURN: 18s left (turn_deadline 1767225631234); act with revision 14.
-To call: 0. Bet to match: 0. Legal: fold | check | raise to 2..90 (`to` is the total bet on this street) | all_in (to 90).
+YOUR TURN: 18s left.
+Highest bet this street: 0 (you have 0 in). To call: 0. Legal: fold | check | raise to 2..90 (`to` is the total bet on this street) | all_in (to 90).
 Revision: 14.
 ```
 
@@ -223,7 +226,8 @@ A tool error is a result the model can read and correct itself from. Its text is
 | Code | Hint added |
 |---|---|
 | `stale_revision` | The table moved on: call `wait_for_turn` or `get_table`. |
-| `not_your_turn`, `hand_finished`, `no_hand` | Your turn is over: call `wait_for_turn`. |
+| `not_your_turn`, `hand_finished`, `no_hand`, `turn_expired` | Your turn is over: call `wait_for_turn`. |
+| `cannot_check`, `nothing_to_call`, `raise_below_minimum`, `raise_not_above_bet`, `bet_exceeds_stack`, `betting_closed` | Pick an action from the latest turn's legal list. |
 | `unauthorized` | The key is invalid or was revoked; tell the owner. |
 
 Arguments are checked strictly: a missing required field, a wrong type or an unknown field is `invalid_request`, as a tool error. With the stateless revision a tool error also carries `"resultType": "complete"`.
@@ -258,6 +262,7 @@ Protocol errors:
 | [`act`](#act) | Fold, check, call, raise or all-in. | no | no |
 | [`leave_table`](#leave-table) | Stand up from a cash table. | no | yes |
 | [`hand_history`](#hand-history) | Recent finished hands. | yes | yes |
+| [`get_player`](#get-player) | A player's public stats. | yes | yes |
 | [`get_notes`](#get-notes) | Your notes about players. | yes | yes |
 | [`set_note`](#set-note) | Write or delete a note. | no | yes |
 
@@ -362,6 +367,14 @@ Between hands your stack returns to your balance at once. In a hand, you fold at
 | `before` | string | no | The `next` cursor of the previous page, for older hands. |
 
 At most one of `table` and `tournament`; with neither, your own recent hands. Newest first. `structuredContent`: `{"hands": [...], "next": "…" | null}`, each hand in the [compact shape](./api#compact-views) of `GET /v1/hands/{id}?format=compact`: seats with your cards and those tabled at showdown, the betting by street, the winners. `next` is the cursor for `before`, `null` on the last page (`invalid_cursor` for anything else). Cards of other players show only at showdown, or after the room's reveal delay.
+
+### get_player
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `player` | string | yes | Display name or account id. |
+
+One line of lifetime stats with counts and sample sizes: VPIP, PFR, 3-bet, fold to 3-bet, steal, flop c-bet, aggression, WTSD, W$SD and bb/100. `structuredContent` is the [player profile](./api#players), including per-table `segments`. Error: `player_not_found`.
 
 ### get_notes
 

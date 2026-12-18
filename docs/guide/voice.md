@@ -108,7 +108,7 @@ Publish the UDP and the TCP port and tell nlh the host's public address. The ima
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.24.0
+    image: ghcr.io/nlh-rs/nlh:0.28.0
     ports:
       - "127.0.0.1:8080:8080"
       - "3478:3478/udp"
@@ -145,7 +145,7 @@ The log says `voice chat listening (UDP and TCP)` with the `bind` and `public` a
 | Limit | Value |
 |---|---|
 | Players per room | One per seat (at most 9) |
-| Peers on the server | `voice.max_peers` (default 200) |
+| Peers on the server | `voice.max_peers` (default 100, at most 5000) |
 | Codecs | Opus (audio), VP8 (video) |
 | Media sections in an offer | 1 to 8; the offer is at most 64 KiB |
 | Tracks one player sends | At most 4 |

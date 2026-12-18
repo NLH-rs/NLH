@@ -102,7 +102,7 @@ The server keeps one "dirty" mark per topic and connection. When a connection ge
 | `not_found` | Unknown game. Also sent when a game you follow is closed (for example a finished tournament past its retention); the subscription is then dropped. |
 | `not_subscribed` | `unsubscribe` for a topic you do not follow. |
 | `too_many_subscriptions` | Over `websocket.max_subscriptions` topics on this connection. |
-| `rate_limited` | More than `server.requests_per_minute` client operations in a minute on this connection. |
+| `rate_limited` | More than `websocket.max_ops_per_minute` client operations (subscribe, unsubscribe, ping) in a minute on this connection. |
 | `internal` | Server-side failure while rendering. |
 
 ## Keep-alive, limits and close codes

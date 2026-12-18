@@ -1,11 +1,9 @@
 <script setup lang="ts">
-// Use the same Lucky artwork as the web room rather than maintaining a second illustration.
-import lucky from './lucky.svg?inline'
+import { withBase } from 'vitepress'
 </script>
 
 <template>
   <div class="hero-visual" aria-hidden="true">
-    <span class="hero-label">♠ &nbsp; THE POKER ROOM</span>
-    <img :src="lucky" alt="" width="440" height="204">
+    <img :src="withBase('/brand/table.svg')" alt="" width="500" height="380">
   </div>
 </template>

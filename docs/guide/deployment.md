@@ -66,7 +66,7 @@ whether to retry.
 
 ## The image
 
-`ghcr.io/nlh-rs/nlh:0.27.0` (each release publishes its version and updates `latest`, for `linux/amd64` and `linux/arm64`) is built `FROM scratch`: one static musl binary at `/usr/local/bin/nlh` plus two directories. There is no shell, no `curl` and no CA bundle (outbound HTTPS uses compiled-in roots).
+`ghcr.io/nlh-rs/nlh:0.28.0` (each release publishes its version and updates `latest`, for `linux/amd64` and `linux/arm64`) is built `FROM scratch`: one static musl binary at `/usr/local/bin/nlh` plus two directories. There is no shell, no `curl` and no CA bundle (outbound HTTPS uses compiled-in roots).
 
 * Runs as user `65532:65532`. `/data` is the working directory and a `VOLUME`, owned by that user, so a fresh **named** volume inherits the right ownership. For a bind mount, `chown 65532:65532` the directory.
 * `NLH_BIND=0.0.0.0:8080` is preset and port 8080 is exposed, as are `3478/udp` and `3478/tcp` for [voice chat](./voice) (nothing listens there until voice has a public address). Without `NLH_CONFIG` the built-in defaults serve play chips and keep the database in `/data/nlh.sqlite`.
@@ -76,7 +76,7 @@ whether to retry.
 Quick start with play chips:
 
 ```sh
-docker run -d --name nlh -p 8080:8080 -v nlh-data-024:/data ghcr.io/nlh-rs/nlh:0.27.0
+docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.28.0
 ```
 
 ## Docker Compose
@@ -86,7 +86,7 @@ A hardened service with a config file, a named volume on `/data` and secrets fro
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.27.0
+    image: ghcr.io/nlh-rs/nlh:0.28.0
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -98,7 +98,7 @@ services:
       NLH_PAYOUT_PRIVATE_KEY_FILE: /run/secrets/payout_key
       NLH_ADMIN_TOKEN_FILE: /run/secrets/admin_token
     volumes:
-      - nlh-data-024:/data
+      - nlh-data:/data
       - ./nlh.toml:/etc/nlh/nlh.toml:ro
     secrets: [payroof_token, payroof_webhook, payout_key, admin_token]
     ports:
@@ -113,7 +113,7 @@ services:
       start_period: 10s
 
 volumes:
-  nlh-data-024:
+  nlh-data:
 
 secrets:
   payroof_token: { file: ./secrets/payroof_token }
@@ -332,4 +332,4 @@ Alternatively stop nlh (`docker stop`, which checkpoints the WAL) and copy the v
 * Run one instance per database.
 * Probe `GET /healthz` (liveness, no dependencies) and `GET /readyz` (database, and the RPC node of every `[[chains]]` entry; `503 not_ready` otherwise).
 * Monitor `GET /v1/admin/treasury`: `invariant_ok` must stay `true`, look at `rejected_deposits` (received but uncredited deposits) and the house `revenue`, and watch the hot wallet balances and the `pending` and `signed` withdrawal counts.
-* Schema migrations are applied automatically at startup. The 0.24.0 baseline requires a fresh database when coming from older releases; see [Upgrades and migration](./migration#legacy-ledgers).
+* Schema migrations are applied automatically at startup. The 0.28.0 baseline requires a fresh database when coming from older releases; see [Upgrades and migration](./migration#legacy-ledgers).

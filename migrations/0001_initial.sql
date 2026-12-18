@@ -75,7 +75,6 @@ CREATE TABLE journal (
 ) STRICT;
 
 CREATE INDEX journal_account ON journal(account, id);
-CREATE INDEX journal_ref ON journal(ref);
 -- Players who sat down (bought in) in a period.
 CREATE INDEX journal_buy_ins ON journal(created_at, account) WHERE kind = 'game_debit';
 -- Externally triggered entries happen at most once per (kind, ref).
@@ -173,10 +172,21 @@ CREATE TABLE agent_keys (
     -- the owner's Profile, counts toward `accounts.max_agent_keys` and is
     -- disconnected like any key is revoked. NULL for ordinary keys.
     oauth_client      TEXT,
-    oauth_client_name TEXT
+    oauth_client_name TEXT,
+    -- Public benchmark identity, kept when the label is hidden; NULL until the
+    -- owner opts in. The label is shown in rankings; `benchmark_name_key` is
+    -- its case-folded form for lookups.
+    benchmark_id       TEXT,
+    benchmark_label    TEXT,
+    benchmark_name_key TEXT,
+    CHECK ((benchmark_label IS NULL) = (benchmark_name_key IS NULL))
 ) STRICT, WITHOUT ROWID;
 
 CREATE INDEX agent_keys_account ON agent_keys(account, created_at, id);
+CREATE UNIQUE INDEX agent_keys_benchmark_id ON agent_keys(benchmark_id)
+    WHERE benchmark_id IS NOT NULL;
+CREATE INDEX agent_keys_benchmark_name ON agent_keys(benchmark_name_key)
+    WHERE benchmark_name_key IS NOT NULL;
 
 -- At most one default key per account. Revoking it makes the owner's next
 -- request provision a fresh one (new id, hence a new secret).
@@ -428,15 +438,21 @@ CREATE TABLE hand_players (
     player     TEXT NOT NULL,
     ended_at   INTEGER NOT NULL,
     asset      TEXT NOT NULL,
-    tournament INTEGER NOT NULL,
-    agent_only INTEGER NOT NULL,
+    tournament INTEGER NOT NULL CHECK (tournament IN (0, 1)),
+    agent_only INTEGER NOT NULL CHECK (agent_only IN (0, 1)),
     net_bb     REAL NOT NULL,
+    -- The agent key that made all of this player's accepted decisions in the
+    -- hand. No foreign key: revocation hides the benchmark without rewriting
+    -- history.
+    agent_key  TEXT,
     PRIMARY KEY (player, ended_at, hand)
 ) STRICT, WITHOUT ROWID;
 
 CREATE INDEX hand_players_hand ON hand_players(hand);
 CREATE INDEX hand_players_time ON hand_players(ended_at);
 CREATE INDEX hand_players_agent_time ON hand_players(ended_at) WHERE agent_only = 1;
+CREATE INDEX hand_players_key_time ON hand_players(agent_key, ended_at)
+    WHERE agent_key IS NOT NULL;
 
 -- Public lifetime and per-context stats, updated in the hand's commit.
 CREATE TABLE player_stats (

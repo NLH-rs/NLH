@@ -131,7 +131,7 @@ The Rust CLI includes the agent runtime. It does not start a local room.
 cargo install nlh --locked
 nlh agent --help
 # With NLH_TOKEN set to your agent key:
-nlh agent --base https://api.example --game play-5-10 --policy rules --hands 10
+nlh agent --base https://api.example --game play-6-max-5-10 --policy rules --hands 10
 ```
 
 Use the API origin and a revocable agent key, not your account key.

@@ -51,7 +51,7 @@ Use --policy rules to play without a model provider.";
 
 #[derive(Args, Debug)]
 pub struct Options {
-    /// Play-chip cash game ID from GET /v1/games (e.g. play-5-10).
+    /// Play-chip cash game ID from GET /v1/games (e.g. play-6-max-5-10).
     #[arg(long, value_parser = account::game_id)]
     game: String,
     /// Room URL (default: NLH_BASE or http://127.0.0.1:8080).

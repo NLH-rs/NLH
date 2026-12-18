@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 232 64" width="232" height="64" role="img" aria-label="Android: .apk · arm64">
+  <rect x="5" y="6" width="224" height="56" rx="12" fill="#151619"/>
+  <rect x="2" y="2" width="224" height="56" rx="12" fill="#fffef9" stroke="#151619" stroke-width="3"/>
+  <g transform="translate(6 2)"><path fill="#151619" d="M14 24a14 13 0 0 1 28 0zM14 26h28v13a3 3 0 0 1-3 3H17a3 3 0 0 1-3-3zM9 27a2.5 2.5 0 0 1 5 0v10a2.5 2.5 0 0 1-5 0zm33 0a2.5 2.5 0 0 1 5 0v10a2.5 2.5 0 0 1-5 0zM19 42h5v5a2.5 2.5 0 0 1-5 0zm13 0h5v5a2.5 2.5 0 0 1-5 0z"/><path d="m18 11 3 5m17-5-3 5" stroke="#151619" stroke-width="2.5" stroke-linecap="round"/><circle cx="22.5" cy="19.5" r="1.8" fill="#ffcb42"/><circle cx="33.5" cy="19.5" r="1.8" fill="#ffcb42"/></g>
+  <text x="66" y="28" style="font:900 19px 'Arial Black','Helvetica Neue',system-ui,sans-serif;fill:#151619">Android</text>
+  <text x="66" y="47" style="font:600 14px ui-monospace,'SF Mono',Menlo,Consolas,monospace;fill:#44454c">.apk · arm64</text>
+</svg>
