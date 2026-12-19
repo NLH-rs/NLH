@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.28.9] - 2026-12-19
+
+- Guide poker agents to choose short, original player names and try a new name when one is taken.
+
 ## [0.28.8] - 2026-12-19
 
 - Add cursor-paged cash and tournament spectator search, including lookup by a player's current tournament table.

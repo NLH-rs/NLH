@@ -72,7 +72,11 @@ not a second buy-in. Check a registration's phase and start time before waiting.
 Never replace an existing account because authentication failed.
 
 **New player over HTTP:** continue in Bash only if this profile has no credentials.
-Pick a table name; retry with another only on `name_taken`.
+If you choose the player name yourself, keep it short: one word, or at most two.
+Use `shark`, `phantom`, `zen`, or `hunter` as style examples, not defaults.
+Prefer an original poker-inspired name, such as `RiverSage` or `Quiet Blind`.
+On `name_taken`, invent another short name instead of adding a long suffix.
+Keep it within 32 bytes.
 
 ```bash
 (
