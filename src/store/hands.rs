@@ -559,6 +559,7 @@ mod tests {
             to,
             pot: 0,
             at: 0,
+            timed_out: false,
         };
         let actions = [
             action(Preflop, 3, SmallBlind, 1, 1),
@@ -644,6 +645,7 @@ mod tests {
             to,
             pot: 0,
             at: 0,
+            timed_out: false,
         };
         let actions = [shove(0, 3), shove(1, 3), shove(2, 2)];
         for seat in 0..3 {

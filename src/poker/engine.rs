@@ -314,6 +314,9 @@ pub struct LoggedAction {
     pub pot: u64,
     /// When the action happened (Unix ms; 0 for hands played without a clock).
     pub at: u64,
+    /// The server checked or folded on an expired turn clock.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub timed_out: bool,
 }
 
 /// A dealt-in seat of a finished hand.
@@ -614,7 +617,7 @@ impl Hand {
         ] {
             let player = &mut hand.players[seat];
             player.commit(player.stack.min(blind));
-            hand.log_action(seat, kind, 0, now);
+            hand.log_action(seat, kind, 0, now, false);
         }
         hand.advance(big_blind_seat);
         Ok(hand)
@@ -628,6 +631,16 @@ impl Hand {
 
     /// [`Hand::act`] stamping the action log with `now` (Unix ms).
     pub fn act_at(&mut self, seat: usize, action: Action, now: u64) -> Result<(), RuleError> {
+        self.apply_action(seat, action, now, false)
+    }
+
+    fn apply_action(
+        &mut self,
+        seat: usize,
+        action: Action,
+        now: u64,
+        timed_out: bool,
+    ) -> Result<(), RuleError> {
         if self.finished {
             return Err(RuleError::HandFinished);
         }
@@ -643,7 +656,7 @@ impl Hand {
         let (target, kind) = match action {
             Action::Fold => {
                 self.players[seat].folded = true;
-                self.log_action(seat, LoggedKind::Fold, bet_before, now);
+                self.log_action(seat, LoggedKind::Fold, bet_before, now, timed_out);
                 self.advance(seat);
                 return Ok(());
             }
@@ -673,14 +686,21 @@ impl Hand {
         let player = &mut self.players[seat];
         player.commit(target - player.bet);
         player.acted_at = Some(price.max(target));
-        self.log_action(seat, kind, bet_before, now);
+        self.log_action(seat, kind, bet_before, now, timed_out);
         self.advance(seat);
         Ok(())
     }
 
     /// Appends the action just applied to `seat` to the log. `bet_before` is
     /// the seat's street wager before it (zero for a blind post).
-    fn log_action(&mut self, seat: usize, kind: LoggedKind, bet_before: u64, at: u64) {
+    fn log_action(
+        &mut self,
+        seat: usize,
+        kind: LoggedKind,
+        bet_before: u64,
+        at: u64,
+        timed_out: bool,
+    ) {
         let player = &self.players[seat];
         self.log.push(LoggedAction {
             street: self.street,
@@ -690,6 +710,7 @@ impl Hand {
             to: player.bet,
             pot: self.players.iter().map(|p| p.committed).sum(),
             at,
+            timed_out,
         });
     }
 
@@ -698,10 +719,10 @@ impl Hand {
     /// was done, or `None` when nobody is to act.
     pub fn act_on_timeout_at(&mut self, now: u64) -> Option<(usize, Action)> {
         let seat = self.actor?;
-        if self.act_at(seat, Action::Check, now).is_ok() {
+        if self.apply_action(seat, Action::Check, now, true).is_ok() {
             return Some((seat, Action::Check));
         }
-        self.act_at(seat, Action::Fold, now)
+        self.apply_action(seat, Action::Fold, now, true)
             .expect("the actor may always fold");
         Some((seat, Action::Fold))
     }
@@ -2014,6 +2035,29 @@ mod tests {
                 (Fold, 13)
             ]
         );
+        let log = h.record_for_test();
+        assert!(log[..4].iter().all(|a| !a.timed_out));
+        let manual = serde_json::to_value(&log[2]).unwrap();
+        assert!(manual.get("timed_out").is_none());
+        assert!(
+            !serde_json::from_value::<LoggedAction>(manual)
+                .unwrap()
+                .timed_out
+        );
+        assert_eq!(serde_json::to_value(&log[4]).unwrap()["timed_out"], true);
+    }
+
+    #[test]
+    fn a_free_timeout_is_logged_as_an_automatic_check() {
+        let mut h = with_deck_prefix(&[100, 100], 0, &[]);
+        h.act(0, Action::Call).unwrap();
+        assert_eq!(h.act_on_timeout_at(20), Some((1, Action::Check)));
+        let action = h.record_for_test().last().unwrap();
+        assert_eq!(
+            (action.kind, action.street),
+            (LoggedKind::Check, Street::Preflop)
+        );
+        assert!(action.timed_out);
     }
 
     #[test]

@@ -372,6 +372,9 @@ pub struct DetailAction {
     pub pot: u64,
     /// When it happened (Unix ms).
     pub at: u64,
+    /// Whether this check or fold was applied after the turn clock expired.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub timed_out: bool,
 }
 
 /// The board cards by street; a street not reached is `null`.
@@ -506,6 +509,7 @@ impl HandDetail {
                         to: a.to,
                         pot: a.pot,
                         at: a.at,
+                        timed_out: a.timed_out,
                     })
                 })
                 .collect(),
@@ -643,6 +647,7 @@ mod tests {
                     to: 1,
                     pot: 1,
                     at: 1_000,
+                    timed_out: false,
                 }],
                 board: vec![1, 2, 3, 4],
                 pots: vec![RecordedPot {
@@ -712,6 +717,7 @@ mod tests {
             to,
             pot: 0,
             at: 0,
+            timed_out: false,
         };
         h.record.actions.extend([
             action(Preflop, 2, BigBlind, 2, 2),

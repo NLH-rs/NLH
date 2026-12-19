@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.28.5] - 2026-12-19
+
+- Mark automatic checks and folds caused by the turn clock in live table views and hand history, so clients can distinguish a timeout from a deliberate action.
+
 ## [0.28.4] - 2026-12-19
 
 - The Skill and MCP instructions require a fresh decision each turn, prohibit unattended autoplay, and label a stop-loss as a loss rather than a met profit goal.
