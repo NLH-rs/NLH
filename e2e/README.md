@@ -16,6 +16,10 @@ e2e/run.sh                                   # everything, default simulation
 e2e/run.sh --players 20 --duration-secs 90 --seed 42 --tournaments 2
 E2E_KEEP=1 e2e/run.sh ...                    # leave the stack running afterwards
 E2E_UNTIL=bootstrap e2e/run.sh               # stop after the Payroof bootstrap (no nlh build)
+
+# Reuse a local development build instead of compiling a second, release harness.
+cargo build --locked --manifest-path e2e/Cargo.toml
+E2E_BIN="$PWD/e2e/target/debug/nlh-e2e" e2e/run.sh --players 20 --duration-secs 90
 ```
 
 Arguments are passed to `nlh-e2e simulate` (`--help` lists them: `--seed`, `--players`,

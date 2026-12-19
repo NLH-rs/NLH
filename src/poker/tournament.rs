@@ -226,6 +226,10 @@ struct Entrant {
 struct Table {
     /// Stable for the tournament's lifetime; never reused.
     id: u32,
+    /// Last published tournament revision. A new, changed or restored table
+    /// is unstamped until the enclosing update has finished rebalancing.
+    #[serde(skip)]
+    revision: Option<u64>,
     /// Entrant index per seat.
     seats: Vec<Option<usize>>,
     button: Option<usize>,
@@ -428,6 +432,9 @@ pub struct TableSeatView {
 pub struct TournamentTableView {
     pub id: u32,
     pub seats: Vec<Option<TableSeatView>>,
+    /// Original seat owners while displaying the last result, before moves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dealt: Option<Vec<Option<Uuid>>>,
     /// The viewer's seat at this table.
     pub you: Option<usize>,
     pub button: Option<usize>,
@@ -496,17 +503,16 @@ impl Tournament {
     /// the restart, so no table shows an old result.
     pub fn clear_finished_hands(&mut self) {
         for t in self.tables.iter_mut().filter(|t| !t.hand_live) {
-            t.hand = None;
+            if t.hand.take().is_some() {
+                t.revision = None;
+            }
         }
     }
 
     /// Id of the latest finished hand of table `table` that went to the
     /// history.
     pub fn last_hand(&self, table: u32) -> Option<Uuid> {
-        self.tables
-            .iter()
-            .find(|t| t.id == table)
-            .and_then(|t| t.last_hand)
+        self.tables[self.table_index(table)?].last_hand
     }
 
     /// The static parameters.
@@ -679,6 +685,7 @@ impl Tournament {
             self.next_table_id += 1;
             self.tables.push(Table {
                 id,
+                revision: None,
                 seats,
                 button: Some(button),
                 last_big_blind: None,
@@ -738,6 +745,7 @@ impl Tournament {
             .as_mut()
             .expect("live hand exists")
             .act_at(seat, action, now)?;
+        t.revision = None;
         t.turn_started_at = now;
         self.last_activity_at = Some(now);
         self.settle_table(ti, now);
@@ -795,6 +803,7 @@ impl Tournament {
                     .and_then(|hand| hand.act_on_timeout_at(now))
                     .is_some();
                 if acted {
+                    t.revision = None;
                     t.turn_started_at = now;
                     update.changed = true;
                     self.settle_table(ti, now);
@@ -849,13 +858,39 @@ impl Tournament {
             .map(|t| t.id)
     }
 
-    /// The player to act at every table with a live hand, with the mark of
-    /// their turn.
-    pub fn turn_marks(&self) -> Vec<(Uuid, super::TurnMark)> {
+    /// Stamp only changed tables. On snapshot load all tables are unstamped,
+    /// so the restored tournament revision is a lower bound for future reads.
+    pub(crate) fn stamp_tables(&mut self, revision: u64) {
+        for table in &mut self.tables {
+            table.revision.get_or_insert(revision);
+        }
+    }
+
+    pub(crate) fn table_revision(&self, table: u32) -> Option<u64> {
+        self.tables[self.table_index(table)?].revision
+    }
+
+    pub(crate) fn table_ids(&self) -> impl ExactSizeIterator<Item = u32> + '_ {
+        self.tables.iter().map(|t| t.id)
+    }
+
+    pub(crate) fn changed_tables(&self, revision: u64) -> impl Iterator<Item = u32> + '_ {
         self.tables
             .iter()
-            .filter_map(|t| self.mark_for(t))
-            .collect()
+            .filter(move |t| t.revision == Some(revision))
+            .map(|t| t.id)
+    }
+
+    /// Entrant indices are stable once registration closes.
+    pub(crate) fn same_running_seats(&self, old: &Self) -> bool {
+        self.phase == Phase::Running
+            && old.phase == Phase::Running
+            && self.tables.len() == old.tables.len()
+            && self
+                .tables
+                .iter()
+                .zip(&old.tables)
+                .all(|(a, b)| a.id == b.id && a.seats == b.seats)
     }
 
     pub(crate) fn turn_mark_at(&self, table: u32) -> Option<(Uuid, super::TurnMark)> {
@@ -936,21 +971,34 @@ impl Tournament {
                 )
             })
         });
+        // Start with the settled stacks in registration order. Each current
+        // seat then updates exactly one entry, even mid-hand or after a move.
+        let mut entrants: Vec<_> = self
+            .entrants
+            .iter()
+            .map(|e| EntrantView {
+                player: e.player,
+                stack: e.stack,
+                table: None,
+                place: e.place,
+            })
+            .collect();
+        let mut your_table = None;
+        for table in &self.tables {
+            for (seat, &index) in table.seats.iter().enumerate() {
+                let Some(index) = index else { continue };
+                let entrant = &mut entrants[index];
+                entrant.table = Some(table.id);
+                entrant.stack = self.seat_stack(table, seat, index);
+                if Some(entrant.player) == viewer {
+                    your_table = entrant.table;
+                }
+            }
+        }
         TournamentView {
             phase: self.phase,
             config: self.config.clone(),
-            entrants: (0..self.entrants.len())
-                .map(|i| EntrantView {
-                    player: self.entrants[i].player,
-                    stack: self.stack_now(i),
-                    table: self
-                        .tables
-                        .iter()
-                        .find(|t| t.seat_of(i).is_some())
-                        .map(|t| t.id),
-                    place: self.entrants[i].place,
-                })
-                .collect(),
+            entrants,
             alive: self.alive(),
             standings: self.standings(),
             started_at: self.started_at,
@@ -961,7 +1009,7 @@ impl Tournament {
             next_level_at,
             prize_pool: self.prize_pool(),
             tables: self.tables(),
-            your_table: viewer.and_then(|v| self.table_of(v)),
+            your_table,
         }
     }
 
@@ -972,22 +1020,35 @@ impl Tournament {
         viewer: Option<Uuid>,
     ) -> Result<TournamentTableView, RuleError> {
         let t = &self.tables[self.table_index(table).ok_or(RuleError::UnknownTable)?];
-        let viewer_entrant = viewer.and_then(|v| self.index_of(v));
-        let hand_seat = viewer_entrant.and_then(|e| t.dealt.iter().position(|&d| d == Some(e)));
+        // A finished hand can still be displayed after a table break. Resolve
+        // the viewer independently in the dealt and current seat maps.
+        let viewer_seat = |seats: &[Option<usize>]| {
+            viewer.and_then(|player| {
+                seats
+                    .iter()
+                    .position(|s| s.is_some_and(|i| self.entrants[i].player == player))
+            })
+        };
         let live_hand = t.hand.as_ref().filter(|_| t.hand_live);
         Ok(TournamentTableView {
             id: t.id,
+            dealt: (!t.hand_live && t.hand.is_some()).then(|| {
+                t.dealt
+                    .iter()
+                    .map(|index| index.map(|i| self.entrants[i].player))
+                    .collect()
+            }),
             seats: (0..t.seats.len())
                 .map(|seat| {
                     t.seats[seat].map(|e| TableSeatView {
                         player: self.entrants[e].player,
-                        stack: self.stack_now(e),
+                        stack: self.seat_stack(t, seat, e),
                         in_hand: t.hand_live && t.dealt[seat] == Some(e),
                         agent: false,
                     })
                 })
                 .collect(),
-            you: viewer_entrant.and_then(|e| t.seat_of(e)),
+            you: viewer_seat(&t.seats),
             button: t.button,
             hand_number: t.hand_number,
             hand_live: t.hand_live,
@@ -995,7 +1056,7 @@ impl Tournament {
                 .filter(|hand| hand.actor().is_some())
                 .map(|_| t.turn_started_at),
             hand_ended_at: t.hand_ended_at,
-            hand: t.hand.as_ref().map(|hand| hand.view(hand_seat)),
+            hand: t.hand.as_ref().map(|hand| hand.view(viewer_seat(&t.dealt))),
         })
     }
 
@@ -1004,18 +1065,17 @@ impl Tournament {
     }
 
     fn table_index(&self, id: u32) -> Option<usize> {
-        self.tables.iter().position(|t| t.id == id)
+        // start() assigns increasing ids; table breaks preserve their order.
+        self.tables.binary_search_by_key(&id, |t| t.id).ok()
     }
 
     /// Chips behind for an entrant, live hand included.
-    fn stack_now(&self, entrant: usize) -> u64 {
-        for t in &self.tables {
-            if let (Some(seat), Some(hand)) = (t.seat_of(entrant), &t.hand)
-                && t.hand_live
-                && t.dealt[seat] == Some(entrant)
-            {
-                return hand.stack(seat);
-            }
+    fn seat_stack(&self, t: &Table, seat: usize, entrant: usize) -> u64 {
+        if t.hand_live
+            && t.dealt[seat] == Some(entrant)
+            && let Some(hand) = &t.hand
+        {
+            return hand.stack(seat);
         }
         self.entrants[entrant].stack
     }
@@ -1049,6 +1109,7 @@ impl Tournament {
         let t = &mut self.tables[ti];
         t.dealt = t.seats.clone();
         t.hand = Some(hand);
+        t.revision = None;
         t.hand_live = true;
         t.hand_id = Some(Uuid::new_v4());
         t.hand_started_at = now;
@@ -1139,13 +1200,9 @@ impl Tournament {
         self.phase = Phase::Finished;
         let places = self.entrants.len();
         let prizes = split_prizes(self.prize_pool(), &self.config.payouts_bps, places);
-        for (i, prize) in prizes.into_iter().enumerate() {
-            let entrant = self
-                .entrants
-                .iter_mut()
-                .find(|e| e.place == Some(i + 1))
-                .expect("every place is assigned");
-            entrant.prize = prize;
+        for entrant in &mut self.entrants {
+            let place = entrant.place.expect("every place is assigned");
+            entrant.prize = prizes.get(place - 1).copied().unwrap_or(0);
         }
         self.prizes()
     }
@@ -1174,6 +1231,10 @@ impl Tournament {
         }
         self.phase = Phase::Finished;
         self.finished_inactive = true;
+        // Finishing clears the agent flags on all surviving seats.
+        for table in &mut self.tables {
+            table.revision = None;
+        }
         self.prizes()
     }
 
@@ -1228,6 +1289,7 @@ impl Tournament {
             .seat_of(entrant)
             .expect("player is seated");
         self.tables[from].seats[seat] = None;
+        self.tables[from].revision = None;
         self.seat_at_smallest_table(entrant);
     }
 
@@ -1248,6 +1310,7 @@ impl Tournament {
             .filter(|&s| table.seats[s].is_none())
             .collect();
         table.seats[free[rng::below(free.len())]] = Some(entrant);
+        table.revision = None;
     }
 }
 
@@ -2008,6 +2071,50 @@ mod tests {
         assert!(!t.tick(now + 1_000_000, &timing).changed);
         assert_eq!(t.cancel(), Err(RuleError::WrongPhase));
         t.tables.iter().map(|x| x.hand_number).sum()
+    }
+
+    #[test]
+    fn table_revisions_follow_deals_actions_moves_and_restore() {
+        let mut tour = running(config(), 20);
+        tour.stamp_tables(1);
+        assert_eq!(tour.changed_tables(1).count(), 3);
+        assert!(tour.tick(2_000, &timing()).changed);
+        tour.stamp_tables(2);
+        assert_eq!(tour.changed_tables(2).count(), 3);
+        let table = tour.tables[1].id;
+        let (actor, _) = tour.turn_mark_at(table).unwrap();
+        tour.act(table, actor, Action::Fold, 2_000).unwrap();
+        tour.stamp_tables(3);
+        assert_eq!(tour.changed_tables(3).collect::<Vec<_>>(), [table]);
+        let view = tour.view(Some(actor), 2_000);
+        assert_eq!(view.your_table, Some(table));
+        for entrant in &view.entrants {
+            let id = entrant.table.unwrap();
+            let at_table = tour.table_view(id, Some(entrant.player)).unwrap();
+            assert_eq!(
+                at_table.seats[at_table.you.unwrap()].unwrap().stack,
+                entrant.stack
+            );
+        }
+        let mut restored: Tournament =
+            serde_json::from_value(serde_json::to_value(&tour).unwrap()).unwrap();
+        restored.stamp_tables(3);
+        assert_eq!(restored.changed_tables(3).count(), 3);
+        assert!(restored.same_running_seats(&tour));
+        assert!(restored.tick(32_000, &timing()).changed);
+        restored.stamp_tables(4);
+        assert_eq!(restored.changed_tables(4).count(), 3);
+
+        let mut idle = running(config(), 19);
+        let eliminated = idle.tables[2].seats[0].unwrap();
+        knock_out(&mut idle, eliminated, 1);
+        idle.stamp_tables(1);
+        let old = idle.clone();
+        let moved = idle.tables[0].seats[0].unwrap();
+        idle.move_player(moved, 0);
+        idle.stamp_tables(2);
+        assert!(!idle.same_running_seats(&old));
+        assert_eq!(idle.changed_tables(2).count(), 2);
     }
 
     #[test]

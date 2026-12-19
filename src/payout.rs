@@ -28,6 +28,7 @@
 //! Database calls are short blocking calls on the worker task.
 
 use std::{
+    collections::HashMap,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -35,6 +36,8 @@ use std::{
     time::Duration,
 };
 
+use alloy_consensus::{Transaction, TxEnvelope};
+use alloy_eips::eip2718::Decodable2718;
 use alloy_primitives::{Address, B256, U256};
 use alloy_signer_local::PrivateKeySigner;
 use tokio::sync::{RwLock, watch};
@@ -306,11 +309,8 @@ impl<R: ChainRpc> PayoutWorker<R> {
             return Ok(());
         }
         let chain = self.chain.id;
-        let in_flight = self
-            .store
-            .with_read(|tx| tx.in_flight_withdrawals(chain))?
-            .len();
-        let slots = (self.cfg.max_pending as usize).saturating_sub(in_flight);
+        let in_flight = self.store.with_read(|tx| tx.in_flight_withdrawals(chain))?;
+        let slots = (self.cfg.max_pending as usize).saturating_sub(in_flight.len());
         if slots == 0 {
             return Ok(());
         }
@@ -336,12 +336,33 @@ impl<R: ChainRpc> PayoutWorker<R> {
         let max_fee = base.saturating_mul(2).saturating_add(priority).min(cap);
         let priority = priority.min(max_fee);
 
+        // `latest` does not include the mempool. Start with everything still
+        // outstanding, even after a restart, then debit each new signature
+        // from this pass's balance snapshot. A mined but unconfirmed transfer
+        // may be counted twice until finality; waiting is safer than overdrawing.
+        let mut spend = WalletSpend::default();
+        for w in &in_flight {
+            spend.include_signed(w)?;
+        }
+        let native = self.rpc.native_balance(self.address()).await?;
+        let mut balances = HashMap::new();
         for w in pending {
             let Some(mut plan) = self.plan(&w, now)? else {
                 continue;
             };
             plan.gas_limit = self.gas_limit(&plan).await?;
-            if !self.can_afford(&plan, max_fee).await? {
+            spend.include(plan.asset, plan.amount, plan.gas_limit, max_fee);
+            let mut funded = spend.native <= native;
+            if funded && let TransferAsset::Erc20(token) = plan.asset {
+                let balance = match balances.entry(token) {
+                    std::collections::hash_map::Entry::Occupied(e) => *e.get(),
+                    std::collections::hash_map::Entry::Vacant(e) => {
+                        *e.insert(self.rpc.erc20_balance(token, self.address()).await?)
+                    }
+                };
+                funded = spend.tokens[&token] <= balance;
+            }
+            if !funded {
                 tracing::warn!(withdrawal = %w.id, "hot wallet balance too low; payouts are waiting");
                 report.underfunded = true;
                 break;
@@ -448,17 +469,51 @@ impl<R: ChainRpc> PayoutWorker<R> {
             }
         }
     }
+}
 
-    async fn can_afford(&self, plan: &Plan, max_fee: u128) -> Result<bool, ChainError> {
-        let me = self.address();
-        let gas_cost = U256::from(plan.gas_limit).saturating_mul(U256::from(max_fee));
-        let native = self.rpc.native_balance(me).await?;
-        match plan.asset {
-            TransferAsset::Native => Ok(native >= plan.amount.saturating_add(gas_cost)),
+/// Worst-case cost per chain, in base units. Token transfers also need gas
+/// from the same native balance as native withdrawals.
+#[derive(Default)]
+struct WalletSpend {
+    native: U256,
+    tokens: HashMap<Address, U256>,
+}
+
+impl WalletSpend {
+    fn include(&mut self, asset: TransferAsset, amount: U256, gas_limit: u64, max_fee: u128) {
+        self.native += U256::from(gas_limit) * U256::from(max_fee);
+        match asset {
+            TransferAsset::Native => self.native += amount,
             TransferAsset::Erc20(token) => {
-                Ok(native >= gas_cost && self.rpc.erc20_balance(token, me).await? >= plan.amount)
+                *self.tokens.entry(token).or_default() += amount;
             }
         }
+    }
+
+    fn include_signed(&mut self, w: &Withdrawal) -> Result<(), StoreError> {
+        // Read the contract and exact fee cap we signed, not today's config.
+        let invalid = || StoreError::Invariant(format!("invalid signed transfer for {}", w.id));
+        let raw = w
+            .raw_tx
+            .as_deref()
+            .and_then(|s| s.strip_prefix("0x"))
+            .and_then(|s| hex::decode(s).ok())
+            .ok_or_else(invalid)?;
+        let mut bytes = raw.as_slice();
+        let tx = TxEnvelope::decode_2718(&mut bytes).map_err(|_| invalid())?;
+        let amount = U256::from(w.amount);
+        let recipient = parse_address(&w.address).map_err(|_| invalid())?;
+        let asset = if tx.input().is_empty() {
+            TransferAsset::Native
+        } else {
+            TransferAsset::Erc20(tx.to().ok_or_else(invalid)?)
+        };
+        let (to, value, input) = transfer_call(asset, recipient, amount);
+        if !bytes.is_empty() || tx.to() != Some(to) || tx.value() != value || tx.input() != &input {
+            return Err(invalid());
+        }
+        self.include(asset, amount, tx.gas_limit(), tx.max_fee_per_gas());
+        Ok(())
     }
 }
 
@@ -471,10 +526,7 @@ struct Plan {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, sync::Mutex};
-
-    use alloy_consensus::{Transaction, TxEnvelope};
-    use alloy_eips::eip2718::Decodable2718;
+    use std::sync::Mutex;
 
     use super::*;
     use crate::{
@@ -948,6 +1000,37 @@ mod tests {
         fake.with(|f| f.native_balance = U256::from(10u128.pow(21)));
         w.tick(11).await.expect("tick");
         assert_eq!(get(&store, &wd.id).status, WithdrawalStatus::Broadcast);
+    }
+
+    #[tokio::test]
+    async fn outstanding_transfers_reserve_funds_across_batches_and_restarts() {
+        for asset in ["eth", "usdt"] {
+            let (store, account) = setup(50_000, asset);
+            let first = request(&store, &account, asset, 2_000);
+            let second = request(&store, &account, asset, 2_000);
+            let fake = Fake::new();
+            fake.with(|f| {
+                if asset == "eth" {
+                    // Enough for both amounts but only one transfer's gas.
+                    f.native_balance = U256::from(first.amount * 2 + 26_250 * 3 * GWEI);
+                } else {
+                    f.token_balance = U256::from(first.amount);
+                }
+            });
+            for (now, signed) in [(10, 1), (11, 0)] {
+                let report = worker(&store, &fake, &config()).tick(now).await.unwrap();
+                assert_eq!(report.signed, signed, "{asset}");
+                assert!(report.underfunded);
+                assert_eq!(get(&store, &second.id).status, WithdrawalStatus::Pending);
+                assert_eq!(get(&store, &second.id).nonce, None);
+            }
+            fake.mine(fake.sent_hashes()[0], true);
+            fake.with(|f| f.head += 1);
+            let report = worker(&store, &fake, &config()).tick(12).await.unwrap();
+            assert_eq!((report.confirmed, report.signed), (1, 1));
+            assert_eq!(get(&store, &second.id).nonce, Some(1));
+            treasury_ok(&store);
+        }
     }
 
     #[tokio::test]

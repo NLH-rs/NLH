@@ -27,6 +27,7 @@
 //! * `fair_play`: in-memory state and rules of the `[fair_play]` measures.
 //! * `driver`: [`Games::tick`], lobby maintenance and the background loop.
 
+mod catalog;
 mod discovery;
 mod driver;
 mod fair_play;

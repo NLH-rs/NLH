@@ -813,6 +813,20 @@ async fn closed_games_are_reported_and_dropped() {
 }
 
 #[tokio::test]
+async fn operation_budget_sends_one_error_then_closes() {
+    let live = live_with(|cfg| cfg.websocket.max_ops_per_minute = 2).await;
+    let mut socket = live.open(None).await;
+    for _ in 0..2 {
+        send(&mut socket, json!({"op":"ping"})).await;
+        assert_eq!(next(&mut socket).await["type"], "pong");
+    }
+    send(&mut socket, json!({"op":"ping"})).await;
+    assert_eq!(next(&mut socket).await["code"], "rate_limited");
+    assert_eq!(close_code(&mut socket).await, 1008);
+    live.shutdown().await;
+}
+
+#[tokio::test]
 async fn limits_are_enforced() {
     let live = live_with(|cfg| {
         cfg.websocket.max_subscriptions = 2;
@@ -1069,7 +1083,14 @@ async fn fanout_benchmark() {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(400);
-    let live = live_with(|cfg| cfg.websocket.max_connections = 5_000).await;
+    // All watchers originate from the same loopback address in this benchmark.
+    // Keep the production per-address policy covered by the dedicated tests.
+    let live = live_with(|cfg| {
+        cfg.websocket.max_connections = 5_000;
+        cfg.websocket.max_connections_per_ip = clients;
+        cfg.server.max_tcp_connections_per_ip = clients + 1;
+    })
+    .await;
     let app = &live.app;
     let (a, b) = (app.signup("a").await, app.signup("b").await);
     let table = two_player_table(app, &a, &b).await;
@@ -1095,8 +1116,10 @@ async fn fanout_benchmark() {
         after.saturating_sub(before) / clients as u64
     );
 
-    // Alternate the two players' moves; each one is an update of the table and the lobby.
+    // Play a hand, measuring actual table deliveries, not unrelated lobby
+    // frames or a sequential timeout per watcher.
     let moves = 20;
+    let mut delivered = 0;
     let started = std::time::Instant::now();
     for _ in 0..moves {
         let (_, now) = app.get(&path, None).await;
@@ -1107,35 +1130,36 @@ async fn fanout_benchmark() {
             v["table"]["you"].as_u64().expect("seat")
         };
         let mover = if actor == seat_a { &a } else { &b };
-        let (s, _) = app
+        let action = if now["table"]["hand"]["legal"]["can_check"] == true {
+            "check"
+        } else {
+            "call"
+        };
+        let (s, result) = app
             .post(
                 &format!("{path}/actions"),
                 &mover.token,
-                json!({"revision": now["revision"], "action": {"type": "call"}}),
+                json!({"revision": now["revision"], "action": {"type": action}}),
             )
             .await;
-        if s != axum::http::StatusCode::OK {
-            break;
-        }
-        // Every client sees the move (two topics may arrive as two frames).
+        assert_eq!(s, axum::http::StatusCode::OK, "{result}");
         for ws in &mut sockets {
-            let frame = tokio::time::timeout(Duration::from_secs(10), ws.next())
-                .await
-                .expect("delivered")
-                .expect("open")
-                .expect("ok");
-            assert!(matches!(frame, Message::Text(_)), "{frame:?}");
+            loop {
+                let frame = next(ws).await;
+                if frame["topic"] == "lobby" {
+                    continue;
+                }
+                assert_eq!(frame["topic"], topic);
+                assert_eq!(frame["type"], "update");
+                assert_eq!(frame["revision"], result["revision"]);
+                break;
+            }
         }
-        // Drain whatever else the move produced before the next one.
-        for ws in &mut sockets {
-            while tokio::time::timeout(Duration::from_millis(1), ws.next())
-                .await
-                .is_ok()
-            {}
-        }
+        delivered += 1;
     }
+    assert!(delivered > 0);
     println!(
-        "delivered a burst of moves to {clients} watchers in {:?}",
+        "delivered {delivered} moves to {clients} watchers in {:?}",
         started.elapsed()
     );
     let stats = app.state.websocket_stats();

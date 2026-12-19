@@ -183,46 +183,27 @@ pub(super) async fn approve(
     auth: OwnerAuthed,
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let oauth = oauth(&state)?;
-    let now = state.clock().now();
-    let pending = oauth.take_request(&id, now).ok_or_else(request_not_found)?;
     let account = auth.account.id.clone();
-    let client = pending.client.clone();
-    let granted = state
+    let redirect_to = state
         .blocking(move |s| {
-            s.store()
-                .with_tx(|tx| {
-                    let key = tx.create_oauth_grant(
-                        &account,
-                        &client.id,
-                        &client.name,
-                        &s.config().accounts,
-                        now,
-                    )?;
-                    tx.touch_oauth_client(&client.id, now)?;
-                    Ok(key)
-                })
-                .map_err(ApiError::from)
+            let now = s.clock().now();
+            oauth(s)?.approve_request(id, now, |client| {
+                s.store()
+                    .with_tx(|tx| {
+                        let key = tx.create_oauth_grant(
+                            &account,
+                            &client.id,
+                            &client.name,
+                            &s.config().accounts,
+                            now,
+                        )?;
+                        tx.touch_oauth_client(&client.id, now)?;
+                        Ok(key)
+                    })
+                    .map_err(ApiError::from)
+            })
         })
-        .await;
-    let key = match granted {
-        Ok(key) => key,
-        Err(e) => {
-            oauth.restore_request(id, pending);
-            return Err(e);
-        }
-    };
-    let code = oauth.put_code(&pending, key.clone(), now)?.ok_or_else(|| {
-        ApiError::new(
-            axum::http::StatusCode::SERVICE_UNAVAILABLE,
-            "capacity",
-            "too many authorization codes are pending, try again shortly",
-        )
-        .retry_after(5)
-    })?;
-    let redirect_to = oauth
-        .code_redirect(&pending.redirect_uri, &code, pending.state.as_deref())
-        .ok_or_else(|| ApiError::internal("redirect uri cannot take a query"))?;
+        .await?;
     Ok(Json(json!({"redirect_to": redirect_to})))
 }
 

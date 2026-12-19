@@ -207,11 +207,7 @@ impl Games {
 
     /// 409 `table_limit` when `player` already sits at the most cash tables.
     pub(super) fn check_table_limit(&self, reg: &Registry, player: Uuid) -> Result<(), GameError> {
-        let seated = reg
-            .cash
-            .values()
-            .filter(|e| e.table.contains(player))
-            .count();
+        let seated = reg.seats.of(player).map_or(0, |s| s.cash.len());
         if seated >= self.cfg.fair_play.max_cash_tables as usize {
             return Err(RuleError::TableLimit.into());
         }

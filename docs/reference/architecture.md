@@ -47,6 +47,10 @@ SQLite in WAL mode with `synchronous=FULL` and foreign keys on. The `journal` is
 
 ## Push updates
 
+The registry publishes changes only after the database commit. The same membership delta updates the per-player seat index and wakes the affected accounts. `/v1/me`, the table limit, tournament voice membership and turn waits use this index rather than searching the room. Cash game rows are grouped once per occupancy change; opening or closing a table also invalidates the catalog. A betting action alone does not.
+
+Tournament tables carry runtime-only revision stamps. Deals, actions, timeouts and seat moves invalidate the affected stamps. Settlement assigns the new tournament revision to those tables only, and subscribers of broken tables receive a final closure notification. Recovery stamps every restored table with the persisted tournament revision. A table push includes only its seated players' names; the overview carries the complete field.
+
 Every committed change (a game snapshot, a ledger movement) bumps a counter in an in-process hub that marks the affected topics dirty for the connections subscribed to them. A WebSocket connection renders the current state of a dirty topic with the same builders the REST endpoints use and sends it, so a slow client skips intermediate states and never blocks the game driver or other clients. Renderings that every viewer sees alike are built once per change and shared between the connections as reference-counted bytes. The driver tick only clones and advances the games that are due (`next_due`), and the responses built from the configuration (`/v1/assets`, `/v1/room`, `/llms.txt`, `/skill.md`, the MCP tool list) are serialized once at startup. The socket is read-only; all writes go through HTTP. See [WebSocket API](./websocket).
 
 ## Fair play state

@@ -182,6 +182,17 @@ pub(crate) async fn play_tournament(
                 continue;
             }
             let revision = tv["revision"].as_u64().expect("revision");
+            let seated = tv["table"]["seats"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|s| !s.is_null())
+                .count();
+            assert_eq!(
+                tv["names"].as_object().unwrap().len(),
+                seated,
+                "only this table's names"
+            );
             let seen = last_revision.entry(tid).or_insert(0);
             assert!(
                 revision >= *seen,

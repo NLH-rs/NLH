@@ -115,6 +115,7 @@ The server pings every `websocket.ping_interval_secs`. Any frame from the client
 | `1001` | The server is shutting down. Reconnect later. |
 | `1003` | A binary frame was sent; only text is supported. |
 | `1009` | A frame exceeded `max_message_bytes`. |
+| `1008` | Operation limit exceeded. The server sends one `rate_limited` error first. Wait a minute before reconnecting. |
 | `4000` | Ping timeout: nothing was heard from the client. |
 | `4001` | The client reads too slowly: a write did not finish within `ping_interval_secs * (max_missed_pongs + 1)`. |
 

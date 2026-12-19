@@ -22,15 +22,8 @@ use super::model::{CashEntry, Membership, TournamentEntry};
 pub(super) struct Seats {
     /// Cash tables with a seat of the player.
     pub cash: BTreeSet<Uuid>,
-    /// Registering or running tournaments the player is alive in.
-    pub tournaments: BTreeSet<Uuid>,
-}
-
-/// Which kind of game a membership change belongs to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Kind {
-    Cash,
-    Tournament,
+    /// Tournament -> current table (None while registering).
+    pub tournaments: BTreeMap<Uuid, Option<u32>>,
 }
 
 /// player -> games, see the [module documentation](self).
@@ -51,32 +44,48 @@ impl SeatIndex {
         self.players.len()
     }
 
-    fn set_mut(seats: &mut Seats, kind: Kind) -> &mut BTreeSet<Uuid> {
-        match kind {
-            Kind::Cash => &mut seats.cash,
-            Kind::Tournament => &mut seats.tournaments,
-        }
-    }
-
-    /// Records that the members of `game` changed from `before` to `after`.
+    /// Apply the same delta to the index and to account notifications. Moves
+    /// and leave flags change what a player sees even if they remain seated.
     pub fn change(
         &mut self,
-        kind: Kind,
         game: Uuid,
         before: &BTreeMap<Uuid, Membership>,
         after: &BTreeMap<Uuid, Membership>,
+        mut changed: impl FnMut(Uuid),
     ) {
-        for player in before.keys().filter(|p| !after.contains_key(p)) {
+        for (player, membership) in before {
+            if after.contains_key(player) {
+                continue;
+            }
             if let Some(seats) = self.players.get_mut(player) {
-                Self::set_mut(seats, kind).remove(&game);
+                match membership {
+                    Membership::Seat { .. } => {
+                        seats.cash.remove(&game);
+                    }
+                    Membership::Entrant { .. } => {
+                        seats.tournaments.remove(&game);
+                    }
+                }
                 if seats.cash.is_empty() && seats.tournaments.is_empty() {
                     self.players.remove(player);
                 }
             }
+            changed(*player);
         }
-        for player in after.keys().filter(|p| !before.contains_key(p)) {
+        for (player, membership) in after {
+            if before.get(player) == Some(membership) {
+                continue;
+            }
             let seats = self.players.entry(*player).or_default();
-            Self::set_mut(seats, kind).insert(game);
+            match membership {
+                Membership::Seat { .. } => {
+                    seats.cash.insert(game);
+                }
+                Membership::Entrant { table, .. } => {
+                    seats.tournaments.insert(game, *table);
+                }
+            }
+            changed(*player);
         }
     }
 
@@ -88,10 +97,10 @@ impl SeatIndex {
         let mut index = Self::default();
         let none = BTreeMap::new();
         for e in cash {
-            index.change(Kind::Cash, e.id, &none, &e.members());
+            index.change(e.id, &none, &e.members(), |_| {});
         }
         for e in tournaments {
-            index.change(Kind::Tournament, e.id, &none, &e.members());
+            index.change(e.id, &none, &e.members(), |_| {});
         }
         index
     }
@@ -148,36 +157,36 @@ mod tests {
         );
         let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
         index.change(
-            Kind::Cash,
             t1,
             &members(&[]),
             &members(&[(1, seat(0)), (2, seat(1))]),
+            |_| {},
         );
-        index.change(Kind::Cash, t2, &members(&[]), &members(&[(1, seat(3))]));
+        index.change(t2, &members(&[]), &members(&[(1, seat(3))]), |_| {});
         let running = |table| Membership::Entrant {
             phase: Phase::Running,
             table,
         };
         index.change(
-            Kind::Tournament,
             tour,
             &members(&[]),
             &members(&[(1, running(Some(1)))]),
+            |_| {},
         );
         let seats = index.of(a).expect("a is seated");
         assert_eq!(seats.cash, BTreeSet::from([t1, t2]));
-        assert_eq!(seats.tournaments, BTreeSet::from([tour]));
+        assert_eq!(seats.tournaments, BTreeMap::from([(tour, Some(1))]));
         assert_eq!(index.of(b).expect("b").cash, BTreeSet::from([t1]));
 
         // A move inside a game or a flag change keeps the membership.
+        let mut changed = Vec::new();
         index.change(
-            Kind::Tournament,
             tour,
             &members(&[(1, running(Some(1)))]),
             &members(&[(1, running(Some(2)))]),
+            |id| changed.push(id),
         );
         index.change(
-            Kind::Cash,
             t1,
             &members(&[(1, seat(0)), (2, seat(1))]),
             &members(&[
@@ -190,25 +199,28 @@ mod tests {
                 ),
                 (2, seat(1)),
             ]),
+            |id| changed.push(id),
         );
+        assert_eq!(changed, [a, a], "only the mover and the leaving seat");
+        assert_eq!(index.of(a).unwrap().tournaments[&tour], Some(2));
         assert_eq!(index.of(a).expect("a").cash.len(), 2);
 
         // Leaving, busting and closing remove exactly their own entries.
         index.change(
-            Kind::Cash,
             t1,
             &members(&[(1, seat(0)), (2, seat(1))]),
             &members(&[]),
+            |_| {},
         );
         assert_eq!(index.of(a).expect("a").cash, BTreeSet::from([t2]));
         assert!(index.of(b).is_none(), "an empty entry is dropped");
         index.change(
-            Kind::Tournament,
             tour,
             &members(&[(1, running(Some(2)))]),
             &members(&[]),
+            |_| {},
         );
-        index.change(Kind::Cash, t2, &members(&[(1, seat(3))]), &members(&[]));
+        index.change(t2, &members(&[(1, seat(3))]), &members(&[]), |_| {});
         assert_eq!(index.len(), 0);
     }
 }

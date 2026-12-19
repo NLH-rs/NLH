@@ -94,6 +94,7 @@ use axum::{
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use reqwest::Url;
 use serde_json::{Value, json};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 pub use clients::{
     Client, FetchError, FetchFuture, Fetched, HttpFetcher, MetadataFetcher, ip_allowed,
@@ -126,6 +127,8 @@ struct Pending {
 /// An authorization code, bound to everything the token request must repeat.
 #[derive(Debug)]
 struct Code {
+    // Held from before the grant transaction through the replay window.
+    _slot: OwnedSemaphorePermit,
     client_id: String,
     redirect_uri: String,
     code_challenge: String,
@@ -155,6 +158,7 @@ pub(crate) struct Oauth {
     resource: String,
     room_name: String,
     requests: Mutex<HashMap<String, Pending>>,
+    code_slots: Arc<Semaphore>,
     codes: Mutex<HashMap<String, Code>>,
     documents: Mutex<HashMap<String, (Client, u64)>>,
     fetcher: RwLock<Arc<dyn MetadataFetcher>>,
@@ -189,6 +193,7 @@ impl Oauth {
             web_routing: cfg.server.web_routing,
             room_name: cfg.room.name.clone(),
             requests: Mutex::new(HashMap::new()),
+            code_slots: Arc::new(Semaphore::new(MAX_PENDING)),
             codes: Mutex::new(HashMap::new()),
             documents: Mutex::new(HashMap::new()),
             fetcher: RwLock::new(Arc::new(HttpFetcher)),
@@ -250,38 +255,56 @@ impl Oauth {
             .filter(|p| p.expires_at > now)
     }
 
-    /// Puts a request back after an answer that failed (the person may retry).
-    fn restore_request(&self, id: String, pending: Pending) {
-        lock(&self.requests).insert(id, pending);
-    }
-
-    /// Issues the code for an approved request; `None` when too many are waiting.
-    fn put_code(
+    /// Do all fallible code and redirect preparation before committing a
+    /// grant. Don't hold either in-memory lock while waiting for SQLite.
+    fn approve_request(
         &self,
-        pending: &Pending,
-        key_id: String,
+        id: String,
         now: u64,
-    ) -> Result<Option<String>, ApiError> {
-        let code = random_id()?;
-        let mut codes = lock(&self.codes);
-        if codes.len() >= MAX_PENDING {
-            codes.retain(|_, c| c.expires_at > now);
-            if codes.len() >= MAX_PENDING {
-                return Ok(None);
-            }
+        grant: impl FnOnce(&Client) -> Result<String, ApiError>,
+    ) -> Result<String, ApiError> {
+        let pending = self.take_request(&id, now).ok_or_else(request_not_found)?;
+        let issue = || {
+            let slot = self
+                .code_slots
+                .clone()
+                .try_acquire_owned()
+                .or_else(|_| {
+                    lock(&self.codes).retain(|_, code| code.expires_at > now);
+                    self.code_slots.clone().try_acquire_owned()
+                })
+                .map_err(|_| {
+                    ApiError::new(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "capacity",
+                        "too many authorization codes are pending, try again shortly",
+                    )
+                    .retry_after(5)
+                })?;
+            let code = random_id()?;
+            let redirect = self
+                .code_redirect(&pending.redirect_uri, &code, pending.state.as_deref())
+                .ok_or_else(|| ApiError::internal("redirect uri cannot take a query"))?;
+            let key_id = grant(&pending.client)?;
+            lock(&self.codes).insert(
+                code,
+                Code {
+                    _slot: slot,
+                    client_id: pending.client.id.clone(),
+                    redirect_uri: pending.redirect_uri.clone(),
+                    code_challenge: pending.code_challenge.clone(),
+                    key_id,
+                    expires_at: now.saturating_add(self.ttl_ms()),
+                    redeemed: false,
+                },
+            );
+            Ok(redirect)
+        };
+        let result = issue();
+        if result.is_err() {
+            lock(&self.requests).insert(id, pending);
         }
-        codes.insert(
-            code.clone(),
-            Code {
-                client_id: pending.client.id.clone(),
-                redirect_uri: pending.redirect_uri.clone(),
-                code_challenge: pending.code_challenge.clone(),
-                key_id,
-                expires_at: now.saturating_add(self.ttl_ms()),
-                redeemed: false,
-            },
-        );
-        Ok(Some(code))
+        result
     }
 
     /// Redeems a code for the grant it was issued for. The code is spent
@@ -549,4 +572,65 @@ pub(super) fn open_cors_path(path: &str) -> bool {
 /// A JSON value for the metadata endpoints.
 fn json_ok(value: Value) -> axum::Json<Value> {
     axum::Json(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn approval_reserves_a_code_before_granting_and_releases_it_on_failure() {
+        let mut cfg = Config::default();
+        cfg.server.public_url = Some("https://room.example".into());
+        cfg.server.web_url = cfg.server.public_url.clone();
+        let oauth = Oauth::new(&cfg).unwrap();
+        let pending = Pending {
+            client: Client {
+                id: "client".into(),
+                name: "Test".into(),
+                verified: false,
+                uri: None,
+                logo_uri: None,
+                redirect_uris: vec![],
+            },
+            redirect_uri: "https://client.example/callback".into(),
+            code_challenge: "challenge".into(),
+            state: None,
+            expires_at: 0,
+        };
+        let id = oauth.put_request(pending.clone(), 10).unwrap().unwrap();
+        let reserved = oauth
+            .code_slots
+            .try_acquire_many(MAX_PENDING as u32)
+            .unwrap();
+        assert!(
+            oauth
+                .approve_request(id.clone(), 10, |_| panic!("no grant without a code"))
+                .is_err()
+        );
+        assert!(oauth.get_request(&id, 10).is_some());
+        drop(reserved);
+        assert!(
+            oauth
+                .approve_request(id.clone(), 11, |_| Err(ApiError::internal("store error")))
+                .is_err()
+        );
+        assert_eq!(oauth.code_slots.available_permits(), MAX_PENDING);
+        let redirect = oauth
+            .approve_request(id.clone(), 12, |_| Ok("key".into()))
+            .unwrap();
+        assert!(redirect.contains("code="));
+        assert!(oauth.get_request(&id, 12).is_none());
+        assert_eq!(oauth.code_slots.available_permits(), MAX_PENDING - 1);
+        let _others = oauth
+            .code_slots
+            .try_acquire_many(MAX_PENDING as u32 - 1)
+            .unwrap();
+        let now = 12 + oauth.ttl_ms();
+        let next = oauth.put_request(pending, now).unwrap().unwrap();
+        oauth
+            .approve_request(next, now, |_| Ok("second".into()))
+            .unwrap();
+        assert_eq!(lock(&oauth.codes).len(), 1, "the expired code made room");
+    }
 }
