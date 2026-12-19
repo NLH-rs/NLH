@@ -11,6 +11,66 @@ fn user_table(name: &str, seats: u64) -> Value {
 }
 
 #[tokio::test]
+async fn spectator_cash_discovery_pages_concrete_tables_in_the_requested_game() {
+    let app = App::play("");
+    let owner = app.signup("owner").await;
+    let guest = app.signup("guest").await;
+    let mut active = None;
+    let mut idle = None;
+    for name in ["Friday Alpha", "Friday Beta"] {
+        let (status, table) = app
+            .post("/v1/tables", &owner.token, user_table(name, 2))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{table}");
+        if active.is_none() {
+            let id = table["id"].as_str().unwrap();
+            let (status, view) = app
+                .post(
+                    &format!("/v1/tables/{id}/join"),
+                    &guest.token,
+                    json!({"buy_in": 100}),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{view}");
+            active = Some(table["id"].clone());
+        } else {
+            idle = Some(table["id"].as_str().unwrap().to_owned());
+        }
+    }
+    let path = "/v1/tables/discover?money=play&q=FRIDAY+1%2F2";
+    let (status, live) = app.get(path, None).await;
+    assert_eq!(status, StatusCode::OK, "{live}");
+    assert_eq!(live["items"].as_array().unwrap().len(), 1);
+    assert_eq!(live["items"][0]["id"], active.unwrap());
+    assert!(live["next"].is_null());
+    let idle = idle.unwrap();
+    for exact in ["Friday+Beta", &idle] {
+        let (_, result) = app
+            .get(&format!("/v1/tables/discover?q={exact}"), None)
+            .await;
+        assert_eq!(result["items"].as_array().unwrap().len(), 1);
+        assert_eq!(result["items"][0]["id"], idle);
+    }
+    let scoped = format!("{path}&scope=play-1-2-2max-40-200&limit=1");
+    let (_, first) = app.get(&scoped, None).await;
+    let after = first["next"].as_str().unwrap();
+    assert_eq!(first["items"][0]["id"], after);
+    let (_, second) = app.get(&format!("{scoped}&after={after}"), None).await;
+    assert_eq!(second["items"].as_array().unwrap().len(), 1);
+    assert_ne!(second["items"][0]["id"], first["items"][0]["id"]);
+    assert!(second["next"].is_null());
+    let (_, wrong_money) = app.get("/v1/tables/discover?money=real", None).await;
+    assert_eq!(wrong_money, json!({"items": [], "next": null}));
+    let (status, invalid) = app.get("/v1/tables/discover?after=invalid", None).await;
+    assert_error(
+        status,
+        &invalid,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_request",
+    );
+}
+
+#[tokio::test]
 async fn every_game_has_a_url_safe_id_and_can_be_fetched() {
     let app = App::play(
         r#"

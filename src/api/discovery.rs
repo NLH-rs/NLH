@@ -11,6 +11,8 @@
 //! `$NLH_BASE`; the llms.txt template links through `{{base}}`, which becomes
 //! the URL, or nothing (relative links) when it is unset.
 
+pub(super) mod spectators;
+
 use axum::{
     body::Body,
     extract::{RawQuery, State},

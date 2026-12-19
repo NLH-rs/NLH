@@ -1023,16 +1023,41 @@ impl Games {
     /// Leaves the table: immediately between hands, otherwise the seat folds
     /// and is cashed out when the hand ends.
     pub fn leave(&self, id: Uuid, player: Uuid, now: u64) -> Result<TableDetail, GameError> {
+        self.request_leave(id, player, now, false)
+    }
+
+    /// Cashes out after the current hand without forfeiting participation.
+    pub fn leave_after_hand(
+        &self,
+        id: Uuid,
+        player: Uuid,
+        now: u64,
+    ) -> Result<TableDetail, GameError> {
+        self.request_leave(id, player, now, true)
+    }
+
+    fn request_leave(
+        &self,
+        id: Uuid,
+        player: Uuid,
+        now: u64,
+        after_hand: bool,
+    ) -> Result<TableDetail, GameError> {
         let mut reg = self.lock();
         self.mutate_cash(
             &mut reg,
             id,
             now,
             |e, moves| {
-                let outs = e.table.leave(player, now)?;
+                let outs = if after_hand {
+                    e.table.leave_after_hand(player, now)?
+                } else {
+                    let outs = e.table.leave(player, now)?;
+                    // The fold a leave may cause is the server's, not the agent's.
+                    e.meta.set_control(player, Control::Owner);
+                    outs
+                };
                 moves.extend(Move::cash_outs(outs));
-                // The fold a leave may cause is the server's, not the agent's.
-                e.meta.set_control(player, Control::Owner);
                 Ok(())
             },
             |reg, e| self.detail(reg, e, Some(player), now),
@@ -1279,7 +1304,8 @@ impl Games {
 
     // ---- tournaments ------------------------------------------------------
 
-    /// Lobby list of tournaments (lobby ones first, then oldest first).
+    /// Lobby list of tournaments. Keep joinable and live events ahead of
+    /// history, even when a client only requests the first page.
     pub fn list_tournaments(&self, asset: Option<&str>, limit: usize) -> Vec<TournamentInfo> {
         let reg = self.lock();
         let mut entries: Vec<&TournamentEntry> = reg
@@ -1287,7 +1313,14 @@ impl Games {
             .values()
             .filter(|e| asset.is_none_or(|a| e.meta.asset == a))
             .collect();
-        entries.sort_by_key(|e| (e.meta.lobby.is_none(), e.meta.created_at, e.id));
+        entries.sort_by_key(|e| {
+            let phase = match e.tournament.phase() {
+                Phase::Registering => 0,
+                Phase::Running => 1,
+                Phase::Finished | Phase::Cancelled => 2,
+            };
+            (phase, e.meta.lobby.is_none(), e.meta.created_at, e.id)
+        });
         entries
             .into_iter()
             .take(limit)

@@ -161,17 +161,26 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/games", get(tables::games))
         .route("/v1/games/{id}", get(tables::game))
         .route("/v1/tables", get(tables::list).post(tables::create))
+        .route("/v1/tables/discover", get(discovery::spectators::cash))
         .route("/v1/tables/seat", post(tables::quick_seat))
         .route("/v1/tables/{id}", get(tables::get).delete(tables::delete))
         .route("/v1/tables/{id}/join", post(tables::join))
         .route("/v1/tables/{id}/rebuy", post(tables::rebuy))
         .route("/v1/tables/{id}/leave", post(tables::leave))
+        .route(
+            "/v1/tables/{id}/leave-after-hand",
+            post(tables::leave_after_hand),
+        )
         .route("/v1/tables/{id}/actions", post(tables::act))
         .route(
             "/v1/tournaments",
             get(tournaments::list).post(tournaments::create),
         )
         .route("/v1/tournaments/{id}", get(tournaments::get))
+        .route(
+            "/v1/tournaments/discover",
+            get(discovery::spectators::tournaments),
+        )
         .route("/v1/tournaments/{id}/register", post(tournaments::register))
         .route(
             "/v1/tournaments/{id}/unregister",

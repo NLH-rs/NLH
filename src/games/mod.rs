@@ -27,6 +27,7 @@
 //! * `fair_play`: in-memory state and rules of the `[fair_play]` measures.
 //! * `driver`: [`Games::tick`], lobby maintenance and the background loop.
 
+mod discovery;
 mod driver;
 mod fair_play;
 pub mod ids;
@@ -35,6 +36,7 @@ mod seats;
 mod service;
 mod voice;
 
+pub(crate) use discovery::{Discovery, DiscoveryPage, SpectatorMoney, TournamentWatch};
 pub use driver::{TickReport, run_driver};
 pub use model::{
     ActionRequest, BuyInRange, Control, CreateTable, CreateTournament, GameInfo, PlayerGames,

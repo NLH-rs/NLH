@@ -209,6 +209,23 @@ pub async fn leave(
         .await
 }
 
+/// `POST /v1/tables/{id}/leave-after-hand`: cashes out immediately between
+/// hands, otherwise play continues normally and cashes out before the next deal.
+pub async fn leave_after_hand(
+    State(state): State<AppState>,
+    auth: Authed,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<TableDetail>, ApiError> {
+    state
+        .blocking(move |s| {
+            s.games()
+                .leave_after_hand(id, auth.id, s.clock().now())
+                .map(Json)
+                .map_err(ApiError::from)
+        })
+        .await
+}
+
 /// `POST /v1/tables/{id}/actions`: plays `{"revision": N, "action": {...}}`;
 /// 409 `stale_revision` unless `revision` is the table's current one.
 /// `?format=compact` answers with the compact table view.

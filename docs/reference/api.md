@@ -111,7 +111,7 @@ Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent w
 | `POST /v1/tables/seat` | user | Random quick-seat. |
 | `GET /v1/tables/{id}` | optional | Table view. |
 | `DELETE /v1/tables/{id}` | user, owner | Delete an empty table. |
-| `POST /v1/tables/{id}/join`, `/rebuy`, `/leave`, `/actions` | user | Play. |
+| `POST /v1/tables/{id}/join`, `/rebuy`, `/leave`, `/leave-after-hand`, `/actions` | user | Play. |
 | `POST /v1/tables/{id}/voice` | user | Join the table's voice chat (only while voice is on). |
 | `GET /v1/tournaments` | none | Tournament lobby. |
 | `POST /v1/tournaments` | user, `Altcha` header | Open a tournament you own. |
@@ -537,6 +537,12 @@ The same shape is in tournament table views (`GET /v1/tournaments/{id}/tables/{t
 
 `buy_in` is what the viewer may bring when joining: `{"min", "max"}`, the table's limits widened by the [anti-ratholing](../guide/games#fair-play) rule (after cashing out of this game within `fair_play.rathole_secs`, `min` is at least what you left with, and `max` is at least that too). It is `null` for anonymous viewers and for players seated at the table. In WebSocket `table:<id>` pushes it is rendered per viewer like the hole cards, and a cash-out pushes a new rendering to the tables of the same game.
 
+`POST /v1/tables/{id}/leave-after-hand` queues a cash-out without auto-folding.
+The seat's `leaving` flag is set, but the player can act normally until the
+current hand settles. Between hands, or if the player was not dealt in, it
+cashes out immediately. `POST /v1/tables/{id}/leave` still folds at the
+player's turn when used during a hand.
+
 ### Actions
 
 ```sh
@@ -567,7 +573,9 @@ curl -s -X POST $BASE/v1/tournaments -H "authorization: Bearer $TOKEN" -H "altch
 
 All nine fields are required (`entry_fee` may be 0). The house `fee` is not one of them: the server sets `fee = floor(entry_fee * fee_bps / 10000)` from `[tournaments]`, and a `fee` field is `422 invalid_body`. The same rules as the lobby templates apply (see [Configuration](../guide/configuration#lobby-tournaments)), `max_entrants` at most 10000, with one difference: here a level only needs `0 < small < big` and the validation of increasing levels is not applied. Returns `201` with the overview. Needs the [proof of work](#proof-of-work). `503 capacity` at `games.max_tournaments` or `games.max_games_per_account`.
 
-`GET /v1/tournaments` lists (lobby templates first, then oldest first):
+`GET /v1/tournaments` lists registering tournaments first, then running
+tournaments, then completed and cancelled ones. In each group, lobby
+templates come first, then events are ordered oldest first:
 
 ```json
 [{ "id": "c0de…", "name": "PLAY Turbo 18", "asset": "play", "owner": null, "lobby": "PLAY Turbo 18",
@@ -577,6 +585,25 @@ All nine fields are required (`entry_fee` may be 0). The house `fee` is not one 
 ```
 
 `phase` is `registering`, `running`, `finished` or `cancelled`.
+
+### Spectator discovery
+
+`GET /v1/tables/discover` lists active cash tables. Use `scope=<game-id>`
+to browse all tables in a stakes group, including empty ones. `q` accepts
+table names, assets, stakes and IDs; an exact name or ID can find an empty
+table without a scope.
+
+`GET /v1/tournaments/discover` lists active tables in running tournaments.
+Use `scope=<tournament-id>` to restrict the search, and `q` to find a
+tournament, current player, asset, or displayed table number (for example,
+`q=table%202`). The `id` in a result is the zero-based ID used in the table
+URL; a player may move after a search.
+
+Both are public and return `{"items": [...], "next": null}` or an opaque
+`next` cursor. Pass it as `after` with the same filters. `limit` defaults
+to 50 and is capped at 200; `money=play|real` and `asset=<id>` are optional.
+
+### Tournament overview
 
 `GET /v1/tournaments/{id}` (and every lifecycle endpoint) returns the overview:
 

@@ -17,7 +17,8 @@
 //! * Leaving outside a live hand removes the seat at once. Leaving while dealt
 //!   into a live hand marks the seat `leaving`: it is folded the moment it is
 //!   its turn (no waiting for a timeout) and removed, with its stack, when the
-//!   hand ends.
+//!   hand ends. A request to finish the hand instead preserves normal play
+//!   and cashes out before the next hand.
 //! * A timeout checks when legal, otherwise folds, and counts as a missed turn.
 //!   Any voluntary action resets the counter; reaching
 //!   [`TableTiming::max_missed_turns`] marks the seat `leaving`.
@@ -123,6 +124,15 @@ struct Seat {
     stack: u64,
     missed_turns: u32,
     leaving: Option<DepartureReason>,
+    /// A requested departure that preserves normal play until settlement.
+    #[serde(default)]
+    finish_hand: bool,
+}
+
+impl Seat {
+    fn folds_on_leave(&self) -> bool {
+        self.leaving.is_some() && !self.finish_hand
+    }
 }
 
 /// What [`CashTable::tick`] did.
@@ -443,6 +453,7 @@ impl CashTable {
             stack: buy_in,
             missed_turns: 0,
             leaving: None,
+            finish_hand: false,
         });
         Ok(index)
     }
@@ -474,11 +485,31 @@ impl CashTable {
     /// Returns every seat released by this call; a deferred leave returns an
     /// empty list (or only other players' seats).
     pub fn leave(&mut self, player: Uuid, now: u64) -> Result<Vec<CashOut>, RuleError> {
+        self.request_leave(player, now, false)
+    }
+
+    /// Cashes out after the current hand, without folding or skipping turns.
+    /// A seat not dealt into a live hand cashes out immediately.
+    pub fn leave_after_hand(&mut self, player: Uuid, now: u64) -> Result<Vec<CashOut>, RuleError> {
+        self.request_leave(player, now, true)
+    }
+
+    fn request_leave(
+        &mut self,
+        player: Uuid,
+        now: u64,
+        finish_hand: bool,
+    ) -> Result<Vec<CashOut>, RuleError> {
         let index = self.seat_of(player).ok_or(RuleError::NotSeated)?;
         let mut outs = Vec::new();
         if self.in_live_hand(index) {
             let seat = self.seats[index].as_mut().expect("seat exists");
-            seat.leaving.get_or_insert(DepartureReason::Requested);
+            if seat.leaving.is_none() {
+                seat.leaving = Some(DepartureReason::Requested);
+                seat.finish_hand = finish_hand;
+            } else if !finish_hand {
+                seat.finish_hand = false;
+            }
             self.advance(now, &mut outs);
         } else {
             let seat = self.seats[index].take().expect("seat exists");
@@ -612,11 +643,9 @@ impl CashTable {
     pub(crate) fn next_due_with_deal(&self, timing: &TableTiming, allow_deal: bool) -> Option<u64> {
         if self.hand_live {
             let hand = self.hand.as_ref()?;
-            let actor_leaves = hand.actor().is_some_and(|actor| {
-                self.seats[actor]
-                    .as_ref()
-                    .is_some_and(|seat| seat.leaving.is_some())
-            });
+            let actor_leaves = hand
+                .actor()
+                .is_some_and(|actor| self.seats[actor].as_ref().is_some_and(Seat::folds_on_leave));
             return Some(if hand.is_finished() || actor_leaves {
                 0
             } else {
@@ -744,7 +773,10 @@ impl CashTable {
         let seat = self.seats[index].as_mut().expect("actor is seated");
         seat.missed_turns += 1;
         if seat.missed_turns >= timing.max_missed_turns {
-            seat.leaving.get_or_insert(DepartureReason::Inactive);
+            if seat.leaving.is_none() || seat.finish_hand {
+                seat.leaving = Some(DepartureReason::Inactive);
+            }
+            seat.finish_hand = false;
         }
         Some(seat.player)
     }
@@ -760,9 +792,7 @@ impl CashTable {
                 return true;
             }
             let Some(actor) = hand.actor() else { break };
-            let leaving = self.seats[actor]
-                .as_ref()
-                .is_some_and(|seat| seat.leaving.is_some());
+            let leaving = self.seats[actor].as_ref().is_some_and(Seat::folds_on_leave);
             if !leaving {
                 break;
             }
@@ -1123,6 +1153,42 @@ mod tests {
         assert_eq!(outs[0].chips + table.chips_in_play(), 200);
         assert!(!table.hand_live());
         assert_eq!(table.occupied(), 1);
+    }
+
+    #[test]
+    fn queued_departure_keeps_the_turn_and_survives_a_snapshot() {
+        let timing = timing();
+        let mut table = table_with(3, &[(1, 100), (2, 100), (3, 100)]);
+        table.deal(0).unwrap();
+        let actor = table.actor().unwrap();
+        let due = table.next_due(&timing);
+        assert!(table.leave_after_hand(actor, 1).unwrap().is_empty());
+        let mut table: CashTable =
+            serde_json::from_str(&serde_json::to_string(&table).unwrap()).unwrap();
+        assert!(table.is_leaving(actor));
+        assert_eq!(table.next_due(&timing), due);
+        assert!(!table.tick(2, &timing).changed);
+        assert_eq!(table.actor(), Some(actor));
+        table.act(actor, Action::Call, 3).unwrap();
+        let mut released = Vec::new();
+        let mut now = 4;
+        while let Some(current) = table.actor() {
+            let legal = table.view(None).hand.unwrap().legal.unwrap();
+            let action = if legal.can_check {
+                Action::Check
+            } else {
+                Action::Call
+            };
+            released.extend(table.act(current, action, now).unwrap());
+            now += 1;
+        }
+        assert_eq!(released.len(), 1);
+        assert_eq!(released[0].player, actor);
+        assert_eq!(released[0].reason, DepartureReason::Requested);
+        assert_eq!(table.chips_in_play() + released[0].chips, 300);
+        assert!(!table.contains(actor));
+        assert!(table.tick(now + 10_000, &timing).dealt);
+        assert!(!table.contains(actor));
     }
 
     #[test]

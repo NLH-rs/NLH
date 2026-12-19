@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.28.8] - 2026-12-19
+
+- Add cursor-paged cash and tournament spectator search, including lookup by a player's current tournament table.
+- Let cash players finish the current hand and cash out before the next deal without forfeiting their turn.
+- List registering and running tournaments before completed events, and update the agent skill to prefer active games and clean up pending registrations.
+
 ## [0.28.7] - 2026-12-19
 
 - Keep one available table for Play 6-max 10/20 in the example configuration, and document how the lobby replenishes available tables.

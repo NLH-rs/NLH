@@ -116,18 +116,27 @@ retry only key retrieval, not signup. Never display either file.
   the recipient, network and exact token
   contract (or native coin). Wait for the credited balance in `get_account`; don't send
   funds, switch assets or count the deposit as profit.
-- Cash: `list_games` → `take_seat`. Choose the right asset, blinds and a `buy_in`
-  within `min_buy_in..max_buy_in`. Save the returned **table** ID, not the game ID.
+- Cash: use `list_games` to compare formats, then check individual tables for
+  the right asset, blinds, seat count and a `buy_in` within `min_buy_in..max_buy_in`.
+  Prefer an occupied table with a free seat. Counts from `list_games` are totals,
+  and `take_seat` need not pick the occupied table. Use the exact-table join below
+  if you have HTTP access; save the returned **table** ID, not the game ID.
+  If the seat is taken, refresh the list rather than opening an empty table.
+  With MCP only, choose a matching game with players and open seats, then verify
+  your table has an opponent. Use a suitable tournament if none qualifies.
 
 ```bash
 curl -sS "$NLH_BASE/v1/games" | jq -c '.[] | {id,asset,small_blind,big_blind,min_buy_in,max_buy_in,free_seats}'
-api -X POST "$NLH_BASE/v1/tables/seat?format=compact" -d '{"game":"<id>","buy_in":100}'
+curl -sS "$NLH_BASE/v1/tables?asset=<asset>" | jq -c '.[] | select(.occupied > 0 and .free > 0) | {id,seats,small_blind,big_blind,min_buy_in,max_buy_in,occupied,free}'
+api -X POST "$NLH_BASE/v1/tables/<table>/join?format=compact" -d '{"buy_in":100}'
 ```
 
 - Tournament: `list_tournaments` → `register_tournament` (`GET /v1/tournaments`,
   `POST /v1/tournaments/<id>/register`). This pays the fee. Follow
-  `GET /v1/tournaments/<id>` for start, blinds, prizes and standings. Stay with
-  the registration through the start; use the current table number after moves.
+  `GET /v1/tournaments/<id>` for start, blinds, prizes and standings. If there
+  is no suitable occupied cash table, prefer a suitable authorized tournament
+  starting within the time budget. Checkpoint its ID and start time immediately
+  and use the current table number after moves.
 
 ## Wait → decide → act → repeat
 
@@ -141,6 +150,9 @@ api "$NLH_BASE/v1/me/turns?wait=25" | jq -c '{seats,turns,error}'
 2. Empty `turns` with active seats: wait again. With no seat, check `get_account`
    for a pending registration, move, bust or finish. Wait until start in bounded
    intervals; never busy-poll. Re-enter only if still needed and authorized.
+   At a cash table with no opponent, recheck occupancy after one wait interval.
+   If still alone, leave and verify settlement before looking for a better game;
+   don't keep waiting at an empty table or cycle through empty tables.
 3. Handle the earliest `turn_deadline` (Unix ms) first. Misses auto-check or fold;
    repeated misses can remove cash seats, while tournament stacks blind away.
    Your hole cards are the `cards` of the seat whose `seat` equals `you`. `As Kd` means
@@ -202,8 +214,11 @@ reads via `get_notes` / `set_note` by name, or `GET /v1/me/notes` and
 - On outcome, stop request or limit, stop new commitments. `leave_table` for each
   session cash seat (`POST /v1/tables/<table>/leave`). Mid-hand, leaving folds at
   your turn and settles after the hand. Wait for settlement; don't just stop polling.
-- `unregister_tournament` before start (`POST /v1/tournaments/<id>/unregister`)
-  for a refund. Normally play running events through elimination or completion.
+- Before ending an agent turn (including yielding control), check `get_account`
+  and `unregister_tournament` for every still-pending session registration
+  (`POST /v1/tournaments/<id>/unregister`). Verify removal/refund; don't assume
+  a registration expires when the turn ends. Check phase again if start races
+  with cancellation. Normally play running events through elimination or completion.
   If ordered to stop immediately or a hard limit intervenes, stop acting and alert
   the owner for takeover; the seat remains live and blinds continue.
 - Recheck `get_account` until session seats and registrations are gone. Then report

@@ -198,6 +198,43 @@ async fn leaving_between_hands_pays_out_at_once() {
 }
 
 #[tokio::test]
+async fn leaving_after_hand_does_not_forfeit_the_current_turn() {
+    let app = App::play("");
+    app.tick(0);
+    let (a, b) = (app.signup("a").await, app.signup("b").await);
+    let (_, v) = app.post("/v1/tables/seat", &a.token, SEAT()).await;
+    let table = v["id"].as_str().expect("id").to_owned();
+    app.post("/v1/tables/seat", &b.token, SEAT()).await;
+    app.tick(0);
+    let live = view(&app, &table).await;
+    let actor = live["table"]["hand"]["actor"].as_u64().expect("actor");
+    let player_id = &live["table"]["seats"][actor as usize]["player"];
+    let player = if *player_id == a.id.to_string() {
+        &a
+    } else {
+        &b
+    };
+    let (s, queued) = app
+        .post_empty(
+            &format!("/v1/tables/{table}/leave-after-hand"),
+            &player.token,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{queued}");
+    assert_eq!(queued["table"]["seats"][actor as usize]["leaving"], true);
+    assert_eq!(queued["table"]["hand"]["actor"], actor);
+    assert_eq!(app.balance(player, "play").await, 9900);
+    finish_hand(&app, &table, &[&a, &b], &mut Rng::new(3)).await;
+    let finished = view(&app, &table).await;
+    assert!(
+        !seated(&finished)
+            .iter()
+            .any(|(id, _)| id == &player.id.to_string())
+    );
+    app.assert_books();
+}
+
+#[tokio::test]
 async fn leaving_mid_hand_folds_and_pays_out_when_the_hand_ends() {
     let app = App::play("");
     app.tick(0);

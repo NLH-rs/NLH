@@ -880,15 +880,30 @@ impl Tournament {
 
     /// Overview of every table.
     pub fn tables(&self) -> Vec<TableSummary> {
-        self.tables
-            .iter()
-            .map(|t| TableSummary {
+        self.table_summaries_with_players()
+            .map(|(summary, _)| summary)
+            .collect()
+    }
+
+    /// The remaining tables, in table-number order, with their current seats
+    /// (not the seats from the previous deal).
+    pub(crate) fn table_summaries_with_players(
+        &self,
+    ) -> impl Iterator<Item = (TableSummary, impl Iterator<Item = Uuid> + '_)> + '_ {
+        self.tables.iter().map(move |t| {
+            let summary = TableSummary {
                 id: t.id,
                 players: t.count(),
                 hand_number: t.hand_number,
                 hand_live: t.hand_live,
-            })
-            .collect()
+            };
+            let players = t
+                .seats
+                .iter()
+                .flatten()
+                .map(move |&seat| self.entrants[seat].player);
+            (summary, players)
+        })
     }
 
     /// Lobby line.
@@ -1601,6 +1616,14 @@ mod tests {
                 "movers are not in the live hand"
             );
             let player = t.entrants[mover].player;
+            assert_eq!(
+                t.table_summaries_with_players()
+                    .find_map(|(summary, mut players)| players
+                        .any(|p| p == player)
+                        .then_some(summary.id)),
+                Some(live_id),
+                "discovery follows the current seat before the mover is dealt in",
+            );
             assert_eq!(
                 t.act(live_id, player, Action::Fold, 2_001),
                 Err(RuleError::NotYourTurn)

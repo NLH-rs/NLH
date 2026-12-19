@@ -16,7 +16,7 @@ use crate::games::{
     ActionRequest, CreateTournament, TournamentDetail, TournamentInfo, TournamentTableDetail,
 };
 
-/// `GET /v1/tournaments`: the lobby (lobby tournaments first). Public.
+/// `GET /v1/tournaments`: the lobby (registration, live play, then history). Public.
 pub async fn list(
     State(state): State<AppState>,
     ApiQuery(q): ApiQuery<GameListQuery>,

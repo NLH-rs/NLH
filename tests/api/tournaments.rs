@@ -15,6 +15,74 @@ fn mtt(name: &str, fee: u64, min: u64, max: u64) -> Value {
 }
 
 #[tokio::test]
+async fn spectator_tournament_discovery_searches_and_pages_only_running_tables() {
+    let app = App::play("");
+    let owner = app.signup("owner").await;
+    let mut id = String::new();
+    for name in ["Friday Cup", "Friday Qualifier"] {
+        let (status, value) = app
+            .post("/v1/tournaments", &owner.token, mtt(name, 100, 2, 10))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{value}");
+        if name == "Friday Cup" {
+            id = value["id"].as_str().unwrap().to_owned();
+        }
+    }
+    let path = "/v1/tournaments/discover?money=play&q=FRIDAY&limit=1";
+    let (_, empty) = app.get(path, None).await;
+    assert_eq!(empty, json!({"items": [], "next": null}));
+    for i in 0..10 {
+        let player = app.signup(&format!("entrant {i}")).await;
+        let (status, value) = app
+            .post_empty(&format!("/v1/tournaments/{id}/register"), &player.token)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{value}");
+    }
+    let (status, first) = app.get(path, None).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(first["items"][0]["tournament"], id);
+    assert_eq!(first["items"][0]["name"], "Friday Cup");
+    assert_eq!(first["items"][0]["id"], 0);
+    let cursor = first["next"].as_str().unwrap();
+    let (_, second) = app.get(&format!("{path}&after={cursor}"), None).await;
+    assert_eq!(second["items"][0]["id"], 1);
+    assert!(second["next"].is_null());
+    let (_, exact) = app
+        .get(
+            &format!("/v1/tournaments/discover?scope={id}&q=table+2"),
+            None,
+        )
+        .await;
+    assert_eq!(exact, second);
+    let (_, found) = app
+        .get(
+            &format!("/v1/tournaments/discover?scope={id}&q=ENTRANT+3"),
+            None,
+        )
+        .await;
+    assert_eq!(found["items"].as_array().unwrap().len(), 1);
+    assert_eq!(found["items"][0]["matched_players"], json!(["entrant 3"]));
+    let table_no = found["items"][0]["id"].as_u64().unwrap();
+    let (status, found_table) = app
+        .get(&format!("/v1/tournaments/{id}/tables/{table_no}"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{found_table}");
+    assert!(
+        found_table["table"]["seats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|seat| seat["player"]
+                .as_str()
+                .is_some_and(|player| found_table["names"][player] == "entrant 3"))
+    );
+    let (status, table) = app
+        .get(&format!("/v1/tournaments/{id}/tables/1"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{table}");
+}
+
+#[tokio::test]
 async fn deploy_drain_finishes_running_tournaments_but_keeps_registrations_refundable() {
     let app = App::play("[tournaments]\ninactivity_timeout_secs = 25");
     let (a, b) = (app.signup("a").await, app.signup("b").await);
@@ -286,6 +354,31 @@ async fn twenty_player_mtt_plays_to_completion_and_pays_prizes() {
         .expect("snapshots");
     assert!(left.is_empty());
     app.assert_books();
+}
+
+#[tokio::test]
+async fn tournament_lobby_reserves_the_first_page_for_open_registration() {
+    let app = App::play("");
+    let owner = app.signup("lobby-owner").await;
+    let (status, old) = app
+        .post("/v1/tournaments", &owner.token, mtt("Old event", 100, 2, 4))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{old}");
+    let id = old["id"].as_str().unwrap();
+    let (status, cancelled) = app
+        .post_empty(&format!("/v1/tournaments/{id}/cancel"), &owner.token)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{cancelled}");
+    app.tick(1);
+    let (status, open) = app
+        .post("/v1/tournaments", &owner.token, mtt("New event", 100, 2, 4))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{open}");
+    let (status, list) = app.get("/v1/tournaments?limit=1", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(list[0]["id"], open["id"]);
+    assert_eq!(list[0]["phase"], "registering");
 }
 
 #[tokio::test]
