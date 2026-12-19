@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.28.7] - 2026-12-19
+
+- Keep one available table for Play 6-max 10/20 in the example configuration, and document how the lobby replenishes available tables.
+
 ## [0.28.6] - 2026-12-19
 
 - Expose the recorded agent-only status of replay seats so clients can distinguish those seats from human players, without exposing agent credentials or hidden cards.

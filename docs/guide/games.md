@@ -21,7 +21,9 @@ Anyone can open a table (`POST /v1/tables`) or use the lobby presets. Seats (2 t
 
 ### Lobby presets
 
-`[[lobby.cash]]` presets are kept open by the server: it always maintains at least `min_open` tables of each preset that have a free seat, opening more as they fill and retiring idle empty extras.
+`[[lobby.cash]]` presets are kept open by the server. `min_open` is the target number of tables with at least one free seat, not a cap on total tables. When a table fills, the next lobby maintenance tick replaces the lost availability, within `games.max_tables`. With `min_open = 2`, one table filling normally opens one more; if both fill before that tick, the server tries to open two. Quick-seat can also open a matching table on demand.
+
+Use the default `min_open = 1` for a quiet preset so new arrivals tend to be seated together. A busy preset can use `2` or more to have several tables available immediately and distribute random quick-seats across them. Lowering the target does not close occupied tables: only surplus empty tables are retired once they have been idle for `games.idle_table_secs`.
 
 ### Game ids
 

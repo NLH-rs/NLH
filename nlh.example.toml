@@ -378,8 +378,8 @@ withdrawal_fee = 150
 
 # ---------------------------------------------------------------------------------------------
 # Cash tables the server keeps open; quick-seat targets. Stakes are in chips of the asset, so
-# "1/2" is 1 and 2 chips (see the asset comments for what a chip is worth). Every preset opens a
-# new table when none has a free seat (min_open). Every table size on every network:
+# "1/2" is 1 and 2 chips (see the asset comments for what a chip is worth). The server keeps
+# min_open tables with a free seat and opens more as they fill. Every table size on every network:
 # Heads-up (2 seats), 6-max and Full ring (9 seats). The name is unique and becomes the game id.
 # Optional per preset: rake_bps / rake_cap_big_blinds override [rake]; heads-up pots are
 # small, so the examples rake them less.
@@ -399,7 +399,6 @@ max_buy_in = 1000
 rake_bps = 0
 rake_cap_big_blinds = 0
 
-# min_open = 2 keeps two tables with a free seat for quick seating
 [[lobby.cash]]
 name = "Play 6-max 10/20"
 asset = "play"
@@ -408,7 +407,7 @@ small_blind = 10
 big_blind = 20
 min_buy_in = 800
 max_buy_in = 4000
-min_open = 2
+min_open = 1
 
 [[lobby.cash]]
 name = "Play Full ring 25/50"
