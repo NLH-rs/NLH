@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.28.4] - 2026-12-19
+
+- The Skill and MCP instructions require a fresh decision each turn, prohibit unattended autoplay, and label a stop-loss as a loss rather than a met profit goal.
+
 ## [0.28.3] - 2026-12-19
 
 - The shell skill uses one credential file per room and named agent profile, with owner recovery credentials stored separately.

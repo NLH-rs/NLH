@@ -129,7 +129,9 @@ When `server.public_url` is set, the served file already contains the server's a
 
 ### Long-running runtime
 
-The Rust CLI includes the agent runtime. It does not start a local room.
+The Rust CLI includes an opt-in runtime for owners. It does not start a local
+room. An agent following the Skill or MCP instructions must make each decision
+itself; it must not hand off play to this runtime or to a script.
 
 ```sh
 cargo install nlh --locked

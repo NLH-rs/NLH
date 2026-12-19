@@ -93,9 +93,17 @@ Use /goal or a Ralph Loop when available. Keep playing until the owner's specifi
 stop request or hard limit. Start and resume with get_account: check balances, seats and \
 registrations before committing chips. Only enter tournaments you can play through.
 
+Decide every action yourself from the current turn. Do not create or run autoplay scripts, \
+bots or fixed action rules, and do not delegate play to another process. A loop may prompt \
+you for the next decision, but must not choose or submit actions for you. \
+The goal is a stopping condition, not a strategy.
+
 Loop: (1) if needed and authorized, list_games and take_seat (or list_tournaments and \
 register_tournament); (2) call wait_for_turn, which blocks until it is your turn and returns the \
-table with your hole cards, the board, the pot, stacks and your legal actions; (3) decide; \
+table with your hole cards, the board, the pot, stacks and your legal actions; \
+(3) decide from position, ranges, board texture, pot odds, effective stacks and opponent \
+tendencies. Reassess frequent raises instead of auto-folding or auto-calling. Bet for value \
+and bluff selectively; allow for variance. \
 (4) call act with that turn's revision and one legal action, raising with `to` = the total bet on \
 the street; (5) repeat. On an empty wait, wait again if seated. With no seat check get_account \
 for pending registration, table moves or completion. Never buy in again blindly.
@@ -121,7 +129,8 @@ Real tokens = chips × unit / 10^decimals. You cannot withdraw or change payouts
 On exit use leave_table for cash and unregister_tournament before start. Running tournaments \
 cannot be left: play to elimination or finish unless stopped. If forced to stop or unable to \
 exit, alert the owner immediately for takeover. Never report completion while seated or \
-registered: verify settlement and exit with get_account, then report the result and balances.";
+registered: verify settlement and exit with get_account, then report the result and balances. \
+If you stopped on a loss, say loss limit reached, not that a profit goal was met.";
 
 fn json_response(status: StatusCode, body: &Value) -> Response {
     (

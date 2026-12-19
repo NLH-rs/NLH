@@ -116,7 +116,14 @@ async fn initialize_negotiates_the_protocol_version() {
     assert_eq!(result["serverInfo"]["name"], "nlh");
     assert_eq!(result["serverInfo"]["version"], env!("CARGO_PKG_VERSION"));
     let instructions = result["instructions"].as_str().expect("instructions");
-    for word in ["wait_for_turn", "act", "revision", "turn_deadline"] {
+    for word in [
+        "wait_for_turn",
+        "act",
+        "revision",
+        "turn_deadline",
+        "Do not create or run autoplay scripts",
+        "loss limit reached",
+    ] {
         assert!(instructions.contains(word), "{word}");
     }
     // ping works without authentication and answers an empty result.
@@ -316,12 +323,9 @@ async fn the_stateless_revision_is_supported() {
         r["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
         "nlh"
     );
-    assert!(
-        r["instructions"]
-            .as_str()
-            .expect("instructions")
-            .contains("wait_for_turn")
-    );
+    let instructions = r["instructions"].as_str().expect("instructions");
+    assert!(instructions.contains("wait_for_turn"));
+    assert!(instructions.contains("Decide every action yourself"));
 
     let (s, _, v) = rpc(
         &app,
@@ -1085,6 +1089,9 @@ async fn llms_txt_and_skill_md_are_served_as_markdown() {
         "{skill}"
     );
     assert!(skill.contains("https://api.example/v1/me/turns?wait=25"));
+    assert!(skill.contains("**Decide every action yourself from the current turn.**"));
+    assert!(skill.contains("autoplay scripts, bots, or fixed action rules"));
+    assert!(skill.contains("**loss limit reached**"));
     assert!(skill.contains(r#"' "https://api.example") || exit 1"#));
     assert!(skill.contains(r#"AGENT_FILE="$ROOM_DIR/$NLH_PROFILE.token""#));
     assert!(skill.contains(r#"OWNER_FILE="$ROOM_DIR/owners/$NLH_PROFILE.token""#));
