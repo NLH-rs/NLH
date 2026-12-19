@@ -65,7 +65,8 @@
 //! `ping_interval_secs`; a connection that sent nothing (not even a pong)
 //! after `max_missed_pongs` pings is closed at the next interval. Close codes: `1000` the client closed,
 //! `1001` the server is shutting down, `1003` a binary frame arrived (only
-//! text is supported), `1009` a frame exceeded `max_message_bytes`, `4000` ping timeout, `4001` the client reads too slowly (a
+//! text is supported), `1008` operation budget exhausted, `1009` a frame exceeded
+//! `max_message_bytes`, `4000` ping timeout, `4001` the client reads too slowly (a
 //! write did not complete within `ping_interval_secs * (max_missed_pongs + 1)`).
 
 use std::{
@@ -852,12 +853,12 @@ impl Connection {
             Message::Ping(_) | Message::Pong(_) => return Ok(()),
         };
         if self.over_budget() {
-            return self
-                .text(
-                    socket,
-                    error_frame("rate_limited", "too many operations, slow down", None),
-                )
-                .await;
+            self.text(
+                socket,
+                error_frame("rate_limited", "too many operations, slow down", None),
+            )
+            .await?;
+            return Err(Exit::Close(close_code::POLICY, "operation limit exceeded"));
         }
         let op = match serde_json::from_str::<ClientOp>(text.as_str()) {
             Ok(op) => op,

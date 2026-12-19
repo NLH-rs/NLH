@@ -2,6 +2,7 @@
 //! documentation](super) for the commit rule all of them follow.
 
 use std::{
+    cell::OnceCell,
     collections::{BTreeMap, BTreeSet},
     net::IpAddr,
     ops::RangeInclusive,
@@ -19,11 +20,11 @@ use super::{
     ids,
     model::{
         ActionRequest, BuyInRange, CashDoc, CashDocRef, CashEntry, Control, CreateTable,
-        CreateTournament, GameInfo, Membership, Meta, PlayerGames, PlayerTable, PlayerTournament,
-        QuickSeat, TableDetail, TableInfo, TournamentDetail, TournamentDoc, TournamentDocRef,
-        TournamentEntry, TournamentInfo, TournamentTableDetail, Turn, TurnKind, TurnView, Turns,
+        CreateTournament, Meta, PlayerGames, PlayerTable, PlayerTournament, QuickSeat, TableDetail,
+        TableInfo, TournamentDetail, TournamentDoc, TournamentDocRef, TournamentEntry,
+        TournamentTableDetail, Turn, TurnKind, TurnView, Turns,
     },
-    seats::{Kind, SeatIndex},
+    seats::SeatIndex,
 };
 use crate::{
     config::{AssetConfig, CashPreset, Config, MAX_ENTRANTS_LIMIT},
@@ -47,6 +48,8 @@ pub(super) const KIND_TOURNAMENT: &str = "tournament";
 #[derive(Default)]
 pub(super) struct Registry {
     pub cash: BTreeMap<Uuid, CashEntry>,
+    /// Lazy public projection; the registry mutex also protects its initialization.
+    pub catalog: OnceCell<super::catalog::CashCatalog>,
     pub tournaments: BTreeMap<Uuid, TournamentEntry>,
     pub draining: bool,
     /// Memory of the `[fair_play]` rules (not persisted).
@@ -234,7 +237,6 @@ impl Games {
                         meta: doc.meta,
                         tournament: doc.tournament,
                         revision: snap.revision,
-                        tables: BTreeMap::new(),
                         pending_hands: Vec::new(),
                     };
                     entry.tournament.clear_finished_hands();
@@ -245,7 +247,7 @@ impl Games {
                             .map(|id| (id, false))
                             .collect()
                     });
-                    entry.stamp_tables();
+                    entry.tournament.stamp_tables(entry.revision);
                     reg.tournaments.insert(id, entry);
                 }
                 other => {
@@ -425,6 +427,7 @@ impl Games {
     /// marks dirty sets (see [`crate::notify`]), so it never blocks.
     pub(super) fn publish(&self, reg: &mut Registry, items: Vec<Staged>, now: u64) {
         let hub = self.store.hub();
+        let account_changed = |player| hub.publish(&Topic::Account(player));
         for item in items {
             match item {
                 Staged::Cash(e, moves) => {
@@ -432,13 +435,15 @@ impl Games {
                     let old = reg.cash.get(&e.id);
                     let before = old.map(CashEntry::members).unwrap_or_default();
                     let after = e.members();
-                    publish_membership(hub, &before, &after);
-                    publish_turns(
+                    if old.is_none() || before.len() != after.len() {
+                        reg.catalog.take();
+                    }
+                    reg.seats.change(e.id, &before, &after, account_changed);
+                    publish_turn(
                         hub,
-                        old.and_then(|o| o.table.turn_mark()).as_slice(),
-                        e.table.turn_mark().as_slice(),
+                        old.and_then(|o| o.table.turn_mark()),
+                        e.table.turn_mark(),
                     );
-                    reg.seats.change(Kind::Cash, e.id, &before, &after);
                     let mut e = *e;
                     // The hands are in the history now.
                     e.pending_hands.clear();
@@ -453,14 +458,31 @@ impl Games {
                 Staged::Tournament(e, _) => {
                     hub.publish(&Topic::Tournament(e.id));
                     let old = reg.tournaments.get(&e.id);
-                    let before = old.map(TournamentEntry::members).unwrap_or_default();
-                    let after = e.members();
-                    publish_membership(hub, &before, &after);
-                    let marks_before = old.map(|o| o.tournament.turn_marks()).unwrap_or_default();
-                    publish_turns(hub, &marks_before, &e.tournament.turn_marks());
-                    reg.seats.change(Kind::Tournament, e.id, &before, &after);
-                    for table in e.tournament.tables() {
-                        hub.publish(&Topic::TournamentTable(e.id, table.id));
+                    if !old.is_some_and(|o| e.tournament.same_running_seats(&o.tournament)) {
+                        let before = old.map(TournamentEntry::members).unwrap_or_default();
+                        reg.seats
+                            .change(e.id, &before, &e.members(), account_changed);
+                    }
+                    for table in e.tournament.changed_tables(e.revision) {
+                        hub.publish(&Topic::TournamentTable(e.id, table));
+                        publish_turn(
+                            hub,
+                            old.and_then(|o| o.tournament.turn_mark_at(table)),
+                            e.tournament.turn_mark_at(table),
+                        );
+                    }
+                    // A broken table no longer appears in the current list.
+                    // Wake its subscribers once so they receive the closure.
+                    if let Some(old) = old
+                        && old.tournament.table_ids().len() > e.tournament.table_ids().len()
+                    {
+                        for table in old
+                            .tournament
+                            .table_ids()
+                            .filter(|&id| e.tournament.table_revision(id).is_none())
+                        {
+                            hub.publish(&Topic::TournamentTable(e.id, table));
+                        }
                     }
                     let registering = e.tournament.phase() == Phase::Registering;
                     reg.fair
@@ -472,9 +494,10 @@ impl Games {
                 Staged::CloseCash(id) => {
                     hub.publish(&Topic::Table(id));
                     if let Some(e) = reg.cash.remove(&id) {
+                        reg.catalog.take();
                         let before = e.members();
-                        publish_membership(hub, &before, &BTreeMap::new());
-                        reg.seats.change(Kind::Cash, id, &before, &BTreeMap::new());
+                        reg.seats
+                            .change(id, &before, &BTreeMap::new(), account_changed);
                     }
                     reg.fair.drop_table(id);
                 }
@@ -483,11 +506,10 @@ impl Games {
                     reg.fair.drop_tournament(id);
                     if let Some(e) = reg.tournaments.remove(&id) {
                         let before = e.members();
-                        publish_membership(hub, &before, &BTreeMap::new());
                         reg.seats
-                            .change(Kind::Tournament, id, &before, &BTreeMap::new());
-                        for table in e.tournament.tables() {
-                            hub.publish(&Topic::TournamentTable(id, table.id));
+                            .change(id, &before, &BTreeMap::new(), account_changed);
+                        for table in e.tournament.table_ids() {
+                            hub.publish(&Topic::TournamentTable(id, table));
                         }
                     }
                 }
@@ -656,7 +678,6 @@ impl Games {
             },
             tournament,
             revision: 1,
-            tables: BTreeMap::new(),
             pending_hands: Vec::new(),
         }
     }
@@ -677,14 +698,17 @@ impl Games {
         ))
     }
 
-    /// The cash seats and live tournaments of `player`, oldest first. One
-    /// pass over the registry.
+    /// Look up just this player's seats, in creation order within each list.
     pub fn player_games(&self, player: Uuid) -> PlayerGames {
         let reg = self.lock();
-        let mut tables: Vec<(u64, Uuid, PlayerTable)> = reg
+        let Some(mine) = reg.seats.of(player) else {
+            return PlayerGames::default();
+        };
+        let mut tables: Vec<(u64, Uuid, PlayerTable)> = mine
             .cash
-            .values()
-            .filter_map(|e| {
+            .iter()
+            .filter_map(|id| {
+                let e = reg.cash.get(id)?;
                 let seat = e.table.seat_of(player)?;
                 Some((
                     e.meta.created_at,
@@ -694,7 +718,7 @@ impl Games {
                         game: ids::game_id(
                             e.meta.lobby.as_deref(),
                             &e.meta.asset,
-                            &e.table.summary().config,
+                            e.table.config(),
                         ),
                         name: e.meta.name.clone(),
                         asset: e.meta.asset.clone(),
@@ -704,13 +728,12 @@ impl Games {
                 ))
             })
             .collect();
-        tables.sort_by_key(|(created, id, _)| (*created, *id));
-        let mut tournaments: Vec<(u64, Uuid, PlayerTournament)> = reg
+        let mut tournaments: Vec<(u64, Uuid, PlayerTournament)> = mine
             .tournaments
-            .values()
-            .filter(|e| e.active() && e.tournament.is_alive(player))
-            .map(|e| {
-                (
+            .iter()
+            .filter_map(|(id, &table)| {
+                let e = reg.tournaments.get(id)?;
+                Some((
                     e.meta.created_at,
                     e.id,
                     PlayerTournament {
@@ -718,12 +741,14 @@ impl Games {
                         name: e.meta.name.clone(),
                         asset: e.meta.asset.clone(),
                         phase: e.tournament.phase(),
-                        table: e.tournament.table_of(player),
+                        table,
                     },
-                )
+                ))
             })
             .collect();
-        tournaments.sort_by_key(|(created, id, _)| (*created, *id));
+        drop(reg);
+        tables.sort_unstable_by_key(|(created, id, _)| (*created, *id));
+        tournaments.sort_unstable_by_key(|(created, id, _)| (*created, *id));
         PlayerGames {
             tables: tables.into_iter().map(|t| t.2).collect(),
             tournaments: tournaments.into_iter().map(|t| t.2).collect(),
@@ -762,24 +787,22 @@ impl Games {
                 });
             }
         }
-        for e in mine
-            .tournaments
-            .iter()
-            .filter_map(|id| reg.tournaments.get(id))
-            .filter(|e| e.tournament.phase() == Phase::Running)
-        {
-            let Some(no) = e.tournament.table_of(player) else {
+        for (id, &table) in &mine.tournaments {
+            let (Some(no), Some(e)) = (table, reg.tournaments.get(id)) else {
                 continue;
             };
             out.seats += 1;
+            if !e
+                .tournament
+                .turn_mark_at(no)
+                .is_some_and(|(actor, _)| actor == player)
+            {
+                continue;
+            }
             let Ok(detail) = tournament_table_detail(e, no, Some(player), &self.timing) else {
                 continue;
             };
-            let view = &detail.table;
-            let acting = view.hand_live
-                && view.you.is_some()
-                && view.hand.as_ref().and_then(|h| h.actor) == view.you;
-            if let (true, Some(turn_deadline)) = (acting, detail.turn_deadline) {
+            if let Some(turn_deadline) = detail.turn_deadline {
                 out.turns.push(Turn {
                     kind: TurnKind::Tournament,
                     table: None,
@@ -808,85 +831,6 @@ impl Games {
     }
 
     // ---- cash tables ------------------------------------------------------
-
-    /// Lobby list of cash tables (lobby tables first, then oldest first).
-    pub fn list_tables(&self, asset: Option<&str>, limit: usize) -> Vec<TableInfo> {
-        let reg = self.lock();
-        let mut entries: Vec<&CashEntry> = reg
-            .cash
-            .values()
-            .filter(|e| asset.is_none_or(|a| e.meta.asset == a))
-            .collect();
-        entries.sort_by_key(|e| (e.meta.lobby.is_none(), e.meta.created_at, e.id));
-        entries.into_iter().take(limit).map(table_info).collect()
-    }
-
-    /// The cash games: tables grouped by asset, preset, size and stakes, with
-    /// counts, ordered by asset, big blind and size. At most `limit` games.
-    pub fn list_games(&self, asset: Option<&str>, limit: usize) -> Vec<GameInfo> {
-        let reg = self.lock();
-        let mut games: BTreeMap<GameKey, (GameInfo, usize)> = BTreeMap::new();
-        for e in reg
-            .cash
-            .values()
-            .filter(|e| asset.is_none_or(|a| e.meta.asset == a))
-        {
-            let s = e.table.summary();
-            let c = s.config;
-            let key = (
-                e.meta.asset.clone(),
-                c.big_blind,
-                c.seats,
-                c.small_blind,
-                c.min_buy_in,
-                c.max_buy_in,
-                e.meta.lobby.clone(),
-            );
-            let (game, busiest) = games.entry(key).or_insert_with(|| {
-                let asset = self.cfg.asset(&e.meta.asset);
-                (
-                    GameInfo {
-                        id: ids::game_id(e.meta.lobby.as_deref(), &e.meta.asset, &c),
-                        asset: e.meta.asset.clone(),
-                        symbol: asset.map_or_else(|| e.meta.asset.clone(), |a| a.symbol.clone()),
-                        real_money: asset.is_some_and(|a| a.kind != crate::config::AssetKind::Play),
-                        preset: e.meta.lobby.clone(),
-                        seats: c.seats,
-                        small_blind: c.small_blind,
-                        big_blind: c.big_blind,
-                        min_buy_in: c.min_buy_in,
-                        max_buy_in: c.max_buy_in,
-                        tables: 0,
-                        players: 0,
-                        free_seats: 0,
-                        watch_table: e.id,
-                    },
-                    0,
-                )
-            });
-            // Stable across registry iteration orders, including empty tables.
-            if (s.occupied, e.id) > (*busiest, game.watch_table) {
-                *busiest = s.occupied;
-                game.watch_table = e.id;
-            }
-            game.tables += 1;
-            game.players += s.occupied;
-            game.free_seats += s.free;
-        }
-        games
-            .into_values()
-            .take(limit)
-            .map(|(game, _)| game)
-            .collect()
-    }
-
-    /// One cash game by id (see [`GameInfo::id`]).
-    pub fn game(&self, id: &str) -> Result<GameInfo, GameError> {
-        self.list_games(None, usize::MAX)
-            .into_iter()
-            .find(|g| g.id == id)
-            .ok_or(GameError::NotFound("game"))
-    }
 
     /// One table as seen by `viewer` (hole cards only for the viewer; the
     /// buy-in range only for a signed-in viewer who is not seated).
@@ -1143,7 +1087,6 @@ impl Games {
         let in_range = |reg: &Registry, e: &CashEntry| {
             self.allowed_buy_in(reg, e, player, now).contains(&buy_in)
         };
-        let matching = reg.cash.values().filter(|e| matches(e)).count();
         let candidates: Vec<Uuid> = reg
             .cash
             .values()
@@ -1177,13 +1120,13 @@ impl Games {
             self.note_seat(&mut reg, id, player, ip);
             return Ok(detail);
         }
-        if reg
-            .cash
-            .values()
-            .any(|e| matches(e) && e.table.contains(player))
-        {
-            // One seat per game: never open another table for a player who
-            // already sits at a matching one, full or not.
+        if reg.seats.of(player).is_some_and(|mine| {
+            mine.cash
+                .iter()
+                .filter_map(|id| reg.cash.get(id))
+                .any(matches)
+        }) {
+            // Never open another table just for an already seated player.
             return Err(GameError::Rule(RuleError::AlreadySeated));
         }
         let preset_range = |reg: &Registry, c: &CashPreset| {
@@ -1195,9 +1138,6 @@ impl Games {
             .filter(|c| preset_range(&reg, c).contains(&buy_in))
             .collect();
         if eligible.is_empty() {
-            if presets.is_empty() && matching == 0 {
-                return Err(GameError::NotFound("table or preset"));
-            }
             let ranges: Vec<RangeInclusive<u64>> = if presets.is_empty() {
                 reg.cash
                     .values()
@@ -1207,6 +1147,9 @@ impl Games {
             } else {
                 presets.iter().map(|c| preset_range(&reg, c)).collect()
             };
+            if ranges.is_empty() {
+                return Err(GameError::NotFound("table or preset"));
+            }
             if presets.is_empty() && ranges.iter().any(|r| r.contains(&buy_in)) {
                 // Tables of this game exist and take the buy-in: either the
                 // free seats are barred by the address rule, or all are full.
@@ -1303,38 +1246,6 @@ impl Games {
     }
 
     // ---- tournaments ------------------------------------------------------
-
-    /// Lobby list of tournaments. Keep joinable and live events ahead of
-    /// history, even when a client only requests the first page.
-    pub fn list_tournaments(&self, asset: Option<&str>, limit: usize) -> Vec<TournamentInfo> {
-        let reg = self.lock();
-        let mut entries: Vec<&TournamentEntry> = reg
-            .tournaments
-            .values()
-            .filter(|e| asset.is_none_or(|a| e.meta.asset == a))
-            .collect();
-        entries.sort_by_key(|e| {
-            let phase = match e.tournament.phase() {
-                Phase::Registering => 0,
-                Phase::Running => 1,
-                Phase::Finished | Phase::Cancelled => 2,
-            };
-            (phase, e.meta.lobby.is_none(), e.meta.created_at, e.id)
-        });
-        entries
-            .into_iter()
-            .take(limit)
-            .map(|e| TournamentInfo {
-                id: e.id,
-                name: e.meta.name.clone(),
-                asset: e.meta.asset.clone(),
-                owner: e.meta.owner,
-                lobby: e.meta.lobby.clone(),
-                revision: e.revision,
-                summary: e.tournament.summary(),
-            })
-            .collect()
-    }
 
     /// A tournament overview as seen by `viewer`.
     pub fn tournament(
@@ -1530,7 +1441,10 @@ impl Games {
             id,
             now,
             |e, moves| {
-                let current = e.table_revision(table).ok_or(RuleError::UnknownTable)?;
+                let current = e
+                    .tournament
+                    .table_revision(table)
+                    .ok_or(RuleError::UnknownTable)?;
                 if current != req.revision {
                     return Err(GameError::Stale {
                         current,
@@ -1578,33 +1492,16 @@ fn set_tournament_inactivity_policy(
     tournament.set_inactivity_policy(cfg.tournaments.inactivity_timeout_secs.max(next_turn_secs));
 }
 
-/// Publishes `Topic::Account` for every player whose membership differs
-/// between `before` and `after` (joined, left, moved, flagged leaving...).
-fn publish_membership(
+/// Wake just the actor whose turn changed on this table.
+fn publish_turn(
     hub: &crate::notify::Hub,
-    before: &BTreeMap<Uuid, Membership>,
-    after: &BTreeMap<Uuid, Membership>,
+    before: Option<(Uuid, TurnMark)>,
+    after: Option<(Uuid, TurnMark)>,
 ) {
-    for (player, m) in after {
-        if before.get(player) != Some(m) {
-            hub.publish(&Topic::Account(*player));
-        }
-    }
-    for player in before.keys().filter(|p| !after.contains_key(p)) {
-        hub.publish(&Topic::Account(*player));
-    }
-}
-
-/// Publishes `Topic::Turn` for every player whose turn in `after` is new:
-/// not already in `before` with the same mark. A player who was to act before
-/// and still is, with the same clock, is not woken again.
-fn publish_turns(
-    hub: &crate::notify::Hub,
-    before: &[(Uuid, TurnMark)],
-    after: &[(Uuid, TurnMark)],
-) {
-    for turn in after.iter().filter(|t| !before.contains(t)) {
-        hub.publish(&Topic::Turn(turn.0));
+    if let Some((player, _)) = after
+        && after != before
+    {
+        hub.publish(&Topic::Turn(player));
     }
 }
 
@@ -1752,10 +1649,6 @@ enum Target<'a> {
     UserGame(&'a str),
 }
 
-/// Groups the lobby's cash games: asset, big blind, seats, small blind,
-/// buy-in range and preset (the order of the game list).
-type GameKey = (String, u64, usize, u64, u64, u64, Option<String>);
-
 pub(super) fn table_info(e: &CashEntry) -> TableInfo {
     let s = e.table.summary();
     TableInfo {
@@ -1813,11 +1706,7 @@ pub(super) fn table_detail(
         asset: e.meta.asset.clone(),
         owner: e.meta.owner,
         lobby: e.meta.lobby.clone(),
-        game: ids::game_id(
-            e.meta.lobby.as_deref(),
-            &e.meta.asset,
-            &e.table.summary().config,
-        ),
+        game: ids::game_id(e.meta.lobby.as_deref(), &e.meta.asset, e.table.config()),
         revision: e.revision,
         names: e.meta.names.clone(),
         buy_in,
@@ -1833,13 +1722,27 @@ fn tournament_table_detail(
     timing: &TableTiming,
 ) -> Result<TournamentTableDetail, GameError> {
     let view = e.table_view(table, viewer)?;
-    let revision = e.table_revision(table).ok_or(RuleError::UnknownTable)?;
+    let revision = e
+        .tournament
+        .table_revision(table)
+        .ok_or(RuleError::UnknownTable)?;
+    let names = view
+        .seats
+        .iter()
+        .flatten()
+        .filter_map(|seat| {
+            e.meta
+                .names
+                .get(&seat.player)
+                .map(|name| (seat.player, name.clone()))
+        })
+        .collect();
     Ok(TournamentTableDetail {
         tournament: e.id,
         turn_deadline: turn_deadline(view.turn_started_at, timing),
         revision,
         last_hand: e.tournament.last_hand(table),
-        names: e.meta.names.clone(),
+        names,
         table: view,
     })
 }

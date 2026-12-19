@@ -174,6 +174,10 @@ pub struct CashView {
     pub config: CashConfig,
     /// One entry per seat.
     pub seats: Vec<Option<SeatView>>,
+    /// Original seat owners during the result display. Current seats can
+    /// already have been vacated and filled by someone else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dealt: Option<Vec<Option<Uuid>>>,
     /// The viewer's own seat, if seated.
     pub you: Option<usize>,
     /// Seat of the dealer button in the latest hand.
@@ -361,6 +365,20 @@ impl CashTable {
         seats + hand
     }
 
+    // A winner can grow past the normal maximum, then a departing player
+    // can be replaced. The configuration's bound on initial buy-ins no
+    // longer suffices. Include the pot and all chips behind in the live hand.
+    fn check_inflow(&self, chips: u64) -> Result<(), RuleError> {
+        if self
+            .chips_in_play()
+            .checked_add(chips)
+            .is_none_or(|n| n > i64::MAX as u64)
+        {
+            return Err(RuleError::ChipOverflow);
+        }
+        Ok(())
+    }
+
     /// Total rake the house took from finished hands since the table opened.
     pub fn rake_taken(&self) -> u64 {
         self.rake_taken
@@ -448,6 +466,7 @@ impl CashTable {
                 free[rng::below(free.len())]
             }
         };
+        self.check_inflow(buy_in)?;
         self.seats[index] = Some(Seat {
             player,
             stack: buy_in,
@@ -474,6 +493,7 @@ impl CashTable {
             .filter(|total| (self.config.min_buy_in..=self.config.max_buy_in).contains(total))
             .filter(|_| amount > 0)
             .ok_or(RuleError::RebuyOutOfRange)?;
+        self.check_inflow(amount)?;
         self.seats[index].as_mut().expect("seat exists").stack += amount;
         Ok(())
     }
@@ -709,6 +729,7 @@ impl CashTable {
             .map(|_| self.turn_started_at);
         CashView {
             config: self.config,
+            dealt: (!self.hand_live && self.hand.is_some()).then(|| self.dealt.clone()),
             seats: (0..self.seats.len())
                 .map(|index| {
                     self.seats[index].as_ref().map(|seat| SeatView {
@@ -866,6 +887,29 @@ mod tests {
             max_buy_in: 200,
             rake: Rake::NONE,
         }
+    }
+
+    #[test]
+    fn live_hand_and_widened_buy_ins_share_the_escrow_limit() {
+        let mut table = CashTable::new(config(3)).unwrap();
+        let max = i64::MAX as u64;
+        assert_eq!(
+            table.join_within(id(1), u64::MAX, None, 1..=u64::MAX),
+            Err(RuleError::ChipOverflow)
+        );
+        table
+            .join_within(id(1), max - 101, Some(0), 1..=max)
+            .unwrap();
+        table.join(id(2), 100, Some(1)).unwrap();
+        table.deal(1).unwrap();
+        assert!(table.hand_live());
+        assert_eq!(table.chips_in_play(), max - 1);
+        assert_eq!(table.join(id(3), 20, None), Err(RuleError::ChipOverflow));
+        assert_eq!(table.rebuy(id(2), 2), Err(RuleError::ChipOverflow));
+        assert_eq!(table.seat_of(id(3)), None);
+        assert_eq!(table.chips_in_play(), max - 1);
+        table.rebuy(id(2), 1).unwrap();
+        assert_eq!(table.chips_in_play(), max);
     }
 
     #[test]
@@ -1069,6 +1113,7 @@ mod tests {
             Err(RuleError::NotYourTurn)
         );
         let late = table.view(Some(id(3)));
+        assert!(late.dealt.is_none());
         assert!(
             late.hand
                 .unwrap()
@@ -1095,7 +1140,13 @@ mod tests {
         table.act(actor, Action::Fold, 2).unwrap();
         table.leave(id(1), 3).unwrap();
         table.join(id(4), 100, Some(0)).unwrap();
-        let newcomer = table.view(Some(id(4))).hand.unwrap();
+        let result = table.view(Some(id(4)));
+        assert_eq!(result.seats[0].as_ref().unwrap().player, id(4));
+        assert_eq!(
+            result.dealt.unwrap(),
+            [Some(id(1)), Some(id(2)), None, None]
+        );
+        let newcomer = result.hand.unwrap();
         assert!(newcomer.players.iter().all(|p| p.hole_cards.is_none()));
         assert!(table.deal(10).is_ok());
     }

@@ -511,6 +511,7 @@ curl -s -X POST $BASE/v1/tables/$T/leave -H "authorization: Bearer $TOKEN"
 ```
 
 * `revision` changes with every state change of the table (joins, actions, timeouts, deals); send it back with an action.
+* While a finished hand is on display, `dealt` maps its seat numbers to the original player IDs (`null` for empty seats), on cash and tournament tables alike. Use it for cards and winnings: `seats` describes the current occupants, who can already be different. Live and idle tables omit `dealt`.
 * `agent` marks a seat whose latest accepted action was made with an [agent key](#agent-keys). It is in every view and push, for everyone, and clears when the account acts with its token or leaves. Seats of a tournament table (`{player, stack, in_hand, agent}`) carry it too.
 * `seats` has one entry per seat, `null` when empty; `you` is your seat index (or `null`); `stack` counts chips behind, including chips not yet in the live hand.
 * `last_hand` is the id of the latest finished hand of this table in the [hand history](#hand-history) (`null` before the first).
@@ -644,6 +645,7 @@ Lifecycle (all return the overview):
 Tables and actions:
 
 * `GET /v1/tournaments/{id}/tables/{table}` returns `{ "tournament", "revision", "turn_deadline", "last_hand", "names", "table" }` (`last_hand` is the latest finished hand of this table in the [hand history](#hand-history), `null` before the first). `table` has `id`, `seats` (entries `{player, stack, in_hand}` or `null`; always 9 slots), `you`, `button`, `hand_number`, `hand_live`, `turn_started_at`, `hand_ended_at` and `hand` (the same hand object as above). The `revision` here belongs to this table alone: it is the tournament revision at which something visible at this table last changed. Play at other tables never makes it stale, and like every revision it only grows, so a client can drop any view older than the one it shows. `404 unknown_table` for a table that does not exist.
+  The table's `names` map only includes currently seated players. Use the tournament overview for the full field.
 * `POST /v1/tournaments/{id}/tables/{table}/actions` takes the same body as cash tables (`revision` is the table's own) and returns the tournament overview. Errors as for cash actions, plus `409 not_at_table`.
 
 ## Agents

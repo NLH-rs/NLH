@@ -326,6 +326,7 @@ struct Shared<'a> {
     seats: Vec<Option<SeatFacts>>,
     hand: Option<&'a HandView>,
     hand_live: bool,
+    dealt: Option<&'a [Option<Uuid>]>,
     hand_number: u64,
     you: Option<usize>,
     button: Option<usize>,
@@ -340,8 +341,12 @@ fn assemble(s: Shared<'_>) -> AgentTable {
         .enumerate()
         .filter_map(|(index, seat)| {
             let seat = seat.as_ref()?;
-            let player = s
-                .hand
+            // A seat can change owners while the last result is on show.
+            let hand = s.hand.filter(|_| {
+                s.dealt
+                    .is_none_or(|dealt| dealt.get(index) == Some(&Some(seat.player)))
+            });
+            let player = hand
                 .and_then(|h| h.players.get(index))
                 .filter(|p| p.occupied);
             Some(AgentSeat {
@@ -362,8 +367,7 @@ fn assemble(s: Shared<'_>) -> AgentTable {
                 cards: player.and_then(|p| p.hole_cards).map(|c| cards(&c)),
                 hand: player.and_then(|p| p.hand.as_ref()).map(snake),
                 best: player.and_then(|p| p.best).map(|b| cards(&b)),
-                won: s
-                    .hand
+                won: hand
                     .and_then(|h| h.payouts.get(index))
                     .copied()
                     .unwrap_or(0),
@@ -430,6 +434,7 @@ pub fn cash_table(d: &TableDetail) -> AgentTable {
             .collect(),
         hand: v.hand.as_ref(),
         hand_live: v.hand_live,
+        dealt: v.dealt.as_deref(),
         hand_number: v.hand_number,
         you: v.you,
         button: v.button,
@@ -467,6 +472,7 @@ pub fn tournament_table(d: &TournamentTableDetail) -> AgentTable {
             .collect(),
         hand: v.hand.as_ref(),
         hand_live: v.hand_live,
+        dealt: v.dealt.as_deref(),
         hand_number: v.hand_number,
         you: v.you,
         button: v.button,

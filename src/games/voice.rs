@@ -31,9 +31,10 @@ impl Games {
                     .tournaments
                     .get(&id)
                     .ok_or(GameError::NotFound("tournament"))?;
-                let here = e.active()
-                    && e.tournament.is_alive(player)
-                    && e.tournament.table_of(player) == Some(table);
+                let here = reg
+                    .seats
+                    .of(player)
+                    .is_some_and(|s| s.tournaments.get(&id) == Some(&Some(table)));
                 Ok(here.then(|| e.meta.asset.clone()))
             }
         }

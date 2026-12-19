@@ -173,7 +173,7 @@ Push updates over `GET /v1/ws`; see the [WebSocket reference](../reference/webso
 | `max_connections_per_ip` | `32` | Connections one client address (IPv6 per /64) may hold; more get `429 rate_limited`. Behind a proxy, set `server.trusted_proxies` so clients are told apart. |
 | `max_tickets_per_account` | `8` | Unredeemed tickets one account may hold (`429 rate_limited` beyond). |
 | `lobby_min_interval_ms` | `500` | Fewest milliseconds between two `lobby` updates on one connection. The lobby changes with every action at every table, so updates are spaced (the latest state is always sent, never a stale one); `0` sends every change. |
-| `max_ops_per_minute` | `120` | Client operations (subscribe, unsubscribe, ping) per connection per minute; beyond it the connection gets `rate_limited` errors. |
+| `max_ops_per_minute` | `120` | Client operations (subscribe, unsubscribe, ping) per connection per minute; the next operation gets a `rate_limited` error and the server closes the connection with `1008`. |
 
 The upgrade request itself counts against the per-address `server.requests_per_minute` budget like any other request; after it, only `max_ops_per_minute` limits the frames of a connection.
 

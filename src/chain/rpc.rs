@@ -8,6 +8,8 @@ use std::{
 };
 
 use alloy_primitives::{Address, B256, U256};
+use reqwest::StatusCode;
+use serde::{Deserialize, Deserializer, de::IgnoredAny};
 use serde_json::{Value, json};
 
 use super::tx::erc20_balance_of_calldata;
@@ -176,6 +178,77 @@ fn parse_u256(v: &Value) -> Result<U256, ChainError> {
     U256::from_str_radix(s, 16).map_err(|_| ChainError::Decode("bad 256-bit value".into()))
 }
 
+// A present `result: null` is a result, while `error: null` is malformed.
+// Only an absent field should get the default `None`.
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
+
+// Deriving rejects duplicate fields. Flattening extensions also requires JSON
+// objects, rather than allowing positional arrays for either struct.
+#[derive(Deserialize)]
+struct RpcResponse {
+    jsonrpc: String,
+    id: u64,
+    #[serde(default, deserialize_with = "present")]
+    result: Option<Value>,
+    #[serde(default, deserialize_with = "present")]
+    error: Option<RpcError>,
+    #[serde(flatten)]
+    _extra: IgnoredAny,
+}
+
+#[derive(Deserialize)]
+struct RpcError {
+    code: i64,
+    message: String,
+    #[serde(flatten)]
+    _extra: IgnoredAny,
+}
+
+fn invalid_response(status: StatusCode, reason: &str) -> ChainError {
+    if status.is_success() {
+        ChainError::Decode(reason.into())
+    } else {
+        ChainError::Transport(format!("http status {status}"))
+    }
+}
+
+fn decode_response(status: StatusCode, id: u64, bytes: &[u8]) -> Result<Value, ChainError> {
+    let body: RpcResponse = serde_json::from_slice(bytes)
+        .map_err(|_| invalid_response(status, "malformed JSON-RPC response"))?;
+    if body.jsonrpc != "2.0" {
+        return Err(invalid_response(status, "invalid JSON-RPC version"));
+    }
+    if body.id != id {
+        return Err(invalid_response(status, "mismatched JSON-RPC id"));
+    }
+    // Only a well-formed, correlated RPC error takes precedence over HTTP failure.
+    match (body.result, body.error) {
+        (Some(result), None) if status.is_success() => Ok(result),
+        (None, Some(error)) => Err(ChainError::Rpc {
+            code: error.code,
+            message: error.message.chars().take(300).collect(),
+        }),
+        _ => Err(invalid_response(
+            status,
+            "expected exactly one result or error",
+        )),
+    }
+}
+
+fn check_transaction_hash(value: &Value, expected: &str) -> Result<(), ChainError> {
+    if !value
+        .as_str()
+        .is_some_and(|hash| hash.eq_ignore_ascii_case(expected))
+    {
+        return Err(ChainError::Decode(
+            "missing or mismatched transaction hash".into(),
+        ));
+    }
+    Ok(())
+}
+
 impl HttpRpc {
     /// Creates a client for `url` with the given timeout.
     pub fn new(url: &str, timeout: Duration) -> Result<Self, crate::http::ClientError> {
@@ -205,33 +278,11 @@ impl HttpRpc {
             .map_err(|e| ChainError::Transport(e.without_url().to_string()))?
         {
             if chunk.len() > MAX_RESPONSE_BYTES - bytes.len() {
-                return Err(ChainError::Decode("response too large".into()));
+                return Err(invalid_response(status, "response too large"));
             }
             bytes.extend_from_slice(&chunk);
         }
-        let body: Value = match serde_json::from_slice(&bytes) {
-            Ok(b) => b,
-            Err(e) if status.is_success() => return Err(ChainError::Decode(e.to_string())),
-            Err(_) => return Err(ChainError::Transport(format!("http status {status}"))),
-        };
-        if let Some(err) = body.get("error").filter(|e| !e.is_null()) {
-            return Err(ChainError::Rpc {
-                code: err.get("code").and_then(Value::as_i64).unwrap_or(0),
-                message: err
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .chars()
-                    .take(300)
-                    .collect(),
-            });
-        }
-        if !status.is_success() {
-            return Err(ChainError::Transport(format!("http status {status}")));
-        }
-        body.get("result")
-            .cloned()
-            .ok_or_else(|| ChainError::Decode("missing result".into()))
+        decode_response(status, id, &bytes)
     }
 }
 
@@ -271,17 +322,11 @@ impl ChainRpc for HttpRpc {
         hash: B256,
     ) -> Result<SendOutcome, ChainError> {
         let params = json!([format!("0x{}", hex::encode(raw))]);
+        let expected = format!("0x{}", hex::encode(hash));
         match self.call("eth_sendRawTransaction", params).await {
             Ok(v) => {
-                let got = v.as_str().unwrap_or("").to_ascii_lowercase();
-                let want = format!("0x{}", hex::encode(hash));
-                if got == want {
-                    Ok(SendOutcome::Accepted)
-                } else {
-                    Err(ChainError::Decode(
-                        "node returned a different transaction hash".into(),
-                    ))
-                }
+                check_transaction_hash(&v, &expected)?;
+                Ok(SendOutcome::Accepted)
             }
             Err(ChainError::Rpc { message, .. })
                 if classify_send_error(&message) == SendErrorKind::Known =>
@@ -292,40 +337,35 @@ impl ChainRpc for HttpRpc {
                 if classify_send_error(&message) == SendErrorKind::NonceTooLow =>
             {
                 let found = self
-                    .call(
-                        "eth_getTransactionByHash",
-                        json!([format!("0x{}", hex::encode(hash))]),
-                    )
+                    .call("eth_getTransactionByHash", json!([expected]))
                     .await?;
                 if found.is_null() {
-                    Err(ChainError::NonceTooLow)
-                } else {
-                    Ok(SendOutcome::AlreadyKnown)
+                    return Err(ChainError::NonceTooLow);
                 }
+                check_transaction_hash(&found["hash"], &expected)?;
+                Ok(SendOutcome::AlreadyKnown)
             }
             Err(e) => Err(e),
         }
     }
 
     async fn transaction_receipt(&self, hash: B256) -> Result<Option<TxReceipt>, ChainError> {
+        let expected = format!("0x{}", hex::encode(hash));
         let r = self
-            .call(
-                "eth_getTransactionReceipt",
-                json!([format!("0x{}", hex::encode(hash))]),
-            )
+            .call("eth_getTransactionReceipt", json!([expected]))
             .await?;
         if r.is_null() {
             return Ok(None);
         }
+        check_transaction_hash(&r["transactionHash"], &expected)?;
         let block_number = parse_quantity_u64(
             r.get("blockNumber")
                 .ok_or_else(|| ChainError::Decode("receipt without blockNumber".into()))?,
         )?;
-        let success = match r.get("status") {
-            Some(s) if !s.is_null() => parse_quantity_u64(s)? == 1,
-            // Every supported chain is post-Byzantium; a receipt without a
-            // status is malformed, and must not confirm a payout.
-            _ => return Err(ChainError::Decode("receipt without status".into())),
+        let success = match r.get("status").and_then(Value::as_str) {
+            Some("0x0") => false,
+            Some("0x1") => true,
+            _ => return Err(ChainError::Decode("invalid receipt status".into())),
         };
         Ok(Some(TxReceipt {
             success,
@@ -409,6 +449,65 @@ mod tests {
         assert!(parse_u256(&json!(format!("0x{}", "f".repeat(65)))).is_err());
     }
 
+    #[test]
+    fn rejects_malformed_or_uncorrelated_responses() {
+        for body in [
+            "not json",
+            r#"["2.0",1,null]"#,
+            r#"{"id":1,"result":null}"#,
+            r#"{"jsonrpc":"1.0","id":1,"result":null}"#,
+            r#"{"jsonrpc":"2.0","result":null}"#,
+            r#"{"jsonrpc":"2.0","id":"1","result":null}"#,
+            r#"{"jsonrpc":"2.0","id":1.0,"result":null}"#,
+            r#"{"jsonrpc":"2.0","id":2,"result":null}"#,
+            r#"{"jsonrpc":"2.0","id":1}"#,
+            r#"{"jsonrpc":"2.0","id":1,"result":null,"result":true}"#,
+            r#"{"jsonrpc":"2.0","id":1,"error":null}"#,
+            r#"{"jsonrpc":"2.0","id":1,"result":null,"error":null}"#,
+            r#"{"jsonrpc":"2.0","id":1,"result":null,"error":{"code":1,"message":"known"}}"#,
+            r#"{"jsonrpc":"1.0","id":1,"error":{"code":1,"message":"already known"}}"#,
+            r#"{"jsonrpc":"2.0","id":2,"error":{"code":1,"message":"already known"}}"#,
+            r#"{"jsonrpc":"2.0","id":1,"error":[1,"already known"]}"#,
+            r#"{"jsonrpc":"2.0","id":1,"error":{"code":1}}"#,
+            r#"{"jsonrpc":"2.0","id":1,"error":{"message":"already known"}}"#,
+            r#"{"jsonrpc":"2.0","id":1,"error":{"code":"1","message":"already known"}}"#,
+            r#"{"jsonrpc":"2.0","id":1,"error":{"code":1,"message":false}}"#,
+        ] {
+            assert!(
+                matches!(
+                    decode_response(StatusCode::OK, 1, body.as_bytes()),
+                    Err(ChainError::Decode(_))
+                ),
+                "{body}"
+            );
+            assert!(
+                matches!(
+                    decode_response(StatusCode::BAD_GATEWAY, 1, body.as_bytes()),
+                    Err(ChainError::Transport(_))
+                ),
+                "{body}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_valid_rpc_error_overrides_http_failure() {
+        let result = br#"{"jsonrpc":"2.0","id":7,"result":null}"#;
+        assert_eq!(
+            decode_response(StatusCode::OK, 7, result).expect("null result"),
+            Value::Null
+        );
+        assert!(matches!(
+            decode_response(StatusCode::BAD_GATEWAY, 7, result),
+            Err(ChainError::Transport(_))
+        ));
+        let error = br#"{"jsonrpc":"2.0","id":7,"error":{"code":-32000,"message":"no","data":1}}"#;
+        assert!(matches!(
+            decode_response(StatusCode::BAD_REQUEST, 7, error),
+            Err(ChainError::Rpc { code: -32000, message }) if message == "no"
+        ));
+    }
+
     fn rpc_server(
         send: impl Fn() -> Value + Send + Sync + 'static,
     ) -> impl Fn(&crate::testutil::Req) -> (u16, String) + Send + Sync + 'static {
@@ -428,10 +527,14 @@ mod tests {
                         if v["params"][0].as_str().is_some_and(|h| h.ends_with("01")) {
                             Value::Null
                         } else {
-                            json!({"status": "0x0", "blockNumber": "0xa"})
+                            json!({
+                                "transactionHash": v["params"][0],
+                                "status": "0x0",
+                                "blockNumber": "0xa"
+                            })
                         }
                     }
-                    "eth_getTransactionByHash" => json!({"hash": "x"}),
+                    "eth_getTransactionByHash" => json!({"hash": v["params"][0]}),
                     "eth_sendRawTransaction" => {
                         return (
                             200,
@@ -501,6 +604,80 @@ mod tests {
         );
     }
 
+    async fn rpc_returning(result: Value) -> HttpRpc {
+        let (url, _) = serve(move |req| {
+            let v: Value = serde_json::from_str(&req.body).expect("request");
+            (
+                200,
+                json!({"jsonrpc": "2.0", "id": v["id"], "result": result}).to_string(),
+            )
+        })
+        .await;
+        HttpRpc::new(&url, Duration::from_secs(5)).expect("client")
+    }
+
+    #[tokio::test]
+    async fn successful_send_and_receipt_match_the_requested_hash() {
+        let hash = B256::with_last_byte(0xab);
+        let returned = format!("0x{}", hex::encode_upper(hash));
+        let rpc = rpc_returning(json!(returned)).await;
+        assert_eq!(
+            rpc.send_raw_transaction(&[1], hash).await.expect("send"),
+            SendOutcome::Accepted
+        );
+        let rpc = rpc_returning(json!({
+            "transactionHash": returned, "status": "0x1", "blockNumber": "0xa"
+        }))
+        .await;
+        assert_eq!(
+            rpc.transaction_receipt(hash).await.expect("receipt"),
+            Some(TxReceipt {
+                success: true,
+                block_number: 10
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_invalid_receipt_status_or_hash() {
+        let hash = B256::with_last_byte(1);
+        let expected = format!("0x{}", hex::encode(hash));
+        let other = format!("0x{}", hex::encode(B256::ZERO));
+        for receipt in [
+            json!({"transactionHash": expected, "blockNumber": "0xa"}),
+            json!({"transactionHash": expected, "blockNumber": "0xa", "status": null}),
+            json!({"transactionHash": expected, "blockNumber": "0xa", "status": "0x2"}),
+            json!({"blockNumber": "0xa", "status": "0x1"}),
+            json!({"transactionHash": other, "blockNumber": "0xa", "status": "0x1"}),
+        ] {
+            let rpc = rpc_returning(receipt).await;
+            assert!(matches!(
+                rpc.transaction_receipt(hash).await,
+                Err(ChainError::Decode(_))
+            ));
+        }
+    }
+
+    async fn send_with_lookup(found: Value) -> Result<SendOutcome, ChainError> {
+        let (url, _) = serve(move |req| {
+            let v: Value = serde_json::from_str(&req.body).expect("request");
+            let id = &v["id"];
+            let body = if v["method"] == "eth_sendRawTransaction" {
+                json!({
+                    "jsonrpc": "2.0", "id": id,
+                    "error": {"code": -32000, "message": "nonce too low"}
+                })
+            } else {
+                assert_eq!(v["method"], "eth_getTransactionByHash");
+                json!({"jsonrpc": "2.0", "id": id, "result": found})
+            };
+            (200, body.to_string())
+        })
+        .await;
+        let rpc = HttpRpc::new(&url, Duration::from_secs(5)).expect("client");
+        rpc.send_raw_transaction(&[1], B256::ZERO).await
+    }
+
     #[tokio::test]
     async fn nonce_too_low_is_idempotent_only_when_hash_known() {
         let (url, _) = serve(rpc_server(
@@ -508,31 +685,27 @@ mod tests {
         ))
         .await;
         let rpc = HttpRpc::new(&url, Duration::from_secs(5)).expect("client");
-        // the fake knows every hash via eth_getTransactionByHash
         assert_eq!(
             rpc.send_raw_transaction(&[1], B256::ZERO)
                 .await
                 .expect("send"),
             SendOutcome::AlreadyKnown
         );
-        let (url, _) = serve(|req| {
-            let v: Value = serde_json::from_str(&req.body).unwrap_or(Value::Null);
-            let id = v["id"].clone();
-            if v["method"] == "eth_sendRawTransaction" {
-                (
-                    200,
-                    json!({"id":id,"error":{"code":-32000,"message":"nonce too low"}}).to_string(),
-                )
-            } else {
-                (200, json!({"id":id,"result":null}).to_string())
-            }
-        })
-        .await;
-        let rpc = HttpRpc::new(&url, Duration::from_secs(5)).expect("client");
         assert!(matches!(
-            rpc.send_raw_transaction(&[1], B256::ZERO).await,
+            send_with_lookup(Value::Null).await,
             Err(ChainError::NonceTooLow)
         ));
+        for found in [
+            json!(true),
+            json!({}),
+            json!({"hash": 1}),
+            json!({"hash": format!("0x{}", hex::encode(B256::with_last_byte(1)))}),
+        ] {
+            assert!(matches!(
+                send_with_lookup(found).await,
+                Err(ChainError::Decode(_))
+            ));
+        }
     }
 
     #[tokio::test]

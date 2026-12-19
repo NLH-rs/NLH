@@ -3,13 +3,13 @@
 #   e2e/run.sh [simulate args...]        e.g.  e2e/run.sh --players 20 --duration-secs 120 --seed 7
 # Env: E2E_KEEP=1 keep the stack up afterwards; E2E_UNTIL=bootstrap|nlh stop after that phase
 #      (no simulation); PAYROOF_IMAGE (default payroof:local); NLH_IMAGE (prebuilt image, skips
-#      the build); SOLC (optional solc binary).
+#      the build); E2E_BIN (prebuilt harness, absolute path); SOLC (optional solc binary).
 set -euo pipefail
 cd "$(dirname "$0")"
 E2E_DIR=$PWD
 RUN=$E2E_DIR/target/run
 LOGS=$E2E_DIR/target/logs
-BIN=$E2E_DIR/target/release/nlh-e2e
+BIN=${E2E_BIN:-$E2E_DIR/target/release/nlh-e2e}
 export CARGO_TARGET_DIR=$E2E_DIR/target
 export PATH="$HOME/.cargo/bin:$PATH"
 export PAYROOF_IMAGE=${PAYROOF_IMAGE:-payroof:local}
@@ -51,9 +51,14 @@ mkdir -p "$RUN" "$LOGS"
 rm -f "$LOGS"/*.log "$LOGS/ps.txt" "$RUN"/bootstrap.env "$E2E_DIR/target/report.json"
 
 # --- harness binary + secrets ------------------------------------------------------------
-say "building harness"
-cargo build --release --manifest-path "$E2E_DIR/Cargo.toml" > "$LOGS/cargo-build.log" 2>&1 \
-  || { tail -30 "$LOGS/cargo-build.log" >&2; die "harness build failed"; }
+if [ -n "${E2E_BIN:-}" ]; then
+  [[ "$BIN" = /* && -f "$BIN" && -x "$BIN" ]] || die "E2E_BIN must be an absolute path to an executable"
+  say "using prebuilt harness"
+else
+  say "building harness"
+  cargo build --locked --release --manifest-path "$E2E_DIR/Cargo.toml" > "$LOGS/cargo-build.log" 2>&1 \
+    || { tail -30 "$LOGS/cargo-build.log" >&2; die "harness build failed"; }
+fi
 HOT_KEY=$("$BIN" anvil-key --index 49 | sed -n 's/^ANVIL_49_KEY=//p')
 ADMIN_TOKEN=$(openssl rand -hex 24)
 {

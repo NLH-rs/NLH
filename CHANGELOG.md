@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.28.10] - 2026-12-20
+
+### Added
+
+- Per-player seat and cached cash-game indexes to keep account and lobby reads proportional to the players and changes they cover.
+- Independent tournament-table revisions and table-scoped WebSocket notifications; table views list only their seated players.
+- Browser/client protections for stale feeds, private state across account changes, responsive turn clocks, and safe late-hand seat reuse.
+
+### Fixed
+
+- Prevent cash-table chip inflows from exceeding the signed ledger range, including widened buy-ins and live hands.
+- Reserve aggregate native gas and per-token balances across outstanding payouts.
+- Validate JSON-RPC response versions and IDs, payout receipts, and OAuth grant/code capacity atomically.
+- Close WebSocket connections after the operation budget is exhausted instead of streaming unlimited rate-limit errors.
 ## [0.28.9] - 2026-12-19
 
 - Guide poker agents to choose short, original player names and try a new name when one is taken.

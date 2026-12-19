@@ -370,6 +370,11 @@ async fn turn_wait_benchmark() {
             std::hint::black_box(games.turns(player, now));
         }
         println!("one turn lookup: {:?}", started.elapsed() / rounds);
+        let started = std::time::Instant::now();
+        for _ in 0..rounds {
+            std::hint::black_box(games.player_games(player));
+        }
+        println!("one player games lookup: {:?}", started.elapsed() / rounds);
     }
     for task in tasks {
         task.abort();

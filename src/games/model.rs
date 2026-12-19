@@ -3,7 +3,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::{
@@ -140,19 +139,8 @@ pub(super) struct TournamentEntry {
     pub meta: Meta,
     pub tournament: Tournament,
     pub revision: u64,
-    /// When each table's view last changed (runtime only; see
-    /// [`TournamentEntry::stamp_tables`]).
-    pub tables: BTreeMap<u32, TableStamp>,
     /// Like [`CashEntry::pending_hands`].
     pub pending_hands: Vec<StoredHand>,
-}
-
-/// The spectator view digest of one tournament table and the tournament
-/// revision at which that view last changed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct TableStamp {
-    digest: [u8; 32],
-    revision: u64,
 }
 
 impl CashEntry {
@@ -201,53 +189,23 @@ impl TournamentEntry {
             );
             self.pending_hands.push(stored);
         }
-        self.stamp_tables();
-        let tournament = &self.tournament;
-        self.meta
-            .agents
-            .retain(|player| tournament.is_alive(*player));
-        if matches!(self.tournament.phase(), Phase::Finished | Phase::Cancelled) {
+        self.tournament.stamp_tables(self.revision);
+        if !self.active() {
+            self.meta.agents.clear();
             self.meta.ended_at.get_or_insert(now);
+        } else if !self.meta.agents.is_empty() {
+            self.meta.agents = self
+                .tournament
+                .table_summaries_with_players()
+                .flat_map(|(_, players)| players)
+                .filter(|p| self.meta.agents.contains(p))
+                .collect();
         }
     }
 
     /// Whether the tournament still counts against capacity.
     pub fn active(&self) -> bool {
         matches!(self.tournament.phase(), Phase::Registering | Phase::Running)
-    }
-
-    /// Revision of one table: the tournament revision at which what
-    /// spectators see of that table last changed. It changes exactly when the
-    /// table changes, so play at other tables does not make an action request
-    /// stale, and it only grows, so clients can order the views they receive.
-    pub fn table_revision(&self, table: u32) -> Option<u64> {
-        self.tables.get(&table).map(|s| s.revision)
-    }
-
-    /// Re-stamps every table whose view changed with the current revision
-    /// and forgets tables that closed. Call after every revision change. On
-    /// load every table is stamped with the loaded revision, which is at
-    /// least any revision issued before, so table revisions never go back.
-    pub fn stamp_tables(&mut self) {
-        let mut next = BTreeMap::new();
-        for summary in self.tournament.tables() {
-            let Ok(view) = self.tournament.table_view(summary.id, None) else {
-                continue;
-            };
-            let Ok(bytes) = serde_json::to_vec(&view) else {
-                continue;
-            };
-            let digest: [u8; 32] = Sha256::digest(&bytes).into();
-            let stamp = match self.tables.get(&summary.id) {
-                Some(old) if old.digest == digest => *old,
-                _ => TableStamp {
-                    digest,
-                    revision: self.revision,
-                },
-            };
-            next.insert(summary.id, stamp);
-        }
-        self.tables = next;
     }
 }
 
@@ -334,17 +292,23 @@ impl TournamentEntry {
     /// Every live entrant of a registering or running tournament.
     pub fn members(&self) -> BTreeMap<Uuid, Membership> {
         let phase = self.tournament.phase();
-        if !self.active() {
-            return BTreeMap::new();
+        match phase {
+            Phase::Registering => self
+                .tournament
+                .entrants()
+                .map(|p| (p, Membership::Entrant { phase, table: None }))
+                .collect(),
+            // Between updates every surviving entrant has exactly one seat.
+            Phase::Running => self
+                .tournament
+                .table_summaries_with_players()
+                .flat_map(|(summary, players)| {
+                    let table = Some(summary.id);
+                    players.map(move |p| (p, Membership::Entrant { phase, table }))
+                })
+                .collect(),
+            Phase::Finished | Phase::Cancelled => BTreeMap::new(),
         }
-        self.tournament
-            .entrants()
-            .filter(|&p| self.tournament.is_alive(p))
-            .map(|p| {
-                let table = self.tournament.table_of(p);
-                (p, Membership::Entrant { phase, table })
-            })
-            .collect()
     }
 }
 
@@ -508,7 +472,7 @@ pub struct TournamentTableDetail {
     /// The latest finished hand of this table, as stored in the hand history
     /// (`GET /v1/hands/{id}`); `None` before the first.
     pub last_hand: Option<Uuid>,
-    /// Display names of the entrants.
+    /// Display names of the players currently seated at this table.
     pub names: BTreeMap<Uuid, String>,
     /// Seats, hand and (for the viewer only) hole cards.
     pub table: TournamentTableView,

@@ -11,6 +11,44 @@ fn user_table(name: &str, seats: u64) -> Value {
 }
 
 #[tokio::test]
+async fn cached_catalog_follows_empty_opens_joins_leaves_and_closures() {
+    let app = App::play("");
+    let p = app.signup("player").await;
+    let path = "/v1/games/play-1-2-2max-40-200";
+    assert_eq!(app.get(path, None).await.0, StatusCode::NOT_FOUND);
+    let mut tables = Vec::new();
+    for name in ["One", "Two"] {
+        let (s, table) = app.post("/v1/tables", &p.token, user_table(name, 2)).await;
+        assert_eq!(s, StatusCode::CREATED);
+        tables.push(table["id"].as_str().unwrap().to_owned());
+        let (_, game) = app.get(path, None).await;
+        assert_eq!(game["tables"], tables.len());
+        assert_eq!(game["players"], 0);
+        assert_eq!(game["free_seats"], 2 * tables.len());
+    }
+    tables.sort();
+    let table = format!("/v1/tables/{}", tables[0]);
+    let (s, _) = app
+        .post(&format!("{table}/join"), &p.token, json!({"buy_in":100}))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, game) = app.get(path, None).await;
+    assert_eq!(game["watch_table"], tables[0]);
+    assert_eq!(game["free_seats"], 3);
+    let (_, list) = app.get("/v1/games", None).await;
+    assert!(list.as_array().unwrap().contains(&game));
+    assert_eq!(
+        app.post_empty(&format!("{table}/leave"), &p.token).await.0,
+        StatusCode::OK
+    );
+    let (_, game) = app.get(path, None).await;
+    assert_eq!(game["watch_table"], tables[1]);
+    assert_eq!(game["free_seats"], 4);
+    app.tick(61_000);
+    assert_eq!(app.get(path, None).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn spectator_cash_discovery_pages_concrete_tables_in_the_requested_game() {
     let app = App::play("");
     let owner = app.signup("owner").await;
