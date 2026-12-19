@@ -339,6 +339,9 @@ pub struct DetailSeat {
     pub player: Uuid,
     /// Display name when the hand was played.
     pub name: String,
+    /// The seat made at least one accepted agent decision and no owner decisions.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub agent_only: bool,
     /// Chips behind when the hand was dealt.
     pub stack: u64,
     /// The two hole cards, or `null` if this viewer may not see them yet.
@@ -487,6 +490,7 @@ impl HandDetail {
                         seat: seat.seat,
                         player: p.player,
                         name: p.name.clone(),
+                        agent_only: p.agent_only,
                         stack: seat.stack,
                         cards: visible(seat).then_some(seat.cards),
                         shown: seat.shown,
@@ -785,6 +789,27 @@ mod tests {
 
     fn cards(detail: &HandDetail) -> Vec<Option<[u8; 2]>> {
         detail.seats.iter().map(|s| s.cards).collect()
+    }
+
+    #[test]
+    fn a_replay_exposes_only_the_recorded_controller_status() {
+        let mut stored = hand(None, false);
+        stored.players[0].agent_only = true;
+        stored.players[0].agent_key = Some(Uuid::from_u128(37));
+        let view = HandDetail::of(
+            &stored,
+            Viewer {
+                player: None,
+                now: 0,
+            },
+            policy(0, false),
+            None,
+        );
+        let seats = serde_json::to_value(&view.seats).unwrap();
+        assert_eq!(seats[0]["agent_only"], true);
+        assert!(seats[0].get("agent_key").is_none());
+        assert!(seats[0]["cards"].is_null());
+        assert!(seats[1].get("agent_only").is_none());
     }
 
     #[test]

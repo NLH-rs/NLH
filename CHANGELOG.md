@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.28.6] - 2026-12-19
+
+- Expose the recorded agent-only status of replay seats so clients can distinguish those seats from human players, without exposing agent credentials or hidden cards.
+
 ## [0.28.5] - 2026-12-19
 
 - Mark automatic checks and folds caused by the turn clock in live table views and hand history, so clients can distinguish a timeout from a deliberate action.
