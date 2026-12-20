@@ -75,6 +75,8 @@ pub struct RoomConfig {
     pub website: Option<String>,
     /// Links shown on the profile page (rules, support, community).
     pub links: Vec<RoomLink>,
+    /// Language-specific copy; the base fields remain the fallback.
+    pub locales: BTreeMap<String, RoomLocale>,
     /// Colours, fonts and the default theme and felt.
     pub theme: RoomTheme,
     /// A stylesheet on the web client's origin (`/room.css`) loaded after the
@@ -92,6 +94,7 @@ impl Default for RoomConfig {
             logo: None,
             website: None,
             links: Vec::new(),
+            locales: BTreeMap::new(),
             theme: RoomTheme::default(),
             stylesheet: None,
         }
@@ -106,6 +109,18 @@ pub struct RoomLink {
     pub label: String,
     /// `https://` URL, or a path on the web client's origin.
     pub url: String,
+}
+
+/// `[room.locales.<language>]`. `links` maps existing link URLs to labels;
+/// `messages` maps dotted client catalog keys to plain localized text.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RoomLocale {
+    pub name: Option<String>,
+    pub tagline: Option<String>,
+    pub description: Option<String>,
+    pub links: BTreeMap<String, String>,
+    pub messages: BTreeMap<String, String>,
 }
 
 /// `[room.theme]`.
@@ -124,6 +139,17 @@ pub struct RoomTheme {
     pub dark: BTreeMap<String, String>,
     /// Colours for the light theme, keyed by [`THEME_COLORS`].
     pub light: BTreeMap<String, String>,
+    /// Overrides for shared radius, border, spacing and elevation roles.
+    pub design: RoomDesign,
+}
+
+/// `[room.theme.design]` groups portable, pixel-valued design tokens.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RoomDesign {
+    pub shape: BTreeMap<String, u16>,
+    pub layout: BTreeMap<String, u16>,
+    pub elevation: BTreeMap<String, u16>,
 }
 
 impl RoomConfig {
@@ -176,12 +202,96 @@ impl RoomConfig {
                 "must be a path on the web client's origin such as /room.css",
             );
         }
+        if self.locales.len() > 40 {
+            e.push("room.locales", "must have at most 40 entries");
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for (locale, copy) in &self.locales {
+            let path = format!("room.locales.{locale}");
+            if !locale_tag(locale) || !seen.insert(locale.to_ascii_lowercase()) {
+                e.push(&path, "must be a unique language tag such as en or pt-BR");
+            }
+            for (key, value, min, max) in [
+                ("name", &copy.name, 1, MAX_NAME),
+                ("tagline", &copy.tagline, 0, MAX_TAGLINE),
+                ("description", &copy.description, 0, MAX_DESCRIPTION),
+            ] {
+                if let Some(value) = value {
+                    text(e, &format!("{path}.{key}"), value, min, max);
+                }
+            }
+            for (url, label) in &copy.links {
+                if !self.links.iter().any(|link| link.url == *url) {
+                    e.push(
+                        format!("{path}.links"),
+                        "must reference an existing room.links URL",
+                    );
+                }
+                text(e, &format!("{path}.links"), label, 1, MAX_LINK_LABEL);
+            }
+            if copy.messages.len() > 256 {
+                e.push(format!("{path}.messages"), "must have at most 256 entries");
+            }
+            for (key, value) in &copy.messages {
+                if key.len() > 80
+                    || !key.contains('.')
+                    || !key
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_'))
+                {
+                    e.push(
+                        format!("{path}.messages"),
+                        "message keys must be dotted client catalog keys",
+                    );
+                }
+                text(e, &format!("{path}.messages.{key}"), value, 0, 512);
+            }
+        }
         self.theme.validate(e);
     }
 }
 
+fn locale_tag(value: &str) -> bool {
+    let mut parts = value.split('-');
+    parts
+        .next()
+        .is_some_and(|p| (2..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphabetic()))
+        && value.len() <= 35
+        && parts.all(|p| (1..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
 impl RoomTheme {
     fn validate(&self, e: &mut Errs) {
+        for (group, values) in [
+            ("shape", &self.design.shape),
+            ("layout", &self.design.layout),
+            ("elevation", &self.design.elevation),
+        ] {
+            for (key, value) in values {
+                let range = match (group, key.as_str()) {
+                    ("shape", "border") => Some(0..=8),
+                    (
+                        "shape",
+                        "inset" | "control_sm" | "control" | "control_lg" | "surface" | "modal"
+                        | "pill",
+                    ) => Some(0..=999),
+                    ("layout", "padding" | "gutter" | "gap" | "page_gap") => Some(0..=96),
+                    ("layout", "page_width") => Some(640..=2400),
+                    ("layout", "control_sm" | "control" | "control_lg") => Some(28..=80),
+                    ("elevation", "control" | "surface" | "overlay") => Some(0..=24),
+                    _ => None,
+                };
+                let path = format!("room.theme.design.{group}.{key}");
+                match range {
+                    None => e.push(path, "unknown design token"),
+                    Some(range) if !range.contains(value) => e.push(
+                        path,
+                        format!("must be {}..={} pixels", range.start(), range.end()),
+                    ),
+                    _ => {}
+                }
+            }
+        }
         if let Some(t) = &self.default
             && !["system", "dark", "light"].contains(&t.as_str())
         {
@@ -327,6 +437,43 @@ mod tests {
     #[test]
     fn defaults_are_valid() {
         assert!(errors(&RoomConfig::default()).is_empty());
+    }
+
+    #[test]
+    fn localized_brand_and_design_round_trip_as_public_room_fields() {
+        let mut room: RoomConfig = toml::from_str(
+            r#"
+[[links]]
+label = "Rules"
+url = "/rules"
+
+[locales.pt-BR]
+name = "Clube"
+description = ""
+[locales.pt-BR.links]
+"/rules" = "Regras"
+[locales.pt-BR.messages]
+"title.cashGames" = "Mesas"
+
+[theme.design.shape]
+surface = 32
+[theme.design.layout]
+page_width = 1440
+[theme.design.elevation]
+overlay = 0
+"#,
+        )
+        .unwrap();
+        assert!(errors(&room).is_empty());
+        let public = serde_json::to_value(&room).unwrap();
+        assert_eq!(public["name"], "NLH");
+        assert_eq!(public["locales"]["pt-BR"]["links"]["/rules"], "Regras");
+        assert_eq!(public["theme"]["design"]["shape"]["surface"], 32);
+        room.locales.insert("pt-br".into(), RoomLocale::default());
+        room.theme.design.shape.insert("unknown".into(), 4);
+        room.theme.design.layout.insert("page_width".into(), 4);
+        let invalid = errors(&room);
+        assert_eq!(invalid.len(), 3, "{invalid:?}");
     }
 
     #[test]

@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.28.11] - 2026-12-20
+
+### Added
+
+- Publish localized room branding, link labels, client copy and grouped design tokens through `GET /v1/room`.
+
 ## [0.28.10] - 2026-12-20
 
 ### Added

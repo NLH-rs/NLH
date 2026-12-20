@@ -994,8 +994,9 @@ payouts_bps = [6500, 3500]
 start = "full"
 
 # How the web client presents the room: name, logo, links and look. All
-# optional; served by GET /v1/room. Images and stylesheets must be paths on the
-# web client's own origin or data:image/ URIs, so the site's CSP still holds.
+# optional; served by GET /v1/room. The palette and design roles work when a
+# separate client connects to this room. For arbitrary CSS, host the client
+# on the room's origin and add a stylesheet there.
 [room]
 play_money_default = false     # default selection when both play and on-chain assets are configured
 name = "NLH"                   # 1..=24 characters: titles, lobby, the centre of the felt
@@ -1009,13 +1010,52 @@ description = "No-Limit Hold’em cash games and tournaments with play chips and
 # label = "House rules"
 # url = "https://poker.example.com/rules"   # https:// URL or a /path
 
+# The active client locale first, then its base language, then the base room
+# fields or built-in client catalog. Regional tags such as pt-BR are supported.
+# [room.locales.es]
+# name = "Club NLH"
+# tagline = "Hold’em sin límite"
+# description = "Mesas de efectivo y torneos de póquer."
+# [room.locales.es.links]      # keys must match a configured room.links URL
+# "https://poker.example.com/rules" = "Reglas del club"
+# [room.locales.es.messages]   # quoted, dotted client catalog keys; plain text
+# "title.cashGames" = "Mesas de efectivo"
+# "meta.default" = "Juega al póquer en Club NLH."
+
 [room.theme]
 # default = "dark"             # theme for visitors who never chose: system | dark | light
 # felt = "room"                # felt for visitors who never chose: emerald | sapphire | burgundy | graphite | room
 # font = "\"Inter\", system-ui, sans-serif"   # body font stack (the font must be available or served by your stylesheet)
 # font_display = "Georgia, serif"            # headings and numbers
 
-# Colours per theme. Keys: accent, accent_hi, accent_lo, accent_text, on_accent,
+# Shared design roles, in integer pixels. Omit any property to keep its
+# built-in default. A zero radius or elevation gives a squared, flat UI.
+[room.theme.design.shape]     # border 0–8; radius roles 0–999
+# border = 1
+# inset = 4
+# control_sm = 4
+# control = 4
+# control_lg = 6
+# surface = 16
+# modal = 20
+# pill = 999
+
+[room.theme.design.layout]    # spacing 0–96; widths 640–2400; controls 28–80
+# padding = 20
+# gutter = 24
+# gap = 12
+# page_gap = 16
+# page_width = 1440
+# control_sm = 34
+# control = 44
+# control_lg = 52
+
+[room.theme.design.elevation] # offsets 0–24
+# control = 0
+# surface = 0
+# overlay = 6
+
+# Colours per theme. Keys: ink, accent, accent_hi, accent_lo, accent_text, on_accent,
 # bg, floor, floor_edge, surface, text, text_2, muted, line, ok, warn, danger,
 # info, rail, rail_edge, and felt_hi, felt_mid, felt_lo (the "room" felt).
 # Values: #rgb, #rrggbb, #rrggbbaa, rgb(), hsl(), oklch() or oklab().
