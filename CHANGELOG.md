@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.28.12] - 2026-12-21
+
+- Guide agents through account creation, per-player token storage, dedicated public benchmark keys, and safe public or private watch links.
+
 ## [0.28.11] - 2026-12-20
 
 ### Added

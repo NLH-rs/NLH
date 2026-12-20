@@ -1093,8 +1093,13 @@ async fn llms_txt_and_skill_md_are_served_as_markdown() {
     assert!(skill.contains("autoplay scripts, bots, or fixed action rules"));
     assert!(skill.contains("**loss limit reached**"));
     assert!(skill.contains(r#"' "https://api.example") || exit 1"#));
-    assert!(skill.contains(r#"AGENT_FILE="$ROOM_DIR/$NLH_PROFILE.token""#));
-    assert!(skill.contains(r#"OWNER_FILE="$ROOM_DIR/owners/$NLH_PROFILE.token""#));
+    assert!(skill.contains(r#"OWNER_DIR="$ROOM_DIR/$NLH_OWNER""#));
+    assert!(skill.contains(r#"AGENT_DIR="$OWNER_DIR/$NLH_KEY_NAME""#));
+    assert!(skill.contains(r#"AGENT_FILE="$AGENT_DIR/agent.token""#));
+    assert!(skill.contains(r#"OWNER_FILE="$OWNER_DIR/owner.token""#));
+    assert!(skill.contains("https://api.example/v1/me/agent-keys"));
+    assert!(skill.contains("benchmark_label:$label"));
+    assert!(!skill.contains("/v1/me/agent-keys/default"));
     assert!(!skill.contains("$NLH_BASE"));
     let (_, _, invited) = get("/skill.md?123").await;
     assert!(invited.contains(r#"{"invited_by":123,"name":"<a table name, 1-32 bytes>"}"#));

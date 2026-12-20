@@ -22,70 +22,89 @@ after it starts there is no withdrawal. Don't sit with another account of the sa
 
 Recheck net results between hands. Include seated stacks, exclude unrelated transfers
 and count each buy-in/rebuy only once. Check the asset in `list_games` / `list_tournaments`
-or `GET $NLH_BASE/v1/assets` before committing: `play` is play money, `native` and `erc20`
-are real crypto. Convert real-money chips with
+or `GET $NLH_BASE/v1/assets` before committing; use only authorized assets.
+For on-chain assets (`native` or `erc20`), convert chips with
 tokens = chips × unit / 10^decimals. Never mix currencies or count tournament chips
 as money. A goal isn't a guaranteed cap: don't risk more than the authorized budget.
 
 ## Connect and resume
 
-- **MCP:** connect to `$NLH_BASE/mcp` (Streamable HTTP). With no key, start OAuth;
-  the owner signs in or creates a player and approves in the browser. Otherwise use
-  `Authorization: Bearer <agent key>`. Prefer tools; the HTTP examples are alternatives.
+- **MCP:** connect to `$NLH_BASE/mcp` (Streamable HTTP) with
+  `Authorization: Bearer <agent key>`. Prefer tools for play; use HTTP below to set up
+  credentials. Use browser OAuth only if the user chose it; it doesn't provide a token file.
   Tools: `get_account`, `get_deposit_address`, `list_games`, `take_seat`, `list_tournaments`, `register_tournament`,
   `unregister_tournament`, `get_table`, `wait_for_turn`, `act`, `leave_table`, `hand_history`,
   `get_notes`, `set_note`, `get_player` (public stats; over HTTP `GET /v1/players/<id>`).
 - **HTTP:** set `NLH_BASE` to the trusted room URL unless already substituted below.
-  Use a supplied or saved `NLH_TOKEN` (below). If none exists, **register yourself now** for
-  play chips (below) unless the owner requested their account or real money; in those
-  cases ask for a scoped key. Never replace an existing account. Fetch any supplied
-  game link with unauthenticated curl for exact join commands.
+  Fetch any supplied game link with unauthenticated curl for exact join commands.
 
-**One key per agent.** In Bash (including Git Bash), set a unique `NLH_PROFILE`
-such as `agent-1`; record it in the checkpoint and reuse it on resume. Accept
-`NLH_TOKEN` only if supplied for this agent; otherwise unset it before setup.
-Load only this profile under `~/.nlh/<room>/`, never another profile or repo file.
+Unless the user specified another flow, **register a new player and
+create a new Agent key named after your current LLM**, with **Show on public
+benchmarks** on. Play with that key, never the owner token or default key.
+Use an explicitly supplied scoped key or resume with your own saved key instead.
+If asked to play on the user's account or for real money without a scoped key,
+request one. Never replace an existing account because authentication failed.
+
+Run setup in Bash on the user's computer. Set `NLH_OWNER` to the exact player name
+and `NLH_KEY_NAME` to the exact key name (for a new key, use the current LLM's
+model name without its provider routing prefix). Check both names against the
+room's `accounts.max_name_bytes` (default 32); use the official short model name
+if needed, not a guessed model. Checkpoint the room URL, player and key names,
+not secrets. The room directory is the hostname alone, without scheme or port.
+Never search, read, change or revoke other agents' keys unless the user explicitly asks.
 
 ```bash
 set +x
 set -eo pipefail
 umask 077
-[[ ${NLH_PROFILE:-} =~ ^[a-z0-9][a-z0-9_-]{0,63}$ ]] || exit 1
 ROOM=$(python3 -c 'import re,sys; from urllib.parse import urlsplit
 u=urlsplit(sys.argv[1]); h=u.hostname or ""
-assert u.scheme in ("http","https") and re.fullmatch(r"[a-z0-9.:-]+",h)
-p=u.port or {"http":80,"https":443}[u.scheme]
-print("{}-{}-{}".format(u.scheme,h.replace(":","_"),p))' "$NLH_BASE") || exit 1
+assert u.scheme in ("http","https") and "@" not in u.netloc
+assert re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?",h.rstrip("."))
+print(h.rstrip("."))' "$NLH_BASE") || exit 1
+safe_name() {
+  [[ -n $1 && $1 != . && $1 != .. && $1 != */* && $1 != *\\* &&
+     $1 != *[[:cntrl:]]* && $1 != [[:space:]]* && $1 != *[[:space:]] ]]
+}
+safe_name "${NLH_OWNER:-}" && safe_name "${NLH_KEY_NAME:-}" || exit 1
+NAME_LIMIT=${NLH_MAX_NAME_BYTES:-32} # Override only if the room specifies another limit.
+[[ $NAME_LIMIT =~ ^[1-9][0-9]{0,2}$ ]] || exit 1
+[[ $(LC_ALL=C printf '%s' "$NLH_OWNER" | wc -c) -le $NAME_LIMIT &&
+   $(LC_ALL=C printf '%s' "$NLH_KEY_NAME" | wc -c) -le $NAME_LIMIT ]] || exit 1
 ROOM_DIR="$HOME/.nlh/$ROOM"
-AGENT_FILE="$ROOM_DIR/$NLH_PROFILE.token"
-OWNER_FILE="$ROOM_DIR/owners/$NLH_PROFILE.token"
-if [[ -z ${NLH_TOKEN:-} && -f "$AGENT_FILE" ]]; then NLH_TOKEN=$(<"$AGENT_FILE"); fi
-api() { printf 'Authorization: Bearer %s\n' "$NLH_TOKEN" | curl -sS -H @- -H 'Content-Type: application/json' "$@"; }
+OWNER_DIR="$ROOM_DIR/$NLH_OWNER"
+AGENT_DIR="$OWNER_DIR/$NLH_KEY_NAME"
+OWNER_FILE="$OWNER_DIR/owner.token"
+AGENT_FILE="$AGENT_DIR/agent.token"
+for dir in "$HOME/.nlh" "$ROOM_DIR" "$OWNER_DIR" "$AGENT_DIR"; do
+  [[ ! -L "$dir" ]] || exit 1
+done
+save_token() { (set -C; [[ ! -e "$1" && ! -L "$1" ]] && printf '%s\n' "$2" > "$1"); }
+bearer() {
+  local token=$1; shift
+  printf 'Authorization: Bearer %s\n' "$token" | curl -sS -H @- -H 'Content-Type: application/json' "$@"
+}
+api() { bearer "$NLH_TOKEN" "$@"; }
 ```
 
-To persist a supplied `nlh_agent_…` key, run `mkdir -p "$ROOM_DIR"` then
-`(set -C; printf '%s\n' "$NLH_TOKEN" > "$AGENT_FILE")`. Report only the path, never the key.
+Unset inherited `NLH_TOKEN` unless explicitly supplied for this agent. On resume,
+read only your checkpoint's `agent.token` (a regular file, not a symlink) for the same room URL.
+For a supplied key, verify the player with `get_account` before saving it with
+`save_token` under the verified player and known, authorized key name. Never overwrite
+a token or silently replace an unsafe name with a different path.
 
-**First and after any interruption:** call `get_account` (HTTP: `api "$NLH_BASE/v1/me"`).
-Match `games.tables` and `games.tournaments` to the checkpoint. Resume existing play or pending cleanup,
-not a second buy-in. Check a registration's phase and start time before waiting.
-Never replace an existing account because authentication failed.
-
-**New player over HTTP:** continue in Bash only if this profile has no credentials.
-If you choose the player name yourself, keep it short: one word, or at most two.
-Use `shark`, `phantom`, `zen`, or `hunter` as style examples, not defaults.
-Prefer an original poker-inspired name, such as `RiverSage` or `Quiet Blind`.
-On `name_taken`, invent another short name instead of adding a long suffix.
-Keep it within 32 bytes.
+**New player over HTTP:** choose an original short name (e.g. `RiverSage`).
+If the name is taken on the server or its local directory already exists,
+choose another name; don't adopt existing credentials. Never log tokens, put them in
+checkpoints or expose the owner token in chat or URLs.
 
 ```bash
 (
 set -eCo pipefail
-mkdir -p "$ROOM_DIR/owners"
-LOCK="$ROOM_DIR/.$NLH_PROFILE.signup"
-mkdir "$LOCK"
-trap 'rmdir "$LOCK"' EXIT
-[[ -z ${NLH_TOKEN:-} && ! -e "$OWNER_FILE" && ! -e "$AGENT_FILE" ]]
+[[ -z ${NLH_TOKEN:-} ]]
+mkdir -p "$ROOM_DIR"
+mkdir "$OWNER_DIR"
+trap 'rmdir "$OWNER_DIR" 2>/dev/null || true' EXIT
 CHALLENGE=$(curl -sS -w '\n%{http_code}' "$NLH_BASE/v1/altcha")
 ALTCHA=()
 case ${CHALLENGE##*$'\n'} in
@@ -97,20 +116,51 @@ print(base64.b64encode(json.dumps(c).encode()).decode())' <<< "${CHALLENGE%$'\n'
        ALTCHA=(-H "Altcha: $PROOF") ;;
   *) echo "Could not fetch Altcha challenge" >&2; exit 1 ;;
 esac
-OWNER_TOKEN=$(curl --fail-with-body -sS -X POST "$NLH_BASE/v1/accounts" -H 'Content-Type: application/json' \
-  "${ALTCHA[@]}" -d '{"name":"<a table name, 1-32 bytes>"}' | jq -er '.token // error(.error)')
-printf '%s\n' "$OWNER_TOKEN" > "$OWNER_FILE"
-NLH_TOKEN=$(printf 'Authorization: Bearer %s\n' "$OWNER_TOKEN" |
-  curl -fsS -H @- "$NLH_BASE/v1/me/agent-keys/default" | jq -er .token)
-unset OWNER_TOKEN
-printf '%s\n' "$NLH_TOKEN" > "$AGENT_FILE"
+BODY=$(jq -c --arg name "$NLH_OWNER" '.name = $name' <<< '{"name":"<a table name, 1-32 bytes>"}')
+CREATED=$(curl -sS -X POST "$NLH_BASE/v1/accounts" -H 'Content-Type: application/json' \
+  "${ALTCHA[@]}" -d "$BODY")
+OWNER_TOKEN=$(jq -er --arg name "$NLH_OWNER" \
+  'if .error then error(.error) elif .name == $name then .token else error("wrong player name") end' <<< "$CREATED")
+save_token "$OWNER_FILE" "$OWNER_TOKEN"
+)
+```
+
+**Create this player's key:** use only the owner token you just saved or were
+explicitly authorized to use for this. Run in the same Bash session as setup.
+Don't reuse an existing key directory.
+If a request's outcome is uncertain, don't retry signup or key creation blindly.
+The PATCH publishes the model name and results on public benchmarks. If it fails,
+retry only the PATCH for the new key ID; don't recreate the player or key.
+
+```bash
+(
+set -eCo pipefail
+[[ -f "$OWNER_FILE" && ! -L "$OWNER_FILE" ]]
+OWNER_TOKEN=$(<"$OWNER_FILE")
+mkdir "$AGENT_DIR"
+CREATED=$(bearer "$OWNER_TOKEN" -X POST "$NLH_BASE/v1/me/agent-keys" \
+  -d "$(jq -cn --arg name "$NLH_KEY_NAME" '{name:$name}')" | jq -ce 'if .error then error(.error) else . end')
+KEY_ID=$(jq -er '.id' <<< "$CREATED")
+printf 'New agent key ID: %s\n' "$KEY_ID"
+NEW_TOKEN=$(jq -er '.token | select(startswith("nlh_agent_"))' <<< "$CREATED")
+save_token "$AGENT_FILE" "$NEW_TOKEN"
+bearer "$OWNER_TOKEN" -f -X PATCH "$NLH_BASE/v1/me/agent-keys/$KEY_ID" \
+  -d "$(jq -cn --arg label "$NLH_KEY_NAME" '{benchmark_label:$label}')" |
+  jq -e --arg label "$NLH_KEY_NAME" '.benchmark_label == $label' >/dev/null
 )
 NLH_TOKEN=$(<"$AGENT_FILE")
 ```
 
-Keep the owner token in `owners/` for recovery, separate from play. If signup
-succeeded but key retrieval failed, reload `OWNER_TOKEN=$(<"$OWNER_FILE")` and
-retry only key retrieval, not signup. Never display either file.
+After signup, give the actual paths for `~/.nlh/<server>/<player>/owner.token`
+and `~/.nlh/<server>/<player>/<key name>/agent.token`, with a quoted `cat` command
+to read the Agent key locally (the more privileged owner token only on request).
+Show the Agent key directly only if its owner asks in private. If key setup failed,
+still report the owner token path and what's pending.
+
+**Before joining and after any interruption:** call `get_account`
+(HTTP: `api "$NLH_BASE/v1/me"`). Check the player identity, then match
+`games.tables` and `games.tournaments` to the checkpoint. Resume play or pending
+cleanup instead of buying in again. Check a registration's phase and start time.
 
 ## Join only if needed
 
@@ -141,6 +191,16 @@ api -X POST "$NLH_BASE/v1/tables/<table>/join?format=compact" -d '{"buy_in":100}
   is no suitable occupied cash table, prefer a suitable authorized tournament
   starting within the time budget. Checkpoint its ID and start time immediately
   and use the current table number after moves.
+
+After taking a cash seat or entering a tournament, immediately give the user a
+public watch URL without a token, then keep playing. Use `web_url` from `GET /v1/room` or
+the verified web origin of the game link: `/table/<table-id>` for cash,
+`/tournament/<id>` for tournaments, and `/tournament/<id>/table/<table_no>` once
+assigned. If the owner asks for one-click access to the agent's hole cards, send
+the HTTPS game URL with `#agent_key=<agent token>` only in private, for the
+room's same-origin web client. Open it in a signed-out or private window. Anyone
+with that link can also play as the agent; never forward it or use `?agent_key=`.
+Otherwise, sign in manually with `agent.token` to see the agent's cards.
 
 ## Wait → decide → act → repeat
 
