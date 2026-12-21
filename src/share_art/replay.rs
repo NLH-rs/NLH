@@ -19,14 +19,17 @@ pub(crate) enum Event<'a> {
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Seat {
-    stack: u64,
+    pub(super) stack: u64,
+    pub(super) bet: u64,
+    committed: u64,
     pub(super) folded: bool,
+    pub(super) last: Option<LoggedKind>,
     all_in: bool,
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct Frame<'a> {
-    pub(super) index: usize,
+    pub(crate) index: usize,
     pub(super) street: Street,
     pub(crate) event: Event<'a>,
     pub(crate) action_index: Option<usize>,
@@ -40,7 +43,12 @@ pub(crate) struct Frame<'a> {
 impl Frame<'_> {
     pub(super) fn cards(self, hand: &HandDetail, seat: &DetailSeat) -> Option<[u8; 2]> {
         let disclosed = hand.reveal == Reveal::All && !(seat.shown && self.before_runout);
-        let tabled = seat.shown && (self.runout || matches!(self.event, Event::Result));
+        let folded = self
+            .seats
+            .get(seat.seat)
+            .and_then(|s| *s)
+            .is_some_and(|s| s.folded);
+        let tabled = seat.shown && !folded && (self.runout || matches!(self.event, Event::Result));
         (disclosed || tabled).then_some(seat.cards).flatten()
     }
 }
@@ -123,6 +131,14 @@ fn visit_frames<'a>(hand: &'a HandDetail, mut visit: impl FnMut(Frame<'a>)) -> b
         3 if hand.streets.river.is_some() => hand.summary.board.get(..5),
         _ => None,
     };
+    fn next_street<'a>(frame: &mut Frame<'a>, street: Street, board: &'a [u8]) {
+        frame.street = street;
+        frame.board = board;
+        for seat in frame.seats.iter_mut().flatten() {
+            seat.bet = 0;
+            seat.last = seat.folded.then_some(LoggedKind::Fold);
+        }
+    }
     for (action_index, action) in hand.actions.iter().enumerate() {
         for (i, &street) in STREETS
             .iter()
@@ -130,9 +146,8 @@ fn visit_frames<'a>(hand: &'a HandDetail, mut visit: impl FnMut(Frame<'a>)) -> b
             .take(street_index(action.street) + 1)
             .skip(street_index(frame.street) + 1)
         {
-            frame.street = street;
             if let Some(board) = board_at(i) {
-                frame.board = board;
+                next_street(&mut frame, street, board);
                 push(&mut frame, Event::Street, None);
             } else {
                 break;
@@ -140,8 +155,11 @@ fn visit_frames<'a>(hand: &'a HandDetail, mut visit: impl FnMut(Frame<'a>)) -> b
         }
         if let Some(Some(seat)) = frame.seats.get_mut(action.seat) {
             seat.stack = seat.stack.saturating_sub(action.amount);
+            seat.committed = seat.committed.saturating_add(action.amount);
+            seat.bet = action.to;
             seat.folded |= action.kind == LoggedKind::Fold;
             seat.all_in |= seat.stack == 0 || action.kind == LoggedKind::AllIn;
+            seat.last = Some(action.kind);
         }
         frame.pot = action.pot;
         push(&mut frame, Event::Action(action), Some(action_index));
@@ -162,12 +180,31 @@ fn visit_frames<'a>(hand: &'a HandDetail, mut visit: impl FnMut(Frame<'a>)) -> b
         .skip(street_index(frame.street) + 1)
     {
         if let Some(board) = board_at(i) {
-            frame.street = street;
-            frame.board = board;
+            next_street(&mut frame, street, board);
             push(&mut frame, Event::Street, None);
         }
     }
-    frame.pot = hand.summary.pot;
+    let returned = frame.pot.saturating_sub(hand.summary.pot);
+    if returned != 0
+        && let Some(seat) = frame
+            .seats
+            .iter_mut()
+            .flatten()
+            .rev()
+            .max_by_key(|s| s.committed)
+    {
+        seat.stack = seat.stack.saturating_add(returned);
+    }
+    for winner in hand.pots.iter().flat_map(|pot| &pot.winners) {
+        if let Some(Some(seat)) = frame.seats.get_mut(winner.seat) {
+            seat.stack = seat.stack.saturating_add(winner.amount);
+        }
+    }
+    for seat in frame.seats.iter_mut().flatten() {
+        seat.bet = 0;
+        seat.last = seat.folded.then_some(LoggedKind::Fold);
+    }
+    frame.pot = 0;
     push(&mut frame, Event::Result, None);
     frame.runout
 }

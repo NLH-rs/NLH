@@ -3,11 +3,31 @@
 
 use std::{fs, path::Path, process::Command};
 
+use resvg::tiny_skia::{Color, Pixmap};
 use serde_json::{Value, json};
 
 const HAND: &str = "0573547a-45b3-4092-bda0-3639ad1faebc";
 const ALICE: &str = "53b98ea9-9064-4a55-8623-e9525661d19f";
 const BOB: &str = "359ed5a4-ffe6-449c-85aa-7635bf5a8f89";
+
+fn write_presentation(dir: &Path) -> std::path::PathBuf {
+    let sidecar_dir = dir.join("branding");
+    fs::create_dir(&sidecar_dir).unwrap();
+    let mut avatar = Pixmap::new(120, 120).unwrap();
+    avatar.fill(Color::from_rgba8(255, 0, 255, 255));
+    avatar.save_png(sidecar_dir.join("alice.png")).unwrap();
+    let sidecar = sidecar_dir.join("players.json");
+    fs::write(
+        &sidecar,
+        json!({"version":1,"hand_id":HAND,"players":[
+            {"seat":0,"display_name":"  Model <A>  ","avatar":"alice.png"},
+            {"seat":1,"display_name":"Model B"}
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    sidecar
+}
 
 fn fixture() -> Value {
     let action = |kind, player, seat, amount, pot| {
@@ -49,8 +69,181 @@ fn probe(path: &Path) -> Value {
 }
 
 #[test]
+fn renders_branded_svg_and_png_without_commentary_or_ffmpeg() {
+    let tmp = tempfile::tempdir().unwrap();
+    let input = tmp.path().join("hand.json");
+    let mut hand = fixture();
+    hand["presentation"] = json!({"version":1,"hand_id":HAND,"players":[
+        {"seat":0,"avatar":"must-not-be-read.png"}
+    ]});
+    fs::write(&input, hand.to_string()).unwrap();
+    let sidecar = write_presentation(tmp.path());
+    let svg = tmp.path().join("deal.svg");
+    let png = tmp.path().join("deal.png");
+    let final_svg = tmp.path().join("final.svg");
+    let render = |output: &Path, extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nlh"))
+            .env_remove("PATH")
+            .arg("render-hand")
+            .arg(&input)
+            .arg("-o")
+            .arg(output)
+            .arg("--presentation")
+            .arg(&sidecar)
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    for (output, extra) in [
+        (&svg, ["--step", "0"].as_slice()),
+        (&png, ["--step", "0", "--layout", "portrait"].as_slice()),
+        (&final_svg, [].as_slice()),
+    ] {
+        let result = render(output, extra);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    let deal = fs::read_to_string(&svg).unwrap();
+    assert!(deal.contains("Model &lt;A&gt;"));
+    assert!(deal.contains("Model B"));
+    assert!(deal.contains("data:image/png;base64,"));
+    assert!(!deal.contains("alice.png") && !deal.contains("Alice"));
+    assert_ne!(deal, fs::read_to_string(&final_svg).unwrap());
+    let pixels = Pixmap::load_png(png).unwrap();
+    assert_eq!((pixels.width(), pixels.height()), (720, 1280));
+    assert!(
+        pixels
+            .pixels()
+            .iter()
+            .any(|p| p.red() > 245 && p.green() < 10 && p.blue() > 245)
+    );
+
+    assert!(!render(&svg, &[]).status.success());
+    assert_eq!(fs::read_to_string(&svg).unwrap(), deal);
+    let result = render(&svg, &["--force", "--step", "99"]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("--step must be between 0 and"));
+    let result = render(&svg, &["--force"]);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(&svg).unwrap(),
+        fs::read_to_string(&final_svg).unwrap()
+    );
+}
+
+#[test]
+fn rejects_invalid_player_overrides_before_publishing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let input = tmp.path().join("hand.json");
+    let sidecar = tmp.path().join("players.json");
+    let output = tmp.path().join("hand.svg");
+    fs::write(&input, fixture().to_string()).unwrap();
+    fs::write(tmp.path().join("fake.png"), "<svg/>").unwrap();
+    for (version, id, players, message) in [
+        (2, HAND, json!([]), "unsupported presentation version"),
+        (1, ALICE, json!([]), "hand_id does not match"),
+        (
+            1,
+            HAND,
+            json!([{"seat":2,"display_name":"A"}]),
+            "seat is not dealt",
+        ),
+        (
+            1,
+            HAND,
+            json!([{"seat":0,"display_name":"A"},{"seat":0,"display_name":"B"}]),
+            "duplicate seat",
+        ),
+        (
+            1,
+            HAND,
+            json!([{"seat":0}]),
+            "set display_name, avatar, or both",
+        ),
+        (
+            1,
+            HAND,
+            json!([{"seat":0,"display_name":" " }]),
+            "display_name must have",
+        ),
+        (
+            1,
+            HAND,
+            json!([{"seat":0,"display_name":"A\n"}]),
+            "no control",
+        ),
+        (
+            1,
+            HAND,
+            json!([{"seat":0,"display_name":"é".repeat(49) }]),
+            "display_name must have",
+        ),
+        (
+            1,
+            HAND,
+            json!([{"seat":0,"avatar":"https://example.test/p.png"}]),
+            "local PNG path",
+        ),
+        (
+            1,
+            HAND,
+            json!([{"seat":0,"avatar":"data:image/png;base64,abc"}]),
+            "local PNG path",
+        ),
+        (
+            1,
+            HAND,
+            json!([{"seat":0,"avatar":"."}]),
+            "not a regular file",
+        ),
+        (
+            1,
+            HAND,
+            json!([{"seat":0,"avatar":"fake.png"}]),
+            "expected a PNG",
+        ),
+        (
+            1,
+            HAND,
+            json!([{"seat":0,"avatar":"missing.png"}]),
+            "cannot read",
+        ),
+        (1, HAND, json!([{"seat":0,"name":"A"}]), "unknown field"),
+    ] {
+        fs::write(
+            &sidecar,
+            json!({"version":version,"hand_id":id,"players":players}).to_string(),
+        )
+        .unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_nlh"))
+            .arg("hand")
+            .arg(&input)
+            .arg("-o")
+            .arg(&output)
+            .arg("--presentation")
+            .arg(&sidecar)
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            stderr.contains(message),
+            "expected {message:?} in {stderr:?}"
+        );
+        assert!(!output.exists());
+    }
+}
+
+#[test]
 #[ignore = "requires a local FFmpeg with libx264 and ffprobe"]
-fn renders_named_mp4_with_commentary_then_explicitly_replaces_it_muted() {
+fn renders_branded_mp4_with_and_without_commentary_and_audio() {
     let tmp = tempfile::tempdir().unwrap();
     let input = tmp.path().join("hand.json");
     let notes = tmp.path().join("notes.json");
@@ -64,20 +257,23 @@ fn renders_named_mp4_with_commentary_then_explicitly_replaces_it_muted() {
         .to_string(),
     )
     .unwrap();
+    let sidecar = write_presentation(tmp.path());
 
-    let render = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_nlh"))
+    let render = |commentary: bool, args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nlh"));
+        command
             .arg("hand")
             .arg(&input)
             .arg("-o")
             .arg(&output)
-            .args(["--lang", "es", "--commentary"])
-            .arg(&notes)
-            .args(args)
-            .output()
-            .unwrap()
+            .args(["--lang", "es", "--presentation"])
+            .arg(&sidecar);
+        if commentary {
+            command.arg("--commentary").arg(&notes);
+        }
+        command.args(args).output().unwrap()
     };
-    let result = render(&[]);
+    let result = render(true, &[]);
     assert!(
         result.status.success(),
         "{}",
@@ -87,12 +283,14 @@ fn renders_named_mp4_with_commentary_then_explicitly_replaces_it_muted() {
     let streams = probe(&output);
     assert_eq!(streams["streams"][0]["codec_name"], "h264");
     assert_eq!(streams["streams"][0]["pix_fmt"], "yuv420p");
+    assert_eq!(streams["streams"][0]["width"], 1200);
+    assert_eq!(streams["streams"][0]["height"], 630);
     assert_eq!(streams["streams"][1]["codec_name"], "aac");
 
-    assert!(!render(&[]).status.success());
+    assert!(!render(true, &[]).status.success());
     assert_eq!(fs::read(&output).unwrap(), first);
 
-    let result = render(&["--force", "--mute"]);
+    let result = render(false, &["--force", "--mute", "--layout", "portrait"]);
     assert!(
         result.status.success(),
         "{}",
@@ -101,4 +299,6 @@ fn renders_named_mp4_with_commentary_then_explicitly_replaces_it_muted() {
     let muted = probe(&output);
     assert_eq!(muted["streams"].as_array().unwrap().len(), 1);
     assert_eq!(muted["streams"][0]["codec_name"], "h264");
+    assert_eq!(muted["streams"][0]["width"], 720);
+    assert_eq!(muted["streams"][0]["height"], 1280);
 }

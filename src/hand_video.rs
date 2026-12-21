@@ -14,11 +14,13 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
+    config::{Config, FELTS},
     history::HandDetail,
-    poker::engine::LoggedKind,
+    poker::{MAX_SEATS, engine::LoggedKind},
     share_art::{
-        Caption, Language,
+        Caption, HandStyle, Language, Layout, Presentation,
         replay::{Event, Frame, frames},
+        valid_accent,
     },
 };
 
@@ -37,15 +39,36 @@ pub struct Options {
     /// Local hand JSON file or a public HTTP(S) hand page/JSON export URL.
     #[arg(value_name = "INPUT")]
     input: OsString,
-    /// Output MP4 file.
-    #[arg(short, long, value_name = "OUTPUT.mp4")]
+    /// Output .mp4, .svg, or .png file.
+    #[arg(short, long, value_name = "OUTPUT")]
     output: PathBuf,
-    /// Local author-provided commentary sidecar JSON.
+    /// Zero-based step for SVG or PNG (default: the linked step or final result).
+    #[arg(long, value_name = "N")]
+    step: Option<usize>,
+    /// Local JSON with per-seat display names and PNG avatars.
+    #[arg(long, value_name = "FILE")]
+    presentation: Option<PathBuf>,
+    /// Local author-provided commentary JSON for MP4 output.
     #[arg(long, value_name = "FILE")]
     commentary: Option<PathBuf>,
     /// Replay language tag (overrides the URL's lang parameter).
     #[arg(long, value_name = "TAG")]
     lang: Option<String>,
+    /// Replay color theme (default: room theme or dark).
+    #[arg(long, value_parser = ["dark", "light"])]
+    theme: Option<String>,
+    /// Felt palette (room uses the supplied configuration).
+    #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(FELTS.iter().copied()))]
+    felt: Option<String>,
+    /// Two- or four-color cards.
+    #[arg(long, value_parser = ["two", "four"])]
+    deck: Option<String>,
+    /// Override the room accent with an RGB hex color, e.g. '#ffcb42'.
+    #[arg(long)]
+    accent: Option<String>,
+    /// Landscape (1200×630) or portrait (720×1280); defaults to the linked layout or landscape.
+    #[arg(long, value_enum)]
+    layout: Option<Layout>,
     /// Do not include the action cue audio track.
     #[arg(long)]
     mute: bool,
@@ -91,33 +114,78 @@ struct Segment<'a> {
     cue: Option<LoggedKind>,
 }
 
-pub(crate) fn run(options: Options) -> Result<(), String> {
+pub(crate) fn run(options: Options, config: Option<&Path>) -> Result<(), String> {
+    let format = media::OutputFormat::from_path(&options.output)?;
+    if format.is_video() {
+        if options.step.is_some() {
+            return Err("--step is only available with .svg or .png output".into());
+        }
+    } else if options.commentary.is_some() || options.mute {
+        return Err("--commentary and --mute are only available with .mp4 output".into());
+    }
     let parent = media::output_parent(&options.output, options.force)?;
     let input::Loaded {
         hand,
         embedded,
-        url_lang,
-    } = input::load(&options.input)?;
+        view,
+    } = input::load(&options.input, format.is_video())?;
     if hand.actions.len() > MAX_ACTIONS {
         return Err(format!("hand exceeds the limit of {MAX_ACTIONS} actions"));
     }
     hand.validate_for_replay()
         .map_err(|err| format!("invalid replay hand: {err}"))?;
 
-    let commentary = load_commentary(options.commentary.as_deref(), embedded)?;
-    let segments = timeline(&hand, commentary.as_ref())?;
-    let duration_ms = segments.iter().map(|s| s.duration_ms).sum::<u32>();
-    if duration_ms > MAX_DURATION_MS {
-        return Err("replay exceeds 5 minutes; shorten or remove commentary".into());
-    }
+    let roster = input::load_presentation(options.presentation.as_deref(), &hand)?;
+    let players = std::array::from_fn(|seat| Presentation {
+        name: roster[seat].display_name.as_deref(),
+        avatar: roster[seat].avatar_data_uri.as_deref(),
+    });
     let language = Language::parse(
         options
             .lang
             .as_deref()
-            .or(url_lang.as_deref())
+            .or(view.lang.as_deref())
             .unwrap_or(""),
     );
-    media::write_video(&hand, &segments, duration_ms, language, parent, &options)
+    if options
+        .accent
+        .as_deref()
+        .is_some_and(|accent| !valid_accent(accent))
+    {
+        return Err("--accent must be an RGB hex color such as '#ffcb42'".into());
+    }
+    let config = config
+        .map(|path| Config::load(Some(path), &|_| None))
+        .transpose()
+        .map_err(|err| err.to_string())?;
+    let render = media::Render {
+        hand: &hand,
+        lang: language,
+        players: &players,
+        style: HandStyle::new(
+            options.theme.as_deref().or(view.theme.as_deref()),
+            options.felt.as_deref().or(view.felt.as_deref()),
+            options.deck.as_deref().or(view.deck.as_deref()) == Some("four"),
+            options.accent.as_deref().or(view.accent.as_deref()),
+            config.as_ref().map(|c| &c.room),
+        )
+        .with_layout(options.layout.or(view.layout).unwrap_or_default()),
+    };
+    if !format.is_video() {
+        let timeline = frames(&hand);
+        let last_step = timeline.len() - 1;
+        let frame = timeline
+            .get(options.step.or(view.step).unwrap_or(last_step))
+            .ok_or_else(|| format!("--step must be between 0 and {last_step} for this hand"))?;
+        return media::write_still(render, *frame, format, parent, &options);
+    }
+    let commentary = load_commentary(options.commentary.as_deref(), embedded)?;
+    let segments = timeline(&hand, commentary.as_ref(), &players)?;
+    let duration_ms = segments.iter().map(|s| s.duration_ms).sum::<u32>();
+    if duration_ms > MAX_DURATION_MS {
+        return Err("replay exceeds 5 minutes; shorten or remove commentary".into());
+    }
+    media::write_video(render, &segments, duration_ms, parent, &options)
 }
 
 fn load_commentary(
@@ -141,6 +209,7 @@ fn load_commentary(
 fn prepare_notes<'a>(
     hand: &'a HandDetail,
     commentary: Option<&'a Commentary>,
+    players: &[Presentation<'a>; MAX_SEATS],
 ) -> Result<BTreeMap<(usize, At), Vec<Note<'a>>>, String> {
     let mut notes: BTreeMap<_, Vec<_>> = BTreeMap::new();
     let Some(commentary) = commentary else {
@@ -194,7 +263,7 @@ fn prepare_notes<'a>(
             .or_default()
             .push(Note {
                 caption: Caption {
-                    speaker: &speaker.name,
+                    speaker: players[speaker.seat].name.unwrap_or(&speaker.name),
                     text,
                     seat: speaker.seat,
                 },
@@ -207,8 +276,9 @@ fn prepare_notes<'a>(
 fn timeline<'a>(
     hand: &'a HandDetail,
     commentary: Option<&'a Commentary>,
+    players: &[Presentation<'a>; MAX_SEATS],
 ) -> Result<Vec<Segment<'a>>, String> {
-    let mut notes = prepare_notes(hand, commentary)?;
+    let mut notes = prepare_notes(hand, commentary, players)?;
     let mut segments = Vec::new();
     let mut previous = None;
     let mut append_notes = |segments: &mut Vec<_>, key, frame| {

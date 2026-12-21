@@ -9,8 +9,11 @@ use std::{
 
 use crate::{
     history::HandDetail,
-    poker::engine::LoggedKind,
-    share_art::{Language, hand_png},
+    poker::{MAX_SEATS, engine::LoggedKind},
+    share_art::{
+        self, HandStyle, Language, Presentation,
+        replay::{Event, Frame},
+    },
 };
 
 use super::{Options, Segment};
@@ -24,6 +27,30 @@ const CUE_SAMPLES: u32 = 80 * SAMPLES_PER_MS;
 const CUE_ATTACK: u32 = 3 * SAMPLES_PER_MS;
 const FFMPEG_HINT: &str = "install FFmpeg with libx264 and AAC encoders and put ffmpeg on PATH";
 
+#[derive(Clone, Copy)]
+pub(super) enum OutputFormat {
+    Mp4,
+    Svg,
+    Png,
+}
+
+impl OutputFormat {
+    pub(super) fn from_path(path: &Path) -> Result<Self, String> {
+        [("mp4", Self::Mp4), ("svg", Self::Svg), ("png", Self::Png)]
+            .into_iter()
+            .find_map(|(name, format)| {
+                path.extension()?
+                    .eq_ignore_ascii_case(name)
+                    .then_some(format)
+            })
+            .ok_or_else(|| "output filename must end in .mp4, .svg, or .png".into())
+    }
+
+    pub(super) fn is_video(self) -> bool {
+        matches!(self, Self::Mp4)
+    }
+}
+
 fn exists_error(path: &Path) -> String {
     format!(
         "output {} already exists; pass --force to replace it",
@@ -32,12 +59,6 @@ fn exists_error(path: &Path) -> String {
 }
 
 pub(super) fn output_parent(output: &Path, force: bool) -> Result<&Path, String> {
-    if !output
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("mp4"))
-    {
-        return Err("output filename must end in .mp4".into());
-    }
     match fs::symlink_metadata(output) {
         Ok(_) if !force => return Err(exists_error(output)),
         Ok(metadata) if !metadata.is_file() && !metadata.file_type().is_symlink() => {
@@ -53,11 +74,50 @@ pub(super) fn output_parent(output: &Path, force: bool) -> Result<&Path, String>
         .unwrap_or_else(|| Path::new(".")))
 }
 
+pub(super) struct Render<'a> {
+    pub(super) hand: &'a HandDetail,
+    pub(super) lang: Language,
+    pub(super) style: HandStyle<'a>,
+    pub(super) players: &'a [Presentation<'a>; MAX_SEATS],
+}
+
+pub(super) fn write_still(
+    render: Render<'_>,
+    frame: Frame<'_>,
+    format: OutputFormat,
+    parent: &Path,
+    options: &Options,
+) -> Result<(), String> {
+    let Render {
+        hand,
+        lang,
+        style,
+        players,
+    } = render;
+    let bytes = match format {
+        OutputFormat::Svg => share_art::hand(hand, frame, lang, None, style, players).into_bytes(),
+        OutputFormat::Png => share_art::hand_png(hand, frame, lang, None, style, players)
+            .map_err(|err| format!("cannot render replay image: {err}"))?,
+        OutputFormat::Mp4 => unreachable!("MP4 output uses write_video"),
+    };
+    let mut file = tempfile::Builder::new()
+        .prefix(".nlh-hand-")
+        .tempfile_in(parent)
+        .map_err(|err| {
+            format!(
+                "cannot create temporary image in {}: {err}",
+                parent.display()
+            )
+        })?;
+    file.write_all(&bytes)
+        .map_err(|err| format!("cannot write temporary replay image: {err}"))?;
+    publish(file.into_temp_path(), options)
+}
+
 pub(super) fn write_video(
-    hand: &HandDetail,
+    render: Render<'_>,
     segments: &[Segment<'_>],
     duration_ms: u32,
-    lang: Language,
     parent: &Path,
     options: &Options,
 ) -> Result<(), String> {
@@ -77,7 +137,7 @@ pub(super) fn write_video(
         )
     })?;
     let dir = workspace.path();
-    render_frames(hand, segments, lang, dir)?;
+    render_frames(render, segments, dir)?;
     if !options.mute {
         write_wav(&dir.join("cues.wav"), segments, duration_ms)
             .map_err(|err| format!("cannot write temporary cue audio: {err}"))?;
@@ -101,10 +161,14 @@ pub(super) fn write_video(
             "FFmpeg produced an empty MP4 or exceeded the {MAX_MP4_BYTES} byte output limit",
         ));
     }
+    publish(video, options)
+}
+
+fn publish(file: tempfile::TempPath, options: &Options) -> Result<(), String> {
     let result = if options.force {
-        video.persist(&options.output)
+        file.persist(&options.output)
     } else {
-        video.persist_noclobber(&options.output)
+        file.persist_noclobber(&options.output)
     };
     result.map_err(|err| {
         if !options.force && err.error.kind() == io::ErrorKind::AlreadyExists {
@@ -115,35 +179,53 @@ pub(super) fn write_video(
     })
 }
 
-fn render_frames(
-    hand: &HandDetail,
-    segments: &[Segment<'_>],
-    lang: Language,
-    dir: &Path,
-) -> Result<(), String> {
+fn render_frames(render: Render<'_>, segments: &[Segment<'_>], dir: &Path) -> Result<(), String> {
     let mut concat = String::from("ffconcat version 1.0\n");
     let mut bytes = 0;
-    for (index, segment) in segments.iter().enumerate() {
-        let basename = format!("frame{index}.png");
-        let png = hand_png(hand, segment.frame, lang, segment.caption)
+    let mut index = 0;
+    let mut previous = None;
+    for segment in segments {
+        // Pop new board cards and lift the winning five without cross-fading
+        // between game states. Editorial holds don't replay an entrance.
+        let duration = segment.duration_ms;
+        let entrance = previous != Some(segment.frame.index)
+            && matches!(segment.frame.event, Event::Street | Event::Result)
+            && duration >= 4 * super::FRAME_MS;
+        previous = Some(segment.frame.index);
+        let phases = [
+            (72, if entrance { super::FRAME_MS } else { 0 }),
+            (90, if entrance { super::FRAME_MS } else { 0 }),
+            (
+                100,
+                duration - if entrance { 2 * super::FRAME_MS } else { 0 },
+            ),
+        ];
+        for (progress, hold) in phases.into_iter().filter(|(_, hold)| *hold > 0) {
+            let basename = format!("frame{index}.png");
+            let png = share_art::hand_png(
+                render.hand,
+                segment.frame,
+                render.lang,
+                segment.caption,
+                render.style.with_entrance(progress),
+                render.players,
+            )
             .map_err(|err| format!("cannot render replay frame {index}: {err}"))?;
-        bytes += png.len();
-        if png.len() > MAX_PNG_BYTES || bytes > MAX_FRAME_BYTES {
-            return Err("rendered frames exceeded the temporary media limit".into());
+            bytes += png.len();
+            if png.len() > MAX_PNG_BYTES || bytes > MAX_FRAME_BYTES {
+                return Err("rendered frames exceeded the temporary media limit".into());
+            }
+            fs::write(dir.join(&basename), png)
+                .map_err(|err| format!("cannot write replay frame {index}: {err}"))?;
+            // Only generated, portable basenames enter this script.
+            writeln!(concat, "file {basename}\nduration {}", seconds(hold))
+                .expect("writing to String");
+            index += 1;
         }
-        fs::write(dir.join(&basename), png)
-            .map_err(|err| format!("cannot write replay frame {index}: {err}"))?;
-        // Only generated, portable basenames enter this script.
-        writeln!(
-            concat,
-            "file {basename}\nduration {}",
-            seconds(segment.duration_ms)
-        )
-        .expect("writing to String");
     }
     // A repeated last input supplies the timestamp at the end of the final
     // hold. The output duration trims the duplicate itself.
-    writeln!(concat, "file frame{}.png", segments.len() - 1).expect("writing to String");
+    writeln!(concat, "file frame{}.png", index - 1).expect("writing to String");
     fs::write(dir.join("frames.ffconcat"), concat)
         .map_err(|err| format!("cannot write temporary FFmpeg frame list: {err}"))
 }

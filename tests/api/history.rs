@@ -297,9 +297,18 @@ async fn share_cards_serve_real_images_and_crawler_metadata() {
     assert_eq!(status, StatusCode::OK);
     let hand: nlh::history::HandDetail = serde_json::from_value(export.clone()).unwrap();
     assert_eq!(serde_json::to_value(hand).unwrap(), export);
-    for path in [
-        "/benchmarks.png?players=all&mode=play&from=2023-11-14&to=2023-11-14",
-        &format!("/hand/{id}.png?lang=es&step=0"),
+    for (path, width, height) in [
+        (
+            "/benchmarks.png?players=all&mode=play&from=2023-11-14&to=2023-11-14",
+            1200,
+            630,
+        ),
+        (&format!("/hand/{id}.png?lang=es&step=0"), 1200, 630),
+        (
+            &format!("/hand/{id}.png?lang=es&step=0&layout=portrait"),
+            720,
+            1280,
+        ),
     ] {
         let resp = app
             .router
@@ -317,18 +326,39 @@ async fn share_cards_serve_real_images_and_crawler_metadata() {
             .await
             .unwrap();
         assert_eq!(&bytes[..16], b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR");
-        assert_eq!(u32::from_be_bytes(bytes[16..20].try_into().unwrap()), 1200);
-        assert_eq!(u32::from_be_bytes(bytes[20..24].try_into().unwrap()), 630);
+        assert_eq!(u32::from_be_bytes(bytes[16..20].try_into().unwrap()), width);
+        assert_eq!(
+            u32::from_be_bytes(bytes[20..24].try_into().unwrap()),
+            height
+        );
     }
     let (status, svg) = app
-        .get(&format!("/hand/{id}.svg?lang=es&step=0"), Some(&a.token))
+        .get(
+            &format!(
+                "/hand/{id}.svg?lang=es&step=0&theme=light&felt=burgundy&deck=four&layout=portrait"
+            ),
+            Some(&a.token),
+        )
         .await;
     assert_eq!(status, StatusCode::OK);
     let svg = svg.as_str().unwrap();
     assert!(svg.contains("Reparto") && svg.contains("Paso 0"));
+    assert!(svg.contains("#f5f3eb") && svg.contains("#9b3445") && svg.contains("#2155be"));
+    assert!(svg.contains(r#"viewBox="0 0 720 1280""#));
+    assert!(svg.contains("url(#back)") && !svg.contains("COMMUNITY CARDS"));
     let (status, svg) = app.get(&format!("/hand/{id}.svg?lang=es"), None).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(svg.as_str().unwrap().contains("Gana "));
+    let svg = svg.as_str().unwrap();
+    assert!(svg.contains("Resultado") && svg.contains("#8be2a3"));
+    assert_eq!(
+        app.get(
+            &format!("/hand/{id}.svg?accent=url%28https%3A%2F%2Fexample.com%29"),
+            None
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
     let (status, svg) = app
         .get(
             "/benchmarks.svg?players=all&min_hands=1&from=2023-11-14&to=2023-11-14",
@@ -341,15 +371,20 @@ async fn share_cards_serve_real_images_and_crawler_metadata() {
     assert!(svg.contains("2023-11-14 — 2023-11-14 UTC"));
 
     let (status, meta) = app
-        .get(&format!("/share/hand/{id}?lang=es&step=0"), None)
+        .get(
+            &format!("/share/hand/{id}?lang=es&step=0&theme=light&felt=sapphire&deck=four&layout=portrait"),
+            None,
+        )
         .await;
     assert_eq!(status, StatusCode::OK);
     let meta = meta.as_str().unwrap();
     assert!(meta.contains("<html lang=\"es\">"));
     assert!(meta.contains("twitter:card"));
     assert!(meta.contains(&format!(
-        "https://room.example/hand/{id}.png?lang=es&amp;step=0"
+        "https://room.example/hand/{id}.png?lang=es&amp;step=0&amp;theme=light&amp;felt=sapphire&amp;deck=four&amp;layout=portrait"
     )));
+    assert!(meta.contains(r#"property="og:image:width" content="720""#));
+    assert!(meta.contains(r#"property="og:image:height" content="1280""#));
     let (status, meta) = app
         .get(
             "/share/benchmarks?players=key&mode=play&from=2023-11-14&to=2023-11-14",

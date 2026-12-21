@@ -1,15 +1,49 @@
 //! Shared artwork and replay timeline for HTTP exports and local video.
 
 mod art;
+mod avatar;
 pub(crate) mod replay;
+mod table;
 
 use crate::history::HandDetail;
+use crate::poker::MAX_SEATS;
 use replay::Frame;
 
-pub(crate) use art::{benchmarks, escape, hand, png};
+pub(crate) use art::{benchmarks, escape, png};
+pub(crate) use table::{HandStyle, hand, valid_accent};
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Presentation<'a> {
+    pub(crate) name: Option<&'a str>,
+    pub(crate) avatar: Option<&'a str>,
+}
 
 pub(crate) const WIDTH: u32 = 1200;
 pub(crate) const HEIGHT: u32 = 630;
+
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Layout {
+    #[default]
+    Landscape,
+    Portrait,
+}
+
+impl Layout {
+    pub(crate) const fn dimensions(self) -> (u32, u32) {
+        match self {
+            Self::Landscape => (WIDTH, HEIGHT),
+            Self::Portrait => (720, 1280),
+        }
+    }
+
+    pub(crate) const fn code(self) -> &'static str {
+        match self {
+            Self::Landscape => "landscape",
+            Self::Portrait => "portrait",
+        }
+    }
+}
 
 #[derive(Clone, Copy, Default)]
 pub(crate) enum Language {
@@ -55,6 +89,8 @@ pub(crate) fn hand_png(
     frame: Frame<'_>,
     lang: Language,
     caption: Option<Caption<'_>>,
+    style: HandStyle<'_>,
+    players: &[Presentation<'_>; MAX_SEATS],
 ) -> Result<Vec<u8>, String> {
-    png(&hand(detail, frame, lang, caption))
+    png(&hand(detail, frame, lang, caption, style, players))
 }

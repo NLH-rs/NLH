@@ -40,7 +40,8 @@ pub enum Command {
     /// Run a poker agent in one play-chip cash game.
     #[command(after_help = agent::ENV_HELP)]
     Agent(agent::Options),
-    /// Render a completed poker hand as an MP4 (requires FFmpeg on PATH).
+    /// Render a completed poker hand as SVG, PNG, or MP4 (MP4 requires FFmpeg).
+    #[command(visible_alias = "render-hand")]
     Hand(hand_video::Options),
 }
 
@@ -66,7 +67,7 @@ pub fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Some(Command::Hand(options)) => match hand_video::run(options) {
+        Some(Command::Hand(options)) => match hand_video::run(options, cli.config.as_deref()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("hand: {e}");
@@ -179,6 +180,22 @@ mod tests {
             .command,
             Some(Command::Hand(_))
         ));
+        for subcommand in ["hand", "render-hand"] {
+            assert!(matches!(
+                Cli::try_parse_from([
+                    "nlh",
+                    subcommand,
+                    "hand.json",
+                    "-o",
+                    "hand.mp4",
+                    "--presentation",
+                    "players.json",
+                ])
+                .unwrap()
+                .command,
+                Some(Command::Hand(_))
+            ));
+        }
         for args in [
             vec!["nlh", "hand", "hand.json"],
             vec!["nlh", "hand", "-o", "hand.mp4"],

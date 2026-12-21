@@ -6,19 +6,8 @@ use std::{fmt::Write, sync::OnceLock};
 use resvg::{tiny_skia, usvg};
 use uuid::Uuid;
 
-use super::{
-    Caption, HEIGHT, Language as Lang, WIDTH,
-    replay::{Event, Frame},
-};
-use crate::{
-    api::agent_view,
-    history::HandDetail,
-    poker::{
-        MAX_SEATS,
-        engine::{LoggedKind, Street},
-    },
-    store::benchmarks::Rankings,
-};
+use super::{HEIGHT, Language as Lang, WIDTH, avatar};
+use crate::store::benchmarks::Rankings;
 
 const BG: &str = "#0b141c";
 const ROW: &str = "#142632";
@@ -42,7 +31,7 @@ pub(crate) fn escape(value: &str) -> String {
     out
 }
 
-fn short(value: &str, limit: usize) -> String {
+pub(super) fn short(value: &str, limit: usize) -> String {
     let mut chars = value.chars();
     let mut text: String = chars.by_ref().take(limit).collect();
     if chars.next().is_some() {
@@ -72,7 +61,9 @@ pub(crate) fn png(svg: &str) -> Result<Vec<u8>, String> {
     };
     let tree =
         usvg::Tree::from_str(svg, &options, &resolvers).map_err(|error| error.to_string())?;
-    let mut pixmap = tiny_skia::Pixmap::new(WIDTH, HEIGHT).expect("fixed share dimensions");
+    let size = tree.size().to_int_size();
+    let mut pixmap = tiny_skia::Pixmap::new(size.width(), size.height())
+        .ok_or_else(|| "cannot allocate share image".to_owned())?;
     resvg::render(
         &tree,
         tiny_skia::Transform::identity(),
@@ -172,6 +163,13 @@ pub(crate) fn benchmarks(
             false,
             &(start + i as u64 + 1).to_string(),
         );
+        let _ = write!(
+            card.svg,
+            r#"<g transform="translate(177 {}) scale(.53)">"#,
+            y + 2
+        );
+        avatar::draw(&mut card.svg, &row.id, by_key);
+        card.svg.push_str("</g>");
         // The benchmark id is not a player id for a published key.
         let link = if by_key {
             row.player_id.as_deref()
@@ -202,201 +200,18 @@ pub(crate) fn benchmarks(
     card.finish()
 }
 
-fn street(value: Street) -> &'static str {
-    match value {
-        Street::Preflop => "Preflop",
-        Street::Flop => "Flop",
-        Street::Turn => "Turn",
-        Street::River => "River",
-    }
-}
-
-fn action(lang: Lang, value: LoggedKind) -> &'static str {
-    match value {
-        LoggedKind::SmallBlind => lang.text("posts small blind", "pone la ciega pequeña"),
-        LoggedKind::BigBlind => lang.text("posts big blind", "pone la ciega grande"),
-        LoggedKind::Ante => lang.text("posts ante", "pone el ante"),
-        LoggedKind::Fold => lang.text("folds", "se retira"),
-        LoggedKind::Check => lang.text("checks", "pasa"),
-        LoggedKind::Call => lang.text("calls", "iguala"),
-        LoggedKind::Bet => lang.text("bets", "apuesta"),
-        LoggedKind::Raise => lang.text("raises", "sube"),
-        LoggedKind::AllIn => lang.text("goes all-in", "va con todo"),
-    }
-}
-
-pub(crate) fn hand(
-    hand: &HandDetail,
-    frame: Frame<'_>,
-    lang: Lang,
-    caption: Option<Caption<'_>>,
-) -> String {
-    let summary = &hand.summary;
-    let title = format!(
-        "{} #{}",
-        lang.text("Poker hand", "Mano de póquer"),
-        summary.hand_number
-    );
-    let mut card = Card::new(
-        &title,
-        lang.text("HAND REPLAY", "REPETICIÓN DE MANO"),
-        HEIGHT,
-    );
-    let event = match frame.event {
-        Event::Deal => lang.text("Deal", "Reparto").into(),
-        Event::Action(a) => {
-            let name = hand
-                .seats
-                .iter()
-                .find(|s| s.seat == a.seat)
-                .map_or("", |s| &s.name);
-            let mut label = format!("{} {}", short(name, 24), action(lang, a.kind));
-            if a.amount != 0 {
-                let _ = write!(label, " {}", a.amount);
-            }
-            label
-        }
-        Event::Street => street(frame.street).into(),
-        Event::Runout => lang.text("All-in runout", "Cartas tras el all-in").into(),
-        Event::Result => {
-            let winners = summary
-                .winners
-                .iter()
-                .take(3)
-                .map(|w| short(&w.name, 18))
-                .collect::<Vec<_>>();
-            if winners.is_empty() {
-                lang.text("Result", "Resultado").into()
-            } else {
-                format!("{} {}", lang.text("Won by", "Gana"), winners.join(", "))
-            }
-        }
-    };
-    if let Some(caption) = caption.as_ref() {
-        card.rect(48, 24, 1104, 170, ROW);
-        card.text(
-            66,
-            55,
-            21,
-            MINT,
-            true,
-            &format!(
-                "{}  /  {}",
-                lang.text("COMMENTARY", "COMENTARIO"),
-                short(caption.speaker, 36)
-            ),
-        );
-        for (i, line) in caption_lines(caption.text).iter().enumerate() {
-            card.text(67, 88 + i as u32 * 28, 24, TEXT, false, line);
-        }
-    } else {
-        card.text(62, 177, 26, SOFT, false, &event);
-    }
-    card.svg.push_str("<ellipse cx=\"600\" cy=\"378\" rx=\"490\" ry=\"170\" fill=\"#10382f\" stroke=\"#2c6656\" stroke-width=\"8\"/>");
-    card.text(
-        390,
-        296,
-        21,
-        MINT,
-        true,
-        lang.text("COMMUNITY CARDS", "CARTAS COMUNITARIAS"),
-    );
-    card.text(
-        390,
-        453,
-        25,
-        TEXT,
-        true,
-        &format!("{}: {}", lang.text("Pot", "Bote"), frame.pot),
-    );
-    for i in 0..5 {
-        let x = 390 + i as u32 * 86;
-        if let Some(c) = frame.board.get(i) {
-            card.rect(x, 313, 72, 97, TEXT);
-            let color = if matches!(c / 13, 1 | 2) {
-                "#b0263b"
-            } else {
-                BG
-            };
-            card.text(x + 12, 372, 35, color, true, &agent_view::card(*c));
-        } else {
-            card.rect(x, 313, 72, 97, "#214d43");
-        }
-    }
-    // Clockwise around the felt, spreading short-handed tables over the ring.
-    const AROUND: [(u32, u32); MAX_SEATS] = [
-        (490, 207),
-        (730, 232),
-        (920, 280),
-        (920, 405),
-        (730, 483),
-        (490, 519),
-        (250, 483),
-        (64, 405),
-        (64, 280),
-    ];
-    let seats = hand.seats.len().min(MAX_SEATS);
-    for (i, seat) in hand.seats.iter().take(MAX_SEATS).enumerate() {
-        let (x, y) = AROUND[i * MAX_SEATS / seats];
-        let seen = frame
-            .cards(hand, seat)
-            .map(|cards| agent_view::cards(&cards).join(" "));
-        let folded = frame
-            .seats
-            .get(seat.seat)
-            .and_then(|s| *s)
-            .is_some_and(|s| s.folded);
-        let color = if folded { SOFT } else { TEXT };
-        let emphasized = caption.as_ref().map_or_else(
-            || matches!(frame.event, Event::Action(action) if action.seat == seat.seat),
-            |caption| caption.seat == seat.seat,
-        );
-        if emphasized {
-            card.rect(x - 3, y - 3, 222, 59, MINT);
-        }
-        card.rect(x, y, 216, 53, ROW);
-        card.text(x + 13, y + 33, 18, color, true, &short(&seat.name, 12));
-        card.text(
-            x + 155,
-            y + 33,
-            18,
-            MINT,
-            true,
-            seen.as_deref().unwrap_or("—"),
-        );
-    }
-    card.text(
-        62,
-        598,
-        20,
-        SOFT,
-        false,
-        &format!(
-            "{} {}  /  {}/{} {}",
-            lang.text("Step", "Paso"),
-            frame.index,
-            summary.small_blind,
-            summary.big_blind,
-            summary.asset
-        ),
-    );
-    card.finish()
-}
-
 /// Keep the text within the editorial overlay, including long unbroken words.
-fn caption_lines(text: &str) -> Vec<String> {
-    const WIDTH: usize = 56;
-    const LINES: usize = 4;
+pub(super) fn caption_lines(text: &str, width: usize, limit: usize) -> Vec<String> {
     let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut rest = normalized.trim();
     let mut lines = Vec::new();
-    while !rest.is_empty() && lines.len() < LINES {
-        let Some((end, _)) = rest.char_indices().nth(WIDTH) else {
+    while !rest.is_empty() && lines.len() < limit {
+        let Some((end, _)) = rest.char_indices().nth(width) else {
             lines.push(rest.to_owned());
             break;
         };
-        if lines.len() + 1 == LINES {
-            lines.push(short(rest, WIDTH - 1));
+        if lines.len() + 1 == limit {
+            lines.push(short(rest, width - 1));
             break;
         }
         let split = rest[..end]
@@ -415,10 +230,10 @@ mod tests {
 
     #[test]
     fn wraps_caption_and_bounds_unicode_without_splitting_bytes() {
-        assert_eq!(caption_lines("   Uno \n dos"), ["Uno dos"]);
-        let lines = caption_lines(&"é".repeat(500));
-        assert_eq!(lines.len(), 4);
-        assert!(lines[3].ends_with('…'));
-        assert!(lines.iter().all(|line| line.chars().count() <= 56));
+        assert_eq!(caption_lines("   Uno \n dos", 86, 3), ["Uno dos"]);
+        let lines = caption_lines(&"é".repeat(500), 86, 3);
+        assert_eq!(lines.len(), 3);
+        assert!(lines[2].ends_with('…'));
+        assert!(lines.iter().all(|line| line.chars().count() <= 86));
     }
 }

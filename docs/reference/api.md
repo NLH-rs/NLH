@@ -272,6 +272,11 @@ distinct daily snapshot.
 `/hand/<uuid>.png` and `/hand/<uuid>.svg` render a completed hand. `step=0` is
 the initial deal; subsequent steps show replay events. Omitting `step` renders
 the result. Use `lang=es` for Spanish image text (the fallback is English).
+Hand image and social metadata URLs also accept `theme=dark|light`,
+`felt=emerald|sapphire|burgundy|graphite|room`, `deck=two|four`, a
+URL-encoded hex `accent`, and `layout=landscape|portrait` (1200×630 or 720×1280).
+A replay's Share dialog includes its current look
+automatically. Images always use the public viewer's cards, regardless of theme.
 `/hand/<uuid>.json` returns the same hand document as an **anonymous** request to
 `/v1/hands/<uuid>`; it never includes extra cards from an authenticated viewer.
 Exporters can consume it without credentials and [render video or sound locally](../guide/hand-video).

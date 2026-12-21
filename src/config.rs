@@ -36,6 +36,7 @@ mod voice;
 
 pub use oauth::OauthConfig;
 pub use prices::{PriceSource, PricesConfig};
+pub(crate) use room::FELTS;
 pub use room::{RoomConfig, RoomLink, RoomTheme};
 pub use voice::VoiceConfig;
 

@@ -1,0 +1,716 @@
+//! A fixed social viewport of the browser replay's stage: paper, seigaiha,
+//! superellipse rail, velvet, seat plates and the same four-suit deck.
+use std::{f64::consts::TAU, fmt::Write, sync::OnceLock};
+
+use crate::{
+    config::RoomConfig,
+    history::{DetailSeat, HandDetail},
+    poker::{
+        MAX_SEATS,
+        engine::{LoggedKind, Street},
+    },
+};
+
+use super::{
+    Caption, Language as Lang, Layout, Presentation,
+    art::{caption_lines, escape, short},
+    avatar,
+    replay::{Event, Frame},
+};
+
+const PAPER: &str = "#fff8e7";
+const GOLD: &str = "#ffcb42";
+const WIN: &str = "#8be2a3";
+const INK: &str = "#151619";
+
+#[derive(Clone, Copy)]
+struct Stage {
+    layout: Layout,
+    size: (u32, u32),
+    cx: i32,
+    cy: i32,
+    radii: (f64, f64),
+    board_card: i32,
+}
+
+impl Stage {
+    fn new(layout: Layout) -> Self {
+        let size = layout.dimensions();
+        let (cy, radii, board_card) = match layout {
+            Layout::Landscape => (302, (477.0, 185.0), 64),
+            Layout::Portrait => (592, (263.0, 420.0), 54),
+        };
+        Self {
+            layout,
+            size,
+            cx: size.0 as i32 / 2,
+            cy,
+            radii,
+            board_card,
+        }
+    }
+
+    fn portrait(self) -> bool {
+        matches!(self.layout, Layout::Portrait)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct HandStyle<'a> {
+    light: bool,
+    four_color: bool,
+    felt: [&'a str; 3],
+    rail: [&'a str; 2],
+    bg: &'a str,
+    ink: &'a str,
+    foreground: &'a str,
+    accent: &'a str,
+    back: &'static str,
+    room: &'a str,
+    entrance: u8,
+    layout: Layout,
+}
+
+impl Default for HandStyle<'_> {
+    fn default() -> Self {
+        Self::new(None, None, false, None, None)
+    }
+}
+
+impl<'a> HandStyle<'a> {
+    pub(crate) fn new(
+        theme: Option<&str>,
+        felt: Option<&str>,
+        four_color: bool,
+        accent: Option<&'a str>,
+        room: Option<&'a RoomConfig>,
+    ) -> Self {
+        let config = room.map(|r| &r.theme);
+        let light = theme.or_else(|| config.and_then(|c| c.default.as_deref())) == Some("light");
+        let selected = felt.or_else(|| config.and_then(|c| c.felt.as_deref()));
+        let colors = config.map(|c| if light { &c.light } else { &c.dark });
+        let color = |key| colors.and_then(|map| map.get(key)).map(String::as_str);
+        let felt_color = |key| {
+            color(key).or_else(|| {
+                config
+                    .and_then(|c| c.light.get(key).or_else(|| c.dark.get(key)))
+                    .map(String::as_str)
+            })
+        };
+        let emerald = ["#138c70", "#076c59", "#043f39"];
+        let felt = match selected {
+            Some("sapphire") => ["#2f73bb", "#1c4f8c", "#10305a"],
+            Some("burgundy") => ["#9b3445", "#722130", "#45121c"],
+            Some("graphite") => ["#545d6d", "#3a404c", "#22262e"],
+            Some("room") => {
+                let keys = ["felt_hi", "felt_mid", "felt_lo"];
+                std::array::from_fn(|i| felt_color(keys[i]).unwrap_or(emerald[i]))
+            }
+            _ => emerald,
+        };
+        Self {
+            light,
+            four_color,
+            felt,
+            rail: [
+                color("rail").unwrap_or("#262b39"),
+                color("rail_edge").unwrap_or("#191c27"),
+            ],
+            bg: color("bg").unwrap_or(if light { "#f5f3eb" } else { "#17171b" }),
+            ink: color("ink").unwrap_or(INK),
+            foreground: color("text").unwrap_or(if light { "#17171b" } else { PAPER }),
+            accent: accent
+                .or_else(|| color("accent"))
+                .or_else(|| color("spot"))
+                .unwrap_or(GOLD),
+            back: if selected == Some("burgundy") {
+                "#2155be"
+            } else {
+                "#d93839"
+            },
+            room: room.map_or("NLH", |r| &r.name),
+            entrance: 100,
+            layout: Layout::Landscape,
+        }
+    }
+
+    pub(crate) fn with_entrance(self, entrance: u8) -> Self {
+        Self { entrance, ..self }
+    }
+
+    pub(crate) fn with_layout(self, layout: Layout) -> Self {
+        Self { layout, ..self }
+    }
+}
+
+pub(crate) fn valid_accent(value: &str) -> bool {
+    value.len() == 7
+        && value
+            .strip_prefix('#')
+            .is_some_and(|rgb| rgb.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+fn text(svg: &mut String, x: i32, y: i32, size: u32, color: &str, align: &str, value: &str) {
+    let value = escape(value);
+    let color = escape(color);
+    let _ = write!(
+        svg,
+        r#"<text x="{x}" y="{y}" fill="{color}" font-size="{size}" font-weight="700" text-anchor="{align}">{value}</text>"#
+    );
+}
+
+// See web/js/poker/geometry.js. Seat centres follow equal arc lengths on
+// the rail, clockwise from bottom centre.
+fn point(rx: f64, ry: f64, n: f64, t: f64) -> (f64, f64) {
+    let (s, c) = t.sin_cos();
+    let round = |v: f64| v.signum() * v.abs().powf(2.0 / n);
+    (rx * round(c), ry * round(s))
+}
+
+fn path(rx: f64, ry: f64, n: f64) -> String {
+    let mut d = String::new();
+    for i in 0..96 {
+        let (x, y) = point(rx, ry, n, f64::from(i) * TAU / 96.0);
+        let cmd = if i == 0 { 'M' } else { 'L' };
+        let _ = write!(d, "{cmd}{x:.1} {y:.1}");
+    }
+    d.push('Z');
+    d
+}
+
+fn positions(stage: Stage, count: usize) -> impl Iterator<Item = (i32, i32)> {
+    let mut outline = Vec::with_capacity(193);
+    let (rx, ry) = stage.radii;
+    let n = if stage.portrait() { 3.4 } else { 3.8 };
+    for i in 0..=192 {
+        let (x, y) = point(rx, ry, n, TAU / 4.0 + f64::from(i) * TAU / 192.0);
+        let distance = outline
+            .last()
+            .map_or(0.0, |&(px, py, d): &(f64, f64, f64)| {
+                d + (x - px).hypot(y - py)
+            });
+        outline.push((x, y, distance));
+    }
+    let length = outline[192].2;
+    (0..count).map(move |i| {
+        let d = length * i as f64 / count as f64;
+        let b = outline.partition_point(|p| p.2 < d).max(1);
+        let (x, y, a) = outline[b - 1];
+        let (x2, y2, b) = outline[b];
+        let f = (d - a) / (b - a);
+        (
+            (x + (x2 - x) * f).round() as i32,
+            (y + (y2 - y) * f).round() as i32,
+        )
+    })
+}
+
+fn background(svg: &mut String, style: HandStyle<'_>, stage: Stage) {
+    static LANDSCAPE: OnceLock<[String; 5]> = OnceLock::new();
+    static PORTRAIT: OnceLock<[String; 5]> = OnceLock::new();
+    let (rx, ry) = stage.radii;
+    let (cache, n) = if stage.portrait() {
+        (&PORTRAIT, 3.4)
+    } else {
+        (&LANDSCAPE, 3.8)
+    };
+    let [outer, inner, line, welt, stitch] = cache.get_or_init(|| {
+        [
+            path(rx + 18.0, ry + 11.0, n),
+            path(rx - 15.0, ry - 22.0, n),
+            path((rx - 15.0) * 0.8, (ry - 22.0) * 0.74, n),
+            path(rx + 35.0, ry + 28.0, n),
+            path(rx + 26.0, ry + 19.0, n),
+        ]
+    });
+    let [hi, mid, lo] = style.felt.map(escape);
+    let [rail, edge] = style.rail.map(escape);
+    let bg = escape(style.bg);
+    let foreground = escape(style.foreground);
+    let back = style.back;
+    let (width, height) = stage.size;
+    let (cx, cy) = (stage.cx, stage.cy);
+    let _ = write!(
+        svg,
+        r##"<defs>
+      <path id="waves" d="M-32 0a32 32 0 0 1 64 0M-26 0a26 26 0 0 1 52 0M-20 0a20 20 0 0 1 40 0M-14 0a14 14 0 0 1 28 0M-8 0a8 8 0 0 1 16 0"/>
+      <pattern id="paper" width="64" height="32" patternUnits="userSpaceOnUse">
+        <g fill="none" stroke="{foreground}" stroke-width="1.5" opacity=".065">
+          <use href="#waves" xlink:href="#waves" x="32" y="32"/><use href="#waves" xlink:href="#waves" y="16"/><use href="#waves" xlink:href="#waves" x="64" y="16"/>
+        </g>
+      </pattern>
+      <pattern id="nap" width="9" height="8" patternUnits="userSpaceOnUse">
+        <path fill="#000" opacity=".22" d="M0 2h1v1H0zm4 3h1v1H4zm4 3h1v1H8z"/>
+        <path fill="#fff" opacity=".19" d="M2 0h1v1H2zm4 2h1v1H6zm-4 5h1v1H2z"/>
+      </pattern>
+      <pattern id="back" width="4" height="4" patternUnits="userSpaceOnUse">
+        <path fill="{back}" d="M0 0h4v4H0z"/><path d="M-1 1l2-2M0 4l4-4m-1 5 2-2" stroke="#fff" opacity=".27"/>
+      </pattern>
+      <radialGradient id="velvet" cx="50%" cy="45%" r="65%"><stop stop-color="{hi}"/><stop offset=".7" stop-color="{mid}"/><stop offset="1" stop-color="{lo}"/></radialGradient>
+      <linearGradient id="rail" x2="0" y2="1"><stop stop-color="#414757"/><stop offset=".38" stop-color="{rail}"/><stop offset="1" stop-color="{edge}"/></linearGradient>
+      <linearGradient id="bevel" x2="0" y2="1"><stop stop-color="#fff2d9" stop-opacity=".64"/><stop offset="1" stop-color="#0b0d15"/></linearGradient>
+      <linearGradient id="plate" x2="0" y2="1"><stop stop-color="#29262a"/><stop offset="1" stop-color="{ink}"/></linearGradient>
+      <path id="club" d="M32 4a11 11 0 0 1 7 20 12 12 0 1 1-3 17q1 11 9 14H19q8-3 9-14a12 12 0 1 1-3-17A11 11 0 0 1 32 4Z"/>
+      <path id="diamond" d="M32 3 54 32 32 61 10 32Z"/>
+      <path id="heart" d="M32 58 9 34C-8 16 16-3 32 15 48-3 72 16 55 34Z"/>
+      <path id="spade" d="M32 3C22 16 5 24 5 38c0 15 17 17 24 7q-2 11-10 15h26q-8-4-10-15c7 10 24 8 24-7C59 24 42 16 32 3Z"/>
+      <g id="brand">
+        <rect x="2" y="2" width="60" height="60" rx="15" fill="#ffcb42" stroke="#151619" stroke-width="4"/>
+        <path fill="#151619" d="M8 33 10 9l14 8q8-2 16 0l14-8 2 24c6 31-54 31-48 0Z"/>
+        <path fill="#ff8564" d="m14 22 1-6 6 4zm36 0-1-6-6 4z"/>
+        <path fill="#fff9e9" d="M12 28h40l-2 6c-2 9-14 9-16 0l-1-3h-2l-1 3c-2 9-14 9-16 0zm16 15h8l-4 4z"/>
+        <path fill="#151619" d="M16 31h11q-5 13-11 0m21 0h11q-5 13-11 0"/>
+        <path fill="#ffcb42" d="m32 17 1.6 4.4L38 23l-4.4 1.6L32 29l-1.6-4.4L26 23l4.4-1.6Z"/>
+      </g>
+    </defs>
+    <rect width="{width}" height="{height}" fill="{bg}"/><rect width="{width}" height="{height}" fill="url(#paper)"/>
+    <g transform="translate({cx} {cy})">
+      <path d="{outer}" fill="#10101b" stroke="#10101b" stroke-width="46" opacity=".43" transform="translate(0 8)"/>
+      <path d="{outer}" fill="url(#rail)" stroke="#100f15" stroke-width="43"/>
+      <path d="{outer}" fill="url(#rail)" stroke="url(#rail)" stroke-width="38"/>
+      <path d="{outer}" fill="none" stroke="url(#nap)" stroke-width="38" opacity=".45"/>
+      <path d="{welt}" fill="none" stroke="url(#bevel)" stroke-width="2"/>
+      <path d="{stitch}" fill="none" stroke="#f7d8a1" stroke-width="1.15" stroke-dasharray="3 4" stroke-linecap="round" opacity=".75"/>
+      <path d="{inner}" fill="url(#velvet)" stroke="#0b1018" stroke-width="4"/>
+      <path d="{inner}" fill="url(#nap)" stroke="#e8bc72" stroke-opacity=".65" stroke-width="1.6"/>
+      <path d="{line}" fill="none" stroke="#fff7dc" stroke-opacity=".33" stroke-width="1.25"/>
+    </g>"##,
+        ink = escape(style.ink)
+    );
+}
+
+fn card(
+    svg: &mut String,
+    x: i32,
+    y: i32,
+    width: i32,
+    value: Option<u8>,
+    style: HandStyle<'_>,
+    win: bool,
+) {
+    let scale = f64::from(width) / 64.0;
+    let lift = if win {
+        width * i32::from(style.entrance) / 1200
+    } else {
+        0
+    };
+    let y = y - lift;
+    let _ = write!(
+        svg,
+        r#"<g transform="translate({x} {y}) scale({scale:.4})">"#
+    );
+    let face = if style.light { "#ffffff" } else { "#fbf8f1" };
+    let _ = write!(
+        svg,
+        r##"<rect width="64" height="90" y="3" rx="8" fill="#151619" opacity=".52"/>"##
+    );
+    if win {
+        let _ = write!(
+            svg,
+            r#"<rect x="-3" y="-3" width="70" height="96" rx="10" fill="{WIN}"/>"#
+        );
+    }
+    match value {
+        Some(c) if c < 52 => {
+            let rank = [
+                "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A",
+            ][usize::from(c % 13)];
+            let (suit, color) = match c / 13 {
+                0 => (
+                    "club",
+                    if style.four_color {
+                        "#1d7a3a"
+                    } else {
+                        "#15151a"
+                    },
+                ),
+                1 => (
+                    "diamond",
+                    if style.four_color {
+                        "#1f5fc4"
+                    } else {
+                        "#c8212f"
+                    },
+                ),
+                2 => ("heart", "#c8212f"),
+                _ => ("spade", "#15151a"),
+            };
+            let _ = write!(
+                svg,
+                r##"<rect width="64" height="90" rx="8" fill="{face}"/>
+              <use href="#{suit}" xlink:href="#{suit}" fill="{color}" transform="translate(11 35) scale(.23)"/>
+              <use href="#{suit}" xlink:href="#{suit}" fill="{color}" transform="translate(26 50) scale(.52)"/>"##
+            );
+            text(svg, 6, 32, 32, color, "start", rank);
+        }
+        _ => {
+            let _ = write!(
+                svg,
+                r##"<rect x="1" y="1" width="62" height="88" rx="8" fill="url(#back)" stroke="{PAPER}" stroke-width="2"/>
+              <use href="#brand" xlink:href="#brand" transform="translate(12 25) scale(.625)"/>"##
+            );
+        }
+    }
+    svg.push_str("</g>");
+}
+
+fn amount(n: u64) -> String {
+    const UNITS: [(u64, &str); 6] = [
+        (1_000_000_000_000_000_000, "E"),
+        (1_000_000_000_000_000, "P"),
+        (1_000_000_000_000, "T"),
+        (1_000_000_000, "B"),
+        (1_000_000, "M"),
+        (1_000, "K"),
+    ];
+    for (unit, suffix) in UNITS {
+        if n >= unit {
+            let tenths = n / (unit / 10);
+            return if tenths.is_multiple_of(10) {
+                format!("{}{suffix}", tenths / 10)
+            } else {
+                format!("{}.{:01}{suffix}", tenths / 10, tenths % 10)
+            };
+        }
+    }
+    n.to_string()
+}
+
+fn action(lang: Lang, value: LoggedKind) -> &'static str {
+    match value {
+        LoggedKind::SmallBlind => lang.text("SB", "CP"),
+        LoggedKind::BigBlind => lang.text("BB", "CG"),
+        LoggedKind::Ante => "Ante",
+        LoggedKind::Fold => lang.text("Fold", "Retiro"),
+        LoggedKind::Check => lang.text("Check", "Paso"),
+        LoggedKind::Call => lang.text("Call", "Iguala"),
+        LoggedKind::Bet => lang.text("Bet", "Apuesta"),
+        LoggedKind::Raise => lang.text("Raise", "Sube"),
+        LoggedKind::AllIn => "All-in",
+    }
+}
+
+fn name<'a>(seat: &'a DetailSeat, players: &[Presentation<'a>; MAX_SEATS]) -> &'a str {
+    players
+        .get(seat.seat)
+        .and_then(|p| p.name)
+        .unwrap_or(&seat.name)
+}
+
+struct Scene<'a> {
+    hand: &'a HandDetail,
+    frame: Frame<'a>,
+    lang: Lang,
+    caption: Option<Caption<'a>>,
+    style: HandStyle<'a>,
+    stage: Stage,
+    players: &'a [Presentation<'a>; MAX_SEATS],
+}
+
+impl Scene<'_> {
+    fn seat(&self, svg: &mut String, seat: &DetailSeat, x: i32, y: i32) {
+        let Some(st) = self.frame.seats.get(seat.seat).copied().flatten() else {
+            return;
+        };
+        let result = matches!(self.frame.event, Event::Result);
+        let won = self
+            .hand
+            .summary
+            .winners
+            .iter()
+            .find(|winner| winner.player == seat.player)
+            .filter(|_| result);
+        let best = self
+            .hand
+            .pots
+            .iter()
+            .flat_map(|p| &p.winners)
+            .find(|w| w.seat == seat.seat)
+            .and_then(|w| w.best)
+            .filter(|_| result);
+        let current = self.caption.is_some_and(|c| c.seat == seat.seat)
+            || matches!(self.frame.event, Event::Action(a) if a.seat == seat.seat);
+        let display = name(seat, self.players);
+        let title = escape(display);
+        let opacity = if st.folded && !current { ".62" } else { "1" };
+        let accent = escape(self.style.accent);
+        let outline = if won.is_some() {
+            WIN
+        } else if current {
+            &accent
+        } else {
+            "#736763"
+        };
+        let border = if won.is_some() || current { 3 } else { 1 };
+        let _ = write!(
+            svg,
+            r#"<g transform="translate({x} {y})" opacity="{opacity}"><title>{title}</title>"#
+        );
+        let seen = self.frame.cards(self.hand, seat);
+        if seen.is_some() || !st.folded {
+            for i in 0..2 {
+                let value = seen.map(|cards| cards[i]);
+                let win = value.is_some_and(|v| best.is_some_and(|b| b.contains(&v)));
+                card(svg, 5 + i as i32 * 39, -54, 36, value, self.style, win);
+            }
+        }
+        if self.hand.button == seat.seat {
+            svg.push_str(r##"<circle cx="-65" cy="-23" r="12" fill="#fff8e7" stroke="#151619" stroke-width="2"/>"##);
+            text(svg, -65, -18, 13, INK, "middle", "D");
+        }
+        let badge = won.map(|w| format!("+{}", amount(w.amount))).or_else(|| {
+            st.last
+                .filter(|_| current || st.folded)
+                .map(|kind| action(self.lang, kind).to_owned())
+        });
+        if let Some(label) = badge {
+            let fill = if won.is_some() {
+                WIN
+            } else if current {
+                &accent
+            } else {
+                PAPER
+            };
+            let _ = write!(
+                svg,
+                r#"<rect x="-78" y="-15" width="82" height="22" rx="10" fill="{fill}"/>"#
+            );
+            text(svg, -37, 1, 13, INK, "middle", &label);
+        }
+        let _ = write!(
+            svg,
+            r##"<rect x="-84" y="8" width="168" height="50" rx="10" fill="#151619" opacity=".52" transform="translate(0 3)"/>
+            <rect x="-84" y="8" width="168" height="50" rx="10" fill="url(#plate)" stroke="{outline}" stroke-width="{border}"/>"##
+        );
+        if let Some(uri) = self.players[seat.seat].avatar {
+            let uri = escape(uri);
+            let id = seat.seat;
+            let _ = write!(
+                svg,
+                r##"<clipPath id="avatar-{id}"><circle cx="-60" cy="33" r="18"/></clipPath>
+                <circle cx="-60" cy="33" r="18" fill="#fff8e7"/><image x="-78" y="15" width="36" height="36" preserveAspectRatio="xMidYMid meet" xlink:href="{uri}" clip-path="url(#avatar-{id})"/>"##
+            );
+        } else {
+            svg.push_str(r#"<g transform="translate(-79 14) scale(.594)">"#);
+            avatar::draw(svg, &seat.player.to_string(), seat.agent_only);
+            svg.push_str("</g>");
+        }
+        text(svg, -36, 28, 14, PAPER, "start", &short(display, 12));
+        text(svg, -36, 48, 18, PAPER, "start", &amount(st.stack));
+        if st.bet != 0 {
+            let stage = self.stage;
+            let dx = x - stage.cx;
+            let (bet_x, bet_y) = match stage.layout {
+                Layout::Portrait if dx.abs() > 128 => (0, 80),
+                Layout::Landscape if dx.abs() > 310 => (-dx.signum() * 119, 32),
+                _ => (-45, if y < stage.cy { 79 } else { -36 }),
+            };
+            let _ = write!(
+                svg,
+                r##"<g transform="translate({bet_x} {bet_y})"><rect x="-29" y="-12" width="58" height="24" rx="12" fill="#151619"/>
+              <circle cx="-17" cy="0" r="7" fill="#cb414a" stroke="#fff8e7" stroke-width="1.4" stroke-dasharray="3 2"/>"##
+            );
+            text(svg, 6, 5, 13, PAPER, "middle", &amount(st.bet));
+            svg.push_str("</g>");
+        }
+        svg.push_str("</g>");
+    }
+}
+
+pub(crate) fn hand(
+    hand: &HandDetail,
+    frame: Frame<'_>,
+    lang: Lang,
+    caption: Option<Caption<'_>>,
+    style: HandStyle<'_>,
+    players: &[Presentation<'_>; MAX_SEATS],
+) -> String {
+    let stage = Stage::new(style.layout);
+    let (width, height) = stage.size;
+    let (cx, cy) = (stage.cx, stage.cy);
+    let scene = Scene {
+        hand,
+        frame,
+        lang,
+        caption,
+        style,
+        stage,
+        players,
+    };
+    let summary = &hand.summary;
+    let label = match frame.event {
+        Event::Deal => lang.text("Deal", "Reparto"),
+        Event::Runout => "All-in",
+        Event::Result => lang.text("Result", "Resultado"),
+        _ => match frame.street {
+            Street::Preflop => "Preflop",
+            Street::Flop => "Flop",
+            Street::Turn => "Turn",
+            Street::River => "River",
+        },
+    };
+    let title = format!(
+        "{} #{} · {label} · {} {}",
+        lang.text("Poker hand", "Mano de póquer"),
+        summary.hand_number,
+        lang.text("Step", "Paso"),
+        frame.index
+    );
+    let title = escape(&title);
+    let mut svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img"><title>{title}</title>"#
+    );
+    background(&mut svg, style, stage);
+    svg.push_str(r#"<g font-family="Manrope, sans-serif">"#);
+    text(
+        &mut svg,
+        36,
+        42,
+        20,
+        style.foreground,
+        "start",
+        &short(style.room, 25),
+    );
+    text(
+        &mut svg,
+        width as i32 - 36,
+        42,
+        20,
+        style.foreground,
+        "end",
+        &format!("{label} · #{}", summary.hand_number),
+    );
+
+    let best: Vec<_> = if matches!(frame.event, Event::Result) {
+        hand.pots
+            .iter()
+            .flat_map(|p| &p.winners)
+            .filter_map(|w| w.best)
+            .flatten()
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let pot = if matches!(frame.event, Event::Result) {
+        summary.pot
+    } else {
+        frame.pot
+    };
+    let card_w = stage.board_card;
+    let card_h = card_w * 90 / 64;
+    let board_y = cy - card_h / 2 + 8;
+    if pot != 0 {
+        let pot_x = cx - 70;
+        let pot_y = board_y - 45;
+        let fill = escape(style.accent);
+        let _ = write!(
+            svg,
+            r#"<rect x="{pot_x}" y="{pot_y}" width="140" height="34" rx="11" fill="{fill}"/>"#
+        );
+        text(
+            &mut svg,
+            cx,
+            pot_y + 23,
+            18,
+            INK,
+            "middle",
+            &format!("{} {}", lang.text("Pot", "Bote"), amount(pot)),
+        );
+    }
+    let gap = card_w / 8;
+    let start = cx - (5 * card_w + 4 * gap) / 2;
+    for i in 0..5 {
+        let x = start + (card_w + gap) * i;
+        if let Some(&c) = frame.board.get(i as usize) {
+            let enters = matches!(frame.event, Event::Street)
+                && (frame.street == Street::Flop || i as usize + 1 == frame.board.len());
+            let w = if enters {
+                card_w * i32::from(style.entrance) / 100
+            } else {
+                card_w
+            };
+            card(
+                &mut svg,
+                x + (card_w - w) / 2,
+                board_y + (card_h - w * 90 / 64) / 2,
+                w,
+                Some(c),
+                style,
+                best.contains(&c),
+            );
+        } else if !frame.board.is_empty() {
+            let _ = write!(
+                svg,
+                r#"<rect x="{x}" y="{board_y}" width="{card_w}" height="{card_h}" rx="8" fill="none" stroke="{PAPER}" stroke-opacity=".28" stroke-dasharray="4 3"/>"#
+            );
+        }
+    }
+    if frame.board.is_empty() {
+        let mark = escape(&short(style.room, 24).to_uppercase());
+        let (mark_x, mark_y, label_y) = (cx - 29, cy - 45, cy + 44);
+        let _ = write!(
+            svg,
+            r##"<g opacity=".13"><use href="#brand" xlink:href="#brand" transform="translate({mark_x} {mark_y}) scale(.90)"/><text x="{cx}" y="{label_y}" text-anchor="middle" font-size="24" font-weight="700" fill="{PAPER}">{mark}</text></g>"##
+        );
+    }
+    let mut seats: Vec<_> = hand.seats.iter().take(MAX_SEATS).collect();
+    seats.sort_by_key(|seat| seat.seat);
+    for (seat, (x, y)) in seats.iter().zip(positions(stage, seats.len())) {
+        scene.seat(&mut svg, seat, x + cx, y + cy);
+    }
+    if let Some(caption) = caption {
+        let (columns, rows, left, headroom) = if stage.portrait() {
+            (54, 4, 36, 26)
+        } else {
+            (74, 3, 260, 0)
+        };
+        let lines = caption_lines(caption.text, columns, rows);
+        let h = 8 + headroom + 24 * lines.len() as i32;
+        let top = height as i32 - h;
+        let _ = write!(
+            svg,
+            r##"<rect x="0" y="{top}" width="{width}" height="{h}" fill="#151619" opacity=".96"/>"##
+        );
+        let speaker = seats
+            .iter()
+            .find(|s| s.seat == caption.seat)
+            .map_or(caption.speaker, |s| name(s, players));
+        text(
+            &mut svg,
+            32,
+            top + 24,
+            16,
+            GOLD,
+            "start",
+            &short(speaker, 23),
+        );
+        for (i, line) in lines.iter().enumerate() {
+            text(
+                &mut svg,
+                left,
+                top + headroom + 24 + 24 * i as i32,
+                20,
+                PAPER,
+                "start",
+                line,
+            );
+        }
+    } else {
+        text(
+            &mut svg,
+            36,
+            height as i32 - 28,
+            16,
+            style.foreground,
+            "start",
+            &format!(
+                "{}/{} {}",
+                amount(summary.small_blind),
+                amount(summary.big_blind),
+                short(&summary.asset, 12)
+            ),
+        );
+    }
+    svg.push_str("</g></svg>");
+    svg
+}

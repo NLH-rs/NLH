@@ -6,7 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-- Render public or local hand replays as MP4 with optional editorial commentary and action sounds.
+## [0.30.0] - 2026-12-21
+
+- Render public or local hand replays as SVG, PNG, or MP4 in landscape or portrait. MP4 supports editorial commentary, card entrances, and action sounds.
+- Match the replay's background, felt, deck, and player portraits in social previews. Share links carry the image layout and table appearance.
+- Override a player's display name and PNG avatar using an explicit local presentation file, independently of commentary and without changing the public hand.
 
 ## [0.29.0] - 2026-12-21
 

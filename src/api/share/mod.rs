@@ -86,11 +86,48 @@ fn bounded_query(raw: &Option<String>) -> Result<&str, ApiError> {
 struct HandQuery {
     lang: Option<String>,
     step: Option<usize>,
+    theme: Option<String>,
+    felt: Option<String>,
+    deck: Option<String>,
+    accent: Option<String>,
+    layout: Option<art::Layout>,
 }
 
 impl HandQuery {
     fn parse(raw: &Option<String>) -> Result<Self, ApiError> {
-        serde_urlencoded::from_str(bounded_query(raw)?).map_err(|e| invalid_query(e.to_string()))
+        let query: Self = serde_urlencoded::from_str(bounded_query(raw)?)
+            .map_err(|e| invalid_query(e.to_string()))?;
+        if query
+            .theme
+            .as_deref()
+            .is_some_and(|v| !matches!(v, "dark" | "light"))
+        {
+            return Err(invalid_query("theme must be dark or light"));
+        }
+        if query
+            .felt
+            .as_deref()
+            .is_some_and(|v| !crate::config::FELTS.contains(&v))
+        {
+            return Err(invalid_query("unknown felt"));
+        }
+        if query
+            .deck
+            .as_deref()
+            .is_some_and(|v| !matches!(v, "two" | "four"))
+        {
+            return Err(invalid_query("deck must be two or four"));
+        }
+        if query
+            .accent
+            .as_deref()
+            .is_some_and(|v| !art::valid_accent(v))
+        {
+            return Err(invalid_query(
+                "accent must be an RGB hex color such as #ffcb42",
+            ));
+        }
+        Ok(query)
     }
 
     fn lang(&self) -> Lang {
@@ -104,6 +141,19 @@ impl HandQuery {
         }
         if let Some(step) = self.step {
             pairs.push(("step", step.to_string()));
+        }
+        for (key, value) in [
+            ("theme", &self.theme),
+            ("felt", &self.felt),
+            ("deck", &self.deck),
+            ("accent", &self.accent),
+        ] {
+            if let Some(value) = value {
+                pairs.push((key, value.clone()));
+            }
+        }
+        if let Some(layout) = self.layout {
+            pairs.push(("layout", layout.code().into()));
         }
         suffix(&pairs)
     }
@@ -318,6 +368,15 @@ async fn hand_export(
                     Frame::select(&detail, query.step),
                     query.lang(),
                     None,
+                    art::HandStyle::new(
+                        query.theme.as_deref(),
+                        query.felt.as_deref(),
+                        query.deck.as_deref() == Some("four"),
+                        query.accent.as_deref(),
+                        Some(&s.config().room),
+                    )
+                    .with_layout(query.layout.unwrap_or_default()),
+                    &Default::default(),
                 )),
                 None => Ok(Json(detail).into_response()),
             }
@@ -345,6 +404,7 @@ async fn benchmarks_meta(
         desc,
         &format!("/benchmarks{}", query.client_query),
         &format!("/benchmarks.png{}", query.image_query),
+        (WIDTH, HEIGHT),
     ))
 }
 
@@ -377,6 +437,7 @@ async fn hand_meta(
                 desc,
                 &format!("/hand/{id}{suffix}"),
                 &format!("/hand/{id}.png{suffix}"),
+                query.layout.unwrap_or_default().dimensions(),
             ))
         })
         .await
@@ -402,6 +463,7 @@ fn metadata(
     desc: &str,
     page: &str,
     png: &str,
+    (width, height): (u32, u32),
 ) -> Html<String> {
     use art::escape;
     let page = escape(&client_link(cfg, page));
@@ -421,7 +483,7 @@ fn metadata(
          <meta property=\"og:type\" content=\"website\"><meta property=\"og:url\" content=\"{page}\">\
          <meta property=\"og:title\" content=\"{title}\"><meta property=\"og:description\" content=\"{desc}\">\
          <meta property=\"og:image\" content=\"{png}\"><meta property=\"og:image:type\" content=\"image/png\">\
-         <meta property=\"og:image:width\" content=\"{WIDTH}\"><meta property=\"og:image:height\" content=\"{HEIGHT}\">\
+         <meta property=\"og:image:width\" content=\"{width}\"><meta property=\"og:image:height\" content=\"{height}\">\
          <meta property=\"og:image:alt\" content=\"{title}\">\
          <meta name=\"twitter:card\" content=\"summary_large_image\"><meta name=\"twitter:image\" content=\"{png}\">\
          </head><body><h1>{title}</h1><p>{desc}</p><p><a href=\"{page}\">{open}</a></p></body></html>"
