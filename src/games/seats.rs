@@ -1,7 +1,7 @@
 //! Which games a player sits in, so that "my seats" costs the number of the
 //! player's own seats and not the number of games.
 //!
-//! The index lives in the [`Registry`](super::service::Registry) and has one
+//! The index lives in the [`Registry`](super::registry::Registry) and has one
 //! writer: `Games::publish`, the single place where a committed game replaces
 //! its previous state in the registry. It records the *difference* of the
 //! game's [`Membership`] map before and after, so every path that seats,

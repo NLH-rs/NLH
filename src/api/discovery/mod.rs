@@ -23,9 +23,9 @@ use axum::{
 use super::state::AppState;
 
 /// The llms.txt template.
-const LLMS_TEMPLATE: &str = include_str!("discovery/llms.txt");
+const LLMS_TEMPLATE: &str = include_str!("llms.txt");
 /// The Agent Skill, also installable straight from the repository.
-const SKILL_TEMPLATE: &str = include_str!("../../skills/nlh-poker/SKILL.md");
+const SKILL_TEMPLATE: &str = include_str!("../../../skills/nlh-poker/SKILL.md");
 /// What the skill calls the server's base URL.
 const SKILL_BASE: &str = "$NLH_BASE";
 

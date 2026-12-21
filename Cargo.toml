@@ -1,6 +1,6 @@
 [package]
 name = "nlh"
-version = "0.30.2"
+version = "0.31.0"
 edition = "2024"
 rust-version = "1.95"
 description = "A compact no-limit Texas Hold'em server with crypto bankrolls: cash tables, multi-table tournaments, native-coin and ERC-20 deposits and payouts on EVM chains (Ethereum, Base, Polygon, Arbitrum, BNB Smart Chain)"
@@ -16,14 +16,14 @@ include = [
 ]
 
 [dependencies]
-axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "json", "query", "tokio", "ws"] }
-clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
 alloy-consensus = { version = "2.7.0", default-features = false, features = ["std", "k256"] }
 alloy-eips = { version = "2.7.0", default-features = false, features = ["std"] }
 alloy-primitives = { version = "1.7.3", default-features = false, features = ["std", "k256", "rlp"] }
 alloy-signer = { version = "2.7.0", default-features = false }
 alloy-signer-local = { version = "2.7.0", default-features = false }
+axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "json", "query", "tokio", "ws"] }
 base64 = "0.23"
+clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std", "sink"] }
 getrandom = "0.4"
 hex = "0.4"
@@ -36,18 +36,18 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 serde_urlencoded = "0.7.1"
 sha2 = "0.11"
+str0m = { version = "0.26.0", default-features = false, features = ["aws-lc-rs"] }
+tempfile = "3.27.0"
 thiserror = "2.0.21"
 time = "0.3.55"
 tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "signal", "sync", "time"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+tower-http = { version = "0.7.1", default-features = false, features = ["cors"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["ansi", "env-filter", "fmt", "json", "std"] }
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
 webpki-roots = "1"
-tower-http = { version = "0.7.1", default-features = false, features = ["cors"] }
-str0m = { version = "0.26.0", default-features = false, features = ["aws-lc-rs"] }
-tempfile = "3.27.0"
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["macros", "rt", "rt-multi-thread", "sync", "time", "net", "io-util"] }
@@ -55,6 +55,10 @@ tower = { version = "0.5.3", default-features = false, features = ["util"] }
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[lints.clippy]
+# One module layout: `foo/mod.rs`, never `foo.rs` next to `foo/`.
+self_named_module_files = "deny"
 
 [profile.release]
 lto = "thin"

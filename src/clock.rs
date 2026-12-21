@@ -34,7 +34,7 @@ impl Clock {
     /// Current time in Unix milliseconds.
     pub fn now(&self) -> u64 {
         match &self.0 {
-            Source::System => crate::unix_millis(),
+            Source::System => unix_millis(),
             Source::Manual(t) => t.load(Ordering::SeqCst),
         }
     }
@@ -54,6 +54,16 @@ impl Clock {
             t.store(ms, Ordering::SeqCst);
         }
     }
+}
+
+/// The system wall clock as Unix milliseconds (0 before the epoch).
+///
+/// Server code reads time through [`Clock`]; this is for clients such as
+/// `nlh agent` that compare against server deadlines.
+pub fn unix_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 #[cfg(test)]

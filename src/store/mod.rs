@@ -67,6 +67,7 @@ pub use oauth::{
     access_token_well_formed,
 };
 pub use playthrough::PlayThrough;
+pub(crate) use revenue::GameRevenue;
 pub use revenue::{AssetRevenue, RevenueKind, RevenueTotals};
 pub use series::{AmountSeries, AssetSeries, CountSeries, Period, PlayerSeries, Window};
 pub use treasury::{AssetTreasury, TreasuryReport};

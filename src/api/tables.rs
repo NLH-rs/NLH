@@ -13,7 +13,9 @@ use super::{
     money::{DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT},
     state::AppState,
 };
-use crate::games::{ActionRequest, CreateTable, GameInfo, QuickSeat, TableDetail, TableInfo};
+use crate::games::{
+    ActionRequest, CreateTable, GameInfo, QuickSeat, Seating, TableDetail, TableInfo,
+};
 
 /// Query of the game list endpoints.
 #[derive(Debug, Deserialize)]
@@ -101,7 +103,15 @@ pub async fn quick_seat(
     state
         .blocking(move |s| {
             s.games()
-                .quick_seat(auth.id, &auth.account.name, &body, ip, s.clock().now())
+                .quick_seat(
+                    Seating {
+                        player: auth.id,
+                        name: &auth.account.name,
+                        ip,
+                    },
+                    &body,
+                    s.clock().now(),
+                )
                 .map(|d| Json(format.cash(d)))
                 .map_err(ApiError::from)
         })
@@ -153,11 +163,13 @@ pub async fn join(
             s.games()
                 .join(
                     id,
-                    auth.id,
-                    &auth.account.name,
+                    Seating {
+                        player: auth.id,
+                        name: &auth.account.name,
+                        ip,
+                    },
                     body.buy_in,
                     body.seat,
-                    ip,
                     s.clock().now(),
                 )
                 .map(Json)

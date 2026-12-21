@@ -12,7 +12,6 @@
 //! * [`notify`]: change notifications feeding the WebSocket API.
 //! * [`api`]: the HTTP and WebSocket API; [`app`] and [`cli`] assemble the process.
 //! * [`clock`]: the injectable wall clock.
-#![forbid(unsafe_code)]
 
 mod agent;
 pub mod altcha;
@@ -38,10 +37,3 @@ mod testutil;
 pub mod voice;
 
 pub use clock::Clock;
-
-/// Current wall clock as Unix milliseconds (0 if the clock is before the epoch).
-pub fn unix_millis() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-}

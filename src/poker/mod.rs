@@ -28,7 +28,7 @@ pub mod error;
 pub(crate) mod evaluator;
 pub mod rng;
 #[cfg(test)]
-mod test_util;
+mod testutil;
 pub mod timing;
 pub mod tournament;
 

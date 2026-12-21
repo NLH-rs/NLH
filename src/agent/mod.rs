@@ -22,11 +22,11 @@ use tokio_tungstenite::tungstenite::Message;
 use uuid::Uuid;
 
 use crate::{
+    clock::unix_millis,
     poker::{
         engine::{HandView, LegalActions},
         rng,
     },
-    unix_millis,
 };
 
 use self::{

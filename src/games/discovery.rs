@@ -5,7 +5,7 @@ use std::ops::Bound::{Excluded, Included, Unbounded};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{Games, TableInfo, ids, service::table_info};
+use super::{Games, TableInfo, ids, views::table_info};
 use crate::{
     config::AssetKind,
     poker::tournament::{Phase, TableSummary},

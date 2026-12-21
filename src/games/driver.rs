@@ -12,7 +12,8 @@ use tokio::{sync::watch, time::MissedTickBehavior};
 
 use super::{
     GameError,
-    service::{Games, Move, Staged},
+    commit::{Move, Staged},
+    registry::Games,
 };
 use crate::{
     clock::Clock,
@@ -106,7 +107,7 @@ impl Games {
     }
 
     /// Opens missing lobby games and retires idle empty tables.
-    fn maintain_lobby(&self, reg: &super::service::Registry, now: u64, staged: &mut Vec<Staged>) {
+    fn maintain_lobby(&self, reg: &super::registry::Registry, now: u64, staged: &mut Vec<Staged>) {
         let idle_ms = self.cfg.games.idle_table_secs.saturating_mul(1000);
         let idle = |e: &super::model::CashEntry| {
             e.table.is_empty()
@@ -210,7 +211,7 @@ impl Games {
     /// Commits `staged` and publishes it; see [`Games::tick`].
     fn flush(
         &self,
-        reg: &mut super::service::Registry,
+        reg: &mut super::registry::Registry,
         staged: Vec<Staged>,
         now: u64,
     ) -> TickReport {

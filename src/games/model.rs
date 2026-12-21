@@ -1,6 +1,9 @@
 //! Persisted documents, in-memory entries and the JSON shapes of the API.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    net::IpAddr,
+};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -666,6 +669,17 @@ pub struct QuickSeat {
     pub big_blind: Option<u64>,
     /// Chips to bring.
     pub buy_in: u64,
+}
+
+/// The account taking a seat at a cash table.
+#[derive(Debug, Clone, Copy)]
+pub struct Seating<'a> {
+    /// The player's account id.
+    pub player: Uuid,
+    /// The display name shown at the table.
+    pub name: &'a str,
+    /// The client address, used by `fair_play.one_address_per_table`.
+    pub ip: Option<IpAddr>,
 }
 
 /// Body of the action endpoints.

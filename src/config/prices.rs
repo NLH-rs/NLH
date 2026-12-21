@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use super::{Config, Errs, valid_http_url};
+use super::{Config, Errs, validation::valid_http_url};
 
 /// A JSON endpoint returning USD per whole token.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

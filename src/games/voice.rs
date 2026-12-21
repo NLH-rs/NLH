@@ -2,7 +2,7 @@
 
 use uuid::Uuid;
 
-use super::{GameError, service::Games};
+use super::{GameError, registry::Games};
 
 /// A table whose players share one voice room.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

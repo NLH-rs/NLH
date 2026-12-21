@@ -180,7 +180,12 @@ pub async fn serve_on(
     ));
     let payouts: Vec<_> = workers
         .into_iter()
-        .map(|w| tokio::spawn(w.with_drain(state.drain_gate()).run(stop_rx.clone())))
+        .map(|w| {
+            let worker = w
+                .with_drain(state.drain_gate())
+                .with_clock(state.clock().clone());
+            tokio::spawn(worker.run(stop_rx.clone()))
+        })
         .collect();
 
     let prices = state.start_prices(stop_rx.clone());

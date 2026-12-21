@@ -21,30 +21,37 @@
 //!
 //! # Modules
 //! * `model`: persisted documents and API view types.
-//! * `service`: the registry and every player-facing operation.
+//! * `registry`: [`Games`], its in-memory registry, loading and shared checks.
+//! * `commit`: the atomic commit of ledger movements and snapshots.
+//! * `cash`, `tournaments`: the player-facing operations of each game type.
+//! * `views`: a player's games and turns, and table/tournament details.
 //! * `seats`: the player -> games index behind `turns`.
 //! * `ids`: stable URL-safe ids of the cash games.
 //! * `fair_play`: in-memory state and rules of the `[fair_play]` measures.
 //! * `driver`: [`Games::tick`], lobby maintenance and the background loop.
 
+mod cash;
 mod catalog;
+mod commit;
 mod discovery;
 mod driver;
 mod fair_play;
 pub mod ids;
 mod model;
+mod registry;
 mod seats;
-mod service;
+mod tournaments;
+mod views;
 mod voice;
 
 pub(crate) use discovery::{Discovery, DiscoveryPage, SpectatorMoney, TournamentWatch};
 pub use driver::{TickReport, run_driver};
 pub use model::{
     ActionRequest, BuyInRange, Control, CreateTable, CreateTournament, GameInfo, PlayerGames,
-    PlayerTable, PlayerTournament, QuickSeat, TableDetail, TableInfo, TournamentDetail,
+    PlayerTable, PlayerTournament, QuickSeat, Seating, TableDetail, TableInfo, TournamentDetail,
     TournamentInfo, TournamentTableDetail, Turn, TurnKind, TurnView, Turns,
 };
-pub use service::Games;
+pub use registry::Games;
 pub use voice::VoiceRoom;
 
 use crate::{

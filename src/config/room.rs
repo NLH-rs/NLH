@@ -429,9 +429,9 @@ mod tests {
     use super::*;
 
     fn errors(room: &RoomConfig) -> Vec<String> {
-        let mut e = Errs(Vec::new());
+        let mut e = Errs::default();
         room.validate(&mut e);
-        e.0.into_iter().map(|x| x.key).collect()
+        e.into_vec().into_iter().map(|x| x.key).collect()
     }
 
     #[test]

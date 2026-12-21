@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-21
+
+### Changed
+
+- Split the server configuration into one module per `nlh.toml` section, each next to its own validation, with shared error and validation helpers.
+- Split the game runtime into its registry, atomic commit, cash-table and tournament operations, and read-only views.
+- Use one `foo/mod.rs` module layout throughout, enforced by a clippy lint, and move large unit-test modules into sibling `tests.rs` files.
+- Replace long argument lists with typed parameters (`games::Seating` for joining a table or quick seat, game commit and revenue records); no lint suppressions remain.
+- The payout worker reads time through the injectable `Clock`; `unix_millis` moved to `nlh::clock`.
+- `config::MAX_SEATS` is removed in favour of the single `poker::MAX_SEATS` rule.
+
+### Upgrade
+
+- No database migration and no configuration, HTTP or WebSocket API change is required. Library users must update the paths and signatures above.
+
 ## [0.30.2] - 2026-12-21
 
 - Show a live seat's published model alias when the exact key behind its latest action is linked to the owner's profile.

@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, HashMap};
 use super::{
     GameError, ids,
     model::{CashEntry, GameInfo, TableInfo, TournamentInfo},
-    service::{Games, Registry, table_info},
+    registry::{Games, Registry},
+    views::table_info,
 };
 use crate::{
     config::{AssetKind, Config},

@@ -77,6 +77,18 @@ pub struct AssetRevenue {
     #[serde(flatten)]
     pub totals: RevenueTotals,
 }
+/// Revenue a game books from escrow, shared with referrals by `weights`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct GameRevenue<'a> {
+    /// The game whose escrow pays.
+    pub game: &'a str,
+    pub asset: &'a AssetConfig,
+    pub kind: RevenueKind,
+    /// Chips before referral shares.
+    pub gross: u64,
+    /// Each player's contribution, the base of their referral shares.
+    pub weights: &'a [(Uuid, u64)],
+}
 
 impl Tx<'_> {
     /// Moves `chips` from the game's escrow to house revenue (`Rake` or
@@ -103,17 +115,19 @@ impl Tx<'_> {
 
     /// Pay both sides of each invitation from escrow, then book only the
     /// remainder. Unreferred players still contribute to the denominator.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn share_game_revenue(
         &self,
-        game: &str,
-        asset: &AssetConfig,
-        kind: RevenueKind,
-        gross: u64,
-        weights: &[(Uuid, u64)],
+        revenue: GameRevenue<'_>,
         rates: &ReferralsConfig,
         now: u64,
     ) -> Result<()> {
+        let GameRevenue {
+            game,
+            asset,
+            kind,
+            gross,
+            weights,
+        } = revenue;
         if kind == RevenueKind::WithdrawalFee
             || gross == 0
             || asset.kind == AssetKind::Play
@@ -275,11 +289,13 @@ mod tests {
         fund(&s, &friend.id, "eth", 1000, "fund");
         let fees = |tx: &Tx<'_>| {
             tx.share_game_revenue(
-                "t",
-                &real,
-                RevenueKind::TournamentFee,
-                200,
-                &[(alice, 100), (bob, 100)],
+                GameRevenue {
+                    game: "t",
+                    asset: &real,
+                    kind: RevenueKind::TournamentFee,
+                    gross: 200,
+                    weights: &[(alice, 100), (bob, 100)],
+                },
                 &cfg.referrals,
                 3,
             )
@@ -290,11 +306,13 @@ mod tests {
             tx.game_debit(&friend.id, "play", "p", 400, 1)?;
             for (game, asset) in [("c", &real), ("p", &play)] {
                 tx.share_game_revenue(
-                    game,
-                    asset,
-                    RevenueKind::Rake,
-                    400,
-                    &[(alice, 3000), (bob, 1000)],
+                    GameRevenue {
+                        game,
+                        asset,
+                        kind: RevenueKind::Rake,
+                        gross: 400,
+                        weights: &[(alice, 3000), (bob, 1000)],
+                    },
                     &cfg.referrals,
                     2,
                 )?;

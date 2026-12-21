@@ -28,7 +28,7 @@ use crate::{
         turns::{wait_for_turns, wait_from},
     },
     chain::address::to_lower_hex,
-    games::{ActionRequest, QuickSeat},
+    games::{ActionRequest, QuickSeat, Seating},
     poker::engine::Action,
     store::{HandFilter, NoteLabel, StoreError},
 };
@@ -411,7 +411,15 @@ async fn take_seat(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError
                 buy_in,
             };
             s.games()
-                .quick_seat(player, &name, &request, ip, s.clock().now())
+                .quick_seat(
+                    Seating {
+                        player,
+                        name: &name,
+                        ip,
+                    },
+                    &request,
+                    s.clock().now(),
+                )
                 .map_err(ApiError::from)
         })
         .await?;

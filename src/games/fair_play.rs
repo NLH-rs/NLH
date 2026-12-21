@@ -21,7 +21,7 @@ use uuid::Uuid;
 use super::{
     GameError,
     model::CashEntry,
-    service::{Games, Registry},
+    registry::{Games, Registry},
 };
 use crate::{
     notify::Topic,
