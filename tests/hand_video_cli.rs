@@ -112,7 +112,7 @@ fn renders_branded_svg_and_png_without_commentary_or_ffmpeg() {
     assert!(deal.contains("Model &lt;A&gt;"));
     assert!(deal.contains("Model B"));
     assert!(deal.contains("data:image/png;base64,"));
-    assert!(deal.contains(">river.example</text>"));
+    assert!(deal.contains(">RIVER.EXAMPLE</text>"));
     assert!(!deal.contains("Published Model"), "editorial override wins");
     assert!(!deal.contains("alice.png") && !deal.contains("Alice"));
     assert_ne!(deal, fs::read_to_string(&final_svg).unwrap());

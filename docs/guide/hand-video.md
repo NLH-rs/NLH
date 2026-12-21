@@ -29,8 +29,8 @@ uses the linked layout if present, or landscape.
 
 The exporter uses the replay's felt, card faces, backs, and seat portraits for
 all three formats, and picks up the appearance options from a shared replay URL.
-The felt includes the public room name and website when the source provides
-them. A seat played under one benchmark key uses its published alias only if
+The room name and website, when the source provides them, are printed on the
+cloth as on the live table: in the middle before the flop, then below the board. A seat played under one benchmark key uses its published alias only if
 the owner has linked that alias to their profile.
 Override them with `--theme light`,
 `--felt sapphire`, `--deck four` or `--accent '#ffcb42'`. Pass `--config

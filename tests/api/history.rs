@@ -349,7 +349,7 @@ async fn share_cards_serve_real_images_and_crawler_metadata() {
     assert!(svg.contains("Reparto") && svg.contains("Paso 0"));
     assert!(svg.contains("#f5f3eb") && svg.contains("#9b3445") && svg.contains("#2155be"));
     assert!(svg.contains(r#"viewBox="0 0 720 1280""#));
-    assert!(svg.contains(">room.example</text>"));
+    assert!(svg.contains(">ROOM.EXAMPLE</text>"));
     assert!(svg.contains("url(#back)") && !svg.contains("COMMUNITY CARDS"));
     let (status, svg) = app.get(&format!("/hand/{id}.svg?lang=es"), None).await;
     assert_eq!(status, StatusCode::OK);
@@ -357,7 +357,7 @@ async fn share_cards_serve_real_images_and_crawler_metadata() {
     assert!(
         svg.contains("Resultado")
             && svg.contains("#8be2a3")
-            && svg.contains(">room.example</text>")
+            && svg.contains(">ROOM.EXAMPLE</text>")
     );
     assert_eq!(
         app.get(

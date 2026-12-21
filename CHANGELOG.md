@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.31.1] - 2026-12-21
+
+### Changed
+
+- Print the room's logo, name, website and engine credit on the cloth in hand PNG, SVG and video exports, in the proportions of the live table. The print is centered on an empty table and moves clear of the pot and the board. Long names shrink to fit.
+
 ## [0.31.0] - 2026-12-21
 
 ### Changed

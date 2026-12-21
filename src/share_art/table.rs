@@ -408,20 +408,111 @@ fn name<'a>(seat: &'a DetailSeat, players: &[Presentation<'a>; MAX_SEATS]) -> &'
         .unwrap_or(&seat.name)
 }
 
-/// Keep the lockup legible on the cloth without competing with the hands.
-/// Its position does not jump when cards are dealt or the pot moves.
-fn felt_brand(svg: &mut String, stage: Stage, style: HandStyle<'_>) {
-    let x = stage.cx;
-    let y = stage.cy + if stage.portrait() { 130 } else { 82 };
-    let mark_x = x - 14;
-    let mark_y = y - 28;
-    let _ = write!(
-        svg,
-        r##"<g opacity=".46"><use href="#brand" xlink:href="#brand" transform="translate({mark_x} {mark_y}) scale(.4375)"/>"##
-    );
-    text(svg, x, y + 17, 17, PAPER, "middle", &short(style.room, 26));
+/// What already lies on the middle of the cloth.
+#[derive(Clone, Copy)]
+enum Middle {
+    Empty,
+    Pot,
+    Board,
+}
+
+/// One centred line printed on the cloth: capitals, `spacing` em apart.
+struct Print {
+    text: String,
+    size: f64,
+    spacing: f64,
+    heavy: bool,
+}
+
+impl Print {
+    /// Shrinks the line to `width` when it would be longer.
+    fn new(text: &str, size: f64, spacing: f64, heavy: bool, width: f64) -> Self {
+        let text = text.to_uppercase();
+        // Bold Manrope capitals average about .7 em a character.
+        let ems = text.chars().count().max(1) as f64 * (0.7 + spacing);
+        Self {
+            text,
+            size: size.min(width / ems),
+            spacing,
+            heavy,
+        }
+    }
+
+    fn draw(&self, svg: &mut String, cx: f64, top: f64) {
+        let size = self.size;
+        let spacing = size * self.spacing;
+        // Centre the capitals (.72 em tall) in the line, and the ink rather
+        // than the gap that follows the last letter.
+        let y = top + size * 0.86;
+        let x = cx + spacing / 2.0;
+        // The bundled bold is lighter than the browser's headline face.
+        let stroke = if self.heavy { size * 0.055 } else { 0.0 };
+        let text = escape(&self.text);
+        let _ = write!(
+            svg,
+            r##"<text x="{x:.1}" y="{y:.1}" fill="#fff" stroke="#fff" stroke-width="{stroke:.2}" stroke-linejoin="round" font-size="{size:.1}" font-weight="700" letter-spacing="{spacing:.2}" text-anchor="middle">{text}</text>"##
+        );
+    }
+}
+
+/// The room's brand printed on the cloth, in the proportions of the live table
+/// (`.felt-brand` in the web client's css/table.css): mark, name, site and the
+/// engine credit. It is centred on an empty table and otherwise keeps clear of
+/// the pot and the board, so the room can always be read.
+fn felt_brand(svg: &mut String, stage: Stage, style: HandStyle<'_>, lang: Lang, middle: Middle) {
+    // The live table's `--u` and the width that is free between the seats.
+    let (unit, width) = match (stage.layout, middle) {
+        (Layout::Landscape, _) => (11.0, 520.0),
+        (Layout::Portrait, Middle::Board) => (15.0, 330.0),
+        (Layout::Portrait, _) => (17.0, 330.0),
+    };
+    let gap = 0.45 * unit;
+    // Only the name and site fit between a landscape board and the felt line.
+    let full = stage.portrait() || !matches!(middle, Middle::Board);
+    let mark = if full { 6.4 * unit } else { 0.0 };
+    let mut lines = vec![Print::new(
+        &short(style.room, 26),
+        3.2 * unit,
+        0.0,
+        true,
+        width,
+    )];
     if let Some(site) = style.site.filter(|site| !site.is_empty()) {
-        text(svg, x, y + 36, 14, PAPER, "middle", &short(site, 58));
+        lines.push(Print::new(
+            &short(site, 58),
+            1.35 * unit,
+            0.14,
+            false,
+            width,
+        ));
+    }
+    if full && !style.room.trim().eq_ignore_ascii_case("NLH") {
+        let credit = lang.text("Powered by NLH", "Con tecnología de NLH");
+        lines.push(Print::new(credit, unit, 0.3, false, width));
+    }
+    let height = mark + lines.iter().map(|line| gap + line.size).sum::<f64>();
+    let cx = f64::from(stage.cx);
+    let mut top = f64::from(stage.cy)
+        + match (stage.layout, middle) {
+            (_, Middle::Empty) => -height / 2.0,
+            (Layout::Landscape, Middle::Pot) => -42.0,
+            (Layout::Landscape, Middle::Board) => 57.0,
+            (Layout::Portrait, Middle::Pot) => -28.0,
+            (Layout::Portrait, Middle::Board) => 66.0,
+        };
+    svg.push_str(r#"<g id="felt-brand" opacity=".26">"#);
+    if full {
+        let x = cx - mark / 2.0;
+        let scale = mark / 64.0;
+        let _ = write!(
+            svg,
+            r##"<use href="#brand" xlink:href="#brand" transform="translate({x:.1} {top:.1}) scale({scale:.4})"/>"##
+        );
+        top += mark + gap;
+    }
+    for line in lines {
+        line.draw(svg, cx, top);
+        top += line.size + gap;
     }
     svg.push_str("</g>");
 }
@@ -615,7 +706,6 @@ pub(crate) fn hand(
     );
     background(&mut svg, style, stage);
     svg.push_str(r#"<g font-family="Manrope, sans-serif">"#);
-    felt_brand(&mut svg, stage, style);
     text(
         &mut svg,
         36,
@@ -650,6 +740,14 @@ pub(crate) fn hand(
     } else {
         frame.pot
     };
+    let middle = if !frame.board.is_empty() {
+        Middle::Board
+    } else if pot != 0 {
+        Middle::Pot
+    } else {
+        Middle::Empty
+    };
+    felt_brand(&mut svg, stage, style, lang, middle);
     let card_w = stage.board_card;
     let card_h = card_w * 90 / 64;
     let board_y = cy - card_h / 2 + 8;
@@ -759,4 +857,78 @@ pub(crate) fn hand(
     }
     svg.push_str("</g></svg>");
     svg
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn brand(layout: Layout, middle: Middle, name: &str, site: &str) -> String {
+        let style = HandStyle::default().with_brand(Some(name), Some(site));
+        let mut svg = String::new();
+        felt_brand(&mut svg, Stage::new(layout), style, Lang::En, middle);
+        svg
+    }
+
+    fn numbers(svg: &str, attribute: &str) -> Vec<f64> {
+        svg.split(&format!(" {attribute}=\""))
+            .skip(1)
+            .map(|rest| rest.split('"').next().unwrap().parse().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn felt_brand_is_printed_in_the_middle_of_an_empty_table() {
+        for layout in [Layout::Landscape, Layout::Portrait] {
+            let stage = Stage::new(layout);
+            let svg = brand(layout, Middle::Empty, "River <Club>", "river.example");
+            assert!(svg.contains(">RIVER &lt;CLUB&gt;</text>"), "{svg}");
+            assert!(svg.contains(">RIVER.EXAMPLE</text>"), "{svg}");
+            assert!(svg.contains(">POWERED BY NLH</text>"), "{svg}");
+            let mark = svg.split("translate(").nth(1).unwrap();
+            let top: f64 = mark
+                .split([' ', ')'])
+                .nth(1)
+                .and_then(|y| y.parse().ok())
+                .unwrap();
+            let bottom = numbers(&svg, "y").pop().unwrap();
+            let middle = (top + bottom) / 2.0;
+            assert!(
+                (middle - f64::from(stage.cy)).abs() < 3.0,
+                "{middle}: {svg}"
+            );
+        }
+        let engine = brand(Layout::Landscape, Middle::Empty, "NLH", "");
+        assert_eq!(engine.matches("<text").count(), 1, "{engine}");
+    }
+
+    #[test]
+    fn felt_brand_stays_clear_of_the_pot_board_and_felt_line() {
+        let pot = brand(Layout::Landscape, Middle::Pot, "Club", "club.example");
+        // The pot ends at y = 254.
+        assert!(pot.contains(" 260.0) scale("), "{pot}");
+        // The board ends at y = 355 and the felt line runs at y = 422.
+        let board = brand(Layout::Landscape, Middle::Board, "Club", "club.example");
+        assert!(!board.contains("#brand\""), "{board}");
+        let sizes = numbers(&board, "font-size");
+        let baselines = numbers(&board, "y");
+        assert!(baselines[0] - sizes[0] * 0.72 > 357.0, "{board}");
+        assert!(baselines[1] < 418.0, "{board}");
+        // In portrait the whole lockup fits above the felt line at y = 886.
+        let tall = brand(Layout::Portrait, Middle::Board, "Club", "club.example");
+        assert!(numbers(&tall, "y").iter().all(|&y| y < 870.0), "{tall}");
+    }
+
+    #[test]
+    fn long_brands_shrink_to_fit_between_the_seats() {
+        let long = brand(
+            Layout::Portrait,
+            Middle::Pot,
+            &"W".repeat(26),
+            &"a".repeat(58),
+        );
+        let sizes = numbers(&long, "font-size");
+        assert!(sizes[0] * 0.7 * 26.0 < 332.0, "{long}");
+        assert!(sizes[1] * 0.84 * 58.0 < 335.0, "{long}");
+    }
 }
