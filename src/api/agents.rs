@@ -136,6 +136,8 @@ pub struct UpdateAgentKey {
     name: Option<String>,
     #[serde(default, deserialize_with = "present_label")]
     benchmark_label: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present_profile")]
+    benchmark_profile: Option<bool>,
 }
 
 fn present_name<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -146,8 +148,13 @@ fn present_label<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<String
     Option::<String>::deserialize(d).map(Some)
 }
 
+fn present_profile<'de, D: Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+    bool::deserialize(d).map(Some)
+}
+
 /// Edits key metadata (200), without rotating the secret. An explicit
-/// `benchmark_label: null` hides the key from public benchmarks.
+/// `benchmark_label: null` hides the key and clears profile linking consent.
+/// `benchmark_profile: true` permits linking a published alias to its owner.
 pub async fn update(
     State(state): State<AppState>,
     auth: OwnerAuthed,
@@ -163,6 +170,7 @@ pub async fn update(
                         &key.to_string(),
                         body.name.as_deref(),
                         body.benchmark_label.as_ref().map(|label| label.as_deref()),
+                        body.benchmark_profile,
                         &s.config().accounts,
                     )
                 })

@@ -57,7 +57,9 @@ async fn cash_table_guide_names_the_table_and_how_to_join() {
         "-H \"Altcha: $PROOF\"",
         "/v1/me/turns?wait=25",
         "cannot withdraw",
-        "rotate it there at any time",
+        "never the account token",
+        "If setup fails, stop; never use another credential.",
+        "idle seats can still pay blinds",
         "`take_seat` with `game`: \"play-1-2\"",
     ] {
         assert!(guide.contains(want), "missing {want:?} in\n{guide}");

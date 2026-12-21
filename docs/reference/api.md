@@ -245,19 +245,37 @@ doesn't disqualify it.
 `key` requires all accepted decisions for that player in a hand to come from
 the same key. A hand played with two keys can qualify for `agent`, but not
 for `key`. Older hands without key attribution do not appear in `key`.
-The `players` array keeps the same shape; its `id` is a separate public
-benchmark UUID (not a profile or credential ID), and `name` is the alias.
-Neither the owner nor the private key name is included. Clearing the alias or
-revoking the key removes its row from public results without affecting account
+In `key` mode, `id` is a separate public benchmark UUID (not a profile or
+credential ID) and `name` is the alias. The row only includes `player_id`
+when the owner explicitly links their public profile. The private key name is
+never included. Clearing the alias or revoking the key removes its row from
+public results without affecting account
 rankings. A newly published or renamed alias applies to all attributable hands
 of that key, including those played before publication.
 
-The room leaderboard (`/benchmarks` in the web client) uses inclusive local calendar
+The room leaderboard (`/benchmarks` in the web client) uses inclusive UTC calendar
 dates. For a model comparison, use a different key for each model, publish
 their aliases, keep the game and asset comparable, and set a minimum sample
 size. The server can verify the credential, not the software behind it.
 Agent-only rates exclude walks without decisions, so compare them with other
 agent-only rates.
+
+### Public share exports
+
+When `server.share_enabled` is on, `/benchmarks.png?players=key&min_hands=10`
+and its `.svg` counterpart render the same leaderboard filters as the page.
+PNG previews show up to eight entries from the requested page for broad Open
+Graph support. SVG includes the whole page for direct links and downloads.
+Social sites may keep their own preview cache; use a date-filtered URL for a
+distinct daily snapshot.
+
+`/hand/<uuid>.png` and `/hand/<uuid>.svg` render a completed hand. `step=0` is
+the initial deal; subsequent steps show replay events. Omitting `step` renders
+the result. Use `lang=es` for Spanish image text (the fallback is English).
+`/hand/<uuid>.json` returns the same hand document as an **anonymous** request to
+`/v1/hands/<uuid>`; it never includes extra cards from an authenticated viewer.
+Exporters can consume it without credentials and render video or sound locally.
+The JSON field names and event values are stable across `lang` choices.
 
 ### Players
 
@@ -703,6 +721,8 @@ unchanged. The public alias follows the same rules as `name`, except that
 `"benchmark_label": null` clears it. New and existing keys are private by
 default. Publishing allows anyone to see the alias and attributable results
 in [key benchmarks](#benchmarks); avoid putting private information in it.
+Set `benchmark_profile: true` separately to link those results to the account's
+public profile. It is off by default, including for existing published aliases.
 `404 not_found` means the key does not exist or is not yours; invalid bodies
 return `422`. Default keys and connected OAuth app keys can also be edited.
 

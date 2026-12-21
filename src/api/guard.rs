@@ -6,7 +6,8 @@
 //!   records on demand, `server.expensive_per_minute` for the endpoints that
 //!   allocate resources or take a seat (see [`Kind::of`]), and `POST /token` and
 //!   `POST /revoke` a tenth of `requests_per_minute`, since MCP clients of many
-//!   people may share one address. A client that keeps sending bad
+//!   people may share one address. Public share endpoints have their own
+//!   `server.share_per_minute` budget. A client that keeps sending bad
 //!   credentials (401) is cut off after `server.auth_failures_per_minute`
 //!   failures: its requests that carry credentials are refused before any
 //!   database lookup. Refusals are 429 with `retry-after`. The state is
@@ -26,8 +27,8 @@
 //! * `GET /healthz` bypasses all of it, so liveness stays answerable under load.
 //!   Signed `POST /v1/payroof/webhook` deliveries skip the per-address budget
 //!   (the in-flight cap and timeout still apply).
-//! * Every response carries `cache-control: no-store` and
-//!   `x-content-type-options: nosniff`.
+//! * Every response carries `x-content-type-options: nosniff` and defaults
+//!   to `cache-control: no-store` unless explicitly marked cacheable.
 //!
 //! * The client address is stored in the request extensions as [`ClientIp`]
 //!   for handlers that need it (`fair_play.one_address_per_table`).
@@ -127,6 +128,7 @@ struct Limits {
     signups: u32,
     signups_per_hour: u32,
     expensive: u32,
+    share: u32,
     auth_failures: u32,
     /// OAuth token and revocation requests.
     tokens: u32,
@@ -141,6 +143,7 @@ enum Kind {
     /// Creates tables, tournaments, agent keys, tickets, withdrawals, voice
     /// sessions, or takes a seat (join, rebuy, tournament registration).
     Expensive,
+    Share,
     /// Signed Payroof deliveries: authenticated by HMAC and sent from a few
     /// provider addresses, so they skip the per-address budget.
     Webhook,
@@ -149,6 +152,7 @@ enum Kind {
 impl Kind {
     fn of(method: &Method, path: &str) -> Self {
         match (method, path) {
+            (&Method::GET | &Method::HEAD, p) if super::share::is_share_path(p) => Self::Share,
             (&Method::POST, "/v1/accounts" | "/register") => Self::Signup,
             (&Method::POST, "/token" | "/revoke") => Self::Token,
             (
@@ -183,6 +187,7 @@ struct Counts {
     signups: u32,
     tokens: u32,
     expensive: u32,
+    share: u32,
     auth_failures: u32,
 }
 
@@ -198,6 +203,7 @@ impl Guard {
                 tokens: (cfg.requests_per_minute / 10).max(1),
                 signups_per_hour: cfg.signups_per_hour,
                 expensive: cfg.expensive_per_minute,
+                share: cfg.share_per_minute,
                 auth_failures: cfg.auth_failures_per_minute,
             },
             // Validated with the configuration.
@@ -263,6 +269,7 @@ impl Budget {
             || (kind == Kind::Signup && counts.signups >= limits.signups)
             || (kind == Kind::Token && counts.tokens >= limits.tokens)
             || (kind == Kind::Expensive && counts.expensive >= limits.expensive)
+            || (kind == Kind::Share && counts.share >= limits.share)
         {
             return Err(remaining);
         }
@@ -272,6 +279,7 @@ impl Budget {
             Kind::Signup => counts.signups += 1,
             Kind::Token => counts.tokens += 1,
             Kind::Expensive => counts.expensive += 1,
+            Kind::Share => counts.share += 1,
         }
         Ok(())
     }
@@ -435,7 +443,9 @@ pub async fn admit(State(guard): State<Arc<Guard>>, mut request: Request, next: 
 /// Adds the hardening headers to every response.
 pub async fn security_headers(mut response: Response) -> Response {
     let headers = response.headers_mut();
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("no-store"));
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
@@ -712,8 +722,30 @@ mod tests {
             tokens: 1,
             signups_per_hour: 2,
             expensive: 1,
+            share: 1,
             auth_failures: 2,
         }
+    }
+
+    #[test]
+    fn share_get_and_head_use_their_own_peer_budget() {
+        let now = Instant::now();
+        let mut budget = Budget::new(WINDOW, now);
+        let limits = Limits {
+            requests: 10,
+            ..limits()
+        };
+        let ip = IpAddr::from([127, 0, 0, 1]);
+        let png = Kind::of(&Method::GET, "/benchmarks.png");
+        let hand = Kind::of(&Method::HEAD, "/hand/id%2Esvg");
+        assert!(budget.admit(limits, ip, png, false, now).is_ok());
+        assert_eq!(budget.admit(limits, ip, hand, false, now), Err(WINDOW));
+        assert!(
+            budget
+                .admit(limits, ip, Kind::Expensive, false, now)
+                .is_ok()
+        );
+        assert!(budget.admit(limits, ip, Kind::Plain, false, now).is_ok());
     }
 
     #[test]

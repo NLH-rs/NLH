@@ -70,6 +70,9 @@ docker run … -e NLH_PAYROOF_TOKEN_FILE=/run/secrets/payroof_token …
 | `signups_per_minute` | `10` | Account creation (`POST /v1/accounts`, `POST /register`) budget per client IP per minute. Must be greater than 0. |
 | `signups_per_hour` | `30` | The same per hour, which stops slow mass registration from one machine. Must be greater than 0. |
 | `expensive_per_minute` | `60` | Budget per client IP per minute for requests that allocate server resources: creating tables, tournaments and agent keys, WebSocket tickets, withdrawals, voice sessions, and seating, rebuying and registering for tournaments (`/v1/tables/seat`, `join`, `rebuy`, `register`). Must be greater than 0. |
+| `share_enabled` | `true` | Enable public benchmark images, hand exports and social metadata. The regular web views and `/v1` API still work when disabled. |
+| `share_per_minute` | `30` | Public share requests per client IP per minute. Must be greater than 0. |
+| `max_share_jobs` | `2` | Concurrent share jobs. Additional requests get `503` with `Retry-After`. Set between 1 and 32. |
 | `auth_failures_per_minute` | `30` | Requests per client IP and minute that were answered `401`. Beyond it, requests that carry an `Authorization` header get `429` before any database lookup; anonymous requests are not affected. Must be greater than 0. |
 | `log_format` | `"text"` | `"text"` or `"json"`. |
 | `trusted_proxies` | `[]` | Reverse proxies, as IP addresses or CIDR blocks (`"172.30.53.2/32"`, `"10.0.0.0/8"`), whose `X-Forwarded-For` header names the client for rate limits. Empty: the TCP peer is the client. |

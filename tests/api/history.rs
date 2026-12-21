@@ -216,6 +216,11 @@ async fn folded_cards_stay_hidden_until_the_hand_is_old_enough() {
     // A spectator sees no hole cards, and nobody tabled any.
     let (_, spectator) = app.get(&path, None).await;
     assert_eq!(cards(&spectator), [Value::Null, Value::Null]);
+    let export = format!("/hand/{id}.json");
+    assert_eq!(
+        app.get(&export, Some(&a.token)).await,
+        (StatusCode::OK, spectator.clone())
+    );
     assert!(
         spectator["seats"]
             .as_array()
@@ -257,11 +262,120 @@ async fn folded_cards_stay_hidden_until_the_hand_is_old_enough() {
     app.clock.advance(1);
     let (_, public) = app.get(&path, None).await;
     assert!(cards(&public).iter().all(Value::is_array), "{public}");
+    assert_eq!(
+        app.get(&export, Some(&b.token)).await,
+        (StatusCode::OK, public.clone())
+    );
     assert_eq!(public["reveal"], "all");
     assert_eq!(public["reveal_at"], ended + DAY_MS);
     // The same cards the owners always saw.
     let (_, own) = app.get(&path, Some(&a.token)).await;
     assert_eq!(cards(&public), cards(&own));
+}
+
+#[tokio::test]
+async fn share_cards_serve_real_images_and_crawler_metadata() {
+    use axum::{
+        body::Body,
+        http::{Request, header},
+    };
+    use tower::ServiceExt;
+
+    let mut cfg = nlh::config::Config::from_toml_str(&play_config("")).expect("config");
+    cfg.server.public_url = Some("https://room.example".into());
+    let store = nlh::store::Store::open(&cfg.database).expect("store");
+    let app = App::with_store(
+        cfg,
+        &secrets(false),
+        store,
+        nlh::clock::Clock::manual(START),
+    );
+    let (table, a, b) = seat_two(&app).await;
+    play_hand(&app, &table, &[&a, &b], Style::AllIn).await;
+    let id = last_hand(&app, &table).await;
+    for path in [
+        "/benchmarks.png?players=all&mode=play&from=2023-11-14&to=2023-11-14",
+        &format!("/hand/{id}.png?lang=es&step=0"),
+    ] {
+        let resp = app
+            .router
+            .clone()
+            .oneshot(Request::get(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "{path}");
+        assert_eq!(resp.headers()[header::CONTENT_TYPE], "image/png");
+        assert_eq!(
+            resp.headers()[header::CACHE_CONTROL],
+            "public, max-age=30, must-revalidate"
+        );
+        let bytes = axum::body::to_bytes(resp.into_body(), 2_000_000)
+            .await
+            .unwrap();
+        assert_eq!(&bytes[..16], b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR");
+        assert_eq!(u32::from_be_bytes(bytes[16..20].try_into().unwrap()), 1200);
+        assert_eq!(u32::from_be_bytes(bytes[20..24].try_into().unwrap()), 630);
+    }
+    let (status, svg) = app
+        .get(&format!("/hand/{id}.svg?lang=es&step=0"), Some(&a.token))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let svg = svg.as_str().unwrap();
+    assert!(svg.contains("Reparto") && svg.contains("Paso 0"));
+    let (status, svg) = app.get(&format!("/hand/{id}.svg?lang=es"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(svg.as_str().unwrap().contains("Gana "));
+    let (status, svg) = app
+        .get(
+            "/benchmarks.svg?players=all&min_hands=1&from=2023-11-14&to=2023-11-14",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let svg = svg.as_str().unwrap();
+    assert!(svg.contains("All players") && svg.contains("Min. hands 1"));
+    assert!(svg.contains("2023-11-14 — 2023-11-14 UTC"));
+
+    let (status, meta) = app
+        .get(&format!("/share/hand/{id}?lang=es&step=0"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let meta = meta.as_str().unwrap();
+    assert!(meta.contains("<html lang=\"es\">"));
+    assert!(meta.contains("twitter:card"));
+    assert!(meta.contains(&format!(
+        "https://room.example/hand/{id}.png?lang=es&amp;step=0"
+    )));
+    let (status, meta) = app
+        .get(
+            "/share/benchmarks?players=key&mode=play&from=2023-11-14&to=2023-11-14",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let meta = meta.as_str().unwrap();
+    assert!(meta.contains(
+        "benchmarks.png?mode=key&amp;money=play&amp;from=1699920000000&amp;to=1700006400000"
+    ));
+    assert!(
+        meta.contains("benchmarks?players=key&amp;mode=play&amp;from=2023-11-14&amp;to=2023-11-14")
+    );
+    assert_eq!(
+        app.get("/benchmarks.svg?players=all&limit=101", None)
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        app.get("/benchmarks.svg?from=2023-02-29", None).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        app.get(&format!("/hand/{}.json", Uuid::nil()), None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
 }
 
 #[tokio::test]

@@ -72,6 +72,8 @@ pub struct AgentKey {
     pub name: String,
     /// Optional public alias on per-key benchmarks; `null` keeps it private.
     pub benchmark_label: Option<String>,
+    /// Explicit consent to link a published benchmark alias to this account.
+    pub benchmark_profile: bool,
     /// Creation time, Unix ms.
     pub created_at: u64,
     /// Last authenticated use, Unix ms (at most a minute stale); `null` if unused.
@@ -103,7 +105,7 @@ pub struct AgentLogin {
     pub last_used_at: Option<u64>,
 }
 
-const KEY_COLUMNS: &str = "id, name, created_at, last_used_at, is_default, oauth_client, oauth_client_name, benchmark_label";
+const KEY_COLUMNS: &str = "id, name, created_at, last_used_at, is_default, oauth_client, oauth_client_name, benchmark_label, benchmark_profile";
 
 struct KeyRow {
     id: String,
@@ -114,6 +116,7 @@ struct KeyRow {
     client: Option<String>,
     app_name: Option<String>,
     benchmark_label: Option<String>,
+    benchmark_profile: bool,
 }
 
 impl KeyRow {
@@ -127,6 +130,7 @@ impl KeyRow {
             client: row.get(5)?,
             app_name: row.get(6)?,
             benchmark_label: row.get(7)?,
+            benchmark_profile: row.get(8)?,
         })
     }
 
@@ -135,6 +139,7 @@ impl KeyRow {
             id: self.id,
             name: self.name,
             benchmark_label: self.benchmark_label,
+            benchmark_profile: self.benchmark_profile,
             created_at: to_u64(self.created_at)?,
             last_used_at: self.last_used_at.map(to_u64).transpose()?,
             default: self.default,
@@ -207,6 +212,7 @@ impl Tx<'_> {
             id,
             name: name.to_owned(),
             benchmark_label: None,
+            benchmark_profile: false,
             created_at: now,
             last_used_at: None,
             default: false,
@@ -234,7 +240,7 @@ impl Tx<'_> {
                      WHERE account = ?1 AND is_default = 1"
                 ),
                 [account],
-                |r| Ok((KeyRow::read(r)?, r.get::<_, Vec<u8>>(8)?)),
+                |r| Ok((KeyRow::read(r)?, r.get::<_, Vec<u8>>(9)?)),
             )
             .optional()?;
         if let Some((key, hash)) = existing {
@@ -275,6 +281,7 @@ impl Tx<'_> {
             id,
             name: DEFAULT_KEY_NAME.to_owned(),
             benchmark_label: None,
+            benchmark_profile: false,
             created_at: now,
             last_used_at: None,
             default: true,
@@ -318,18 +325,20 @@ impl Tx<'_> {
     }
 
     /// Updates owner-facing metadata without changing the key or its secret.
-    /// For the public label, `None` leaves it alone and `Some(None)` hides it.
+    /// For the public label, `None` leaves it alone and `Some(None)` hides it
+    /// and clears profile disclosure consent.
     pub fn update_agent_key(
         &self,
         account: &str,
         id: &str,
         name: Option<&str>,
         benchmark_label: Option<Option<&str>>,
+        benchmark_profile: Option<bool>,
         limits: &AccountsConfig,
     ) -> Result<AgentKey> {
-        if name.is_none() && benchmark_label.is_none() {
+        if name.is_none() && benchmark_label.is_none() && benchmark_profile.is_none() {
             return Err(StoreError::Invalid(
-                "provide a name or benchmark_label".into(),
+                "provide a name, benchmark_label or benchmark_profile".into(),
             ));
         }
         let name = name.map(|s| validate_name(s, limits)).transpose()?;
@@ -337,6 +346,25 @@ impl Tx<'_> {
             .flatten()
             .map(|s| validate_name(s, limits))
             .transpose()?;
+        if benchmark_profile == Some(true) && label.is_none() {
+            let published = if benchmark_label.is_some() {
+                false
+            } else {
+                self.conn()
+                    .query_row_cached(
+                        "SELECT benchmark_label IS NOT NULL FROM agent_keys WHERE account = ?1 AND id = ?2",
+                        params![account, id],
+                        |row| row.get::<_, bool>(0),
+                    )
+                    .optional()?
+                    .ok_or(StoreError::NotFound)?
+            };
+            if !published {
+                return Err(StoreError::Invalid(
+                    "benchmark_profile requires a public benchmark_label".into(),
+                ));
+            }
+        }
         let public_id = label.map(|_| uuid::Uuid::new_v4().to_string());
         self.conn()
             .query_row_cached(
@@ -345,8 +373,10 @@ impl Tx<'_> {
                         SET name = coalesce(?1, name),
                             benchmark_label = CASE WHEN ?2 THEN ?3 ELSE benchmark_label END,
                             benchmark_name_key = CASE WHEN ?2 THEN ?4 ELSE benchmark_name_key END,
-                            benchmark_id = coalesce(benchmark_id, ?5)
-                      WHERE account = ?6 AND id = ?7
+                            benchmark_id = coalesce(benchmark_id, ?5),
+                            benchmark_profile = CASE WHEN ?2 AND ?3 IS NULL THEN 0
+                                                     ELSE coalesce(?6, benchmark_profile) END
+                      WHERE account = ?7 AND id = ?8
                       RETURNING {KEY_COLUMNS}"
                 ),
                 params![
@@ -355,6 +385,7 @@ impl Tx<'_> {
                     label,
                     label.map(name_key),
                     public_id,
+                    benchmark_profile,
                     account,
                     id
                 ],

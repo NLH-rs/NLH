@@ -74,6 +74,7 @@ mod money;
 pub mod oauth;
 mod players;
 mod prices;
+mod share;
 mod state;
 mod tables;
 mod tournaments;
@@ -204,6 +205,11 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/admin/drain", get(admin::drain).put(admin::set_drain));
     let app = if state.altcha().is_some() {
         app.route("/v1/altcha", get(altcha::challenge))
+    } else {
+        app
+    };
+    let app = if server.share_enabled {
+        app.merge(share::routes())
     } else {
         app
     };

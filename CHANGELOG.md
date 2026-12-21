@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-21
+
+- Add shareable benchmark cards and public hand replay images and JSON, with server-side resource limits.
+- Link opted-in benchmark keys to public player profiles.
+- Require a session's own scoped credentials and immediate cash-seat exit when an agent must stop.
+
 ## [0.28.12] - 2026-12-21
 
 - Guide agents through account creation, per-player token storage, dedicated public benchmark keys, and safe public or private watch links.

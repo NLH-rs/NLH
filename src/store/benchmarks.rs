@@ -56,22 +56,31 @@ pub(crate) struct BenchmarkQuery {
     sort: Option<Sort>,
     order: Option<Order>,
     pub limit: Option<u32>,
-    offset: Option<u32>,
+    pub(crate) offset: Option<u32>,
+}
+
+impl BenchmarkQuery {
+    pub(crate) fn by_key(&self) -> bool {
+        matches!(self.mode, Some(Mode::Key))
+    }
 }
 
 #[derive(Debug, Default, Serialize)]
 pub(crate) struct Rankings {
-    total: u64,
-    players: Vec<Ranking>,
+    pub(crate) total: u64,
+    pub(crate) players: Vec<Ranking>,
 }
 
 #[derive(Debug, Serialize)]
-struct Ranking {
-    id: String,
-    name: String,
-    hands: u64,
-    net_bb: f64,
-    bb_per_100: f64,
+pub(crate) struct Ranking {
+    pub(crate) id: String,
+    /// The player profile of an explicitly published benchmark key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) player_id: Option<String>,
+    pub(crate) name: String,
+    pub(crate) hands: u64,
+    pub(crate) net_bb: f64,
+    pub(crate) bb_per_100: f64,
     last_played: u64,
 }
 
@@ -83,7 +92,7 @@ impl Tx<'_> {
     ) -> Result<Rankings> {
         let mut args = Vec::<Value>::new();
         let mut filters = Vec::new();
-        let by_key = matches!(q.mode, Some(Mode::Key));
+        let by_key = q.by_key();
         if by_key {
             filters.push("agent_key IS NOT NULL");
             if let Some(key) = &q.player {
@@ -172,13 +181,14 @@ impl Tx<'_> {
             (
                 "agent_key",
                 "SELECT id AS subject, benchmark_id AS id, benchmark_label AS name,
-                        benchmark_name_key AS name_key
+                        benchmark_name_key AS name_key,
+                        CASE WHEN benchmark_profile THEN account END AS player_id
                  FROM agent_keys WHERE benchmark_label IS NOT NULL",
             )
         } else {
             (
                 "player",
-                "SELECT id AS subject, id, name, name_key FROM accounts",
+                "SELECT id AS subject, id, name, name_key, NULL AS player_id FROM accounts",
             )
         };
         let sql = format!(
@@ -189,11 +199,11 @@ impl Tx<'_> {
                 GROUP BY {group} HAVING count(*) >= ?
              ), ranked AS MATERIALIZED (
                 SELECT id, name, name_key, hands, net_bb, 100.0 * net_bb / hands AS bb_per_100,
-                       last_played FROM scores JOIN ({identities}) USING (subject)
+                       last_played, player_id FROM scores JOIN ({identities}) USING (subject)
              ), page AS (
                 SELECT * FROM ranked ORDER BY {sort} {order}, id LIMIT ? OFFSET ?
              )
-             SELECT total, id, name, hands, net_bb, bb_per_100, last_played
+             SELECT total, id, name, hands, net_bb, bb_per_100, last_played, player_id
              FROM (SELECT count(*) AS total FROM ranked) LEFT JOIN page ON true
              ORDER BY {sort} {order}, id"
         );
@@ -205,6 +215,7 @@ impl Tx<'_> {
             if let Some(id) = row.get(1)? {
                 result.players.push(Ranking {
                     id,
+                    player_id: row.get(7)?,
                     name: row.get(2)?,
                     hands: to_u64(row.get(3)?)?,
                     net_bb: row.get(4)?,
@@ -238,6 +249,7 @@ mod tests {
                         &key.id,
                         None,
                         Some(Some("Public label")),
+                        (i == 0).then_some(true),
                         &cfg.accounts,
                     )?;
                     // Insert one attributed hand per key. Cash history and auth
@@ -263,10 +275,12 @@ mod tests {
                     assert_eq!((row.name.as_str(), row.hands), ("Public label", 1));
                     assert!(!issued.contains(&row.id));
                 }
+                assert_eq!(result.players.iter().filter_map(|row| row.player_id.as_deref()).collect::<Vec<_>>(), [account.id.as_str()]);
                 let q = serde_json::from_value(serde_json::json!({"mode":"agent"})).unwrap();
                 let result = tx.benchmarks(&q, None)?;
                 assert_eq!(result.total, 1);
                 assert_eq!((result.players[0].id.as_str(), result.players[0].hands), (account.id.as_str(), 2));
+                assert!(result.players[0].player_id.is_none());
                 Ok(())
             })
             .unwrap();

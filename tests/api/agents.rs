@@ -149,6 +149,7 @@ async fn benchmarks_use_accepted_decisions_not_the_seat_mark() {
         assert_eq!(body["id"], *key_id);
         assert_eq!(body["name"], "private nickname");
         assert_eq!(body["benchmark_label"], "Model One");
+        assert_eq!(body["benchmark_profile"], false);
         assert!(body.get("token").is_none());
     }
     // The owner+key decisions on the first seat don't qualify. The other
@@ -207,6 +208,55 @@ async fn benchmarks_use_accepted_decisions_not_the_seat_mark() {
     assert_eq!(s, StatusCode::OK, "{renamed}");
     assert_eq!(renamed["benchmark_label"], "Model One");
     assert_eq!(app.get("/v1/me", Some(&other_key)).await.0, StatusCode::OK);
+    let (_, svg) = app.get("/benchmarks.svg?players=key", None).await;
+    let svg = svg.as_str().unwrap();
+    assert!(svg.contains("Model One"));
+    assert!(!svg.contains("/player/"));
+    let (s, linked) = app
+        .call(
+            "PATCH",
+            &path,
+            Some(&other.token),
+            Some(json!({"benchmark_profile":true})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{linked}");
+    assert_eq!(linked["benchmark_profile"], true);
+    let (_, keys) = app.get("/v1/me/agent-keys", Some(&other.token)).await;
+    assert!(
+        keys["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|key| { key["id"] == other_id && key["benchmark_profile"] == true })
+    );
+    let (_, page) = app.get(key_benchmarks, None).await;
+    assert_eq!(page["players"][0]["player_id"], other.id.to_string());
+    let (_, svg) = app.get("/benchmarks.svg?players=key", None).await;
+    assert!(
+        svg.as_str()
+            .unwrap()
+            .contains(&format!("/player/{}", other.id))
+    );
+    let (s, unlinked) = app
+        .call(
+            "PATCH",
+            &path,
+            Some(&other.token),
+            Some(json!({"benchmark_profile":false})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{unlinked}");
+    assert_eq!(app.get(key_benchmarks, None).await.1, published);
+    let (s, _) = app
+        .call(
+            "PATCH",
+            &path,
+            Some(&other.token),
+            Some(json!({"benchmark_profile":true})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
     let (s, _) = app
         .call(
             "PATCH",
@@ -234,6 +284,7 @@ async fn benchmarks_use_accepted_decisions_not_the_seat_mark() {
         .await;
     assert_eq!(page["players"][0]["name"], "Model Two");
     assert_eq!(page["players"][0]["hands"], 1);
+    assert!(page["players"][0].get("player_id").is_none());
     assert_eq!(
         app.call("DELETE", &path, Some(&other.token), None).await.0,
         StatusCode::NO_CONTENT

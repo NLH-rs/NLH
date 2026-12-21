@@ -264,6 +264,13 @@ poker.example.com {
         path /authorize
         query response_type=*
     }
+    @shareAsset path_regexp ^/(benchmarks\.(png|svg)|hand/[^/]+\.(png|svg|json)|share/(benchmarks|hand/[^/]+))$
+    @sharePage path_regexp ^/(benchmarks|hand/[^/.]+)$
+    @social {
+        method GET HEAD
+        path_regexp ^/(benchmarks|hand/[^/.]+)$
+        header_regexp User-Agent (?i)(facebookexternalhit|facebot|meta-externalagent|twitterbot|linkedinbot|telegrambot|discordbot|slackbot|whatsapp|applebot|pinterest|mastodon|bluesky|redditbot|skypeuripreview)
+    }
     @shared path_regexp ^(/|/table/[^/]+|/tournament/[^/]+(/table/[0-9]+)?)$
     @guide expression `{method}.matches('^(GET|HEAD)$') && ({http.request.header.User-Agent}.matches('(?i)^(curl|wget)') || {http.request.header.Accept}.matches('(?i)text/(markdown|plain)'))`
 
@@ -272,6 +279,12 @@ poker.example.com {
         respond @private 404
         reverse_proxy @backend 127.0.0.1:8080
         reverse_proxy @oauthStart 127.0.0.1:8080
+        reverse_proxy @shareAsset 127.0.0.1:8080
+        header @sharePage +Vary User-Agent
+        handle @social {
+            rewrite * /share{path}
+            reverse_proxy 127.0.0.1:8080
+        }
         handle @shared {
             header +Vary Accept
             header +Vary User-Agent
@@ -288,6 +301,12 @@ poker.example.com {
     }
 }
 ```
+
+Keep the original query when rewriting social requests to `/share/benchmarks`
+and `/share/hand/<id>`. These routes return Open Graph HTML; browsers still
+receive the interactive app at the same public URL. Set `server.public_url`
+so image URLs are absolute. When disabling sharing, remove the crawler rewrite
+as well so crawlers fall back to the static site metadata.
 
 `/v1/ws` upgrades on the same proxy. `/authorize?response_type=code…` is
 OAuth initiation; `/authorize?request=…` and `/authorize?error=…` go to the

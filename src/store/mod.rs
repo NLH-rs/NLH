@@ -72,10 +72,16 @@ pub use treasury::{AssetTreasury, TreasuryReport};
 pub use withdrawals::{Withdrawal, WithdrawalStatus};
 
 /// Embedded migrations, applied in order; `PRAGMA user_version` is the number applied.
-pub const MIGRATIONS: &[(&str, &str)] = &[(
-    "0001_initial",
-    include_str!("../../migrations/0001_initial.sql"),
-)];
+pub const MIGRATIONS: &[(&str, &str)] = &[
+    (
+        "0001_initial",
+        include_str!("../../migrations/0001_initial.sql"),
+    ),
+    (
+        "0002_benchmark_profile",
+        include_str!("../../migrations/0002_benchmark_profile.sql"),
+    ),
+];
 
 /// SQLite header marker (`NLH\0`), distinguishing the new baseline from
 /// legacy databases that also used `user_version = 1`.
@@ -499,6 +505,36 @@ mod tests {
         })
         .expect_err("newer");
         assert!(matches!(err, StoreError::Setup(_)));
+    }
+
+    #[test]
+    fn benchmark_profile_migration_does_not_link_existing_aliases() {
+        let mut conn = Connection::open_in_memory().expect("database");
+        conn.execute_batch(MIGRATIONS[0].1).expect("v1 schema");
+        conn.pragma_update(None, "user_version", 1).unwrap();
+        conn.pragma_update(None, "application_id", APPLICATION_ID)
+            .unwrap();
+        conn.execute_batch(
+            "INSERT INTO accounts (id, name, name_key, token_hash, created_at)
+                 VALUES ('owner', 'Owner', 'owner', zeroblob(32), 0);
+             INSERT INTO agent_keys (id, account, name, token_hash, created_at,
+                                    benchmark_id, benchmark_label, benchmark_name_key)
+                 VALUES ('private', 'owner', 'Private', zeroblob(32), 0,
+                         'public', 'Public', 'public');",
+        )
+        .expect("old published alias");
+        migrate(&mut conn).expect("upgrade");
+        let (id, label, profile): (String, String, bool) = conn
+            .query_row(
+                "SELECT benchmark_id, benchmark_label, benchmark_profile FROM agent_keys",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("published key");
+        assert_eq!(
+            (id.as_str(), label.as_str(), profile),
+            ("public", "Public", false)
+        );
     }
 
     #[test]

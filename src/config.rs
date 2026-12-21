@@ -185,6 +185,12 @@ pub struct ServerConfig {
     /// resources: creating tables, tournaments, agent keys, WebSocket tickets,
     /// withdrawals and voice sessions.
     pub expensive_per_minute: u32,
+    /// Enables public hand exports, benchmark images and share metadata.
+    pub share_enabled: bool,
+    /// Per peer IP budget per minute for public share endpoints.
+    pub share_per_minute: u32,
+    /// Concurrent share jobs, including work detached by a request timeout.
+    pub max_share_jobs: usize,
     /// Per peer IP budget per minute of requests that were refused for bad
     /// credentials (401); beyond it requests carrying credentials get 429
     /// without being checked against the database.
@@ -267,6 +273,9 @@ impl Default for ServerConfig {
             signups_per_minute: 10,
             signups_per_hour: 30,
             expensive_per_minute: 60,
+            share_enabled: true,
+            share_per_minute: 30,
+            max_share_jobs: 2,
             auth_failures_per_minute: 30,
             log_format: LogFormat::Text,
             cors_origins: OFFICIAL_CLIENT_ORIGINS.map(String::from).to_vec(),
@@ -1427,6 +1436,10 @@ impl Config {
         e.positive("server.signups_per_minute", s.signups_per_minute.into());
         e.positive("server.signups_per_hour", s.signups_per_hour.into());
         e.positive("server.expensive_per_minute", s.expensive_per_minute.into());
+        e.positive("server.share_per_minute", s.share_per_minute.into());
+        if !(1..=32).contains(&s.max_share_jobs) {
+            e.push("server.max_share_jobs", "must be between 1 and 32");
+        }
         e.positive(
             "server.auth_failures_per_minute",
             s.auth_failures_per_minute.into(),
@@ -2371,6 +2384,9 @@ mod tests {
             "signups_per_minute",
             "signups_per_hour",
             "expensive_per_minute",
+            "share_enabled",
+            "share_per_minute",
+            "max_share_jobs",
             "auth_failures_per_minute",
             "escalate_after",
             "max_escalation",

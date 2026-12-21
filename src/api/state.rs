@@ -70,6 +70,7 @@ struct Inner {
     /// Responses built from the configuration once.
     documents: Documents,
     prices: super::prices::Prices,
+    share_jobs: Arc<tokio::sync::Semaphore>,
     /// Slots for requests that wait for a turn (long polls and the MCP
     /// `wait_for_turn` tool); see [`super::turns`].
     turn_waiters: Arc<tokio::sync::Semaphore>,
@@ -159,6 +160,7 @@ impl AppState {
             oauth: Oauth::new(&cfg),
             documents,
             prices: Default::default(),
+            share_jobs: Arc::new(tokio::sync::Semaphore::new(cfg.server.max_share_jobs)),
             // A separate budget: a waiter gives its admission slot back while
             // it sleeps (see `guard::Admission`), so waiters can never starve
             // other requests of `max_inflight`.
@@ -175,6 +177,19 @@ impl AppState {
     /// The database handle.
     pub fn store(&self) -> &Store {
         &self.0.store
+    }
+
+    pub(super) fn share_slot(&self) -> Result<tokio::sync::OwnedSemaphorePermit, ApiError> {
+        Arc::clone(&self.0.share_jobs)
+            .try_acquire_owned()
+            .map_err(|_| {
+                ApiError::new(
+                    axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                    "share_busy",
+                    "too many share requests, retry shortly",
+                )
+                .retry_after(1)
+            })
     }
 
     /// The game runtime (drive it with [`Games::tick`] in tests).

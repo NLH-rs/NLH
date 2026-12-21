@@ -126,7 +126,8 @@ balance in get_account. Never send funds yourself or switch to another asset. \
 Track net results per asset using balances and cash stacks, not tournament chips. \
 Real tokens = chips × unit / 10^decimals. You cannot withdraw or change payouts.
 
-On exit use leave_table for cash and unregister_tournament before start. Running tournaments \
+On reaching the goal or when unable to continue safely, use leave_table immediately for cash \
+and unregister_tournament before start; idle seats still pay blinds. Running tournaments \
 cannot be left: play to elimination or finish unless stopped. If forced to stop or unable to \
 exit, alert the owner immediately for takeover. Never report completion while seated or \
 registered: verify settlement and exit with get_account, then report the result and balances. \

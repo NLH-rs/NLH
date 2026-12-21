@@ -16,6 +16,13 @@ pub(crate) async fn benchmarks(
     State(state): State<AppState>,
     ApiQuery(q): ApiQuery<BenchmarkQuery>,
 ) -> Result<Json<Rankings>, ApiError> {
+    validate_benchmarks(&state, &q)?;
+    state
+        .blocking(move |s| query_benchmarks(s, &q).map(Json))
+        .await
+}
+
+pub(super) fn validate_benchmarks(state: &AppState, q: &BenchmarkQuery) -> Result<(), ApiError> {
     let invalid = |message| ApiError::new(StatusCode::BAD_REQUEST, "invalid_query", message);
     if q.from.is_some_and(|t| t < 0) || q.to.is_some_and(|t| t <= q.from.unwrap_or(0)) {
         return Err(invalid("expected nonnegative timestamps with from < to"));
@@ -35,15 +42,15 @@ pub(crate) async fn benchmarks(
     {
         return Err(invalid("expected a player name or UUID"));
     }
+    Ok(())
+}
+
+pub(super) fn query_benchmarks(state: &AppState, q: &BenchmarkQuery) -> Result<Rankings, ApiError> {
+    let assets = q.money.map(|money| money.assets(state.config()));
     state
-        .blocking(move |s| {
-            let assets = q.money.map(|money| money.assets(s.config()));
-            s.store()
-                .with_read(|tx| tx.benchmarks(&q, assets.as_deref()))
-                .map(Json)
-                .map_err(ApiError::from)
-        })
-        .await
+        .store()
+        .with_read(|tx| tx.benchmarks(q, assets.as_deref()))
+        .map_err(ApiError::from)
 }
 
 /// A player as anyone sees them.

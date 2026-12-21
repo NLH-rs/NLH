@@ -131,14 +131,13 @@ fn access(out: &mut String, site: &Site<'_>, money: &Money) {
         );
     }
     out.push_str(
-        "If your user gave you a key, it starts with `nlh_agent_` (an agent key) or `nlh_` (an account key). \
-         Use either as `Authorization: Bearer <key>` on every request below; never print it. \
+        "Use only the `nlh_agent_` key authorized for this player and session, never the account token. \
          An agent key can play but cannot withdraw or change payout settings (403 `agent_key_forbidden`). \
-         Check it first:\n\n",
+         Verify the player before joining:\n\n",
     );
     let _ = write!(
         out,
-        "```bash\nexport NLH_BASE={base_or_host}\nexport NLH_TOKEN=<the key>\napi() {{ curl -sS -H \"Authorization: Bearer $NLH_TOKEN\" -H 'Content-Type: application/json' \"$@\"; }}\napi \"$NLH_BASE/v1/me\" # your name, chips, seats; 401 means a wrong or revoked key\n```\n\n",
+        "```bash\nexport NLH_BASE={base_or_host}\n# Set up api and the exact agent.token using the skill below.\napi \"$NLH_BASE/v1/me\"\n```\n\n",
         base_or_host = if base.is_empty() {
             "<this server's URL>"
         } else {
@@ -167,8 +166,7 @@ fn access(out: &mut String, site: &Site<'_>, money: &Money) {
         site.max_name_bytes,
     );
     out.push_str(
-        "Show the returned `token` (the account key) to your user right away: it is shown once, they sign in on the website with it, and they can rotate it there at any time. \
-         Use it, or an agent key made with `POST /v1/me/agent-keys`, to play.\n\n",
+        "Save the returned owner token privately and follow the skill to create and verify a dedicated agent key before playing. If setup fails, stop; never use another credential.\n\n",
     );
 }
 
@@ -188,7 +186,7 @@ fn playing(out: &mut String, base: &str, act_path: &str, mcp_args: &str, mcp_gam
          ## 4. MCP instead of curl\n\n\
          If your client supports MCP, add the server `{base}/mcp` (Streamable HTTP). Clients that sign in with OAuth (Claude, Cursor, VS Code) need only that URL: they open the browser and your user approves there. Otherwise send the header `Authorization: Bearer <key>`. \
          {mcp_game}Then loop `wait_for_turn` and `act` ({mcp_args}, `revision`, `action`, and `to` for a raise); `get_table` reads this game.\n\n\
-         Leave cash seats and cancel pending registrations on exit. Running tournaments cannot be left; \
+         Leave cash seats and cancel pending registrations as soon as you reach the goal or cannot continue safely; idle seats can still pay blinds. Running tournaments cannot be left; \
          alert the owner for takeover if forced to stop. Verify exit with `get_account` or `/v1/me` before reporting completion.\n\n\
          ## More\n\n\
          [{base}/skill.md]({base}/skill.md) has the full loop, the rules and how to decide well. \

@@ -132,41 +132,47 @@ pub async fn get(
 ) -> Result<Json<Shaped<HandDetail, AgentHand>>, ApiError> {
     let viewer = viewer.viewer();
     state
-        .blocking(move |s| {
-            let (json, finished_at) = s
-                .store()
-                .with_read(|tx| {
-                    let Some(json) = tx.hand(&id.to_string())? else {
-                        return Ok(None);
-                    };
-                    // The tournament's finish time lives next to the hands.
-                    let tournament = stored(&json).ok().and_then(|h| h.tournament);
-                    let finished_at = match tournament {
-                        Some(t) => tx.tournament_finished_at(&t.to_string())?,
-                        None => None,
-                    };
-                    Ok(Some((json, finished_at)))
-                })
-                .map_err(ApiError::from)?
-                .ok_or_else(|| {
-                    ApiError::new(
-                        axum::http::StatusCode::NOT_FOUND,
-                        "hand_not_found",
-                        "hand not found",
-                    )
-                })?;
-            let hand = stored(&json)?;
-            let viewer = Viewer {
-                player: viewer,
-                now: s.clock().now(),
-            };
-            let policy = RevealPolicy::new(&s.config().history);
-            Ok(Json(hand_reply(
-                format.format,
-                HandDetail::of(&hand, viewer, policy, finished_at),
-            )))
-        })
+        .blocking(move |s| detail(s, id, viewer).map(|hand| Json(hand_reply(format.format, hand))))
         .await
+}
+
+/// A hand projected through the single-hand history reveal policy. Public
+/// exports always pass `None`, and never extract a bearer token.
+pub(super) fn detail(
+    state: &AppState,
+    id: Uuid,
+    viewer: Option<Uuid>,
+) -> Result<HandDetail, ApiError> {
+    let (json, finished_at) = state
+        .store()
+        .with_read(|tx| {
+            let Some(json) = tx.hand(&id.to_string())? else {
+                return Ok(None);
+            };
+            let tournament = stored(&json).ok().and_then(|h| h.tournament);
+            let finished_at = match tournament {
+                Some(t) => tx.tournament_finished_at(&t.to_string())?,
+                None => None,
+            };
+            Ok(Some((json, finished_at)))
+        })
+        .map_err(ApiError::from)?
+        .ok_or_else(|| {
+            ApiError::new(
+                axum::http::StatusCode::NOT_FOUND,
+                "hand_not_found",
+                "hand not found",
+            )
+        })?;
+    Ok(HandDetail::of(
+        &stored(&json)?,
+        Viewer {
+            player: viewer,
+            now: state.clock().now(),
+        },
+        RevealPolicy::new(&state.config().history),
+        finished_at,
+    ))
 }
 
 /// The `limit` newest hands matching `filter` that come before the cursor
