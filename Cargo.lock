@@ -40,9 +40,9 @@ dependencies = [
 
 [[package]]
 name = "alloy-consensus"
-version = "2.7.0"
+version = "2.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ab52ed42291916c408cc77fd83400d3b71c906b75aae0728c3f55aa47ecbe6c"
+checksum = "029de86d68e1024179c48912531f06ebcbb663ed6862b44107f58b23a7fc30dd"
 dependencies = [
  "alloy-eips",
  "alloy-primitives",
@@ -67,9 +67,9 @@ dependencies = [
 
 [[package]]
 name = "alloy-consensus-any"
-version = "2.7.0"
+version = "2.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d971602c0b784d55941f70ac2a4991731f959aeb00fd3c62b48f62f1223b78c"
+checksum = "3ca574464f5b82b10dd799f8a5ea88f714ffa5ef9ff41962403b67f1a40429e2"
 dependencies = [
  "alloy-consensus",
  "alloy-eips",
@@ -134,9 +134,9 @@ dependencies = [
 
 [[package]]
 name = "alloy-eip8141"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0a572d235bdc2034d1d25d12116f6ce12210cbff7e9ab987763f0f3d2bfcbf82"
+checksum = "a659a9ecc3839986f494ecad30d657a2c772ca26e82119939cf5b842218acad3"
 dependencies = [
  "alloy-primitives",
  "alloy-rlp",
@@ -147,9 +147,9 @@ dependencies = [
 
 [[package]]
 name = "alloy-eips"
-version = "2.7.0"
+version = "2.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5db131c562f39838fe25e22215c03c8431cca80d7d6780b8950d5d6290dbe3a4"
+checksum = "0e9260c47de2635e25f5dc481590e0a1cf3381d48182046beb5fba6837c77398"
 dependencies = [
  "alloy-eip2124",
  "alloy-eip2930",
@@ -184,9 +184,9 @@ dependencies = [
 
 [[package]]
 name = "alloy-json-rpc"
-version = "2.7.0"
+version = "2.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8298c3fe4876c081ff1eb183cce4bddf0ead0b8b46ad44b8266f3fb02a26aca1"
+checksum = "6022cf6aed6ec91fa71395dfb12b65056a6be3c9294f66ed64d74f0a6870ea0f"
 dependencies = [
  "alloy-primitives",
  "alloy-sol-types",
@@ -199,9 +199,9 @@ dependencies = [
 
 [[package]]
 name = "alloy-network"
-version = "2.7.0"
+version = "2.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2c2b2ff92853843b66dea504aafa51a3580db70a6287b1ae72838fdd6ed919d6"
+checksum = "86d5c79f4f9c84c00aee99d5004b43330c1067e5cc2e46c336cf76b22ae61817"
 dependencies = [
  "alloy-consensus",
  "alloy-consensus-any",
@@ -225,9 +225,9 @@ dependencies = [
 
 [[package]]
 name = "alloy-network-primitives"
-version = "2.7.0"
+version = "2.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b958a7f212cf0c5e76ed3aa1766ce7e1dd6fb067ed4684b02b221e06b28d50ba"
+checksum = "4c8b3e5e1547eda73eb627eed567f01781928489d88097e7d73d0a1b983b4a85"
 dependencies = [
  "alloy-consensus",
  "alloy-eips",
@@ -238,9 +238,9 @@ dependencies = [
 
 [[package]]
 name = "alloy-primitives"
-version = "1.7.3"
+version = "1.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5e9dbd49258ac3ab893a481d46be29b58be7f734dcac46cd80b6b13ee36566c"
+checksum = "bd254868e6760bcd7f113827296e1e8a0172c3c54940b84f0e206713c233891c"
 dependencies = [
  "alloy-rlp",
  "bytes",
@@ -254,7 +254,6 @@ dependencies = [
  "itoa",
  "k256",
  "keccak-asm",
- "paste",
  "proptest",
  "rand 0.9.5",
  "rapidhash",
@@ -289,9 +288,9 @@ dependencies = [
 
 [[package]]
 name = "alloy-rpc-types-any"
-version = "2.7.0"
+version = "2.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5550bbf1402d1c238add6a19919fcd66190fb59b96c8ffa98bdecfdae9a79a44"
+checksum = "f2b8ae6a206c9fff76367ba9f56e8c40483270e4ffe3c50ade16eb9f5ce6d4d1"
 dependencies = [
  "alloy-consensus-any",
  "alloy-network-primitives",
@@ -304,9 +303,9 @@ dependencies = [
 
 [[package]]
 name = "alloy-rpc-types-eth"
-version = "2.7.0"
+version = "2.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f86ad9ec4154507ab53704c81c94502feea58bf9ab665a8bf41028e679959ea7"
+checksum = "452b16d8e7a518763007a37412fcf18a7afc8b15c8a9aca5033dfc78d17ce3d7"
 dependencies = [
  "alloy-consensus",
  "alloy-consensus-any",
@@ -326,9 +325,9 @@ dependencies = [
 
 [[package]]
 name = "alloy-serde"
-version = "2.7.0"
+version = "2.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "91f8ede21a55491cdc0394efce1917f090db84638d52273546b4433970c76dc2"
+checksum = "383b11184982ac65fa55a1cd524faf6d23065c51dd59e9af0b171d5f66fc93d8"
 dependencies = [
  "alloy-primitives",
  "serde",
@@ -337,9 +336,9 @@ dependencies = [
 
 [[package]]
 name = "alloy-signer"
-version = "2.7.0"
+version = "2.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fa689ab44ddcce7b5685736c611ef28637e0215a07443835dd8d0ee40f0ad516"
+checksum = "f00b11259fad69979fc50d8f945459667651beed25066ba6a451235b7e6902a2"
 dependencies = [
  "alloy-primitives",
  "async-trait",
@@ -352,9 +351,9 @@ dependencies = [
 
 [[package]]
 name = "alloy-signer-local"
-version = "2.7.0"
+version = "2.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab78f32b06fc14287b03512fc2d3a306c0b878f20b7342e8f124be099e622e92"
+checksum = "8dc2224c93d99e00cb1c4d24a8866c283e8894d9bdb085b1627dcf8318903ec5"
 dependencies = [
  "alloy-consensus",
  "alloy-network",
@@ -454,9 +453,9 @@ dependencies = [
 
 [[package]]
 name = "alloy-tx-macros"
-version = "2.7.0"
+version = "2.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e937f4b8a5c54091d0f7b4d53a15e14cb6834989f695a91aaa92ad77c29752f"
+checksum = "fa9da9b4d7553efe723bd77c0d2a9cd560a585b74b0ecc3bdff4dfc4db2db8c3"
 dependencies = [
  "darling",
  "proc-macro2",
@@ -1283,7 +1282,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dec64a10a1f3012c9950a1759c99e09444a61087441a9b1ced0039c21365f859"
 dependencies = [
  "cfg-if",
- "cpufeatures 0.3.1",
+ "cpufeatures 0.2.17",
  "proptest",
  "serde_core",
 ]
@@ -1641,7 +1640,7 @@ dependencies = [
  "nom 8.0.0",
  "once_cell",
  "pkcs8 0.11.0",
- "rand 0.10.4",
+ "rand 0.10.5",
  "rcgen",
  "sec1 0.8.1",
  "signature 3.0.0",
@@ -2057,13 +2056,13 @@ dependencies = [
 
 [[package]]
 name = "getrandom"
-version = "0.4.3"
+version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099"
+checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
 dependencies = [
  "cfg-if",
  "libc",
- "r-efi 6.0.0",
+ "r-efi 7.2.0",
  "rand_core 0.10.1",
 ]
 
@@ -2713,7 +2712,7 @@ version = "0.1.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c00acbd29eabad4a2392fa0e921c874934dbbf4194312ad20f04a0ed67a3cb3"
 dependencies = [
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "libc",
 ]
 
@@ -2810,12 +2809,13 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "libsqlite3-sys"
-version = "0.40.0"
+version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215"
+checksum = "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa"
 dependencies = [
  "cc",
  "pkg-config",
+ "sqlite-wasm-rs",
  "vcpkg",
 ]
 
@@ -2925,7 +2925,7 @@ dependencies = [
  "base64 0.23.1",
  "clap",
  "futures-util",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "hex",
  "hmac 0.13.0",
  "reqwest",
@@ -3298,7 +3298,7 @@ dependencies = [
  "chacha20",
  "core_detect",
  "num-traits",
- "rand 0.10.4",
+ "rand 0.10.5",
  "rand_xorshift",
  "regex-syntax",
  "unarray",
@@ -3337,9 +3337,9 @@ checksum = "69cdb34c158ceb288df11e18b4bd39de994f6657d83847bdffdbd7f346754b0f"
 
 [[package]]
 name = "r-efi"
-version = "6.0.0"
+version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
+checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "radium"
@@ -3372,12 +3372,12 @@ dependencies = [
 
 [[package]]
 name = "rand"
-version = "0.10.4"
+version = "0.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f6fa277c67e6ea590466f04c3fe82cb509f0864fe470643e5570de9514a9b11"
+checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
 dependencies = [
  "chacha20",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "rand_core 0.10.1",
 ]
 
@@ -3643,7 +3643,7 @@ dependencies = [
  "parity-scale-codec",
  "primitive-types",
  "proptest",
- "rand 0.10.4",
+ "rand 0.10.5",
  "rand 0.8.8",
  "rand 0.9.5",
  "rlp",
@@ -3661,9 +3661,9 @@ checksum = "48fd7bd8a6377e15ad9d42a8ec25371b94ddc67abe7c8b9127bec79bebaaae18"
 
 [[package]]
 name = "rusqlite"
-version = "0.43.0"
+version = "0.44.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f172c4812a19b26d1c23cdb0070e69db335503dfa378b910eb857386e5b8beba"
+checksum = "18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9"
 dependencies = [
  "bitflags",
  "fallible-iterator",
@@ -3671,7 +3671,6 @@ dependencies = [
  "hashlink",
  "libsqlite3-sys",
  "smallvec",
- "sqlite-wasm-rs",
 ]
 
 [[package]]
@@ -3728,9 +3727,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.48"
+version = "0.23.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8"
+checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
 dependencies = [
  "aws-lc-rs",
  "once_cell",
@@ -3986,9 +3985,9 @@ dependencies = [
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -3996,18 +3995,18 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4016,9 +4015,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -4314,9 +4313,9 @@ dependencies = [
 
 [[package]]
 name = "sqlite-wasm-rs"
-version = "0.6.3"
+version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867"
+checksum = "96a699020b511fe064f00451f05c8730f19da4d06a1c979e601737569e8ab468"
 dependencies = [
  "cc",
  "rsqlite-vfs",
@@ -4514,7 +4513,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -4632,9 +4631,9 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tokio"
-version = "1.54.1"
+version = "1.54.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
+checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
 dependencies = [
  "bytes",
  "libc",
@@ -4808,9 +4807,9 @@ checksum = "8df9b6e13f2d32c91b9bd719c00d1958837bc7dec474d94952798cc8e69eeec3"
 
 [[package]]
 name = "tracing"
-version = "0.1.44"
+version = "0.1.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100"
+checksum = "9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77"
 dependencies = [
  "pin-project-lite",
  "tracing-attributes",
@@ -4819,13 +4818,13 @@ dependencies = [
 
 [[package]]
 name = "tracing-attributes"
-version = "0.1.31"
+version = "0.1.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7490cfa5ec963746568740651ac6781f701c9c5ea257c58e057f3ba8cf69e8da"
+checksum = "a1bf18edb3c3149ac77584ae2b04ad490ff938f9acf35a61296cf105509fef64"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -4850,9 +4849,9 @@ dependencies = [
 
 [[package]]
 name = "tracing-subscriber"
-version = "0.3.23"
+version = "0.3.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb7f578e5945fb242538965c2d0b04418d38ec25c79d160cd279bf0731c8d319"
+checksum = "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
 dependencies = [
  "matchers",
  "nu-ansi-term",
@@ -4900,7 +4899,7 @@ dependencies = [
  "http",
  "httparse",
  "log",
- "rand 0.10.4",
+ "rand 0.10.5",
  "rustls",
  "rustls-pki-types",
  "sha1 0.11.0",
@@ -5046,7 +5045,7 @@ version = "1.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
 dependencies = [
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "js-sys",
  "serde_core",
  "wasm-bindgen",
