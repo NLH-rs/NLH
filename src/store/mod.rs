@@ -37,12 +37,13 @@ mod withdrawals;
 
 use std::{
     cell::RefCell,
-    collections::BTreeSet,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard},
     time::Duration,
 };
 
 use rusqlite::{Connection, Transaction, TransactionBehavior};
+use uuid::Uuid;
 
 use crate::{
     config::DatabaseConfig,
@@ -232,7 +233,12 @@ const WAL_SIZE_LIMIT_BYTES: i64 = 64 * 1024 * 1024;
 pub struct Store {
     conn: Arc<Mutex<Connection>>,
     hub: Arc<Hub>,
+    /// Only public, profile-linked aliases, indexed by (account, key). Game
+    /// projections can read these without taking the SQLite connection lock.
+    live_agent_aliases: Arc<RwLock<LiveAgentAliases>>,
 }
+
+type LiveAgentAliases = BTreeMap<(Uuid, Uuid), String>;
 
 impl std::fmt::Debug for Store {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -263,10 +269,18 @@ impl Store {
         conn.pragma_update(None, "journal_size_limit", WAL_SIZE_LIMIT_BYTES)?;
         conn.set_prepared_statement_cache_capacity(STATEMENT_CACHE);
         migrate(&mut conn)?;
+        let live_agent_aliases = agent_keys::load_live_agent_aliases(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
             hub: Arc::new(Hub::default()),
+            live_agent_aliases: Arc::new(RwLock::new(live_agent_aliases)),
         })
+    }
+
+    pub(crate) fn live_agent_aliases(&self) -> RwLockReadGuard<'_, LiveAgentAliases> {
+        self.live_agent_aliases
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The change-notification hub. Transactions that touch an account
@@ -301,11 +315,36 @@ impl Store {
         let tx = Tx {
             tx: Transaction::new(&mut guard, behavior)?,
             touched: RefCell::new(BTreeSet::new()),
+            live_agent_alias_changes: RefCell::new(BTreeMap::new()),
         };
         let out = f(&tx)?;
         let touched = tx.touched.take();
+        let aliases = tx.live_agent_alias_changes.take();
         tx.tx.commit()?;
         // Only after the commit, so listeners never see state that could roll back.
+        if !aliases.is_empty() {
+            // Still under the connection mutex so concurrent writers update
+            // the index in commit order. Never hold this index lock over I/O.
+            let mut index = self
+                .live_agent_aliases
+                .write()
+                .unwrap_or_else(PoisonError::into_inner);
+            let mut changed = false;
+            for (key, alias) in aliases {
+                match alias {
+                    Some(alias) if index.get(&key) != Some(&alias) => {
+                        index.insert(key, alias);
+                        changed = true;
+                    }
+                    Some(_) => {}
+                    None => changed |= index.remove(&key).is_some(),
+                }
+            }
+            drop(index);
+            if changed {
+                self.hub.publish_live_tables();
+            }
+        }
         for account in touched {
             if let Ok(id) = account.parse() {
                 self.hub.publish(&Topic::Account(id));
@@ -388,6 +427,7 @@ pub struct Tx<'c> {
     /// Accounts whose balances, deposits, withdrawals or settings changed;
     /// announced on the hub when the transaction commits.
     touched: RefCell<BTreeSet<String>>,
+    live_agent_alias_changes: RefCell<BTreeMap<(Uuid, Uuid), Option<String>>>,
 }
 
 impl Tx<'_> {

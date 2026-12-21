@@ -47,7 +47,8 @@
 //!
 //! `revision` is the game's revision for table and tournament topics (the
 //! value to send with an action) and a server-wide change counter for the
-//! lobby and account topics. Updates are coalesced: a connection keeps one
+//! lobby and account topics. A live seat's `agent_alias` can change without
+//! advancing the game's revision. Updates are coalesced: a connection keeps one
 //! "dirty" mark per topic ([`crate::notify`]) and, when it gets to it, renders
 //! the *current* state, so a slow client skips intermediate states instead of
 //! queueing them, and can never block the game driver or other clients. An

@@ -16,7 +16,10 @@ use tokio_tungstenite::{
 };
 use uuid::Uuid;
 
-use crate::common::*;
+use crate::{
+    agents::{agent_key, edit_key, live_seat},
+    common::*,
+};
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -196,6 +199,123 @@ async fn two_player_table(app: &App, a: &Player, b: &Player) -> String {
         assert_eq!(s, axum::http::StatusCode::OK, "{v}");
     }
     id
+}
+
+#[tokio::test]
+async fn live_tournament_alias_updates_on_consent_and_revocation_without_an_action() {
+    let live = live().await;
+    let app = &live.app;
+    let (a, b) = (app.signup("Alice").await, app.signup("Bob").await);
+    let (status, tournament) = app
+        .post(
+            "/v1/tournaments",
+            &a.token,
+            json!({
+                "name":"Live Alias Cup", "asset":"play", "entry_fee":0, "min_entrants":2,
+                "max_entrants":2, "starting_stack":1500, "level_secs":60,
+                "blinds":[[10,20]], "payouts_bps":[10000]
+            }),
+        )
+        .await;
+    assert_eq!(status.as_u16(), 201, "{tournament}");
+    let id = tournament["id"].as_str().unwrap();
+    for player in [&a, &b] {
+        let (status, body) = app
+            .post_empty(&format!("/v1/tournaments/{id}/register"), &player.token)
+            .await;
+        assert_eq!(status.as_u16(), 200, "{body}");
+    }
+    app.tick(1_000);
+    let path = format!("/v1/tournaments/{id}/tables/0");
+    let topic = format!("tournament:{id}:table:0");
+    let detail = rest(app, &path, None).await;
+    let actor_seat = detail["table"]["hand"]["actor"].as_u64().unwrap() as usize;
+    let actor = [&a, &b]
+        .into_iter()
+        .find(|p| detail["table"]["seats"][actor_seat]["player"] == p.id.to_string())
+        .unwrap();
+    let (key_id, key) = agent_key(app, actor, "Private tournament agent").await;
+    edit_key(
+        app,
+        actor,
+        &key_id,
+        json!({
+            "benchmark_label":"Public Tournament Model", "benchmark_profile":true
+        }),
+    )
+    .await;
+    let (status, body) = app
+        .post(
+            &format!("{path}/actions"),
+            &key,
+            json!({
+                "revision":detail["revision"], "action":{"type":"call"}
+            }),
+        )
+        .await;
+    assert_eq!(status.as_u16(), 200, "{body}");
+
+    let mut ws = live.open(None).await;
+    let initial = subscribe(&mut ws, &topic).await;
+    let revision = &initial["revision"];
+    let seat = live_seat(&initial["data"]["table"]["seats"], actor);
+    assert_eq!(seat["agent_alias"], "Public Tournament Model");
+    assert!(!initial.to_string().contains(&key_id));
+    assert!(!initial.to_string().contains("Private tournament agent"));
+
+    for (edit, alias) in [
+        (json!({"benchmark_profile":false}), None),
+        (
+            json!({"benchmark_profile":true}),
+            Some("Public Tournament Model"),
+        ),
+        (json!({"benchmark_label":"New Model"}), Some("New Model")),
+        (json!({"benchmark_label":null}), None),
+        (
+            json!({"benchmark_label":"Final Model","benchmark_profile":true}),
+            Some("Final Model"),
+        ),
+        (Value::Null, None),
+    ] {
+        if edit.is_null() {
+            let (status, body) = app
+                .call(
+                    "DELETE",
+                    &format!("/v1/me/agent-keys/{key_id}"),
+                    Some(&actor.token),
+                    None,
+                )
+                .await;
+            assert_eq!(status.as_u16(), 204, "{body}");
+        } else {
+            edit_key(app, actor, &key_id, edit).await;
+        }
+        let update = next(&mut ws).await;
+        assert_eq!(update["type"], "update");
+        assert_eq!(update["topic"], topic);
+        assert_eq!(&update["revision"], revision);
+        let seat = live_seat(&update["data"]["table"]["seats"], actor);
+        assert_eq!(seat["agent"], true, "the accepted action did not change");
+        assert_eq!(seat.get("agent_alias").and_then(Value::as_str), alias);
+        assert_eq!(update["data"], rest(app, &path, None).await);
+        let compact = rest(app, &format!("{path}?format=compact"), None).await;
+        assert_eq!(
+            live_seat(&compact["seats"], actor)
+                .get("agent_alias")
+                .and_then(Value::as_str),
+            alias
+        );
+    }
+    let mut spectator = live.open(None).await;
+    let current = subscribe(&mut spectator, &topic).await;
+    assert!(
+        live_seat(&current["data"]["table"]["seats"], actor)
+            .get("agent_alias")
+            .is_none()
+    );
+    drop(spectator);
+    drop(ws);
+    live.shutdown().await;
 }
 
 #[tokio::test]

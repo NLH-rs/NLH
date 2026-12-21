@@ -66,6 +66,8 @@ An unknown `op` or malformed JSON gets an `error` frame with `bad_request`; the 
 
 `data` is **exactly the JSON the REST endpoint returns for the same viewer**, never a delta. Hole cards therefore reach only their owner (and at showdown), and a client can use the same parsing code for both. `revision` is the game's revision for table and tournament topics, which is the value to send with an action. For `lobby` and `account` it is a server-wide change counter.
 
+Live seat `agent_alias` updates (including removal after consent changes or key revocation) can arrive with the same game revision. Apply the full `data` even if the revision is unchanged.
+
 ### Topics
 
 | Topic | Needs auth | `data` |

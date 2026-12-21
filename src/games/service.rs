@@ -642,6 +642,7 @@ impl Games {
                 names: BTreeMap::new(),
                 ended_at: None,
                 agents: BTreeSet::new(),
+                latest_agent_keys: BTreeMap::new(),
                 agent_only: Some(BTreeMap::new()),
                 agent_keys: BTreeMap::new(),
             },
@@ -673,6 +674,7 @@ impl Games {
                 names: BTreeMap::new(),
                 ended_at: None,
                 agents: BTreeSet::new(),
+                latest_agent_keys: BTreeMap::new(),
                 agent_only: Some(BTreeMap::new()),
                 agent_keys: BTreeMap::new(),
             },
@@ -799,7 +801,9 @@ impl Games {
             {
                 continue;
             }
-            let Ok(detail) = tournament_table_detail(e, no, Some(player), &self.timing) else {
+            let Ok(detail) =
+                tournament_table_detail(e, no, Some(player), &self.timing, &self.store)
+            else {
                 continue;
             };
             if let Some(turn_deadline) = detail.turn_deadline {
@@ -863,7 +867,7 @@ impl Games {
                 max: *range.end(),
             }
         });
-        table_detail(e, viewer, buy_in, &self.timing)
+        table_detail(e, viewer, buy_in, &self.timing, &self.store)
     }
 
     /// Opens a user-owned table.
@@ -1274,7 +1278,7 @@ impl Games {
             .tournaments
             .get(&id)
             .ok_or(GameError::NotFound("tournament"))?;
-        tournament_table_detail(e, table, viewer, &self.timing)
+        tournament_table_detail(e, table, viewer, &self.timing, &self.store)
     }
 
     /// Opens a user-owned tournament.
@@ -1696,8 +1700,9 @@ pub(super) fn table_detail(
     viewer: Option<Uuid>,
     buy_in: Option<BuyInRange>,
     timing: &TableTiming,
+    store: &Store,
 ) -> TableDetail {
-    let table = e.view(viewer);
+    let table = e.view(viewer, store);
     TableDetail {
         turn_deadline: turn_deadline(table.turn_started_at, timing),
         last_hand: e.table.last_hand(),
@@ -1720,8 +1725,9 @@ fn tournament_table_detail(
     table: u32,
     viewer: Option<Uuid>,
     timing: &TableTiming,
+    store: &Store,
 ) -> Result<TournamentTableDetail, GameError> {
-    let view = e.table_view(table, viewer)?;
+    let view = e.table_view(table, viewer, store)?;
     let revision = e
         .tournament
         .table_revision(table)

@@ -414,7 +414,7 @@ pub struct TournamentView {
 }
 
 /// A seat at a tournament table.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct TableSeatView {
     pub player: Uuid,
     /// Chips behind (not counting chips already wagered in a live hand).
@@ -425,6 +425,9 @@ pub struct TableSeatView {
     /// engine does not know; the games layer fills it in.
     #[serde(default)]
     pub agent: bool,
+    /// The latest key's public benchmark alias, only with profile consent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_alias: Option<String>,
 }
 
 /// One tournament table as shown to a viewer; hole cards only for their owner.
@@ -1045,6 +1048,7 @@ impl Tournament {
                         stack: self.seat_stack(t, seat, e),
                         in_hand: t.hand_live && t.dealt[seat] == Some(e),
                         agent: false,
+                        agent_alias: None,
                     })
                 })
                 .collect(),
@@ -1692,7 +1696,7 @@ mod tests {
                 Err(RuleError::NotYourTurn)
             );
             let view = t.table_view(live_id, Some(player)).unwrap();
-            assert!(!view.seats[seat].unwrap().in_hand);
+            assert!(!view.seats[seat].as_ref().unwrap().in_hand);
             assert!(view.hand.unwrap().players[seat].hole_cards.is_none());
         }
     }
@@ -1856,7 +1860,7 @@ mod tests {
         // voluntary move, even after the tournament deadline has arrived.
         let view = t.table_view(0, None).unwrap();
         let actor = view.hand.unwrap().actor.unwrap();
-        let player = view.seats[actor].unwrap().player;
+        let player = view.seats[actor].as_ref().unwrap().player;
         let update = t.act(0, player, Action::Fold, deadline + 1).unwrap();
         assert!(update.changed && update.settlement.is_none());
         assert_eq!(
@@ -1988,7 +1992,7 @@ mod tests {
                 let view = t.table_view(table, None).unwrap();
                 let hand = view.hand.unwrap();
                 let seat = hand.actor.expect("a live hand has an actor");
-                let player = view.seats[seat].unwrap().player;
+                let player = view.seats[seat].as_ref().unwrap().player;
                 let action = random_action(&mut rng, &hand.legal.unwrap());
                 t.act(table, player, action.clone(), now)
                     .unwrap_or_else(|e| panic!("n={n} seed={seed} step={step}: {action:?}: {e}"))
@@ -2092,7 +2096,10 @@ mod tests {
             let id = entrant.table.unwrap();
             let at_table = tour.table_view(id, Some(entrant.player)).unwrap();
             assert_eq!(
-                at_table.seats[at_table.you.unwrap()].unwrap().stack,
+                at_table.seats[at_table.you.unwrap()]
+                    .as_ref()
+                    .unwrap()
+                    .stack,
                 entrant.stack
             );
         }

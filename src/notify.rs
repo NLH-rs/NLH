@@ -202,6 +202,22 @@ impl Hub {
         }
     }
 
+    /// Consent changes can alter any live seat view without changing its
+    /// game revision. Invalidate only subscribed table topics; renderers
+    /// suppress unchanged data. This is off the game-action hot path.
+    pub(crate) fn publish_live_tables(&self) {
+        let mut map = self.listeners();
+        let epoch = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
+        for (topic, entry) in map.iter_mut() {
+            if matches!(topic, Topic::Table(_) | Topic::TournamentTable(..)) {
+                entry.epoch = epoch;
+                for subscriber in &entry.subscribers {
+                    subscriber.mark(topic);
+                }
+            }
+        }
+    }
+
     /// A value that differs between any two states of `topic` separated by a
     /// [`Hub::publish`] of it, or `None` while nobody listens. Listeners that
     /// share a rendering of the topic can keep it exactly as long as the epoch

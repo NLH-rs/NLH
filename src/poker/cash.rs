@@ -165,6 +165,9 @@ pub struct SeatView {
     /// engine does not know; the games layer fills it in.
     #[serde(default)]
     pub agent: bool,
+    /// The latest key's public benchmark alias, only with profile consent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_alias: Option<String>,
 }
 
 /// Everything a client may see of a table. Contains no revision (the runtime
@@ -739,6 +742,7 @@ impl CashTable {
                         leaving: seat.leaving.is_some(),
                         in_hand: self.in_live_hand(index),
                         agent: false,
+                        agent_alias: None,
                     })
                 })
                 .collect(),

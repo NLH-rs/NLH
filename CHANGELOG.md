@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.30.2] - 2026-12-21
+
+- Show a live seat's published model alias when the exact key behind its latest action is linked to the owner's profile.
+
 ## [0.30.1] - 2026-12-21
 
 - Link opted-in benchmark models to key-scoped player statistics and hand history.

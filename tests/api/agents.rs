@@ -22,6 +22,19 @@ pub async fn agent_key(app: &App, p: &Player, name: &str) -> (String, String) {
     )
 }
 
+pub async fn edit_key(app: &App, owner: &Player, id: &str, body: Value) -> Value {
+    let (status, reply) = app
+        .call(
+            "PATCH",
+            &format!("/v1/me/agent-keys/{id}"),
+            Some(&owner.token),
+            Some(body),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+    reply
+}
+
 /// Seats `a` and `b` at one table and deals; returns the table id.
 pub async fn heads_up(app: &App, a: &Player, b: &Player) -> String {
     let (s, v) = app.post("/v1/tables/seat", &a.token, SEAT()).await;
@@ -53,6 +66,135 @@ fn actor_first<'a>(view: &Value, a: &'a Player, b: &'a Player) -> (&'a Player, &
         (a, b)
     } else {
         (b, a)
+    }
+}
+
+pub fn live_seat<'a>(seats: &'a Value, player: &Player) -> &'a Value {
+    seats
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|seat| seat["player"] == player.id.to_string())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn live_alias_follows_the_exact_latest_accepted_cash_action() {
+    let app = App::play("");
+    let (a, b) = (app.signup("Alice").await, app.signup("Bob").await);
+    let id = heads_up(&app, &a, &b).await;
+    let initial = table(&app, &id, None).await;
+    let (actor, other) = actor_first(&initial, &a, &b);
+    let (first_id, first) = agent_key(&app, actor, "Private laptop").await;
+    let (second_id, second) = agent_key(&app, actor, "Private phone").await;
+    edit_key(
+        &app,
+        actor,
+        &first_id,
+        json!({
+            "benchmark_label":"Public Model A", "benchmark_profile":true
+        }),
+    )
+    .await;
+    edit_key(
+        &app,
+        actor,
+        &second_id,
+        json!({"benchmark_label":"Public Model B"}),
+    )
+    .await;
+    let initial = table(&app, &id, None).await;
+    assert!(
+        live_seat(&initial["table"]["seats"], actor)
+            .get("agent_alias")
+            .is_none()
+    );
+    let actions = format!("/v1/tables/{id}/actions");
+
+    let mut view = initial;
+    for (token, action, alias, agent) in [
+        (&first, json!({"type":"call"}), Some("Public Model A"), true),
+        (
+            &other.token,
+            json!({"type":"raise","to":6}),
+            Some("Public Model A"),
+            true,
+        ),
+        (&second, json!({"type":"call"}), None, true),
+        (
+            &other.token,
+            json!({"type":"check"}),
+            Some("Public Model B"),
+            true,
+        ),
+        (&actor.token, json!({"type":"check"}), None, false),
+    ] {
+        let (status, reply) = app
+            .post(
+                &actions,
+                token,
+                json!({
+                    "revision":view["revision"], "action":action
+                }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{reply}");
+        assert_eq!(live_seat(&reply["table"]["seats"], actor)["agent"], agent);
+        assert_eq!(
+            live_seat(&reply["table"]["seats"], actor)
+                .get("agent_alias")
+                .and_then(Value::as_str),
+            alias
+        );
+        assert_eq!(reply["names"][actor.id.to_string()], actor.name);
+        let public = table(&app, &id, None).await;
+        assert_eq!(
+            live_seat(&public["table"]["seats"], actor)
+                .get("agent_alias")
+                .and_then(Value::as_str),
+            alias
+        );
+        let (_, compact) = app
+            .get(&format!("/v1/tables/{id}?format=compact"), None)
+            .await;
+        assert_eq!(
+            live_seat(&compact["seats"], actor)
+                .get("agent_alias")
+                .and_then(Value::as_str),
+            alias
+        );
+        for private in [
+            "Private laptop",
+            "Private phone",
+            &first_id,
+            &second_id,
+            &first,
+            &second,
+        ] {
+            assert!(!public.to_string().contains(private), "{public}");
+        }
+        if token == &second {
+            // Profile consent is live; enabling it discloses this exact key
+            // with no new accepted action. A stale owner action cannot clear it.
+            edit_key(&app, actor, &second_id, json!({"benchmark_profile":true})).await;
+            let (status, _) = app
+                .post(
+                    &actions,
+                    &actor.token,
+                    json!({
+                        "revision":view["revision"], "action":{"type":"check"}
+                    }),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CONFLICT);
+            let changed = table(&app, &id, None).await;
+            assert_eq!(changed["revision"], reply["revision"]);
+            assert_eq!(
+                live_seat(&changed["table"]["seats"], actor)["agent_alias"],
+                "Public Model B"
+            );
+        }
+        view = reply;
     }
 }
 
@@ -802,41 +944,50 @@ async fn the_agent_mark_follows_who_acted() {
 }
 
 #[tokio::test]
-async fn the_agent_mark_is_persisted_with_the_table() {
-    let app = App::play("");
+async fn the_agent_mark_and_alias_attribution_are_persisted_with_the_table() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut cfg = nlh::config::Config::from_toml_str(&play_config("")).expect("config");
+    cfg.database.path = dir.path().join("nlh.sqlite").to_string_lossy().into_owned();
+    let open = || {
+        let store = nlh::store::Store::open(&cfg.database).expect("store");
+        App::with_store(
+            cfg.clone(),
+            &secrets(false),
+            store,
+            nlh::Clock::manual(START),
+        )
+    };
+    let app = open();
+    app.tick(0);
     let (alice, bob) = (app.signup("alice").await, app.signup("bob").await);
-    let (_, key_a) = agent_key(&app, &alice, "a").await;
-    let (_, key_b) = agent_key(&app, &bob, "b").await;
     let table_id = heads_up(&app, &alice, &bob).await;
     let v = table(&app, &table_id, None).await;
     let (first, _) = actor_first(&v, &alice, &bob);
-    let key = if first.id == alice.id { &key_a } else { &key_b };
+    let (id, key) = agent_key(&app, first, "Private").await;
+    edit_key(
+        &app,
+        first,
+        &id,
+        json!({
+            "benchmark_label":"Public Model", "benchmark_profile":true
+        }),
+    )
+    .await;
     let (s, r) = app
         .post(
             &format!("/v1/tables/{table_id}/actions"),
-            key,
+            &key,
             json!({"revision": v["revision"], "action": {"type": "call"}}),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{r}");
-    // A restart restores the games from their snapshots.
-    let games = nlh::games::Games::load(
-        app.state.store().clone(),
-        Arc::new(app.state.config().clone()),
-        app.clock.now(),
-    )
-    .expect("restore");
-    let detail = games
-        .table(table_id.parse().expect("uuid"), None, app.clock.now())
-        .expect("table");
-    let marked = detail
-        .table
-        .seats
-        .iter()
-        .flatten()
-        .filter(|s| s.agent)
-        .count();
-    assert_eq!(marked, 1);
+    // Reopen both the SQLite alias index source and the game snapshot.
+    drop(app);
+    let restored = open();
+    let view = table(&restored, &table_id, None).await;
+    let seat = live_seat(&view["table"]["seats"], first);
+    assert_eq!(seat["agent"], true);
+    assert_eq!(seat["agent_alias"], "Public Model");
 }
 
 #[tokio::test]

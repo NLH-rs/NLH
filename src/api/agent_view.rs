@@ -170,6 +170,9 @@ pub struct AgentSeat {
     /// Played by an AI agent.
     #[serde(skip_serializing_if = "is_false")]
     pub agent: bool,
+    /// The latest key's public benchmark alias, only with profile consent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_alias: Option<String>,
     /// Leaves when the hand ends.
     #[serde(skip_serializing_if = "is_false")]
     pub leaving: bool,
@@ -312,10 +315,11 @@ pub struct AgentTable {
 }
 
 /// One occupied seat before the hand is merged in.
-struct SeatFacts {
+struct SeatFacts<'a> {
     player: Uuid,
     stack: u64,
     agent: bool,
+    agent_alias: Option<&'a str>,
     leaving: bool,
     in_hand: bool,
 }
@@ -323,7 +327,7 @@ struct SeatFacts {
 /// What both kinds of table share.
 struct Shared<'a> {
     names: &'a BTreeMap<Uuid, String>,
-    seats: Vec<Option<SeatFacts>>,
+    seats: Vec<Option<SeatFacts<'a>>>,
     hand: Option<&'a HandView>,
     hand_live: bool,
     dealt: Option<&'a [Option<Uuid>]>,
@@ -359,6 +363,7 @@ fn assemble(s: Shared<'_>) -> AgentTable {
                     .unwrap_or_else(|| seat.player.to_string()),
                 stack: seat.stack,
                 agent: seat.agent,
+                agent_alias: seat.agent_alias.map(str::to_owned),
                 leaving: seat.leaving,
                 waiting: s.hand_live && !seat.in_hand,
                 folded: player.is_some_and(|p| p.folded),
@@ -427,6 +432,7 @@ pub fn cash_table(d: &TableDetail) -> AgentTable {
                     player: s.player,
                     stack: s.stack,
                     agent: s.agent,
+                    agent_alias: s.agent_alias.as_deref(),
                     leaving: s.leaving,
                     in_hand: s.in_hand,
                 })
@@ -465,6 +471,7 @@ pub fn tournament_table(d: &TournamentTableDetail) -> AgentTable {
                     player: s.player,
                     stack: s.stack,
                     agent: s.agent,
+                    agent_alias: s.agent_alias.as_deref(),
                     leaving: false,
                     in_hand: s.in_hand,
                 })

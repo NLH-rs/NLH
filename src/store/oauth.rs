@@ -192,10 +192,17 @@ impl Tx<'_> {
         limits: &AccountsConfig,
         now: u64,
     ) -> Result<String> {
-        self.conn().execute_cached(
-            "DELETE FROM agent_keys WHERE account = ?1 AND oauth_client = ?2",
-            params![account, client_id],
-        )?;
+        let replaced = self
+            .conn()
+            .query_row_cached(
+                "DELETE FROM agent_keys WHERE account = ?1 AND oauth_client = ?2 RETURNING id",
+                params![account, client_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        if let Some(key) = replaced {
+            self.set_live_agent_alias(account, &key, None);
+        }
         let count: i64 = self.conn().query_row_cached(
             "SELECT COUNT(*) FROM agent_keys WHERE account = ?1 AND is_default = 0",
             [account],
@@ -240,10 +247,14 @@ impl Tx<'_> {
     /// Revokes an OAuth grant (and with it every token). A no-op for an
     /// unknown id; never touches an ordinary key.
     pub fn delete_oauth_grant(&self, key_id: &str) -> Result<()> {
-        self.conn().execute_cached(
-            "DELETE FROM agent_keys WHERE id = ?1 AND oauth_client IS NOT NULL",
+        let account = self.conn().query_row_cached(
+            "DELETE FROM agent_keys WHERE id = ?1 AND oauth_client IS NOT NULL RETURNING account",
             [key_id],
-        )?;
+            |row| row.get::<_, String>(0),
+        ).optional()?;
+        if let Some(account) = account {
+            self.set_live_agent_alias(&account, key_id, None);
+        }
         Ok(())
     }
 

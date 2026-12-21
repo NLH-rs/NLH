@@ -42,16 +42,35 @@
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use hmac::{Hmac, KeyInit, Mac};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use sha2::Sha256;
+use uuid::Uuid;
 
 use super::{
-    CachedSql, Result, StoreError, Tx,
+    CachedSql, LiveAgentAliases, Result, StoreError, Tx,
     accounts::{Account, hash_token, name_key, validate_name},
     to_i64, to_u64,
 };
 use crate::config::AccountsConfig;
+
+pub(super) fn load_live_agent_aliases(conn: &Connection) -> Result<LiveAgentAliases> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT account, id, benchmark_label FROM agent_keys
+         WHERE benchmark_profile = 1 AND benchmark_label IS NOT NULL",
+    )?;
+    let mut rows = stmt.query([])?;
+    let mut aliases = LiveAgentAliases::new();
+    while let Some(row) = rows.next()? {
+        if let (Ok(account), Ok(key)) = (
+            row.get::<_, String>(0)?.parse(),
+            row.get::<_, String>(1)?.parse(),
+        ) {
+            aliases.insert((account, key), row.get(2)?);
+        }
+    }
+    Ok(aliases)
+}
 
 /// Prefix of every agent key.
 pub const AGENT_TOKEN_PREFIX: &str = "nlh_agent_";
@@ -366,7 +385,8 @@ impl Tx<'_> {
             }
         }
         let public_id = label.map(|_| uuid::Uuid::new_v4().to_string());
-        self.conn()
+        let key = self
+            .conn()
             .query_row_cached(
                 &format!(
                     "UPDATE agent_keys
@@ -393,7 +413,23 @@ impl Tx<'_> {
             )
             .optional()?
             .ok_or(StoreError::NotFound)?
-            .into_key()
+            .into_key()?;
+        if benchmark_label.is_some() || benchmark_profile.is_some() {
+            let alias = key
+                .benchmark_label
+                .as_ref()
+                .filter(|_| key.benchmark_profile);
+            self.set_live_agent_alias(account, id, alias.cloned());
+        }
+        Ok(key)
+    }
+
+    pub(super) fn set_live_agent_alias(&self, account: &str, key: &str, alias: Option<String>) {
+        if let (Ok(account), Ok(key)) = (account.parse::<Uuid>(), key.parse::<Uuid>()) {
+            self.live_agent_alias_changes
+                .borrow_mut()
+                .insert((account, key), alias);
+        }
     }
 
     /// Revokes a key of `account`; it stops working at once (an OAuth grant
@@ -408,6 +444,7 @@ impl Tx<'_> {
         if deleted == 0 {
             return Err(StoreError::NotFound);
         }
+        self.set_live_agent_alias(account, id, None);
         Ok(())
     }
 

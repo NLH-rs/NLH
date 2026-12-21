@@ -16,6 +16,7 @@ use crate::{
             TournamentView,
         },
     },
+    store::Store,
 };
 
 /// Descriptive data shared by cash tables and tournaments; stored inside the
@@ -40,6 +41,10 @@ pub(super) struct Meta {
     /// `agent: true` on their seat). Persisted with the snapshot.
     #[serde(default)]
     pub agents: BTreeSet<Uuid>,
+    /// Exact key behind the latest accepted action, for live aliases only.
+    /// Old snapshots may have an agent mark without a known latest key.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub latest_agent_keys: BTreeMap<Uuid, Uuid>,
     /// One live hand per player, even in a multi-table tournament. Absent
     /// until a decision; false once the owner has acted in this hand.
     #[serde(default)]
@@ -82,9 +87,36 @@ impl Meta {
     /// Records who made a player's latest action.
     pub fn set_control(&mut self, player: Uuid, by: Control) {
         match by {
-            Control::Agent(_) => self.agents.insert(player),
-            Control::Owner => self.agents.remove(&player),
-        };
+            Control::Agent(key) => {
+                self.agents.insert(player);
+                self.latest_agent_keys.insert(player, key);
+            }
+            Control::Owner => {
+                self.agents.remove(&player);
+                self.latest_agent_keys.remove(&player);
+            }
+        }
+    }
+
+    fn seat_control<'a>(
+        &'a self,
+        store: &'a Store,
+    ) -> impl Fn(Uuid) -> (bool, Option<String>) + 'a {
+        // One in-memory read per projection, and none for seats from games
+        // with no known agent control. This never acquires SQLite's lock.
+        let aliases = (!self.latest_agent_keys.is_empty()).then(|| store.live_agent_aliases());
+        move |player| {
+            let agent = self.agents.contains(&player);
+            let alias = if agent {
+                aliases.as_ref().and_then(|aliases| {
+                    let key = self.latest_agent_keys.get(&player)?;
+                    aliases.get(&(player, *key)).cloned()
+                })
+            } else {
+                None
+            };
+            (agent, alias)
+        }
     }
 }
 
@@ -164,6 +196,9 @@ impl CashEntry {
         let table = &self.table;
         self.meta.names.retain(|player, _| table.contains(*player));
         self.meta.agents.retain(|player| table.contains(*player));
+        self.meta
+            .latest_agent_keys
+            .retain(|player, _| table.contains(*player));
         self.empty_since = if self.table.is_empty() {
             self.empty_since.or(Some(now))
         } else {
@@ -192,6 +227,7 @@ impl TournamentEntry {
         self.tournament.stamp_tables(self.revision);
         if !self.active() {
             self.meta.agents.clear();
+            self.meta.latest_agent_keys.clear();
             self.meta.ended_at.get_or_insert(now);
         } else if !self.meta.agents.is_empty() {
             self.meta.agents = self
@@ -200,6 +236,9 @@ impl TournamentEntry {
                 .flat_map(|(_, players)| players)
                 .filter(|p| self.meta.agents.contains(p))
                 .collect();
+            self.meta
+                .latest_agent_keys
+                .retain(|player, _| self.meta.agents.contains(player));
         }
     }
 
@@ -253,11 +292,12 @@ pub(super) enum Membership {
 }
 
 impl CashEntry {
-    /// The table as `viewer` sees it, with the agent marks of the seats.
-    pub fn view(&self, viewer: Option<Uuid>) -> CashView {
+    /// The table as `viewer` sees it, with the agent marks and public aliases.
+    pub fn view(&self, viewer: Option<Uuid>, store: &Store) -> CashView {
         let mut view = self.table.view(viewer);
+        let control = self.meta.seat_control(store);
         for seat in view.seats.iter_mut().flatten() {
-            seat.agent = self.meta.agents.contains(&seat.player);
+            (seat.agent, seat.agent_alias) = control(seat.player);
         }
         view
     }
@@ -276,15 +316,17 @@ impl CashEntry {
 }
 
 impl TournamentEntry {
-    /// One table as `viewer` sees it, with the agent marks of the seats.
+    /// One table as `viewer` sees it, with the agent marks and public aliases.
     pub fn table_view(
         &self,
         table: u32,
         viewer: Option<Uuid>,
+        store: &Store,
     ) -> Result<TournamentTableView, RuleError> {
         let mut view = self.tournament.table_view(table, viewer)?;
+        let control = self.meta.seat_control(store);
         for seat in view.seats.iter_mut().flatten() {
-            seat.agent = self.meta.agents.contains(&seat.player);
+            (seat.agent, seat.agent_alias) = control(seat.player);
         }
         Ok(view)
     }
@@ -649,9 +691,14 @@ mod tests {
         let different = Uuid::new_v4();
         let mut meta: Meta = serde_json::from_value(serde_json::json!({
             "name": "table", "asset": "play", "created_at": 0,
-            "agent_only": { (old.to_string()): true }
+            "agent_only": { (old.to_string()): true }, "agents": [old]
         }))
         .unwrap();
+        assert!(meta.agents.contains(&old));
+        assert!(
+            meta.latest_agent_keys.is_empty(),
+            "legacy mark alone cannot identify a key"
+        );
         meta.accepted_action(old, Control::Agent(key));
         meta.accepted_action(player, Control::Agent(key));
         meta.accepted_action(owner_first, Control::Owner);
@@ -660,9 +707,11 @@ mod tests {
         restored.accepted_action(player, Control::Agent(key));
         assert_eq!(restored.agent_keys, BTreeMap::from([(player, key)]));
         restored.accepted_action(player, Control::Agent(different));
+        assert_eq!(restored.latest_agent_keys[&player], different);
         restored.accepted_action(player, Control::Agent(key));
         restored.accepted_action(owner_first, Control::Agent(key));
         assert!(restored.agent_keys.is_empty());
+        assert_eq!(restored.latest_agent_keys[&player], key);
         let account_agent = restored.agent_only.unwrap();
         assert!(account_agent[&old] && account_agent[&player]);
         assert!(!account_agent[&owner_first]);
