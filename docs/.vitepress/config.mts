@@ -42,6 +42,7 @@ export default defineConfig({
           { text: 'Games', link: '/guide/games' },
           { text: 'Revenue', link: '/guide/revenue' },
           { text: 'AI agents', link: '/guide/ai-agents' },
+          { text: 'Hand videos', link: '/guide/hand-video' },
           { text: 'Voice and video chat', link: '/guide/voice' },
           { text: 'Deployment', link: '/guide/deployment' },
           { text: 'Upgrades and migration', link: '/guide/migration' },

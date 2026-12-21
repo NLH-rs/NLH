@@ -1,4 +1,4 @@
-//! Command line: `nlh [serve]`, `nlh check-config`, `nlh healthcheck [URL]`, `nlh agent`.
+//! Command line entry point for serving, operating, and replaying NLH games.
 
 use std::{path::PathBuf, process::ExitCode};
 
@@ -7,7 +7,7 @@ use clap::{Parser, Subcommand};
 use crate::{
     agent, app,
     config::{Config, ENV_BIND, LoadError, Secrets},
-    healthcheck,
+    hand_video, healthcheck,
 };
 
 /// nlh: a no-limit hold'em server for cash tables and tournaments.
@@ -40,6 +40,8 @@ pub enum Command {
     /// Run a poker agent in one play-chip cash game.
     #[command(after_help = agent::ENV_HELP)]
     Agent(agent::Options),
+    /// Render a completed poker hand as an MP4 (requires FFmpeg on PATH).
+    Hand(hand_video::Options),
 }
 
 fn env(name: &str) -> Option<String> {
@@ -61,6 +63,13 @@ pub fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("agent: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        Some(Command::Hand(options)) => match hand_video::run(options) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("hand: {e}");
                 ExitCode::FAILURE
             }
         },
@@ -148,5 +157,34 @@ mod tests {
             Some(Command::Healthcheck { url: Some(ref u) }) if u == "http://x:1/y"
         ));
         assert!(Cli::try_parse_from(["nlh", "bogus"]).is_err());
+    }
+
+    #[test]
+    fn hand_requires_positional_input_and_named_output() {
+        assert!(matches!(
+            Cli::try_parse_from([
+                "nlh",
+                "hand",
+                "hand.json",
+                "-o",
+                "hand.mp4",
+                "--mute",
+                "--force",
+                "--lang",
+                "es",
+                "--commentary",
+                "notes.json",
+            ])
+            .unwrap()
+            .command,
+            Some(Command::Hand(_))
+        ));
+        for args in [
+            vec!["nlh", "hand", "hand.json"],
+            vec!["nlh", "hand", "-o", "hand.mp4"],
+            vec!["nlh", "hand", "hand.json", "hand.mp4"],
+        ] {
+            assert!(Cli::try_parse_from(args).is_err());
+        }
     }
 }

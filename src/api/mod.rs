@@ -59,7 +59,7 @@
 
 mod accounts;
 mod admin;
-mod agent_view;
+pub(crate) mod agent_view;
 mod agents;
 mod altcha;
 mod auth;

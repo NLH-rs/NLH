@@ -23,6 +23,7 @@ pub mod cli;
 pub mod clock;
 pub mod config;
 pub mod games;
+mod hand_video;
 pub mod healthcheck;
 pub mod history;
 mod http;
@@ -30,6 +31,7 @@ pub mod notify;
 pub mod payout;
 pub mod payroof;
 pub mod poker;
+mod share_art;
 pub mod store;
 #[cfg(test)]
 mod testutil;

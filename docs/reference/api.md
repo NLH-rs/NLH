@@ -274,7 +274,7 @@ the initial deal; subsequent steps show replay events. Omitting `step` renders
 the result. Use `lang=es` for Spanish image text (the fallback is English).
 `/hand/<uuid>.json` returns the same hand document as an **anonymous** request to
 `/v1/hands/<uuid>`; it never includes extra cards from an authenticated viewer.
-Exporters can consume it without credentials and render video or sound locally.
+Exporters can consume it without credentials and [render video or sound locally](../guide/hand-video).
 The JSON field names and event values are stable across `lang` choices.
 
 ### Players

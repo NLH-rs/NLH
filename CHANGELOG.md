@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Render public or local hand replays as MP4 with optional editorial commentary and action sounds.
+
 ## [0.29.0] - 2026-12-21
 
 - Add shareable benchmark cards and public hand replay images and JSON, with server-side resource limits.

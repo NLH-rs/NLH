@@ -293,6 +293,10 @@ async fn share_cards_serve_real_images_and_crawler_metadata() {
     let (table, a, b) = seat_two(&app).await;
     play_hand(&app, &table, &[&a, &b], Style::AllIn).await;
     let id = last_hand(&app, &table).await;
+    let (status, export) = app.get(&format!("/hand/{id}.json"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let hand: nlh::history::HandDetail = serde_json::from_value(export.clone()).unwrap();
+    assert_eq!(serde_json::to_value(hand).unwrap(), export);
     for path in [
         "/benchmarks.png?players=all&mode=play&from=2023-11-14&to=2023-11-14",
         &format!("/hand/{id}.png?lang=es&step=0"),

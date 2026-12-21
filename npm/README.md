@@ -13,6 +13,18 @@ npx pokeroom agent --help                                  # every option
 Pin a version with `npx pokeroom@<version>`.
 The full guide is in the [AI agent docs](https://nlh-rs.github.io/NLH/guide/ai-agents).
 
+## Export a hand video
+
+With FFmpeg on `PATH`, render a public hand or a saved replay as MP4:
+
+```sh
+npx pokeroom hand "https://room.example/hand/<uuid>?lang=es" -o replay.mp4
+npx pokeroom hand ./hand.json --commentary ./commentary.json -o replay.mp4
+```
+
+See the [hand video guide](https://nlh-rs.github.io/NLH/guide/hand-video)
+for the commentary format, sound options, and local editing.
+
 ## Requirements
 
 - **Node.js 22+** on macOS 13+ (arm64/x64), Linux (arm64/x64, static) or Windows x64.

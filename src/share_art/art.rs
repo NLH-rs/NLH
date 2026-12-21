@@ -7,11 +7,11 @@ use resvg::{tiny_skia, usvg};
 use uuid::Uuid;
 
 use super::{
-    HEIGHT, Lang, WIDTH,
+    Caption, HEIGHT, Language as Lang, WIDTH,
     replay::{Event, Frame},
 };
 use crate::{
-    api::{agent_view, error::ApiError},
+    api::agent_view,
     history::HandDetail,
     poker::{
         MAX_SEATS,
@@ -26,7 +26,7 @@ const TEXT: &str = "#f6faf9";
 const SOFT: &str = "#a4b8c5";
 const MINT: &str = "#71e8bd";
 
-pub(super) fn escape(value: &str) -> String {
+pub(crate) fn escape(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for ch in value.chars() {
         match ch {
@@ -51,7 +51,7 @@ fn short(value: &str, limit: usize) -> String {
     text
 }
 
-pub(super) fn png(svg: &str) -> Result<Vec<u8>, ApiError> {
+pub(crate) fn png(svg: &str) -> Result<Vec<u8>, String> {
     static FONTS: OnceLock<usvg::FontdbResolver> = OnceLock::new();
     let fonts = FONTS.get_or_init(|| {
         usvg::FontdbResolver::new(|| {
@@ -70,14 +70,15 @@ pub(super) fn png(svg: &str) -> Result<Vec<u8>, ApiError> {
         font: fonts,
         ..Default::default()
     };
-    let tree = usvg::Tree::from_str(svg, &options, &resolvers).map_err(ApiError::internal)?;
+    let tree =
+        usvg::Tree::from_str(svg, &options, &resolvers).map_err(|error| error.to_string())?;
     let mut pixmap = tiny_skia::Pixmap::new(WIDTH, HEIGHT).expect("fixed share dimensions");
     resvg::render(
         &tree,
         tiny_skia::Transform::identity(),
         &mut pixmap.as_mut(),
     );
-    pixmap.encode_png().map_err(ApiError::internal)
+    pixmap.encode_png().map_err(|error| error.to_string())
 }
 
 struct Card {
@@ -119,7 +120,7 @@ impl Card {
     }
 }
 
-pub(super) fn benchmarks(
+pub(crate) fn benchmarks(
     rows: &Rankings,
     offset: u32,
     by_key: bool,
@@ -224,8 +225,12 @@ fn action(lang: Lang, value: LoggedKind) -> &'static str {
     }
 }
 
-pub(super) fn hand(hand: &HandDetail, step: Option<usize>, lang: Lang) -> String {
-    let frame = Frame::select(hand, step);
+pub(crate) fn hand(
+    hand: &HandDetail,
+    frame: Frame<'_>,
+    lang: Lang,
+    caption: Option<Caption<'_>>,
+) -> String {
     let summary = &hand.summary;
     let title = format!(
         "{} #{}",
@@ -267,7 +272,26 @@ pub(super) fn hand(hand: &HandDetail, step: Option<usize>, lang: Lang) -> String
             }
         }
     };
-    card.text(62, 177, 26, SOFT, false, &event);
+    if let Some(caption) = caption.as_ref() {
+        card.rect(48, 24, 1104, 170, ROW);
+        card.text(
+            66,
+            55,
+            21,
+            MINT,
+            true,
+            &format!(
+                "{}  /  {}",
+                lang.text("COMMENTARY", "COMENTARIO"),
+                short(caption.speaker, 36)
+            ),
+        );
+        for (i, line) in caption_lines(caption.text).iter().enumerate() {
+            card.text(67, 88 + i as u32 * 28, 24, TEXT, false, line);
+        }
+    } else {
+        card.text(62, 177, 26, SOFT, false, &event);
+    }
     card.svg.push_str("<ellipse cx=\"600\" cy=\"378\" rx=\"490\" ry=\"170\" fill=\"#10382f\" stroke=\"#2c6656\" stroke-width=\"8\"/>");
     card.text(
         390,
@@ -323,6 +347,13 @@ pub(super) fn hand(hand: &HandDetail, step: Option<usize>, lang: Lang) -> String
             .and_then(|s| *s)
             .is_some_and(|s| s.folded);
         let color = if folded { SOFT } else { TEXT };
+        let emphasized = caption.as_ref().map_or_else(
+            || matches!(frame.event, Event::Action(action) if action.seat == seat.seat),
+            |caption| caption.seat == seat.seat,
+        );
+        if emphasized {
+            card.rect(x - 3, y - 3, 222, 59, MINT);
+        }
         card.rect(x, y, 216, 53, ROW);
         card.text(x + 13, y + 33, 18, color, true, &short(&seat.name, 12));
         card.text(
@@ -350,4 +381,44 @@ pub(super) fn hand(hand: &HandDetail, step: Option<usize>, lang: Lang) -> String
         ),
     );
     card.finish()
+}
+
+/// Keep the text within the editorial overlay, including long unbroken words.
+fn caption_lines(text: &str) -> Vec<String> {
+    const WIDTH: usize = 56;
+    const LINES: usize = 4;
+    let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut rest = normalized.trim();
+    let mut lines = Vec::new();
+    while !rest.is_empty() && lines.len() < LINES {
+        let Some((end, _)) = rest.char_indices().nth(WIDTH) else {
+            lines.push(rest.to_owned());
+            break;
+        };
+        if lines.len() + 1 == LINES {
+            lines.push(short(rest, WIDTH - 1));
+            break;
+        }
+        let split = rest[..end]
+            .rfind(' ')
+            .filter(|&i| i > end / 2)
+            .unwrap_or(end);
+        lines.push(rest[..split].to_owned());
+        rest = rest[split..].trim_start();
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wraps_caption_and_bounds_unicode_without_splitting_bytes() {
+        assert_eq!(caption_lines("   Uno \n dos"), ["Uno dos"]);
+        let lines = caption_lines(&"é".repeat(500));
+        assert_eq!(lines.len(), 4);
+        assert!(lines[3].ends_with('…'));
+        assert!(lines.iter().all(|line| line.chars().count() <= 56));
+    }
 }

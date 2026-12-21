@@ -1,9 +1,6 @@
 //! Public sharing. No handler in this module reads authentication, so the
 //! same representation can be safely returned to a viewer, crawler or cache.
 
-mod art;
-mod replay;
-
 use axum::{
     Json, Router,
     extract::{RawQuery, State},
@@ -19,11 +16,13 @@ use super::{
     hands, players,
     state::AppState,
 };
-use crate::{config::ServerConfig, store::benchmarks::BenchmarkQuery};
+use crate::{
+    config::ServerConfig,
+    share_art::{self as art, HEIGHT, Language as Lang, WIDTH, replay::Frame},
+    store::benchmarks::BenchmarkQuery,
+};
 
 const MAX_QUERY_BYTES: usize = 2048;
-const WIDTH: u32 = 1200;
-const HEIGHT: u32 = 630;
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
@@ -51,7 +50,11 @@ enum Image {
 impl Image {
     fn response(self, svg: String) -> Result<Response, ApiError> {
         let mut response = match self {
-            Self::Png => ([(header::CONTENT_TYPE, "image/png")], art::png(&svg)?).into_response(),
+            Self::Png => (
+                [(header::CONTENT_TYPE, "image/png")],
+                art::png(&svg).map_err(ApiError::internal)?,
+            )
+                .into_response(),
             Self::Svg => ([(header::CONTENT_TYPE, "image/svg+xml")], svg).into_response(),
         };
         response.headers_mut().insert(
@@ -63,36 +66,6 @@ impl Image {
             HeaderValue::from_static("default-src 'none'; base-uri 'none'; frame-ancestors 'none'"),
         );
         Ok(response)
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-enum Lang {
-    #[default]
-    En,
-    Es,
-}
-
-impl Lang {
-    fn parse(tag: &str) -> Self {
-        if tag
-            .split_once('-')
-            .map_or(tag, |(base, _)| base)
-            .eq_ignore_ascii_case("es")
-        {
-            Self::Es
-        } else {
-            Self::En
-        }
-    }
-    fn text<T>(self, en: T, es: T) -> T {
-        match self {
-            Self::En => en,
-            Self::Es => es,
-        }
-    }
-    fn code(self) -> &'static str {
-        self.text("en", "es")
     }
 }
 
@@ -340,7 +313,12 @@ async fn hand_export(
             let _slot = slot;
             let detail = hands::detail(s, id, None)?;
             match format {
-                Some(image) => image.response(art::hand(&detail, query.step, query.lang())),
+                Some(image) => image.response(art::hand(
+                    &detail,
+                    Frame::select(&detail, query.step),
+                    query.lang(),
+                    None,
+                )),
                 None => Ok(Json(detail).into_response()),
             }
         })

@@ -226,7 +226,7 @@ impl RevealPolicy {
 }
 
 /// A winner line of a [`HandSummary`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct SummaryWinner {
     /// Account id.
     pub player: Uuid,
@@ -237,7 +237,7 @@ pub struct SummaryWinner {
 }
 
 /// A player line of a [`HandSummary`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct SummaryPlayer {
     /// Account id.
     pub player: Uuid,
@@ -248,7 +248,7 @@ pub struct SummaryPlayer {
 }
 
 /// One hand in a list: public facts only, no hole cards.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct HandSummary {
     /// Hand id.
     pub id: Uuid,
@@ -331,7 +331,7 @@ impl HandSummary {
 }
 
 /// A seat of a [`HandDetail`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct DetailSeat {
     /// Seat index.
     pub seat: usize,
@@ -340,7 +340,7 @@ pub struct DetailSeat {
     /// Display name when the hand was played.
     pub name: String,
     /// The seat made at least one accepted agent decision and no owner decisions.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub agent_only: bool,
     /// Chips behind when the hand was dealt.
     pub stack: u64,
@@ -356,7 +356,7 @@ pub struct DetailSeat {
 }
 
 /// One entry of the action log of a [`HandDetail`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct DetailAction {
     /// Street the action was taken on.
     pub street: Street,
@@ -376,12 +376,12 @@ pub struct DetailAction {
     /// When it happened (Unix ms).
     pub at: u64,
     /// Whether this check or fold was applied after the turn clock expired.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub timed_out: bool,
 }
 
 /// The board cards by street; a street not reached is `null`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Streets {
     /// The three flop cards.
     pub flop: Option<Vec<u8>>,
@@ -392,7 +392,7 @@ pub struct Streets {
 }
 
 /// A winner of a pot of a [`HandDetail`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct DetailWinner {
     /// Winning seat.
     pub seat: usize,
@@ -410,7 +410,7 @@ pub struct DetailWinner {
 }
 
 /// One awarded pot of a [`HandDetail`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct DetailPot {
     /// Chips awarded, after the rake.
     pub amount: u64,
@@ -419,7 +419,7 @@ pub struct DetailPot {
 }
 
 /// How much of the hole cards a [`HandDetail`] reveals.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reveal {
     /// Own and tabled cards only.
@@ -429,7 +429,7 @@ pub enum Reveal {
 }
 
 /// A hand in full, as one viewer may see it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct HandDetail {
     /// Everything of the summary.
     #[serde(flatten)]
@@ -454,6 +454,65 @@ pub struct HandDetail {
 }
 
 impl HandDetail {
+    /// Check the structural assumptions of offline replay for user-edited
+    /// documents. This neither verifies results nor grants access to any cards.
+    pub(crate) fn validate_for_replay(&self) -> Result<(), &'static str> {
+        use crate::poker::MAX_SEATS;
+
+        if !(2..=MAX_SEATS).contains(&self.seats.len()) || self.button >= MAX_SEATS {
+            return Err("invalid seat count or dealer button");
+        }
+        let mut players = [None; MAX_SEATS];
+        let mut seen_cards = [false; 52];
+        let mut add_card = |card: u8| {
+            let used = seen_cards
+                .get_mut(usize::from(card))
+                .ok_or("card outside 0..51")?;
+            if std::mem::replace(used, true) {
+                return Err("duplicate card in the board or hole cards");
+            }
+            Ok(())
+        };
+        for seat in &self.seats {
+            let player = players.get_mut(seat.seat).ok_or("invalid seat index")?;
+            if player.replace(seat.player).is_some() {
+                return Err("duplicate seat index");
+            }
+            if let Some(cards) = seat.cards {
+                for card in cards {
+                    add_card(card)?;
+                }
+            }
+        }
+        let board = self.summary.board.as_slice();
+        if !matches!(board.len(), 0 | 3 | 4 | 5)
+            || self.streets.flop.as_deref() != board.get(..3)
+            || self.streets.turn.as_deref() != board.get(3..4)
+            || self.streets.river.as_deref() != board.get(4..5)
+        {
+            return Err("community cards do not match the streets");
+        }
+        for &card in board {
+            add_card(card)?;
+        }
+
+        let matches_player = |seat, player| players.get(seat) == Some(&Some(player));
+        for action in &self.actions {
+            if !matches_player(action.seat, action.player) {
+                return Err("action does not match a dealt-in player");
+            }
+        }
+        if self
+            .pots
+            .iter()
+            .flat_map(|pot| &pot.winners)
+            .any(|winner| !matches_player(winner.seat, winner.player))
+        {
+            return Err("pot winner does not match a dealt-in player");
+        }
+        Ok(())
+    }
+
     /// The hand as `viewer` may see it under `policy`. `finished_at` is the
     /// finish time of the hand's tournament, if it has finished.
     pub fn of(
