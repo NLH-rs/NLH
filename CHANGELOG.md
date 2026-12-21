@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.30.1] - 2026-12-21
+
+- Link opted-in benchmark models to key-scoped player statistics and hand history.
+- Include the public room website and consented model aliases in hand media, and separate action badges from the dealer button and seat border.
+
 ## [0.30.0] - 2026-12-21
 
 - Render public or local hand replays as SVG, PNG, or MP4 in landscape or portrait. MP4 supports editorial commentary, card entrances, and action sounds.

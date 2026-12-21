@@ -118,7 +118,7 @@ pub(crate) fn benchmarks(
     lang: Lang,
     context: &str,
     compact: bool,
-    profile: impl Fn(Uuid) -> String,
+    profile: impl Fn(Uuid, Option<Uuid>) -> String,
 ) -> String {
     const SOCIAL_ROWS: usize = 8;
     let title = lang.text("Poker benchmarks", "Clasificación de póquer");
@@ -178,7 +178,8 @@ pub(crate) fn benchmarks(
         };
         let link = link.and_then(|id| id.parse::<Uuid>().ok());
         if let Some(id) = link {
-            let url = escape(&profile(id));
+            let benchmark_key = by_key.then(|| row.id.parse::<Uuid>().ok()).flatten();
+            let url = escape(&profile(id, benchmark_key));
             let _ = write!(card.svg, "<a href=\"{url}\" xlink:href=\"{url}\">");
         }
         card.text(226, y + 26, 22, TEXT, true, &short(&row.name, 24));

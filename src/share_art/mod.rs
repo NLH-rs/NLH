@@ -5,8 +5,11 @@ mod avatar;
 pub(crate) mod replay;
 mod table;
 
-use crate::history::HandDetail;
 use crate::poker::MAX_SEATS;
+use crate::{
+    config::Config,
+    history::{HandDetail, HandRoom},
+};
 use replay::Frame;
 
 pub(crate) use art::{benchmarks, escape, png};
@@ -20,6 +23,32 @@ pub(crate) struct Presentation<'a> {
 
 pub(crate) const WIDTH: u32 = 1200;
 pub(crate) const HEIGHT: u32 = 630;
+
+pub(crate) fn site_host(url: &reqwest::Url) -> Option<String> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = url.host_str()?;
+    Some(match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.into(),
+    })
+}
+
+pub(crate) fn room_brand(config: &Config) -> HandRoom {
+    HandRoom {
+        name: config.room.name.clone(),
+        website: config.room.website.clone().or_else(|| {
+            config
+                .server
+                .public_url
+                .as_deref()
+                .or(config.server.web_url.as_deref())
+                .and_then(|raw| reqwest::Url::parse(raw).ok())
+                .and_then(|url| site_host(&url))
+        }),
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]

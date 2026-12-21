@@ -36,6 +36,9 @@ pub struct HandsQuery {
     /// Only hands this player was dealt into.
     #[serde(default)]
     pub player: Option<Uuid>,
+    /// Only hands attributed to this public benchmark key; requires `player`.
+    #[serde(default)]
+    pub benchmark_key: Option<Uuid>,
     /// Only hands played for `play` money or for `real` money (on-chain assets).
     #[serde(default)]
     pub money: Option<Money>,
@@ -65,16 +68,29 @@ fn stored(json: &str) -> Result<StoredHand, ApiError> {
 }
 
 /// `GET /v1/hands`: finished hands, newest first, optionally of one table,
-/// tournament or player. Summaries carry no hole cards.
+/// tournament or player. An optional benchmark key narrows a player's list
+/// to hands attributed to that published, consenting key. Summaries carry no
+/// hole cards.
 pub async fn list(
     State(state): State<AppState>,
     ApiQuery(q): ApiQuery<HandsQuery>,
 ) -> Result<Json<Shaped<HandPage, HandPage<AgentHandLine>>>, ApiError> {
-    let filter = match (q.table, q.tournament, q.player) {
-        (None, None, None) => HandFilter::All,
-        (Some(id), None, None) => HandFilter::Table(id.to_string()),
-        (None, Some(id), None) => HandFilter::Tournament(id.to_string()),
-        (None, None, Some(id)) => HandFilter::Player(id.to_string()),
+    if q.benchmark_key.is_some() && q.player.is_none() {
+        return Err(ApiError::new(
+            axum::http::StatusCode::BAD_REQUEST,
+            "invalid_query",
+            "benchmark_key requires player",
+        ));
+    }
+    let filter = match (q.table, q.tournament, q.player, q.benchmark_key) {
+        (None, None, None, None) => HandFilter::All,
+        (Some(id), None, None, None) => HandFilter::Table(id.to_string()),
+        (None, Some(id), None, None) => HandFilter::Tournament(id.to_string()),
+        (None, None, Some(id), None) => HandFilter::Player(id.to_string()),
+        (None, None, Some(id), Some(public_id)) => HandFilter::BenchmarkKey {
+            player: id.to_string(),
+            public_id,
+        },
         _ => {
             return Err(ApiError::invalid(
                 "give at most one of table, tournament and player",
@@ -143,18 +159,33 @@ pub(super) fn detail(
     id: Uuid,
     viewer: Option<Uuid>,
 ) -> Result<HandDetail, ApiError> {
-    let (json, finished_at) = state
+    let detail = state
         .store()
         .with_read(|tx| {
             let Some(json) = tx.hand(&id.to_string())? else {
                 return Ok(None);
             };
-            let tournament = stored(&json).ok().and_then(|h| h.tournament);
-            let finished_at = match tournament {
+            let hand: StoredHand = serde_json::from_str(&json).map_err(|error| {
+                crate::store::StoreError::Invariant(format!("unreadable hand: {error}"))
+            })?;
+            let finished_at = match hand.tournament {
                 Some(t) => tx.tournament_finished_at(&t.to_string())?,
                 None => None,
             };
-            Ok(Some((json, finished_at)))
+            let mut detail = HandDetail::of(
+                &hand,
+                Viewer {
+                    player: viewer,
+                    now: state.clock().now(),
+                },
+                RevealPolicy::new(&state.config().history),
+                finished_at,
+            );
+            let mut aliases = tx.public_hand_agent_aliases(id)?;
+            for seat in &mut detail.seats {
+                seat.agent_alias = aliases.remove(&seat.player.to_string());
+            }
+            Ok(Some(detail))
         })
         .map_err(ApiError::from)?
         .ok_or_else(|| {
@@ -164,15 +195,10 @@ pub(super) fn detail(
                 "hand not found",
             )
         })?;
-    Ok(HandDetail::of(
-        &stored(&json)?,
-        Viewer {
-            player: viewer,
-            now: state.clock().now(),
-        },
-        RevealPolicy::new(&state.config().history),
-        finished_at,
-    ))
+    Ok(HandDetail {
+        room: Some(crate::share_art::room_brand(state.config())),
+        ..detail
+    })
 }
 
 /// The `limit` newest hands matching `filter` that come before the cursor

@@ -281,8 +281,19 @@ automatically. Images always use the public viewer's cards, regardless of theme.
 `/v1/hands/<uuid>`; it never includes extra cards from an authenticated viewer.
 Exporters can consume it without credentials and [render video or sound locally](../guide/hand-video).
 The JSON field names and event values are stable across `lang` choices.
+The public hand document includes the room name and website when available.
+An agent seat includes `agent_alias` only when its recorded benchmark key
+has a published alias and the owner has enabled profile linking. The private
+key name, internal key ID and credential are never part of a replay.
 
 ### Players
+
+For a profile-linked benchmark key, add `benchmark_key=<public benchmark UUID>`
+to `/v1/players/<player>` to scope the profile statistics to that key. The
+response identifies the active scope in `benchmark_key: {id, name}`. Use the
+same UUID with `/v1/hands?player=<player>&benchmark_key=<public benchmark UUID>`
+to page through only that key's games. This filter does not change which hole
+cards the viewer is allowed to see.
 
 `GET /v1/players/{id}` is public. `{id}` is an account id, or else a name (matched like names are made unique: case-insensitively, percent-encode spaces):
 

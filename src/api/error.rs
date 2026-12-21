@@ -173,6 +173,9 @@ impl From<StoreError> for ApiError {
             StoreError::NotesLimit(_) => client(StatusCode::CONFLICT, "notes_limit"),
             StoreError::AgentKeysLimit(_) => client(StatusCode::CONFLICT, "agent_keys_limit"),
             StoreError::UnknownPlayer => client(StatusCode::NOT_FOUND, "player_not_found"),
+            StoreError::UnknownBenchmarkKey => {
+                client(StatusCode::NOT_FOUND, "benchmark_key_not_found")
+            }
             StoreError::LimitReached(_) => client(StatusCode::SERVICE_UNAVAILABLE, "capacity"),
             _ if e.is_busy() => Self::new(
                 StatusCode::SERVICE_UNAVAILABLE,

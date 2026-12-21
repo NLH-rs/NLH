@@ -20,7 +20,7 @@ use crate::{
     share_art::{
         Caption, HandStyle, Language, Layout, Presentation,
         replay::{Event, Frame, frames},
-        valid_accent,
+        room_brand, valid_accent,
     },
 };
 
@@ -158,6 +158,8 @@ pub(crate) fn run(options: Options, config: Option<&Path>) -> Result<(), String>
         .map(|path| Config::load(Some(path), &|_| None))
         .transpose()
         .map_err(|err| err.to_string())?;
+    let configured_brand = config.as_ref().map(room_brand);
+    let brand = configured_brand.as_ref().or(hand.room.as_ref());
     let render = media::Render {
         hand: &hand,
         lang: language,
@@ -168,6 +170,13 @@ pub(crate) fn run(options: Options, config: Option<&Path>) -> Result<(), String>
             options.deck.as_deref().or(view.deck.as_deref()) == Some("four"),
             options.accent.as_deref().or(view.accent.as_deref()),
             config.as_ref().map(|c| &c.room),
+        )
+        .with_brand(
+            brand.map(|r| r.name.as_str()),
+            brand
+                .and_then(|r| r.website.as_deref())
+                .or_else(|| hand.room.as_ref().and_then(|r| r.website.as_deref()))
+                .or(view.site.as_deref()),
         )
         .with_layout(options.layout.or(view.layout).unwrap_or_default()),
     };

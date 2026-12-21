@@ -332,7 +332,13 @@ async fn benchmark_image(
                 query.lang,
                 &query.context,
                 matches!(format, Image::Png),
-                |id| client_link(&s.config().server, &format!("/player/{id}")),
+                |id, key| {
+                    let mut path = format!("/player/{id}");
+                    if let Some(key) = key {
+                        path.push_str(&format!("?benchmark_key={key}"));
+                    }
+                    client_link(&s.config().server, &path)
+                },
             );
             format.response(svg)
         })
@@ -374,6 +380,10 @@ async fn hand_export(
                         query.deck.as_deref() == Some("four"),
                         query.accent.as_deref(),
                         Some(&s.config().room),
+                    )
+                    .with_brand(
+                        None,
+                        detail.room.as_ref().and_then(|r| r.website.as_deref()),
                     )
                     .with_layout(query.layout.unwrap_or_default()),
                     &Default::default(),

@@ -29,6 +29,9 @@ uses the linked layout if present, or landscape.
 
 The exporter uses the replay's felt, card faces, backs, and seat portraits for
 all three formats, and picks up the appearance options from a shared replay URL.
+The felt includes the public room name and website when the source provides
+them. A seat played under one benchmark key uses its published alias only if
+the owner has linked that alias to their profile.
 Override them with `--theme light`,
 `--felt sapphire`, `--deck four` or `--accent '#ffcb42'`. Pass `--config
 ./nlh.toml` to use a room's configured colors and choose `--felt room` for that
@@ -62,7 +65,7 @@ npx pokeroom hand ./hand.json --presentation ./players.json -o result.png
 Copy `hand_id` from the hand JSON's top-level `id`. Each `seat` must match
 one of the dealt-in `seats[].seat` values, not its array position. List any seat
 at most once and supply a `display_name`, an `avatar`, or both. Omitted
-values keep the normal presentation. Names are trimmed, limited to 48
+values keep the normal presentation, including any public agent alias. Names are trimmed, limited to 48
 characters, and cannot include control characters; the layout may shorten them.
 
 An avatar must be a local PNG (up to 4 MiB and 1024×1024 pixels), given as a

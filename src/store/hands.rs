@@ -3,8 +3,10 @@
 
 use rusqlite::{Connection, OptionalExtension, params, types::Value};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use super::{CachedSql, Result, StoreError, Tx, to_i64, to_u64};
+use crate::history::StoredHand;
 use crate::poker::engine::{HandRecord, LoggedAction, LoggedKind, Street};
 
 /// One dealt-in player's public contribution to the lifetime counters.
@@ -284,53 +286,98 @@ pub enum HandFilter {
     Tournament(String),
     /// Hands one account was dealt into.
     Player(String),
+    /// Hands attributed to a consenting published benchmark key of one account.
+    BenchmarkKey { player: String, public_id: Uuid },
+}
+
+/// The public identity of a key that can be linked to its owner's profile.
+#[derive(Debug, Serialize)]
+pub struct BenchmarkKeyProfile {
+    pub id: Uuid,
+    pub name: String,
+}
+
+pub(crate) struct BenchmarkPlayerStats {
+    pub(crate) key: BenchmarkKeyProfile,
+    pub(crate) totals: PlayerStats,
+    pub(crate) segments: Vec<(StatsContext, PlayerStats)>,
 }
 
 fn invalid_stats(e: serde_json::Error) -> StoreError {
     StoreError::Invariant(format!("player stats: {e}"))
 }
 
-fn counters(conn: &Connection, player: &str, context: &str) -> Result<PlayerStats> {
-    let json: Option<String> = conn
-        .query_row_cached(
-            "SELECT counters FROM player_stats WHERE player = ?1 AND context = ?2",
-            [player, context],
-            |r| r.get(0),
-        )
-        .optional()?;
-    json.map(|s| serde_json::from_str(&s).map_err(invalid_stats))
-        .transpose()
-        .map(Option::unwrap_or_default)
+#[derive(Clone, Copy)]
+struct StatsScope<'a> {
+    player: &'a str,
+    agent_key: Option<&'a str>,
 }
 
-// The empty key is the lifetime rollup. Both updates run under the same
-// immediate transaction as the hand, including during schema upgrades.
-fn record_stats(conn: &Connection, hand: &HandRow, player: &HandPlayer) -> Result<()> {
-    let context = serde_json::to_string(&StatsContext {
-        table_id: hand.game.clone(),
-        tournament_id: hand.tournament.clone(),
-        table_number: hand.table_number,
-        asset: hand.asset.clone(),
-        small_blind: player.small_blind,
-        big_blind: player.big_blind,
-        ante: player.ante,
-        dealt: hand.players.len(),
-    })
-    .map_err(invalid_stats)?;
-    for key in ["", context.as_str()] {
-        let mut stats = counters(conn, &player.player, key)?;
-        stats.add(player);
-        conn.execute_cached(
-            "INSERT INTO player_stats (player, context, counters) VALUES (?1, ?2, ?3)
-             ON CONFLICT(player, context) DO UPDATE SET counters = excluded.counters",
-            params![
-                player.player,
-                key,
-                serde_json::to_string(&stats).map_err(invalid_stats)?
-            ],
-        )?;
+impl StatsScope<'_> {
+    fn counters(self, conn: &Connection, context: &str) -> Result<PlayerStats> {
+        let json: Option<String> = match self.agent_key {
+            Some(key) => conn.query_row_cached(
+                "SELECT counters FROM benchmark_key_stats WHERE player = ?1 AND agent_key = ?2 AND context = ?3",
+                params![self.player, key, context],
+                |r| r.get(0),
+            ),
+            None => conn.query_row_cached(
+                "SELECT counters FROM player_stats WHERE player = ?1 AND context = ?2",
+                params![self.player, context],
+                |r| r.get(0),
+            ),
+        }
+        .optional()?;
+        json.map(|s| serde_json::from_str(&s).map_err(invalid_stats))
+            .transpose()
+            .map(Option::unwrap_or_default)
     }
-    Ok(())
+
+    // The empty context is the lifetime rollup. Both updates run in the same
+    // transaction as the hand (or the migration for backfilled key stats).
+    fn record(self, conn: &Connection, context: &str, player: &HandPlayer) -> Result<()> {
+        for context in ["", context] {
+            let mut stats = self.counters(conn, context)?;
+            stats.add(player);
+            let json = serde_json::to_string(&stats).map_err(invalid_stats)?;
+            match self.agent_key {
+                Some(key) => conn.execute_cached(
+                    "INSERT INTO benchmark_key_stats (player, agent_key, context, counters)
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(player, agent_key, context) DO UPDATE SET counters = excluded.counters",
+                    params![self.player, key, context, json],
+                )?,
+                None => conn.execute_cached(
+                    "INSERT INTO player_stats (player, context, counters) VALUES (?1, ?2, ?3)
+                     ON CONFLICT(player, context) DO UPDATE SET counters = excluded.counters",
+                    params![self.player, context, json],
+                )?,
+            };
+        }
+        Ok(())
+    }
+
+    fn segments(self, conn: &Connection) -> Result<Vec<(StatsContext, PlayerStats)>> {
+        let mut stmt = conn.prepare_cached(if self.agent_key.is_some() {
+            "SELECT context, counters FROM benchmark_key_stats
+             WHERE player = ?1 AND agent_key = ?2 AND context <> '' ORDER BY context"
+        } else {
+            "SELECT context, counters FROM player_stats WHERE player = ?1 AND context <> '' ORDER BY context"
+        })?;
+        let mut rows = match self.agent_key {
+            Some(key) => stmt.query(params![self.player, key])?,
+            None => stmt.query([self.player])?,
+        };
+        let mut segments: Vec<(StatsContext, PlayerStats)> = Vec::new();
+        while let Some(row) = rows.next()? {
+            segments.push((
+                serde_json::from_str(&row.get::<_, String>(0)?).map_err(invalid_stats)?,
+                serde_json::from_str(&row.get::<_, String>(1)?).map_err(invalid_stats)?,
+            ));
+        }
+        segments.sort_by_key(|(_, stats)| std::cmp::Reverse(stats.hands));
+        Ok(segments)
+    }
 }
 
 fn record_players(conn: &Connection, hand: &HandRow) -> Result<()> {
@@ -338,16 +385,84 @@ fn record_players(conn: &Connection, hand: &HandRow) -> Result<()> {
         if p.big_blind == 0 {
             return Err(StoreError::Invariant("zero big blind".into()));
         }
+        let agent_key = p.agent_key.map(|key| key.to_string());
         let inserted = conn.execute_cached(
             "INSERT INTO hand_players (hand, player, ended_at, asset, tournament, agent_only, net_bb, agent_key)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT DO NOTHING",
             params![hand.id, p.player, to_i64(hand.ended_at)?, hand.asset,
                     hand.tournament.is_some(), p.agent_only, p.net as f64 / p.big_blind as f64,
-                    p.agent_key.map(|key| key.to_string())],
+                     agent_key],
         )?;
         if inserted != 0 {
-            record_stats(conn, hand, p)?;
+            let context = serde_json::to_string(&StatsContext {
+                table_id: hand.game.clone(),
+                tournament_id: hand.tournament.clone(),
+                table_number: hand.table_number,
+                asset: hand.asset.clone(),
+                small_blind: p.small_blind,
+                big_blind: p.big_blind,
+                ante: p.ante,
+                dealt: hand.players.len(),
+            })
+            .map_err(invalid_stats)?;
+            let scope = StatsScope {
+                player: &p.player,
+                agent_key: None,
+            };
+            scope.record(conn, &context, p)?;
+            if let Some(key) = agent_key.as_deref() {
+                StatsScope {
+                    agent_key: Some(key),
+                    ..scope
+                }
+                .record(conn, &context, p)?;
+            }
         }
+    }
+    Ok(())
+}
+
+/// Backfill only historically attributed seats, streaming in the schema
+/// transaction. Documents contain the public stat inputs but not the key:
+/// attribution always comes from the existing player index.
+pub(super) fn backfill_benchmark_key_stats(conn: &Connection) -> Result<()> {
+    let mut stmt = conn.prepare(
+        "SELECT p.player, p.agent_key, h.detail
+         FROM hand_players p JOIN hands h ON h.id = p.hand
+         WHERE p.agent_key IS NOT NULL",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let player: String = row.get(0)?;
+        let agent_key: String = row.get(1)?;
+        let detail: String = row.get(2)?;
+        let hand: StoredHand = serde_json::from_str(&detail)
+            .map_err(|e| StoreError::Invariant(format!("unreadable historical hand: {e}")))?;
+        let seat = hand
+            .players
+            .iter()
+            .find(|p| p.player.to_string() == player)
+            .ok_or_else(|| StoreError::Invariant("indexed player missing from hand".into()))?;
+        let facts = HandPlayer::from_record(player, seat.seat, &hand.record);
+        if facts.big_blind == 0 {
+            return Err(StoreError::Invariant("zero big blind".into()));
+        }
+        let context = serde_json::to_string(&StatsContext {
+            table_id: hand.table.map(|id| id.to_string()),
+            tournament_id: hand.tournament.map(|id| id.to_string()),
+            table_number: hand.table_number,
+            asset: hand.asset,
+            small_blind: facts.small_blind,
+            big_blind: facts.big_blind,
+            ante: facts.ante,
+            dealt: hand.players.len(),
+        })
+        .map_err(invalid_stats)?;
+        StatsScope {
+            player: &facts.player,
+            agent_key: Some(&agent_key),
+        }
+        .record(conn, &context, &facts)?;
     }
     Ok(())
 }
@@ -405,6 +520,12 @@ impl Tx<'_> {
     ) -> Result<Vec<String>> {
         let mut args: Vec<Value> = Vec::new();
         let mut conds: Vec<String> = Vec::new();
+        let scoped = if let HandFilter::BenchmarkKey { player, public_id } = filter {
+            // Resolve before any early return, even for an empty asset set.
+            Some(self.resolve_benchmark_profile(player, *public_id)?.0)
+        } else {
+            None
+        };
         if let Some(assets) = assets {
             if assets.is_empty() {
                 return Ok(Vec::new());
@@ -412,7 +533,12 @@ impl Tx<'_> {
             let first = args.len() + 1;
             args.extend(assets.iter().map(|a| Value::from(a.clone())));
             let marks: Vec<String> = (first..=args.len()).map(|i| format!("?{i}")).collect();
-            conds.push(format!("h.asset IN ({})", marks.join(", ")));
+            let asset = if scoped.is_some() {
+                "p.asset"
+            } else {
+                "h.asset"
+            };
+            conds.push(format!("{asset} IN ({})", marks.join(", ")));
         }
         let from = match filter {
             HandFilter::All => "hands h",
@@ -426,30 +552,34 @@ impl Tx<'_> {
                 conds.push(format!("h.tournament = ?{}", args.len()));
                 "hands h"
             }
-            HandFilter::Player(id) => {
+            HandFilter::Player(id) | HandFilter::BenchmarkKey { player: id, .. } => {
                 args.push(id.clone().into());
                 conds.push(format!("p.player = ?{}", args.len()));
-                "hand_players p JOIN hands h ON h.id = p.hand"
+                if let Some(key) = scoped {
+                    args.push(key.into());
+                    conds.push(format!("p.agent_key = ?{}", args.len()));
+                    // Keep sparse keys in their own cursor range, rather than
+                    // scanning the owner's broader history in primary-key order.
+                    "hand_players p INDEXED BY hand_players_owner_key_time JOIN hands h ON h.id = p.hand"
+                } else {
+                    "hand_players p JOIN hands h ON h.id = p.hand"
+                }
             }
         };
-        let order = if matches!(filter, HandFilter::Player(_)) {
-            "p.ended_at DESC, p.hand DESC"
+        let (time, key) = if matches!(
+            filter,
+            HandFilter::Player(_) | HandFilter::BenchmarkKey { .. }
+        ) {
+            ("p.ended_at", "p.hand")
         } else {
-            "h.ended_at DESC, h.id DESC"
+            ("h.ended_at", "h.id")
         };
         if let Some((ended_at, id)) = before {
-            let (time, key) = if matches!(filter, HandFilter::Player(_)) {
-                ("p.ended_at", "p.hand")
-            } else {
-                ("h.ended_at", "h.id")
-            };
             args.push(Value::Integer(to_i64(ended_at)?));
             let t = args.len();
             args.push(id.to_owned().into());
             let k = args.len();
-            conds.push(format!(
-                "({time} < ?{t} OR ({time} = ?{t} AND {key} < ?{k}))"
-            ));
+            conds.push(format!("({time}, {key}) < (?{t}, ?{k})"));
         }
         args.push(Value::Integer(i64::try_from(limit).unwrap_or(i64::MAX)));
         let wher = if conds.is_empty() {
@@ -458,7 +588,7 @@ impl Tx<'_> {
             format!("WHERE {}", conds.join(" AND "))
         };
         let sql = format!(
-            "SELECT h.detail FROM {from} {wher} ORDER BY {order} LIMIT ?{}",
+            "SELECT h.detail FROM {from} {wher} ORDER BY {time} DESC, {key} DESC LIMIT ?{}",
             args.len()
         );
         let mut stmt = self.conn().prepare_cached(&sql)?;
@@ -473,24 +603,66 @@ impl Tx<'_> {
 
     /// Lifetime statistics, all zero for an account with no finished hands.
     pub fn player_stats(&self, account: &str) -> Result<PlayerStats> {
-        counters(self.conn(), account, "")
+        StatsScope {
+            player: account,
+            agent_key: None,
+        }
+        .counters(self.conn(), "")
     }
 
     /// Public breakdown, largest samples first.
     pub fn player_segments(&self, account: &str) -> Result<Vec<(StatsContext, PlayerStats)>> {
-        let mut stmt = self.conn().prepare_cached(
-            "SELECT context, counters FROM player_stats WHERE player = ?1 AND context <> '' ORDER BY context",
-        )?;
-        let mut rows = stmt.query([account])?;
-        let mut segments: Vec<(StatsContext, PlayerStats)> = Vec::new();
-        while let Some(row) = rows.next()? {
-            segments.push((
-                serde_json::from_str(&row.get::<_, String>(0)?).map_err(invalid_stats)?,
-                serde_json::from_str(&row.get::<_, String>(1)?).map_err(invalid_stats)?,
-            ));
+        StatsScope {
+            player: account,
+            agent_key: None,
         }
-        segments.sort_by_key(|(_, stats)| std::cmp::Reverse(stats.hands));
-        Ok(segments)
+        .segments(self.conn())
+    }
+
+    /// Resolve only an explicitly published UUID with profile consent for
+    /// this exact account. Never fall back to names or internal credentials.
+    fn resolve_benchmark_profile(
+        &self,
+        account: &str,
+        public_id: Uuid,
+    ) -> Result<(String, BenchmarkKeyProfile)> {
+        self.conn()
+            .query_row_cached(
+                "SELECT id, benchmark_label FROM agent_keys
+                 WHERE benchmark_id = ?1 AND account = ?2
+                   AND benchmark_label IS NOT NULL AND benchmark_profile = 1",
+                params![public_id.to_string(), account],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        BenchmarkKeyProfile {
+                            id: public_id,
+                            name: row.get(1)?,
+                        },
+                    ))
+                },
+            )
+            .optional()?
+            .ok_or(StoreError::UnknownBenchmarkKey)
+    }
+
+    /// Lifetime and segment counters scoped to the published key, resolving
+    /// current visibility in the same snapshot as the rollup reads.
+    pub(crate) fn benchmark_player_stats(
+        &self,
+        account: &str,
+        public_id: Uuid,
+    ) -> Result<BenchmarkPlayerStats> {
+        let (key, profile) = self.resolve_benchmark_profile(account, public_id)?;
+        let scope = StatsScope {
+            player: account,
+            agent_key: Some(&key),
+        };
+        Ok(BenchmarkPlayerStats {
+            key: profile,
+            totals: scope.counters(self.conn(), "")?,
+            segments: scope.segments(self.conn())?,
+        })
     }
 
     /// Records when a tournament finished (once; later calls keep the first
@@ -733,6 +905,135 @@ mod tests {
             Some("{\"id\":\"h2\"}")
         );
         assert_eq!(s.with_read(|tx| tx.hand("zz")).unwrap(), None);
+    }
+
+    #[test]
+    fn benchmark_key_rollup_backfills_attribution_then_keeps_updating() {
+        use crate::{
+            config::DatabaseConfig,
+            history::StoredPlayer,
+            store::{APPLICATION_ID, MIGRATIONS, Store},
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history.sqlite");
+        let conn = Connection::open(&path).unwrap();
+        for (_, sql) in &MIGRATIONS[..2] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 2).unwrap();
+        conn.pragma_update(None, "application_id", APPLICATION_ID)
+            .unwrap();
+
+        let owner = Uuid::from_u128(1);
+        let key = Uuid::from_u128(2);
+        let public_id = Uuid::from_u128(3);
+        conn.execute(
+            "INSERT INTO accounts (id, name, name_key, token_hash, created_at)
+             VALUES (?1, 'Owner', 'owner', zeroblob(32), 0)",
+            [owner.to_string()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO agent_keys (id, account, name, token_hash, created_at, benchmark_id,
+                                     benchmark_label, benchmark_name_key, benchmark_profile)
+             VALUES (?1, ?2, 'Private', zeroblob(32), 0, ?3, 'Model', 'model', 1)",
+            params![key.to_string(), owner.to_string(), public_id.to_string()],
+        )
+        .unwrap();
+        let mut stored = StoredHand {
+            id: Uuid::from_u128(5),
+            table: Some(Uuid::from_u128(4)),
+            tournament: None,
+            table_number: None,
+            hand_number: 1,
+            asset: "play".into(),
+            started_at: 1,
+            ended_at: 2,
+            players: vec![StoredPlayer {
+                player: owner,
+                seat: 0,
+                name: "Owner".into(),
+                agent_only: true,
+                agent_key: Some(key),
+            }],
+            record: HandRecord {
+                button: 0,
+                small_blind: 1,
+                big_blind: 2,
+                ante: 0,
+                seats: vec![],
+                actions: vec![LoggedAction {
+                    street: Street::Preflop,
+                    seat: 0,
+                    kind: LoggedKind::Raise,
+                    amount: 4,
+                    to: 4,
+                    pot: 4,
+                    at: 2,
+                    timed_out: false,
+                }],
+                board: vec![],
+                pots: vec![],
+                returns: vec![],
+                rake: 0,
+                showdown: false,
+            },
+        };
+        let hand = stored.to_row().unwrap();
+        conn.execute(
+            "INSERT INTO hands (id, game, hand_number, asset, started_at, ended_at, detail)
+             VALUES (?1, ?2, 1, 'play', 1, 2, ?3), ('other', ?2, 2, 'play', 1, 2, '{}')",
+            params![hand.id, hand.game, hand.detail],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO hand_players (hand, player, ended_at, asset, tournament, agent_only, net_bb, agent_key)
+             VALUES (?1, ?2, 2, 'play', 0, 1, -2.0, ?3), ('other', ?2, 2, 'play', 0, 0, 0.0, NULL)",
+            params![hand.id, owner.to_string(), key.to_string()],
+        )
+        .unwrap();
+        drop(conn);
+
+        let db_config = DatabaseConfig {
+            path: path.to_string_lossy().into_owned(),
+            busy_timeout_ms: 1_000,
+        };
+        let assert_rollup = |store: &Store, expected_hands| {
+            let BenchmarkPlayerStats {
+                key,
+                totals: stats,
+                segments,
+            } = store
+                .with_read(|tx| tx.benchmark_player_stats(&owner.to_string(), public_id))
+                .unwrap();
+            assert_eq!(key.name, "Model");
+            assert_eq!(stats.hands, expected_hands);
+            assert_eq!(stats.pfr, expected_hands);
+            assert_eq!(stats.net_bb, -2.0 * expected_hands as f64);
+            assert_eq!(segments.len(), 1);
+            assert_eq!(segments[0].0.table_id, hand.game);
+            assert_eq!(segments[0].1, stats);
+        };
+        let store = Store::open(&db_config).unwrap();
+        assert_rollup(&store, 1);
+        // Same end time: the key's hand pagination must break ties by ID.
+        stored.id = Uuid::from_u128(6);
+        let second = stored.to_row().unwrap();
+        store.with_tx(|tx| tx.insert_hand(&second)).unwrap();
+        assert_rollup(&store, 2);
+        let filter = HandFilter::BenchmarkKey {
+            player: owner.to_string(),
+            public_id,
+        };
+        assert_eq!(
+            store
+                .with_read(|tx| tx.list_hands(&filter, Some((2, &second.id)), 1))
+                .unwrap(),
+            [hand.detail],
+        );
+        drop(store);
+        assert_rollup(&Store::open(&db_config).unwrap(), 2);
     }
 
     #[test]

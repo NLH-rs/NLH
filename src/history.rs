@@ -339,6 +339,9 @@ pub struct DetailSeat {
     pub player: Uuid,
     /// Display name when the hand was played.
     pub name: String,
+    /// A published model alias whose owner opted into connecting it to this account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_alias: Option<String>,
     /// The seat made at least one accepted agent decision and no owner decisions.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub agent_only: bool,
@@ -434,6 +437,9 @@ pub struct HandDetail {
     /// Everything of the summary.
     #[serde(flatten)]
     pub summary: HandSummary,
+    /// Public room branding for offline replay artwork.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<HandRoom>,
     /// Seat holding the dealer button.
     pub button: usize,
     /// Dealt-in seats.
@@ -451,6 +457,14 @@ pub struct HandDetail {
     /// When every hole card becomes public (Unix ms); `null` while the
     /// tournament runs, or always when `[history] reveal_hole_cards` is off.
     pub reveal_at: Option<u64>,
+}
+
+/// Public room identity, without routing details or credentials.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct HandRoom {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub website: Option<String>,
 }
 
 impl HandDetail {
@@ -538,6 +552,7 @@ impl HandDetail {
         };
         Self {
             summary: HandSummary::of(hand),
+            room: None,
             button: hand.record.button,
             seats: hand
                 .record
@@ -549,6 +564,7 @@ impl HandDetail {
                         seat: seat.seat,
                         player: p.player,
                         name: p.name.clone(),
+                        agent_alias: None,
                         agent_only: p.agent_only,
                         stack: seat.stack,
                         cards: visible(seat).then_some(seat.cards),

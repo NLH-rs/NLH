@@ -177,6 +177,196 @@ async fn hands_played_counts_the_hands_a_player_was_dealt_into() {
 }
 
 #[tokio::test]
+async fn benchmark_key_profiles_and_hand_pages_are_scoped_and_recheck_consent() {
+    use crate::agents::{agent_key, heads_up};
+
+    let app = App::play("");
+    let a = app.signup("Alice").await;
+    let b = app.signup("Bob").await;
+    let table = heads_up(&app, &a, &b).await;
+    let (_, view) = app.get(&format!("/v1/tables/{table}"), None).await;
+    let actor = view["table"]["hand"]["actor"].as_u64().unwrap() as usize;
+    let (owner, other) = if view["table"]["seats"][actor]["player"] == a.id.to_string() {
+        (&a, &b)
+    } else {
+        (&b, &a)
+    };
+    let (key, token) = agent_key(&app, owner, "Private alias").await;
+    let (second_key, second_token) = agent_key(&app, owner, "Other private alias").await;
+    let (_, other_token) = agent_key(&app, other, "Other owner's key").await;
+    let owner_key = Player {
+        token: token.clone(),
+        ..owner.clone()
+    };
+    let owner_second = Player {
+        token: second_token,
+        ..owner.clone()
+    };
+    let other_key = Player {
+        token: other_token,
+        ..other.clone()
+    };
+    // The button alternates. This key plays folds 1 and 5; the owner's
+    // second key plays fold 3, and the unauthenticated-to-a-key owner fold 7.
+    for (i, player) in [
+        &owner_key,
+        &owner_key,
+        &owner_second,
+        &owner_key,
+        &owner_key,
+        &owner_key,
+        owner,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if i != 0 {
+            app.tick(1_000);
+        }
+        play_hand(&app, &table, &[player, &other_key], Style::Fold).await;
+    }
+    let key_path = format!("/v1/me/agent-keys/{key}");
+    for (id, label) in [(&key, "Public Model"), (&second_key, "Second Model")] {
+        let (status, body) = app
+            .call(
+                "PATCH",
+                &format!("/v1/me/agent-keys/{id}"),
+                Some(&owner.token),
+                Some(json!({"benchmark_label": label})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let (_, rankings) = app
+        .get("/v1/benchmarks?mode=key&player=Public%20Model", None)
+        .await;
+    let public = rankings["players"][0]["id"].as_str().unwrap();
+    assert_ne!(public, key);
+    let profile = format!("/v1/players/{}", owner.id);
+    let scoped = format!("{profile}?benchmark_key={public}");
+    let hands = format!("/v1/hands?player={}&benchmark_key={public}", owner.id);
+    for path in [&scoped, &hands] {
+        let (status, body) = app.get(path, Some(&owner.token)).await;
+        assert_error(
+            status,
+            &body,
+            StatusCode::NOT_FOUND,
+            "benchmark_key_not_found",
+        );
+    }
+    let consent = |enabled| {
+        app.call(
+            "PATCH",
+            &key_path,
+            Some(&owner.token),
+            Some(json!({"benchmark_profile": enabled})),
+        )
+    };
+    assert_eq!(consent(true).await.0, StatusCode::OK);
+    let (status, body) = app.get(&scoped, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["benchmark_key"],
+        json!({"id":public,"name":"Public Model"})
+    );
+    assert_eq!(body["hands_played"], 2);
+    assert_eq!(
+        body["stats"]["pfr"],
+        json!({"count":0,"sample_size":2,"rate":0.0})
+    );
+    assert_eq!(
+        body["stats"]["bb_per_100"],
+        json!({"sample_size":2,"rate":-50.0})
+    );
+    assert_eq!(body["segments"].as_array().unwrap().len(), 1);
+    assert_eq!(body["segments"][0]["table_id"], table);
+    assert_eq!(body["segments"][0]["hands_played"], 2);
+    assert_eq!(body["segments"][0]["stats"], body["stats"]);
+
+    let (_, overall) = app.get(&profile, None).await;
+    assert_eq!(overall["hands_played"], 7);
+    assert!(overall.get("benchmark_key").is_none());
+    let (_, all) = app
+        .get(&format!("/v1/hands?player={}&money=play", owner.id), None)
+        .await;
+    let (status, first) = app.get(&format!("{hands}&money=play&limit=1"), None).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(first["hands"], json!([all["hands"][2]]));
+    let next = first["next"].as_str().unwrap();
+    let page_two = format!("{hands}&money=play&limit=1&before={next}");
+    let (status, second) = app.get(&page_two, None).await;
+    assert_eq!(status, StatusCode::OK, "{second}");
+    assert_eq!(second, json!({"hands":[all["hands"][6]],"next":null}));
+    let (_, real) = app.get(&format!("{hands}&money=real"), None).await;
+    assert_eq!(real, json!({"hands":[],"next":null}));
+
+    for path in [
+        format!("/v1/players/{}?benchmark_key={public}", other.id),
+        format!("/v1/hands?player={}&benchmark_key={public}", other.id),
+        format!("{profile}?benchmark_key={key}"),
+        format!("/v1/hands?player={}&benchmark_key={key}", owner.id),
+    ] {
+        let (status, body) = app.get(&path, Some(&owner.token)).await;
+        assert_error(
+            status,
+            &body,
+            StatusCode::NOT_FOUND,
+            "benchmark_key_not_found",
+        );
+    }
+    for path in [
+        format!("/v1/hands?benchmark_key={public}"),
+        format!("{profile}?benchmark_key=Public%20Model"),
+        format!("/v1/hands?player={}&benchmark_key={token}", owner.id),
+    ] {
+        let (status, body) = app.get(&path, None).await;
+        assert_error(status, &body, StatusCode::BAD_REQUEST, "invalid_query");
+    }
+    for transition in [
+        Some(json!({"benchmark_profile":false})),
+        Some(json!({"benchmark_label":null})),
+        None,
+    ] {
+        let (status, _) = match transition {
+            Some(body) => {
+                app.call("PATCH", &key_path, Some(&owner.token), Some(body))
+                    .await
+            }
+            None => {
+                app.call("DELETE", &key_path, Some(&owner.token), None)
+                    .await
+            }
+        };
+        assert!(status.is_success(), "{status}");
+        for path in [&scoped, &page_two, &format!("{hands}&money=real")] {
+            let (status, body) = app.get(path, None).await;
+            assert_error(
+                status,
+                &body,
+                StatusCode::NOT_FOUND,
+                "benchmark_key_not_found",
+            );
+        }
+        if status == StatusCode::NO_CONTENT {
+            break;
+        }
+        // Restore the same public ID for the next independent visibility change.
+        assert_eq!(
+            app.call(
+                "PATCH",
+                &key_path,
+                Some(&owner.token),
+                Some(json!({"benchmark_label":"Public Model","benchmark_profile":true})),
+            )
+            .await
+            .0,
+            StatusCode::OK,
+        );
+        assert_eq!(app.get(&scoped, None).await.0, StatusCode::OK);
+    }
+}
+
+#[tokio::test]
 async fn notes_are_private_validated_and_bounded() {
     let app = App::play("[accounts]\nmax_notes = 2\nmax_note_bytes = 20");
     let (me, ann, bob, cy) = (

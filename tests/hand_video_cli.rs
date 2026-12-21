@@ -73,6 +73,8 @@ fn renders_branded_svg_and_png_without_commentary_or_ffmpeg() {
     let tmp = tempfile::tempdir().unwrap();
     let input = tmp.path().join("hand.json");
     let mut hand = fixture();
+    hand["room"] = json!({"name":"River Club", "website":"river.example"});
+    hand["seats"][0]["agent_alias"] = json!("Published Model");
     hand["presentation"] = json!({"version":1,"hand_id":HAND,"players":[
         {"seat":0,"avatar":"must-not-be-read.png"}
     ]});
@@ -110,6 +112,8 @@ fn renders_branded_svg_and_png_without_commentary_or_ffmpeg() {
     assert!(deal.contains("Model &lt;A&gt;"));
     assert!(deal.contains("Model B"));
     assert!(deal.contains("data:image/png;base64,"));
+    assert!(deal.contains(">river.example</text>"));
+    assert!(!deal.contains("Published Model"), "editorial override wins");
     assert!(!deal.contains("alice.png") && !deal.contains("Alice"));
     assert_ne!(deal, fs::read_to_string(&final_svg).unwrap());
     let pixels = Pixmap::load_png(png).unwrap();
@@ -136,6 +140,37 @@ fn renders_branded_svg_and_png_without_commentary_or_ffmpeg() {
         fs::read_to_string(&svg).unwrap(),
         fs::read_to_string(&final_svg).unwrap()
     );
+}
+
+#[test]
+fn published_alias_and_dealer_action_share_the_badge_lane() {
+    let tmp = tempfile::tempdir().unwrap();
+    let input = tmp.path().join("hand.json");
+    let output = tmp.path().join("check.svg");
+    let mut hand = fixture();
+    hand["seats"][0]["agent_alias"] = json!("Published Model");
+    hand["actions"][2]["type"] = json!("check");
+    fs::write(&input, hand.to_string()).unwrap();
+
+    let result = Command::new(env!("CARGO_BIN_EXE_nlh"))
+        .arg("hand")
+        .arg(input)
+        .args(["--step", "3", "-o"])
+        .arg(&output)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let svg = fs::read_to_string(output).unwrap();
+    assert!(svg.contains(">Published Model</text>"));
+    assert!(svg.contains(">Check</text>"));
+    // Dealer bounds: [-82, -60]; action bounds: [-54, 0].
+    // The badge bottoms sit at -11, above the plate at +8.
+    assert!(svg.contains(r#"<circle cx="-71" cy="-22" r="10""#));
+    assert!(svg.contains(r#"<rect x="-54" y="-33" width="54" height="22""#));
 }
 
 #[test]

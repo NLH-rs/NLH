@@ -58,7 +58,7 @@ pub use deposits::{
     DepositAddress, DepositInput, DepositOutcome, DepositReceipt, ReceiptStatus,
     account_id_from_reference, reference_for_account,
 };
-pub use hands::{HandFilter, HandPlayer, HandRow, PlayerStats, StatsContext};
+pub use hands::{BenchmarkKeyProfile, HandFilter, HandPlayer, HandRow, PlayerStats, StatsContext};
 pub use ledger::Snapshot;
 pub use notes::{Note, NoteLabel};
 pub use oauth::{
@@ -80,6 +80,10 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     (
         "0002_benchmark_profile",
         include_str!("../../migrations/0002_benchmark_profile.sql"),
+    ),
+    (
+        "0003_benchmark_key_stats",
+        include_str!("../../migrations/0003_benchmark_key_stats.sql"),
     ),
 ];
 
@@ -133,6 +137,9 @@ pub enum StoreError {
     /// No account has this id or name.
     #[error("player not found")]
     UnknownPlayer,
+    /// No published benchmark key with profile consent for this owner.
+    #[error("benchmark key not found")]
+    UnknownBenchmarkKey,
     /// The deposits the account has not played through yet are locked: the
     /// request exceeds what it may withdraw now.
     #[error(
@@ -354,6 +361,10 @@ fn migrate(conn: &mut Connection) -> Result<()> {
     for (name, sql) in &MIGRATIONS[applied..] {
         tx.execute_batch(sql)
             .map_err(|e| StoreError::Setup(format!("migration {name}: {e}")))?;
+        if *name == "0003_benchmark_key_stats" {
+            hands::backfill_benchmark_key_stats(&tx)
+                .map_err(|e| StoreError::Setup(format!("migration {name}: {e}")))?;
+        }
         tracing::info!(migration = name, "applied database migration");
     }
     if applied == 0 {
@@ -624,7 +635,7 @@ mod tests {
             for (kind, expected) in [
                 (
                     "table",
-                    "accounts agent_keys balances deposit_addresses escrow game_snapshots
+                    "accounts agent_keys balances benchmark_key_stats deposit_addresses escrow game_snapshots
                      hand_players hands journal oauth_clients oauth_tokens payout_addresses
                      payout_nonces player_notes player_stats playthrough receipts revenue
                      tournament_results withdrawals",
@@ -633,7 +644,7 @@ mod tests {
                     "index",
                     "accounts_created accounts_invited_by accounts_name_key agent_keys_account
                      agent_keys_benchmark_id agent_keys_benchmark_name agent_keys_default agent_keys_oauth game_snapshots_kind
-                     hand_players_agent_time hand_players_hand hand_players_key_time hand_players_time
+                      hand_players_agent_time hand_players_hand hand_players_key_time hand_players_owner_key_time hand_players_time
                      hands_game hands_recent hands_tournament
                      journal_account journal_buy_ins journal_once oauth_clients_age
                      oauth_tokens_expiry oauth_tokens_key receipts_account receipts_status

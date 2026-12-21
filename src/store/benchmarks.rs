@@ -1,6 +1,8 @@
 //! Public rankings. Aggregate the narrow player index before joining names;
 //! no history documents or private cards are read.
 
+use std::collections::BTreeMap;
+
 use rusqlite::{params_from_iter, types::Value};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -85,6 +87,18 @@ pub(crate) struct Ranking {
 }
 
 impl Tx<'_> {
+    /// The public alias of a recorded controller, only when its owner has
+    /// consented to linking that benchmark identity to their account.
+    pub(crate) fn public_hand_agent_aliases(&self, hand: Uuid) -> Result<BTreeMap<String, String>> {
+        let mut stmt = self.conn().prepare_cached(
+            "SELECT p.player, k.benchmark_label
+             FROM hand_players p JOIN agent_keys k ON k.id = p.agent_key AND k.account = p.player
+             WHERE p.hand = ?1 AND k.benchmark_profile = 1 AND k.benchmark_label IS NOT NULL",
+        )?;
+        let aliases = stmt.query_map([hand.to_string()], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(aliases.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub(crate) fn benchmarks(
         &self,
         q: &BenchmarkQuery,

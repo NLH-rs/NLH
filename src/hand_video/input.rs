@@ -17,7 +17,7 @@ use crate::{
     history::HandDetail,
     http,
     poker::MAX_SEATS,
-    share_art::{Layout, valid_accent},
+    share_art::{Layout, site_host, valid_accent},
 };
 
 use super::Commentary;
@@ -38,6 +38,7 @@ pub(super) struct Loaded {
 
 #[derive(Default)]
 pub(super) struct LinkView {
+    pub(super) site: Option<String>,
     pub(super) lang: Option<String>,
     pub(super) theme: Option<String>,
     pub(super) felt: Option<String>,
@@ -49,7 +50,10 @@ pub(super) struct LinkView {
 
 impl LinkView {
     fn from_url(url: &Url) -> Self {
-        let mut view = Self::default();
+        let mut view = Self {
+            site: site_host(url),
+            ..Self::default()
+        };
         for (key, value) in url.query_pairs() {
             let target = match key.as_ref() {
                 "lang" => &mut view.lang,

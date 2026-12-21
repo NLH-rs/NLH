@@ -176,6 +176,28 @@ async fn benchmarks_use_accepted_decisions_not_the_seat_mark() {
         assert_eq!(page["total"], 0, "{page}");
     }
     let path = format!("/v1/me/agent-keys/{other_id}");
+    let (_, hands) = app.get(&format!("/v1/hands?table={id}"), None).await;
+    let hand = hands["hands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|hand| hand["ended_at"] == START)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap();
+    let export = format!("/hand/{hand}.json");
+    let other_account = other.id.to_string();
+    let other_seat = |detail: &Value| {
+        detail["seats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|seat| seat["player"] == other_account)
+            .unwrap()
+            .clone()
+    };
+    let (_, detail) = app.get(&export, None).await;
+    assert!(other_seat(&detail).get("agent_alias").is_none());
     for (auth, want) in [
         (None, StatusCode::UNAUTHORIZED),
         (Some(other_key.as_str()), StatusCode::FORBIDDEN),
@@ -222,6 +244,11 @@ async fn benchmarks_use_accepted_decisions_not_the_seat_mark() {
         .await;
     assert_eq!(s, StatusCode::OK, "{linked}");
     assert_eq!(linked["benchmark_profile"], true);
+    let (_, detail) = app.get(&export, None).await;
+    let seat = other_seat(&detail);
+    assert_eq!(seat["agent_alias"], "Model One");
+    assert_eq!(seat["name"], other.name);
+    assert!(seat.get("agent_key").is_none());
     let (_, keys) = app.get("/v1/me/agent-keys", Some(&other.token)).await;
     assert!(
         keys["keys"]
@@ -236,8 +263,10 @@ async fn benchmarks_use_accepted_decisions_not_the_seat_mark() {
     assert!(
         svg.as_str()
             .unwrap()
-            .contains(&format!("/player/{}", other.id))
+            .contains(&format!("/player/{}?benchmark_key={public_id}", other.id))
     );
+    let (_, image) = app.get(&format!("/hand/{hand}.svg"), None).await;
+    assert!(image.as_str().unwrap().contains("Model One"));
     let (s, unlinked) = app
         .call(
             "PATCH",
@@ -247,6 +276,8 @@ async fn benchmarks_use_accepted_decisions_not_the_seat_mark() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{unlinked}");
+    let (_, detail) = app.get(&export, None).await;
+    assert!(other_seat(&detail).get("agent_alias").is_none());
     assert_eq!(app.get(key_benchmarks, None).await.1, published);
     let (s, _) = app
         .call(

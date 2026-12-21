@@ -10,7 +10,7 @@ use super::{
     state::AppState,
 };
 use crate::store::benchmarks::{BenchmarkQuery, Rankings};
-use crate::store::{Note, NoteLabel, PlayerStats, StatsContext};
+use crate::store::{BenchmarkKeyProfile, Note, NoteLabel, PlayerStats, StatsContext};
 
 pub(crate) async fn benchmarks(
     State(state): State<AppState>,
@@ -69,6 +69,9 @@ pub struct Profile {
     pub stats: Stats,
     /// The same measures split by table, stakes and dealt seats.
     pub segments: Vec<Segment>,
+    /// The public benchmark identity when the stats cover only this key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub benchmark_key: Option<BenchmarkKeyProfile>,
 }
 
 #[derive(Debug, Serialize)]
@@ -147,17 +150,25 @@ impl Frequency {
     }
 }
 
+/// Query of `GET /v1/players/{id}`.
+#[derive(Debug, Deserialize)]
+pub struct ProfileQuery {
+    /// Only hands attributed to this public benchmark key.
+    pub benchmark_key: Option<Uuid>,
+}
+
 /// `GET /v1/players/{id}`: a player by account id, or by name (compared
-/// case-insensitively) when `id` is not the id of an account. Public. 404
-/// `player_not_found`.
+/// case-insensitively) when `id` is not the id of an account. Public. When
+/// given, `benchmark_key` must be a published UUID with profile consent.
 pub async fn get(
     State(state): State<AppState>,
     ApiPath(key): ApiPath<String>,
+    ApiQuery(query): ApiQuery<ProfileQuery>,
 ) -> Result<Json<Profile>, ApiError> {
     state
         .blocking(move |s| {
             s.store()
-                .with_read(|tx| profile(tx, &key))
+                .with_read(|tx| profile_in(tx, &key, query.benchmark_key))
                 .map(Json)
                 .map_err(ApiError::from)
         })
@@ -170,6 +181,14 @@ pub(crate) fn profile(
     tx: &crate::store::Tx<'_>,
     key: &str,
 ) -> Result<Profile, crate::store::StoreError> {
+    profile_in(tx, key, None)
+}
+
+fn profile_in(
+    tx: &crate::store::Tx<'_>,
+    key: &str,
+    benchmark_key: Option<Uuid>,
+) -> Result<Profile, crate::store::StoreError> {
     let by_id = match key.parse::<Uuid>() {
         Ok(id) => tx.account(&id.to_string())?,
         Err(_) => None,
@@ -180,12 +199,21 @@ pub(crate) fn profile(
             .account_by_name(key)?
             .ok_or(crate::store::StoreError::UnknownPlayer)?,
     };
-    let stats = tx.player_stats(&account.id)?;
+    let (benchmark_key, stats, segments) = match benchmark_key {
+        Some(key) => {
+            let stats = tx.benchmark_player_stats(&account.id, key)?;
+            (Some(stats.key), stats.totals, stats.segments)
+        }
+        None => (
+            None,
+            tx.player_stats(&account.id)?,
+            tx.player_segments(&account.id)?,
+        ),
+    };
     Ok(Profile {
         hands_played: stats.hands,
         stats: stats.into(),
-        segments: tx
-            .player_segments(&account.id)?
+        segments: segments
             .into_iter()
             .map(|(context, stats)| Segment {
                 context,
@@ -196,6 +224,7 @@ pub(crate) fn profile(
         id: account.id,
         name: account.name,
         created_at: account.created_at,
+        benchmark_key,
     })
 }
 

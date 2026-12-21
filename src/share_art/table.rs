@@ -67,6 +67,7 @@ pub(crate) struct HandStyle<'a> {
     accent: &'a str,
     back: &'static str,
     room: &'a str,
+    site: Option<&'a str>,
     entrance: u8,
     layout: Layout,
 }
@@ -129,6 +130,7 @@ impl<'a> HandStyle<'a> {
                 "#d93839"
             },
             room: room.map_or("NLH", |r| &r.name),
+            site: room.and_then(|r| r.website.as_deref()),
             entrance: 100,
             layout: Layout::Landscape,
         }
@@ -140,6 +142,14 @@ impl<'a> HandStyle<'a> {
 
     pub(crate) fn with_layout(self, layout: Layout) -> Self {
         Self { layout, ..self }
+    }
+
+    pub(crate) fn with_brand(self, name: Option<&'a str>, fallback_site: Option<&'a str>) -> Self {
+        Self {
+            room: name.unwrap_or(self.room),
+            site: self.site.or(fallback_site),
+            ..self
+        }
     }
 }
 
@@ -394,7 +404,26 @@ fn name<'a>(seat: &'a DetailSeat, players: &[Presentation<'a>; MAX_SEATS]) -> &'
     players
         .get(seat.seat)
         .and_then(|p| p.name)
+        .or(seat.agent_alias.as_deref())
         .unwrap_or(&seat.name)
+}
+
+/// Keep the lockup legible on the cloth without competing with the hands.
+/// Its position does not jump when cards are dealt or the pot moves.
+fn felt_brand(svg: &mut String, stage: Stage, style: HandStyle<'_>) {
+    let x = stage.cx;
+    let y = stage.cy + if stage.portrait() { 130 } else { 82 };
+    let mark_x = x - 14;
+    let mark_y = y - 28;
+    let _ = write!(
+        svg,
+        r##"<g opacity=".46"><use href="#brand" xlink:href="#brand" transform="translate({mark_x} {mark_y}) scale(.4375)"/>"##
+    );
+    text(svg, x, y + 17, 17, PAPER, "middle", &short(style.room, 26));
+    if let Some(site) = style.site.filter(|site| !site.is_empty()) {
+        text(svg, x, y + 36, 14, PAPER, "middle", &short(site, 58));
+    }
+    svg.push_str("</g>");
 }
 
 struct Scene<'a> {
@@ -454,29 +483,19 @@ impl Scene<'_> {
                 card(svg, 5 + i as i32 * 39, -54, 36, value, self.style, win);
             }
         }
-        if self.hand.button == seat.seat {
-            svg.push_str(r##"<circle cx="-65" cy="-23" r="12" fill="#fff8e7" stroke="#151619" stroke-width="2"/>"##);
-            text(svg, -65, -18, 13, INK, "middle", "D");
-        }
         let badge = won.map(|w| format!("+{}", amount(w.amount))).or_else(|| {
             st.last
                 .filter(|_| current || st.folded)
                 .map(|kind| action(self.lang, kind).to_owned())
         });
-        if let Some(label) = badge {
-            let fill = if won.is_some() {
-                WIN
-            } else if current {
-                &accent
-            } else {
-                PAPER
-            };
-            let _ = write!(
-                svg,
-                r#"<rect x="-78" y="-15" width="82" height="22" rx="10" fill="{fill}"/>"#
-            );
-            text(svg, -37, 1, 13, INK, "middle", &label);
-        }
+        let fill = if won.is_some() {
+            WIN
+        } else if current {
+            &accent
+        } else {
+            PAPER
+        };
+        seat_badges(svg, self.hand.button == seat.seat, badge.as_deref(), fill);
         let _ = write!(
             svg,
             r##"<rect x="-84" y="8" width="168" height="50" rx="10" fill="#151619" opacity=".52" transform="translate(0 3)"/>
@@ -495,7 +514,9 @@ impl Scene<'_> {
             avatar::draw(svg, &seat.player.to_string(), seat.agent_only);
             svg.push_str("</g>");
         }
-        text(svg, -36, 28, 14, PAPER, "start", &short(display, 12));
+        let label = short(display, 18);
+        let label_size = (170 / label.chars().count().max(1) as u32).clamp(10, 14);
+        text(svg, -36, 28, label_size, PAPER, "start", &label);
         text(svg, -36, 48, 18, PAPER, "start", &amount(st.stack));
         if st.bet != 0 {
             let stage = self.stage;
@@ -503,7 +524,7 @@ impl Scene<'_> {
             let (bet_x, bet_y) = match stage.layout {
                 Layout::Portrait if dx.abs() > 128 => (0, 80),
                 Layout::Landscape if dx.abs() > 310 => (-dx.signum() * 119, 32),
-                _ => (-45, if y < stage.cy { 79 } else { -36 }),
+                _ => (-45, if y < stage.cy { 79 } else { -51 }),
             };
             let _ = write!(
                 svg,
@@ -514,6 +535,38 @@ impl Scene<'_> {
             svg.push_str("</g>");
         }
         svg.push_str("</g>");
+    }
+}
+
+fn seat_badges(svg: &mut String, dealer: bool, label: Option<&str>, fill: &str) {
+    // Fit the badges in the lane left of the hole cards, above the plate.
+    // Putting them on a common baseline keeps the dealer chip visible even
+    // when the acting player is also the button.
+    const LEFT: i32 = -82;
+    const TOP: i32 = -33;
+    const HEIGHT: i32 = 22;
+    const GAP: i32 = 6;
+    const RIGHT: i32 = 0;
+    let cy = TOP + HEIGHT / 2;
+    if dealer {
+        let radius = HEIGHT / 2 - 1;
+        let cx = LEFT + HEIGHT / 2;
+        let _ = write!(
+            svg,
+            r##"<circle cx="{cx}" cy="{cy}" r="{radius}" fill="{PAPER}" stroke="{INK}" stroke-width="2"/>"##
+        );
+        text(svg, cx, cy + 5, 13, INK, "middle", "D");
+    }
+    if let Some(label) = label {
+        let x = if dealer { LEFT + HEIGHT + GAP } else { LEFT };
+        let chars = label.chars().count().max(1) as i32;
+        let width = (chars * 8 + 16).clamp(38, RIGHT - x);
+        let size = ((width - 8) * 3 / (chars * 2)).clamp(10, 13) as u32;
+        let _ = write!(
+            svg,
+            r#"<rect x="{x}" y="{TOP}" width="{width}" height="{HEIGHT}" rx="11" fill="{fill}"/>"#
+        );
+        text(svg, x + width / 2, cy + 4, size, INK, "middle", label);
     }
 }
 
@@ -562,6 +615,7 @@ pub(crate) fn hand(
     );
     background(&mut svg, style, stage);
     svg.push_str(r#"<g font-family="Manrope, sans-serif">"#);
+    felt_brand(&mut svg, stage, style);
     text(
         &mut svg,
         36,
@@ -644,14 +698,6 @@ pub(crate) fn hand(
                 r#"<rect x="{x}" y="{board_y}" width="{card_w}" height="{card_h}" rx="8" fill="none" stroke="{PAPER}" stroke-opacity=".28" stroke-dasharray="4 3"/>"#
             );
         }
-    }
-    if frame.board.is_empty() {
-        let mark = escape(&short(style.room, 24).to_uppercase());
-        let (mark_x, mark_y, label_y) = (cx - 29, cy - 45, cy + 44);
-        let _ = write!(
-            svg,
-            r##"<g opacity=".13"><use href="#brand" xlink:href="#brand" transform="translate({mark_x} {mark_y}) scale(.90)"/><text x="{cx}" y="{label_y}" text-anchor="middle" font-size="24" font-weight="700" fill="{PAPER}">{mark}</text></g>"##
-        );
     }
     let mut seats: Vec<_> = hand.seats.iter().take(MAX_SEATS).collect();
     seats.sort_by_key(|seat| seat.seat);
