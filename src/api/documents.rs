@@ -10,7 +10,9 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-use super::{accounts, discovery};
+use serde::Serialize;
+
+use super::{accounts, discovery, room};
 use crate::config::Config;
 
 /// The pre-built bodies; cheap to clone.
@@ -32,7 +34,7 @@ impl Documents {
         let public_url = cfg.server.public_url.as_deref();
         Self {
             assets: accounts::assets_document(cfg, &Default::default()),
-            room: accounts::room_document(cfg, voice),
+            room: room::document(cfg, voice),
             llms: discovery::llms_txt(&cfg.room.name, public_url.unwrap_or("")).into(),
             skill: discovery::skill_md(public_url).into(),
         }
@@ -49,4 +51,10 @@ pub(super) fn json(body: Bytes) -> Response {
         body,
     )
         .into_response()
+}
+
+/// The JSON bytes of a response body.
+pub(super) fn serialize<T: Serialize>(value: &T) -> Bytes {
+    // Plain data structures: serialization cannot fail.
+    serde_json::to_vec(value).unwrap_or_default().into()
 }

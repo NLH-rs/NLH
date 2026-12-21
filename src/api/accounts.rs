@@ -8,12 +8,12 @@ use serde::{Deserialize, Serialize};
 use super::{
     altcha::Proof,
     auth::{Authed, OwnerAuthed},
-    documents::json,
+    documents::{json, serialize},
     error::{ApiError, ApiJson},
     state::AppState,
 };
 use crate::{
-    config::{AssetConfig, AssetKind, ChainConfig, Config, RoomConfig},
+    config::{AssetConfig, ChainConfig, Config},
     games::PlayerGames,
     store::{Account, validate_name},
 };
@@ -96,77 +96,6 @@ pub async fn assets(State(state): State<AppState>) -> Response {
         }
     }
     json(state.documents().assets.clone())
-}
-
-fn serialize<T: Serialize>(value: &T) -> Bytes {
-    // Plain data structures: serialization cannot fail.
-    serde_json::to_vec(value).unwrap_or_default().into()
-}
-
-/// Body of `GET /v1/room`: the `[room]` section plus what the room offers.
-#[derive(Debug, Serialize)]
-pub struct RoomInfo {
-    #[serde(flatten)]
-    room: RoomConfig,
-    money_mode: MoneyMode,
-    voice: VoiceInfo,
-    web_url: Option<String>,
-    invitations: InvitationRates,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "lowercase")]
-enum MoneyMode {
-    Play,
-    Real,
-    Both,
-}
-
-#[derive(Debug, Serialize)]
-struct InvitationRates {
-    inviter_bps: u16,
-    friend_bps: u16,
-}
-
-/// `voice` of `GET /v1/room`.
-#[derive(Debug, Serialize)]
-struct VoiceInfo {
-    /// Table voice chat is available.
-    enabled: bool,
-    /// ... also at tables whose asset is not play chips.
-    real_money: bool,
-}
-
-/// `GET /v1/room`: the room's name, logo and look for the web client (the
-/// `[room]` section as configured) and whether table voice chat is on
-/// (`voice`). Public.
-pub async fn room(State(state): State<AppState>) -> Response {
-    json(state.documents().room.clone())
-}
-
-/// The body of `GET /v1/room`; `voice` is whether voice chat runs.
-pub(super) fn room_document(cfg: &Config, voice: bool) -> Bytes {
-    let money_mode = match (
-        cfg.assets.iter().any(|asset| asset.kind == AssetKind::Play),
-        cfg.has_onchain_assets(),
-    ) {
-        (true, true) => MoneyMode::Both,
-        (false, true) => MoneyMode::Real,
-        (_, false) => MoneyMode::Play, // Valid configurations have at least one asset.
-    };
-    serialize(&RoomInfo {
-        room: cfg.room.clone(),
-        money_mode,
-        web_url: cfg.server.web_url.clone(),
-        invitations: InvitationRates {
-            inviter_bps: cfg.referrals.inviter_bps,
-            friend_bps: cfg.referrals.friend_bps,
-        },
-        voice: VoiceInfo {
-            enabled: voice,
-            real_money: cfg.voice.real_money,
-        },
-    })
 }
 
 /// Body of `POST /v1/accounts`.

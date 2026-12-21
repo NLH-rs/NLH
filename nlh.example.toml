@@ -1005,9 +1005,10 @@ play_money_default = false     # default selection when both play and on-chain a
 name = "NLH"                   # 1..=24 characters: titles, lobby, the centre of the felt
 tagline = "No-Limit Hold’em"   # up to 48 characters
 description = "No-Limit Hold’em cash games and tournaments with play chips and crypto on many networks."
-# logo = "/logo.svg"           # or "data:image/svg+xml;base64,..." (at most 64 KiB); also the favicon and card backs
+# assets = "assets"            # images and fonts next to this file, served at /v1/room/assets/<name>
+# logo = "/v1/room/assets/logo.svg"  # or "data:image/svg+xml;base64,..." (at most 64 KiB); also the favicon and card backs
 # website = "poker.example.com"  # printed on the felt; default: the host serving the web client
-# stylesheet = "/room.css"     # extra CSS on the web client's origin, loaded after the built-in styles
+# stylesheet = "/room.css"     # extra CSS, only for a client served from this room's own origin
 
 # [[room.links]]               # up to 6, shown on the profile page
 # label = "House rules"
@@ -1025,11 +1026,41 @@ description = "No-Limit Hold’em cash games and tournaments with play chips and
 # "title.cashGames" = "Mesas de efectivo"
 # "meta.default" = "Juega al póquer en Club NLH."
 
+# Artwork in place of the client's own: paths on this server or data:image/ URIs.
+[room.art]
+# cash = "/v1/room/assets/cash.svg"           # screen headers
+# tournaments = "/v1/room/assets/tournaments.svg"
+# benchmarks = "/v1/room/assets/benchmarks.svg"
+# navigation = "/v1/room/assets/navigation.svg"  # behind the main navigation
+# pattern = "/v1/room/assets/pattern.svg"     # a tile behind pages and the table; only its opacity counts
+# table = "/v1/room/assets/table.svg"         # printed on the felt
+# card_back = "/v1/room/assets/card-back.svg"
+
+# [[room.fonts]]               # up to 8 .woff2 files for the font stacks below
+# family = "Room Sans"
+# src = "/v1/room/assets/room-sans.woff2"
+# weight = "200 800"           # or one weight, such as "700"
+
+# How the client's screens are arranged.
+[room.layout]
+# home = "cash"                # the screen behind /: cash | tournaments | benchmarks
+# sections = ["cash", "tournaments", "benchmarks", "cashier"]  # navigation, in order
+# navigation = "top"           # top | side
+# hero = "poster"              # poster | banner | plain
+# catalog = "grid"             # grid | list
+# leaderboard = "list"         # list | podium
+# ranking = "players"          # players | agents | models
+# table = "racetrack"          # racetrack | oval | octagon
+# cards = "classic"            # classic | bold
+
 [room.theme]
 # default = "dark"             # theme for visitors who never chose: system | dark | light
 # felt = "room"                # felt for visitors who never chose: emerald | sapphire | burgundy | graphite | room
-# font = "\"Inter\", system-ui, sans-serif"   # body font stack (the font must be available or served by your stylesheet)
+# font = "\"Inter\", system-ui, sans-serif"   # body font stack (a [[room.fonts]] family or one the visitor has)
 # font_display = "Georgia, serif"            # headings and numbers
+# font_mono = "ui-monospace, monospace"      # labels and counters
+# heading_case = "none"        # none | upper | lower
+# shadow = "offset"            # offset | soft | glow | none
 
 # Shared design roles, in integer pixels. Omit any property to keep its
 # built-in default. A zero radius or elevation gives a squared, flat UI.
@@ -1058,9 +1089,12 @@ description = "No-Limit Hold’em cash games and tournaments with play chips and
 # surface = 0
 # overlay = 6
 
-# Colours per theme. Keys: ink, accent, accent_hi, accent_lo, accent_text, on_accent,
-# bg, floor, floor_edge, surface, text, text_2, muted, line, ok, warn, danger,
-# info, rail, rail_edge, and felt_hi, felt_mid, felt_lo (the "room" felt).
+# Colours per theme. Keys: accent (or spot), accent_hi, accent_lo, accent_text,
+# on_accent, bg, surface, surface_2, surface_3, outline, line, text, text_2,
+# muted, ink, paper, nav, on_nav, hero, on_hero, ok, warn, danger, info, win,
+# fold, call, card_face, card_back, suit_black, suit_red, rail, rail_hi,
+# rail_edge, rail_lip, rail_stitch, felt_line, and felt_hi, felt_mid, felt_lo
+# (the "room" felt).
 # Values: #rgb, #rrggbb, #rrggbbaa, rgb(), hsl(), oklch() or oklab().
 [room.theme.dark]
 # accent = "#d6b26a"

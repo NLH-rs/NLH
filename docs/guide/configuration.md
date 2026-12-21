@@ -424,7 +424,7 @@ Do not remove an asset from an existing database while it has stored games: the 
 
 ## `[room]`
 
-How the [web client](./deployment) presents the room: its name, logo, links and look. Everything is optional and served by [`GET /v1/room`](../reference/api#service). The web client applies it on load and caches it, so returning visitors see the room's look before the first request.
+How the [web client](./deployment) presents the room: its name, files, screens and look. A room can keep the stock club or turn the client into another product, whichever site hosts the client. The section is data, never code: the client applies known layouts, tokens, images and fonts, so opening a room cannot run its scripts or styles next to the keys of your other rooms. Everything is optional and served by [`GET /v1/room`](../reference/api#service). The web client applies it on load and caches it, so returning visitors see the room's look before the first request.
 
 | Key | Default | Description |
 |---|---|---|
@@ -432,33 +432,85 @@ How the [web client](./deployment) presents the room: its name, logo, links and 
 | `name` | `"NLH"` | 1 to 24 characters. Page titles, the lobby, the welcome card and the centre of the felt. |
 | `tagline` | `"No-Limit Hold’em"` | Up to 48 characters, after the name in titles and on the felt. |
 | `description` | a sentence | Up to 280 characters: the welcome card and the page's meta description. |
-| `logo` | built-in mark | A path on the web client's origin (`/logo.svg`) or a `data:image/` URI (SVG, PNG, WebP, JPEG, GIF, AVIF; at most 64 KiB). Used in the lobby, the dock, the felt, card backs and as the favicon. |
+| `assets` | none | A directory, relative to the configuration file, whose files the server publishes at `/v1/room/assets/<name>`. See [room files](#room-files). |
+| `logo` | built-in mark | A path on this server (`/v1/room/assets/logo.svg`) or a `data:image/` URI (SVG, PNG, WebP, JPEG, GIF, AVIF; at most 64 KiB). Used in the navigation, on the felt, on card backs and as the favicon. |
 | `website` | the host | The site printed on the felt, for example `poker.example.com`. Unset, the felt shows the host serving the web client. |
-| `stylesheet` | none | A path on the web client's origin (`/room.css`) loaded after the built-in styles, for anything the theme keys do not cover. |
+| `stylesheet` | none | A path (`/room.css`) loaded after the built-in styles, only when the client is served from the room's own origin. Prefer the keys below, which work with every client. |
 | `links` | `[]` | Up to 6 `[[room.links]]` with `label` (1 to 32 characters) and `url` (`https://` or a `/path`), listed on the profile page. |
 
 The felt always shows the room's mark, name and site, and credits the engine ("Powered by NLH") when the room has its own name, so screenshots of a table carry the room's brand. The brand is scaled to the free space between the seats at every screen size.
 
+### Room files
+
+```toml
+[room]
+assets = "assets"                              # ./assets next to nlh.toml
+logo = "/v1/room/assets/logo.svg"
+```
+
+The directory is read once at start-up: at most 32 files of 512 KiB each and 4 MiB in total, with lowercase names ending in `.svg`, `.png`, `.jpg`, `.webp`, `.avif` or `.woff2`. Hidden files are skipped; anything else, or a reference to a missing file, is a configuration error that `nlh check-config` reports. Files are sent with an entity tag and revalidated, so a restart with new artwork shows at once. Fonts and patterns are fetched with CORS, which the client's origin already needs in `server.cors_origins`.
+
+### `[room.art]`
+
+Images in place of the client's own artwork, each a path on this server or a `data:image/` URI.
+
+| Key | Where |
+|---|---|
+| `cash`, `tournaments`, `benchmarks` | The header of that screen. Keep the subject on the right, clear of the title; right-to-left languages mirror a `banner`. |
+| `navigation` | Behind the main navigation. |
+| `pattern` | A tile printed faintly behind the pages and the table; only its opacity counts. |
+| `table` | Printed on the felt, stretched to the table's outline and cut to it. |
+| `card_back` | The whole back of a card. |
+
+### `[[room.fonts]]`
+
+Up to 8 font files for the stacks in `[room.theme]`: `family`, `src` (a `.woff2` path on this server) and `weight` (`700`, or a range such as `200 800` for a variable font; default `400`).
+
+### `[room.layout]`
+
+| Key | Default | Choices |
+|---|---|---|
+| `home` | `cash` | The screen behind `/` and the logo: `cash`, `tournaments` or `benchmarks`. |
+| `sections` | all | Navigation entries in order: `cash`, `tournaments`, `benchmarks`, `cashier`. One left out stays reachable by its address. |
+| `navigation` | `top` | `top`, or `side`: a column on wide screens and a bar at the bottom on narrow ones. |
+| `hero` | `poster` | Headers of the lobbies and the leaderboard: a framed `poster`, a full-width `banner`, or a `plain` title. |
+| `catalog` | `grid` | How a lobby first lists its games: `grid` or `list`. |
+| `leaderboard` | `list` | `list`, or `podium` for the first three. |
+| `ranking` | `players` | Who the leaderboard ranks at first: `players`, `agents` or `models` (published benchmark keys). |
+| `table` | `racetrack` | Outline of the table: `racetrack`, `oval` or `octagon`. |
+| `cards` | `classic` | Card faces: `classic`, or `bold` with one large rank. |
+
 ### `[room.theme]`
 
-For the club client, set `ink` (outlines and lettering) and `spot` (posters,
-scorecards and the default accent) in each colour section. Choose a dark ink
-and a contrasting light spot. `font_display` also sets the poster typeface.
-For custom artwork or layout rules, set `[room] stylesheet` to a same-origin path.
+Set `ink` (dark plates and lettering on tinted surfaces) and `accent` in each
+colour section first; the client derives hover, pressed and readable text
+shades from them. A visitor's own light or dark choice still wins.
 
 | Key | Default | Description |
 |---|---|---|
 | `default` | the device's | Theme for visitors who never chose one: `system`, `dark` or `light`. |
 | `felt` | `emerald` | Felt for visitors who never chose one: `emerald`, `sapphire`, `burgundy`, `graphite`, or `room` (needs `felt_hi`, `felt_mid` and `felt_lo`). |
-| `font`, `font_display` | system UI | Font stacks for text and for headings and numbers (letters, digits, spaces, quotes, commas and hyphens). A web font must be served from the web client's origin, for example by `stylesheet`. |
+| `font`, `font_display`, `font_mono` | system UI | Font stacks for text, for headings and numbers, and for labels (letters, digits, spaces, quotes, commas and hyphens). Name a family from `[[room.fonts]]` or one the visitor has. |
+| `heading_case` | `none` | `none`, `upper` or `lower`. |
+| `shadow` | `offset` | How surfaces cast shadows: `offset` (hard), `soft`, `glow` (accent halo) or `none`. Sizes come from `[room.theme.design.elevation]`. |
 
-`[room.theme.dark]` and `[room.theme.light]` set colours per theme. Keys: `accent`, `accent_hi`, `accent_lo`, `accent_text` (accent-coloured text, keep it readable on the background), `on_accent` (text on accent buttons), `bg`, `floor`, `floor_edge` (the casino floor gradient), `surface` (panels), `text`, `text_2`, `muted`, `line`, `ok`, `warn`, `danger`, `info`, `rail`, `rail_edge` (the table's rail), and `felt_hi`, `felt_mid`, `felt_lo` (the `room` felt). Values are `#rgb`, `#rrggbb`, `#rrggbbaa`, or `rgb()`, `hsl()`, `oklch()`, `oklab()`; anything else is rejected at start-up.
+`[room.theme.dark]` and `[room.theme.light]` set colours per theme. Values are `#rgb`, `#rrggbb`, `#rrggbbaa`, or `rgb()`, `hsl()`, `oklch()`, `oklab()`; anything else is rejected at start-up.
+
+| Group | Keys |
+|---|---|
+| Accent | `accent` (or `spot`), `accent_hi`, `accent_lo`, `accent_text` (keep it readable on `bg`), `on_accent` |
+| Page | `bg`, `surface`, `surface_2`, `surface_3`, `outline`, `line`, `text`, `text_2`, `muted`, `ink`, `paper` |
+| Navigation and headers | `nav`, `on_nav`, `hero`, `on_hero` |
+| State | `ok`, `warn`, `danger`, `info`, `win`, `fold`, `call` |
+| Cards | `card_face`, `card_back`, `suit_black`, `suit_red` |
+| Table | `felt_hi`, `felt_mid`, `felt_lo` (the `room` felt), `felt_line`, `rail`, `rail_hi`, `rail_edge`, `rail_lip`, `rail_stitch` |
 
 ```toml
 [room]
 name = "Royal Star"
 tagline = "Poker under the stars"
-logo = "/royal-star.svg"
+assets = "assets"
+logo = "/v1/room/assets/royal-star.svg"
 website = "royalstar.example"
 
 [[room.links]]
@@ -477,5 +529,5 @@ felt_mid = "#5a1a2a"
 felt_lo = "#33101a"
 ```
 
-Logos and stylesheets are never loaded from another origin: the web client's Content Security Policy (`img-src 'self' data:; style-src 'self'`) would block them, so the server refuses them.
+Images and fonts are never loaded from a third party: the server refuses any other URL. If you host the client behind a Content Security Policy, allow the room's origin in `img-src`, `font-src` and `connect-src`.
 

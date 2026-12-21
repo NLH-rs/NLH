@@ -477,7 +477,9 @@ fn felt_brand(svg: &mut String, stage: Stage, style: HandStyle<'_>, lang: Lang, 
         true,
         width,
     )];
-    if let Some(site) = style.site.filter(|site| !site.is_empty()) {
+    // A room named after its domain needs no second line.
+    let named = |site: &&str| !site.is_empty() && !site.eq_ignore_ascii_case(style.room.trim());
+    if let Some(site) = style.site.filter(named) {
         lines.push(Print::new(
             &short(site, 58),
             1.35 * unit,
@@ -875,6 +877,17 @@ mod tests {
             .skip(1)
             .map(|rest| rest.split('"').next().unwrap().parse().unwrap())
             .collect()
+    }
+
+    #[test]
+    fn felt_brand_prints_a_domain_name_once() {
+        let svg = brand(
+            Layout::Landscape,
+            Middle::Empty,
+            "River.Example",
+            "river.example",
+        );
+        assert_eq!(svg.matches("RIVER.EXAMPLE").count(), 1, "{svg}");
     }
 
     #[test]

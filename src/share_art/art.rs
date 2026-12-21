@@ -6,8 +6,8 @@ use std::{fmt::Write, sync::OnceLock};
 use resvg::{tiny_skia, usvg};
 use uuid::Uuid;
 
-use super::{HEIGHT, Language as Lang, WIDTH, avatar};
-use crate::store::benchmarks::Rankings;
+use super::{HEIGHT, Language as Lang, WIDTH, avatar, valid_accent};
+use crate::{config::RoomConfig, store::benchmarks::Rankings};
 
 const BG: &str = "#0b141c";
 const ROW: &str = "#142632";
@@ -72,22 +72,52 @@ pub(crate) fn png(svg: &str) -> Result<Vec<u8>, String> {
     pixmap.encode_png().map_err(|error| error.to_string())
 }
 
+/// The room a card is printed for.
+pub(crate) struct CardBrand<'a> {
+    pub(crate) name: &'a str,
+    accent: &'a str,
+}
+
+impl<'a> CardBrand<'a> {
+    /// The room's name and, when it is a plain hex colour, its dark accent.
+    pub(crate) fn of(room: &'a RoomConfig) -> Self {
+        let colors = &room.theme.dark;
+        Self {
+            name: &room.name,
+            accent: colors
+                .get("accent")
+                .or_else(|| colors.get("spot"))
+                .map(String::as_str)
+                .filter(|color| valid_accent(color))
+                .unwrap_or(MINT),
+        }
+    }
+}
+
 struct Card {
     svg: String,
 }
 impl Card {
-    fn new(title: &str, label: &str, height: u32) -> Self {
+    fn new(title: &str, brand: &CardBrand<'_>, label: &str, height: u32) -> Self {
         let title_xml = escape(title);
+        let accent = brand.accent;
         let mut card = Self {
             svg: format!(
                 "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" \
                  width=\"{WIDTH}\" height=\"{height}\" viewBox=\"0 0 {WIDTH} {height}\" role=\"img\">\
                  <title>{title_xml}</title><rect width=\"{WIDTH}\" height=\"{height}\" fill=\"{BG}\"/>\
-                 <rect x=\"0\" y=\"0\" width=\"{WIDTH}\" height=\"7\" fill=\"{MINT}\"/>\
+                 <rect x=\"0\" y=\"0\" width=\"{WIDTH}\" height=\"7\" fill=\"{accent}\"/>\
                  <g font-family=\"Manrope, sans-serif\">"
             ),
         };
-        card.text(61, 68, 23, MINT, true, &format!("NLH  /  {label}"));
+        card.text(
+            61,
+            68,
+            23,
+            accent,
+            true,
+            &format!("{}  /  {label}", brand.name),
+        );
         card.text(60, 134, 52, TEXT, true, title);
         card
     }
@@ -111,16 +141,31 @@ impl Card {
     }
 }
 
+pub(crate) struct Board<'a> {
+    pub(crate) rows: &'a Rankings,
+    pub(crate) offset: u32,
+    pub(crate) by_key: bool,
+    /// Draw only the rows that fit a social preview.
+    pub(crate) compact: bool,
+    /// What the ranking was filtered by.
+    pub(crate) context: &'a str,
+}
+
+/// The leaderboard card. `profile` links a player and an optional benchmark key.
 pub(crate) fn benchmarks(
-    rows: &Rankings,
-    offset: u32,
-    by_key: bool,
+    board: Board<'_>,
+    brand: &CardBrand<'_>,
     lang: Lang,
-    context: &str,
-    compact: bool,
     profile: impl Fn(Uuid, Option<Uuid>) -> String,
 ) -> String {
     const SOCIAL_ROWS: usize = 8;
+    let Board {
+        rows,
+        offset,
+        by_key,
+        compact,
+        context,
+    } = board;
     let title = lang.text("Poker benchmarks", "Clasificación de póquer");
     let draw = if compact {
         rows.players.len().min(SOCIAL_ROWS)
@@ -128,7 +173,12 @@ pub(crate) fn benchmarks(
         rows.players.len()
     };
     let height = HEIGHT + 42 * (draw.saturating_sub(SOCIAL_ROWS) as u32);
-    let mut card = Card::new(title, lang.text("LEADERBOARD", "CLASIFICACIÓN"), height);
+    let mut card = Card::new(
+        title,
+        brand,
+        lang.text("LEADERBOARD", "CLASIFICACIÓN"),
+        height,
+    );
     let start = u64::from(offset);
     let caption = if draw > 0 {
         let of = lang.text("of", "de");
@@ -192,7 +242,7 @@ pub(crate) fn benchmarks(
             997,
             y + 26,
             20,
-            MINT,
+            brand.accent,
             true,
             &format!("{:+.2}", row.bb_per_100),
         );
@@ -228,6 +278,33 @@ pub(super) fn caption_lines(text: &str, width: usize, limit: usize) -> Vec<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_leaderboard_card_carries_the_room() {
+        let mut room = RoomConfig {
+            name: "A & B".into(),
+            ..RoomConfig::default()
+        };
+        let draw = |room: &RoomConfig| {
+            let board = Board {
+                rows: &Rankings::default(),
+                offset: 0,
+                by_key: true,
+                compact: true,
+                context: "",
+            };
+            benchmarks(board, &CardBrand::of(room), Lang::En, |_, _| String::new())
+        };
+        let plain = draw(&room);
+        assert!(plain.contains("A &amp; B  /  LEADERBOARD") && plain.contains(MINT));
+        room.theme.dark.insert("accent".into(), "#ff5a7a".into());
+        assert!(draw(&room).contains("#ff5a7a"));
+        // The rasterizer's fonts and colours are narrower than CSS.
+        room.theme
+            .dark
+            .insert("accent".into(), "oklch(0.7 0.1 80)".into());
+        assert!(draw(&room).contains(MINT));
+    }
 
     #[test]
     fn wraps_caption_and_bounds_unicode_without_splitting_bytes() {

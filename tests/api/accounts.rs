@@ -237,6 +237,62 @@ accent = "rgb(160 40 30)"
 }
 
 #[tokio::test]
+async fn room_files_are_served_with_revalidation_and_isolation() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("assets")).unwrap();
+    std::fs::write(dir.path().join("assets/logo.svg"), "<svg/>").unwrap();
+    let file = dir.path().join("nlh.toml");
+    std::fs::write(
+        &file,
+        play_config("[room]\nassets = \"assets\"\nlogo = \"/v1/room/assets/logo.svg\"\n"),
+    )
+    .unwrap();
+    // Files resolve next to the configuration, not the working directory.
+    let cfg = nlh::config::Config::load(Some(&file), &|_| None).unwrap();
+    let store = nlh::store::Store::open(&cfg.database).unwrap();
+    let app = App::with_store(
+        cfg,
+        &secrets(false),
+        store,
+        nlh::clock::Clock::manual(START),
+    );
+    let get = |path: &str, tag: Option<&str>| {
+        let mut request =
+            axum::http::Request::get(path).header("origin", "https://nlh-rs.github.io");
+        if let Some(tag) = tag {
+            request = request.header("if-none-match", tag);
+        }
+        app.send(request.body(axum::body::Body::empty()).unwrap())
+    };
+    let (status, headers, _) = get("/v1/room/assets/logo.svg", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["content-type"], "image/svg+xml");
+    assert_eq!(headers["cache-control"], "no-cache");
+    assert_eq!(headers["cross-origin-resource-policy"], "cross-origin");
+    assert_eq!(headers["x-content-type-options"], "nosniff");
+    // Fonts and masks are fetched with CORS.
+    assert_eq!(
+        headers["access-control-allow-origin"],
+        "https://nlh-rs.github.io"
+    );
+    assert!(
+        headers["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("sandbox")
+    );
+    let etag = headers["etag"].to_str().unwrap();
+    for tag in [etag.to_owned(), format!("\"old\", W/{etag}")] {
+        let (status, _, _) = get("/v1/room/assets/logo.svg", Some(&tag)).await;
+        assert_eq!(status, StatusCode::NOT_MODIFIED);
+    }
+    for path in ["other.svg", "..%2Fnlh.toml"] {
+        let (status, _, _) = get(&format!("/v1/room/assets/{path}"), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+    }
+}
+
+#[tokio::test]
 async fn room_money_modes_follow_assets_not_lobby_presets() {
     use nlh::{Clock, config::Config, store::Store};
 

@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-22
+
+A room can now turn the web client into its own product from `nlh.toml` alone, whichever site hosts the client.
+
+### Added
+
+- Serve the room's own images and fonts: `room.assets` names a directory that is validated and read at start-up and published at `GET /v1/room/assets/{name}` with an entity tag and CORS.
+- `[room.art]` replaces the client's screen headers, navigation background, page pattern, felt print and card back; `[[room.fonts]]` loads `.woff2` files.
+- `[room.layout]` arranges the client: the home screen, navigation entries and position, headers, lobby lists, leaderboard style and default ranking, the table's outline and the card faces.
+- New `[room.theme]` keys: `font_mono`, `heading_case`, `shadow`, and colours for navigation, headers, surfaces, cards, states and the rail.
+
+### Changed
+
+- **Breaking:** `room.logo` and `room.stylesheet` paths are on this server, not on the client's origin. Put the logo in the `room.assets` directory.
+- **Breaking:** the unused theme colours `floor` and `floor_edge` are removed.
+- Leaderboard share cards carry the room's name and accent instead of the engine's.
+- Room configuration and the room endpoints live in their own modules.
+
+### Upgrade
+
+- No database migration. Move the logo into the assets directory, delete `floor` and `floor_edge`, and run `nlh check-config`.
+- Use web client 0.32.0; older clients ignore the new sections.
+
 ## [0.31.1] - 2026-12-21
 
 ### Changed

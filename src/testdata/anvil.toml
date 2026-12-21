@@ -256,7 +256,7 @@ description = "No-Limit Hold’em cash games and tournaments with play chips and
 # font_display = "Georgia, serif"            # headings and numbers
 
 # Colours per theme. Keys: accent, accent_hi, accent_lo, accent_text, on_accent,
-# bg, floor, floor_edge, surface, text, text_2, muted, line, ok, warn, danger,
+# bg, surface, text, text_2, muted, line, ok, warn, danger,
 # info, rail, rail_edge, and felt_hi, felt_mid, felt_lo (the "room" felt).
 # Values: #rgb, #rrggbb, #rrggbbaa, rgb(), hsl(), oklch() or oklab().
 [room.theme.dark]

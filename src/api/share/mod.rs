@@ -326,12 +326,15 @@ async fn benchmark_image(
             let _slot = slot;
             let rows = players::query_benchmarks(s, &query.filter)?;
             let svg = art::benchmarks(
-                &rows,
-                query.filter.offset.unwrap_or_default(),
-                query.filter.by_key(),
+                art::Board {
+                    rows: &rows,
+                    offset: query.filter.offset.unwrap_or_default(),
+                    by_key: query.filter.by_key(),
+                    compact: matches!(format, Image::Png),
+                    context: &query.context,
+                },
+                &art::CardBrand::of(&s.config().room),
                 query.lang,
-                &query.context,
-                matches!(format, Image::Png),
                 |id, key| {
                     let mut path = format!("/player/{id}");
                     if let Some(key) = key {

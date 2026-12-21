@@ -1,0 +1,262 @@
+//! Unit tests of the `[room]` section.
+
+use std::fs;
+
+use super::{
+    theme::{valid_color, valid_font},
+    *,
+};
+
+fn errors(room: &RoomConfig) -> Vec<String> {
+    let mut e = Errs::default();
+    room.validate(&mut e);
+    e.into_vec().into_iter().map(|x| x.key).collect()
+}
+
+#[test]
+fn defaults_are_valid() {
+    assert!(errors(&RoomConfig::default()).is_empty());
+}
+
+#[test]
+fn localized_brand_and_design_round_trip_as_public_room_fields() {
+    let mut room: RoomConfig = toml::from_str(
+        r#"
+[[links]]
+label = "Rules"
+url = "/rules"
+
+[locales.pt-BR]
+name = "Clube"
+description = ""
+[locales.pt-BR.links]
+"/rules" = "Regras"
+[locales.pt-BR.messages]
+"title.cashGames" = "Mesas"
+
+[theme.design.shape]
+surface = 32
+[theme.design.layout]
+page_width = 1440
+[theme.design.elevation]
+overlay = 0
+"#,
+    )
+    .unwrap();
+    assert!(errors(&room).is_empty());
+    let public = serde_json::to_value(&room).unwrap();
+    assert_eq!(public["name"], "NLH");
+    assert_eq!(public["locales"]["pt-BR"]["links"]["/rules"], "Regras");
+    assert_eq!(public["theme"]["design"]["shape"]["surface"], 32);
+    room.locales.insert("pt-br".into(), RoomLocale::default());
+    room.theme.design.shape.insert("unknown".into(), 4);
+    room.theme.design.layout.insert("page_width".into(), 4);
+    let invalid = errors(&room);
+    assert_eq!(invalid.len(), 3, "{invalid:?}");
+}
+
+#[test]
+fn colors() {
+    for ok in [
+        "#fff",
+        "#d6b26a",
+        "#d6b26a80",
+        "rgb(214 178 106)",
+        "rgba(0, 0, 0, .5)",
+        "hsl(40deg 55% 63%)",
+        "oklch(0.7 0.1 80)",
+    ] {
+        assert!(valid_color(ok), "{ok}");
+    }
+    for bad in [
+        "red",
+        "#ggg",
+        "#12345",
+        "url(x)",
+        "rgb(1 2 3); color: red",
+        "expression(alert(1))",
+        "rgb()",
+        "hsl(1 2 3",
+    ] {
+        assert!(!valid_color(bad), "{bad}");
+    }
+}
+
+#[test]
+fn images_and_paths_stay_on_the_site() {
+    assert!(valid_image("/logo.svg"));
+    assert!(valid_image("data:image/svg+xml;base64,PHN2Zy8+"));
+    assert!(valid_image("data:image/png;base64,iVBORw0KGgo="));
+    assert!(!valid_image("//evil.example/logo.svg"));
+    assert!(!valid_image("https://evil.example/logo.svg"));
+    assert!(!valid_image("javascript:alert(1)"));
+    assert!(!valid_image("data:text/html;base64,PGgxPg=="));
+    assert!(!valid_image("/a\"b.svg"));
+    assert!(valid_path("/room.css"));
+    assert!(!valid_path("/room.css onload=x"));
+    assert!(valid_https("https://example.com/rules"));
+    assert!(!valid_https("http://example.com"));
+}
+
+#[test]
+fn reports_each_bad_key() {
+    let mut room = RoomConfig {
+        name: String::new(),
+        logo: Some("https://cdn.example/logo.png".into()),
+        website: Some("bad host".into()),
+        stylesheet: Some("https://cdn.example/x.css".into()),
+        links: vec![RoomLink {
+            label: "Rules".into(),
+            url: "javascript:alert(1)".into(),
+        }],
+        ..RoomConfig::default()
+    };
+    room.theme.default = Some("blue".into());
+    room.theme.felt = Some("room".into());
+    room.theme.font = Some("x; } body { display: none".into());
+    room.theme.dark.insert("accent".into(), "url(x)".into());
+    room.theme
+        .dark
+        .insert("background-image".into(), "#fff".into());
+    let keys = errors(&room);
+    for key in [
+        "room.name",
+        "room.logo",
+        "room.website",
+        "room.stylesheet",
+        "room.links[0].url",
+        "room.theme.default",
+        "room.theme.felt",
+        "room.theme.font",
+        "room.theme.dark.accent",
+        "room.theme.dark.background-image",
+    ] {
+        assert!(keys.iter().any(|k| k == key), "{key} missing from {keys:?}");
+    }
+}
+
+#[test]
+fn room_felt_with_colors_is_valid() {
+    let mut room = RoomConfig::default();
+    room.theme.felt = Some("room".into());
+    for k in ["felt_hi", "felt_mid", "felt_lo"] {
+        room.theme.dark.insert(k.into(), "#224466".into());
+    }
+    assert!(errors(&room).is_empty());
+}
+
+fn asset_dir(files: &[(&str, &[u8])]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, body) in files {
+        fs::write(dir.path().join(name), body).unwrap();
+    }
+    dir
+}
+
+#[test]
+fn room_files_load_and_references_must_exist() {
+    let dir = asset_dir(&[
+        ("logo.svg", b"<svg/>"),
+        ("body.woff2", b"wOF2"),
+        (".DS_Store", b"x"),
+    ]);
+    let mut room: RoomConfig = toml::from_str(
+        r#"
+assets = "."
+logo = "/v1/room/assets/logo.svg"
+[art]
+card_back = "/v1/room/assets/logo.svg"
+[[fonts]]
+family = "Body"
+src = "/v1/room/assets/body.woff2"
+weight = "200 800"
+"#,
+    )
+    .unwrap();
+    assert_eq!(
+        errors(&room),
+        ["room.logo", "room.art.card_back", "room.fonts[0].src"],
+        "nothing is loaded yet"
+    );
+    room.load_assets(dir.path()).unwrap();
+    assert!(errors(&room).is_empty());
+    let logo = room.files.get("logo.svg").unwrap();
+    assert_eq!(logo.content_type, "image/svg+xml");
+    assert_eq!(logo.body.as_ref(), b"<svg/>");
+    assert!(room.files.get(".DS_Store").is_none());
+    let public = serde_json::to_value(&room).unwrap();
+    assert!(public.get("assets").is_none() && public.get("files").is_none());
+    assert_eq!(public["fonts"][0]["weight"], "200 800");
+}
+
+#[test]
+fn room_files_are_bounded_and_typed() {
+    for name in ["notes.txt", "Logo.svg", "a b.svg", "noextension"] {
+        let dir = asset_dir(&[(name, b"x")]);
+        let error = RoomAssets::load(dir.path()).unwrap_err();
+        assert!(error.starts_with(name), "{error}");
+    }
+    let big = vec![0; 512 * 1024 + 1];
+    assert!(RoomAssets::load(asset_dir(&[("a.png", &big)]).path()).is_err());
+    let names: Vec<String> = (0..33).map(|i| format!("{i}.svg")).collect();
+    let many: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &b"x"[..])).collect();
+    assert!(RoomAssets::load(asset_dir(&many).path()).is_err());
+    assert!(RoomAssets::load(std::path::Path::new("/nonexistent")).is_err());
+}
+
+#[test]
+fn layout_names_known_arrangements() {
+    let room: RoomConfig = toml::from_str(
+        r#"
+[layout]
+home = "benchmarks"
+sections = ["benchmarks", "cash"]
+navigation = "side"
+hero = "banner"
+leaderboard = "podium"
+ranking = "models"
+table = "octagon"
+"#,
+    )
+    .unwrap();
+    assert!(errors(&room).is_empty());
+    let public = serde_json::to_value(&room).unwrap();
+    assert_eq!(public["layout"]["sections"][1], "cash");
+    assert_eq!(public["layout"]["catalog"], "grid");
+    assert!(toml::from_str::<RoomConfig>("[layout]\ntable = \"triangle\"").is_err());
+    for (layout, key) in [
+        (
+            "home = \"tournaments\"\nsections = [\"cash\"]",
+            "room.layout.home",
+        ),
+        ("home = \"cashier\"", "room.layout.home"),
+        ("sections = [\"cash\", \"cash\"]", "room.layout.sections"),
+        ("sections = []", "room.layout.home"),
+    ] {
+        let room: RoomConfig = toml::from_str(&format!("[layout]\n{layout}")).unwrap();
+        assert_eq!(errors(&room), [key], "{layout}");
+    }
+}
+
+#[test]
+fn font_faces_take_one_family_and_a_weight_or_range() {
+    let face = |family: &str, src: &str, weight: &str| {
+        let mut room = RoomConfig::default();
+        room.fonts.push(RoomFont {
+            family: family.into(),
+            src: src.into(),
+            weight: weight.into(),
+        });
+        errors(&room)
+    };
+    assert!(face("Body Face", "/f.woff2", "200 800").is_empty());
+    assert_eq!(
+        face("A, B", "https://cdn.example/f.woff2", "800 200"),
+        [
+            "room.fonts[0].family",
+            "room.fonts[0].src",
+            "room.fonts[0].weight"
+        ]
+    );
+    assert!(valid_font("\"Body Face\", sans-serif"));
+}

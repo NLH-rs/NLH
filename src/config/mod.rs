@@ -61,7 +61,10 @@ pub use lobby::{CashPreset, LobbyConfig, StartMode, TournamentTemplate};
 pub use oauth::OauthConfig;
 pub use prices::{PriceSource, PricesConfig};
 pub(crate) use room::FELTS;
-pub use room::{RoomConfig, RoomLink, RoomTheme};
+pub use room::{
+    ASSET_PREFIX, RoomArt, RoomAsset, RoomAssets, RoomConfig, RoomFont, RoomLayout, RoomLink,
+    RoomLocale, RoomTheme,
+};
 pub use secrets::{
     ADMIN_TOKEN_MIN_BYTES, ALTCHA_KEY_MIN_BYTES, ENV_ADMIN_TOKEN, ENV_ALTCHA_HMAC_KEY,
     ENV_PAYOUT_PRIVATE_KEY, ENV_PAYROOF_TOKEN, ENV_PAYROOF_WEBHOOK_SECRET, Secret, Secrets,
@@ -218,7 +221,16 @@ impl Config {
                     path: p.clone(),
                     source,
                 })?;
-                Self::from_toml_str(&text)?
+                let mut cfg = Self::from_toml_str(&text)?;
+                cfg.room
+                    .load_assets(p.parent().unwrap_or(Path::new("")))
+                    .map_err(|message| {
+                        ConfigErrors(vec![ConfigError {
+                            key: "room.assets".into(),
+                            message,
+                        }])
+                    })?;
+                cfg
             }
             None => Self::default(),
         };

@@ -12,7 +12,7 @@ use crate::{
 };
 use replay::Frame;
 
-pub(crate) use art::{benchmarks, escape, png};
+pub(crate) use art::{Board, CardBrand, benchmarks, escape, png};
 pub(crate) use table::{HandStyle, hand, valid_accent};
 
 #[derive(Clone, Copy, Default)]

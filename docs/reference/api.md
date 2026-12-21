@@ -75,7 +75,8 @@ Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent w
 | `GET /healthz` | none | Liveness; exempt from rate limits. |
 | `GET /readyz` | none | Database and the RPC node of every `[[chains]]` entry reachable. |
 | `GET /v1/assets` | none | Configured assets and limits. |
-| `GET /v1/room` | none | The room's name, logo, links and look (`[room]`), and whether voice chat is on (`voice`). |
+| `GET /v1/room` | none | The room's name, logo, links, layout and look (`[room]`), and whether voice chat is on (`voice`). |
+| `GET /v1/room/assets/{name}` | none | An image or font of the room ([`room.assets`](../guide/configuration#room-files)). Sends an `ETag`; revalidate with `If-None-Match`. |
 | `GET /v1/ws` | none, user | WebSocket push of tables, tournaments, lobby and account; see [WebSocket API](./websocket). |
 | `POST /v1/ws/ticket` | user | Single-use ticket for browser WebSockets. |
 | `GET /v1/altcha` | none | A proof-of-work challenge (absent with `[altcha] enabled = false`). |
@@ -159,14 +160,21 @@ On-chain assets show `decimals`, `unit` (a decimal string, base units per chip),
 
 (For play assets `starting_balance` is present and the withdrawal fields are `null`; for on-chain assets `starting_balance` is omitted.)
 
-`/v1/room` returns the [`[room]`](../guide/configuration#room) section as configured, plus `voice`; the web client uses it for its name, logo, links, colours and the voice controls:
+`/v1/room` returns the [`[room]`](../guide/configuration#room) section as configured, plus `voice`; the web client uses it for its name, screens, artwork, fonts, colours and the voice controls:
 
 ```json
 { "name": "Royal Star", "tagline": "Poker under the stars", "money_mode": "both",
   "description": "Cash games and tournaments at the Royal Star club.",
-  "logo": "/royal-star.svg", "website": "royalstar.example", "stylesheet": null,
+  "logo": "/v1/room/assets/royal-star.svg", "website": "royalstar.example", "stylesheet": null,
   "links": [{ "label": "House rules", "url": "https://royalstar.example/rules" }],
+  "art": { "cash": null, "tournaments": null, "benchmarks": null, "navigation": null,
+           "pattern": null, "table": null, "card_back": "/v1/room/assets/back.svg" },
+  "fonts": [{ "family": "Star Sans", "src": "/v1/room/assets/star.woff2", "weight": "200 800" }],
+  "layout": { "home": "cash", "sections": ["cash", "tournaments", "benchmarks", "cashier"],
+              "navigation": "top", "hero": "poster", "catalog": "grid", "leaderboard": "list",
+              "ranking": "players", "table": "racetrack", "cards": "classic" },
   "theme": { "default": "dark", "felt": "room", "font": null, "font_display": null,
+             "font_mono": null, "shadow": "offset", "heading_case": "none",
              "dark": { "accent": "#e0a526", "felt_hi": "#7a2a3a", "felt_mid": "#5a1a2a", "felt_lo": "#33101a" },
              "light": {} },
   "voice": { "enabled": false, "real_money": false } }

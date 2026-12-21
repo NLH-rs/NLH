@@ -9,7 +9,8 @@
 //! | `GET /healthz` | none | liveness |
 //! | `GET /readyz` | none | database (and chain RPC) reachable |
 //! | `GET /v1/assets` | none | configured assets and limits |
-//! | `GET /v1/room` | none | the room's name, logo and look |
+//! | `GET /v1/room` | none | the room's name, layout and look |
+//! | `GET /v1/room/assets/{name}` | none | an image or font of the room |
 //! | `GET /v1/altcha` | none | proof-of-work challenge (when `[altcha]` is enabled) |
 //! | `POST /v1/accounts` | none, `Altcha` header | sign up |
 //! | `GET /v1/players/{id}` | none | a player's public profile (by id or name) |
@@ -74,6 +75,7 @@ mod money;
 pub mod oauth;
 mod players;
 mod prices;
+mod room;
 mod share;
 mod state;
 mod tables;
@@ -115,7 +117,8 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .route("/v1/assets", get(accounts::assets))
-        .route("/v1/room", get(accounts::room))
+        .route("/v1/room", get(room::show))
+        .route("/v1/room/assets/{name}", get(room::asset))
         .route(
             "/mcp",
             post(mcp::post)
