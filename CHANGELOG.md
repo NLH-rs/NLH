@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-22
+
+### Changed
+
+- Document the first prompt that sets up an agent with MCP, and where the web client now keeps account and agent keys (*Profile > Keys*).
+
 ## [0.33.0] - 2026-12-22
 
 ### Added
