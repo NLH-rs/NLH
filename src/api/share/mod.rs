@@ -63,7 +63,9 @@ impl Image {
         );
         response.headers_mut().insert(
             header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static("default-src 'none'; base-uri 'none'; frame-ancestors 'none'"),
+            HeaderValue::from_static(
+                "default-src 'none'; img-src data:; base-uri 'none'; frame-ancestors 'none'",
+            ),
         );
         Ok(response)
     }

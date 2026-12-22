@@ -44,6 +44,8 @@ pub const THEME_COLORS: &[&str] = &[
     "suit_red",
     "fold",
     "call",
+    "chip",
+    "chip_pot",
     "felt_hi",
     "felt_mid",
     "felt_lo",

@@ -15,6 +15,34 @@ const TEXT: &str = "#f6faf9";
 const SOFT: &str = "#a4b8c5";
 const MINT: &str = "#71e8bd";
 
+/// The built-in mark on a 64 grid, for a room without a logo.
+pub(super) const BRAND: &str = r##"<rect x="2" y="2" width="60" height="60" rx="15" fill="#ffcb42" stroke="#151619" stroke-width="4"/>
+        <path fill="#151619" d="M8 33 10 9l14 8q8-2 16 0l14-8 2 24c6 31-54 31-48 0Z"/>
+        <path fill="#ff8564" d="m14 22 1-6 6 4zm36 0-1-6-6 4z"/>
+        <path fill="#fff9e9" d="M12 28h40l-2 6c-2 9-14 9-16 0l-1-3h-2l-1 3c-2 9-14 9-16 0zm16 15h8l-4 4z"/>
+        <path fill="#151619" d="M16 31h11q-5 13-11 0m21 0h11q-5 13-11 0"/>
+        <path fill="#ffcb42" d="m32 17 1.6 4.4L38 23l-4.4 1.6L32 29l-1.6-4.4L26 23l4.4-1.6Z"/>"##;
+
+/// Black or white, whichever reads better on `fill` (WCAG 2 contrast); black
+/// for a colour that is not plain hex.
+pub(super) fn readable_on(fill: &str) -> &'static str {
+    let channel = |i| {
+        let v = f64::from(u8::from_str_radix(fill.get(i..i + 2)?, 16).ok()?) / 255.0;
+        Some(if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        })
+    };
+    let luminance = valid_accent(fill)
+        .then(|| Some(0.2126 * channel(1)? + 0.7152 * channel(3)? + 0.0722 * channel(5)?))
+        .flatten();
+    match luminance {
+        Some(l) if 1.05 / (l + 0.05) > (l + 0.05) / 0.05 => "#ffffff",
+        _ => "#151619",
+    }
+}
+
 pub(crate) fn escape(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for ch in value.chars() {
@@ -75,21 +103,47 @@ pub(crate) fn png(svg: &str) -> Result<Vec<u8>, String> {
 /// The room a card is printed for.
 pub(crate) struct CardBrand<'a> {
     pub(crate) name: &'a str,
+    logo: Option<&'a str>,
     accent: &'a str,
+    bg: &'a str,
+    row: &'a str,
+    text: &'a str,
+    soft: &'a str,
 }
 
 impl<'a> CardBrand<'a> {
-    /// The room's name and, when it is a plain hex colour, its dark accent.
+    /// The room's name, logo and default palette. The rasterizer knows fewer
+    /// colour notations than CSS, so only plain hex counts, and a palette that
+    /// leaves out part of the page is not mixed with the built-in one.
     pub(crate) fn of(room: &'a RoomConfig) -> Self {
-        let colors = &room.theme.dark;
-        Self {
-            name: &room.name,
-            accent: colors
-                .get("accent")
-                .or_else(|| colors.get("spot"))
+        let colors = if room.theme.default.as_deref() == Some("light") {
+            &room.theme.light
+        } else {
+            &room.theme.dark
+        };
+        let color = |key: &str| {
+            colors
+                .get(key)
                 .map(String::as_str)
                 .filter(|color| valid_accent(color))
-                .unwrap_or(MINT),
+        };
+        let page = (|| {
+            Some([
+                color("bg")?,
+                color("surface")?,
+                color("text")?,
+                color("muted")?,
+            ])
+        })();
+        let [bg, row, text, soft] = page.unwrap_or([BG, ROW, TEXT, SOFT]);
+        Self {
+            name: &room.name,
+            logo: room.prints.logo.as_deref(),
+            accent: color("accent").or_else(|| color("spot")).unwrap_or(MINT),
+            bg,
+            row,
+            text,
+            soft,
         }
     }
 }
@@ -100,16 +154,27 @@ struct Card {
 impl Card {
     fn new(title: &str, brand: &CardBrand<'_>, label: &str, height: u32) -> Self {
         let title_xml = escape(title);
-        let accent = brand.accent;
+        let (accent, bg) = (brand.accent, brand.bg);
         let mut card = Self {
             svg: format!(
                 "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" \
                  width=\"{WIDTH}\" height=\"{height}\" viewBox=\"0 0 {WIDTH} {height}\" role=\"img\">\
-                 <title>{title_xml}</title><rect width=\"{WIDTH}\" height=\"{height}\" fill=\"{BG}\"/>\
+                 <title>{title_xml}</title><rect width=\"{WIDTH}\" height=\"{height}\" fill=\"{bg}\"/>\
                  <rect x=\"0\" y=\"0\" width=\"{WIDTH}\" height=\"7\" fill=\"{accent}\"/>\
                  <g font-family=\"Manrope, sans-serif\">"
             ),
         };
+        let mark = brand.logo.map_or_else(
+            || BRAND.to_owned(),
+            |logo| {
+                let logo = escape(logo);
+                format!(r#"<image width="64" height="64" xlink:href="{logo}"/>"#)
+            },
+        );
+        let _ = write!(
+            card.svg,
+            r#"<g transform="translate(1012 36) scale(2)">{mark}</g>"#
+        );
         card.text(
             61,
             68,
@@ -118,7 +183,7 @@ impl Card {
             true,
             &format!("{}  /  {label}", brand.name),
         );
-        card.text(60, 134, 52, TEXT, true, title);
+        card.text(60, 134, 52, brand.text, true, title);
         card
     }
     fn rect(&mut self, x: u32, y: u32, w: u32, h: u32, fill: &str) {
@@ -190,7 +255,7 @@ pub(crate) fn benchmarks(
         )
         .into()
     };
-    card.text(62, 174, 25, SOFT, false, &caption);
+    card.text(62, 174, 25, brand.soft, false, &caption);
     if draw > 0 {
         for (x, label) in [
             (77, "#"),
@@ -199,17 +264,17 @@ pub(crate) fn benchmarks(
             (778, "Net BB"),
             (997, "BB / 100"),
         ] {
-            card.text(x, 220, 20, SOFT, true, label);
+            card.text(x, 220, 20, brand.soft, true, label);
         }
     }
     for (i, row) in rows.players.iter().take(draw).enumerate() {
         let y = 232 + 42 * i as u32;
-        card.rect(60, y, 1080, 38, ROW);
+        card.rect(60, y, 1080, 38, brand.row);
         card.text(
             77,
             y + 26,
             20,
-            SOFT,
+            brand.soft,
             false,
             &(start + i as u64 + 1).to_string(),
         );
@@ -232,12 +297,19 @@ pub(crate) fn benchmarks(
             let url = escape(&profile(id, benchmark_key));
             let _ = write!(card.svg, "<a href=\"{url}\" xlink:href=\"{url}\">");
         }
-        card.text(226, y + 26, 22, TEXT, true, &short(&row.name, 24));
+        card.text(226, y + 26, 22, brand.text, true, &short(&row.name, 24));
         if link.is_some() {
             card.svg.push_str("</a>");
         }
-        card.text(609, y + 26, 20, TEXT, false, &row.hands.to_string());
-        card.text(778, y + 26, 20, TEXT, false, &format!("{:+.2}", row.net_bb));
+        card.text(609, y + 26, 20, brand.text, false, &row.hands.to_string());
+        card.text(
+            778,
+            y + 26,
+            20,
+            brand.text,
+            false,
+            &format!("{:+.2}", row.net_bb),
+        );
         card.text(
             997,
             y + 26,
@@ -247,7 +319,7 @@ pub(crate) fn benchmarks(
             &format!("{:+.2}", row.bb_per_100),
         );
     }
-    card.text(61, height - 29, 21, SOFT, false, context);
+    card.text(61, height - 29, 21, brand.soft, false, context);
     card.finish()
 }
 
@@ -298,12 +370,34 @@ mod tests {
         let plain = draw(&room);
         assert!(plain.contains("A &amp; B  /  LEADERBOARD") && plain.contains(MINT));
         room.theme.dark.insert("accent".into(), "#ff5a7a".into());
-        assert!(draw(&room).contains("#ff5a7a"));
+        assert!(draw(&room).contains("#ff5a7a") && draw(&room).contains(BG));
+        for (key, color) in [
+            ("accent", "#d81e5b"),
+            ("bg", "#edf0f5"),
+            ("surface", "#ffffff"),
+            ("text", "#1d2352"),
+            ("muted", "#5b638a"),
+        ] {
+            room.theme.light.insert(key.into(), color.into());
+        }
+        room.theme.default = Some("light".into());
+        room.prints.logo = Some("data:image/svg+xml;base64,PHN2Zy8+".into());
+        let own = draw(&room);
+        assert!(own.contains("#edf0f5") && own.contains("PHN2Zy8+") && !own.contains(BG));
+        assert!(!own.contains(BRAND));
+        room.theme.default = None;
         // The rasterizer's fonts and colours are narrower than CSS.
         room.theme
             .dark
             .insert("accent".into(), "oklch(0.7 0.1 80)".into());
         assert!(draw(&room).contains(MINT));
+    }
+
+    #[test]
+    fn text_on_a_fill_is_the_colour_that_reads() {
+        assert_eq!(readable_on("#d81e5b"), "#ffffff");
+        assert_eq!(readable_on("#ffcb42"), "#151619");
+        assert_eq!(readable_on("oklch(0.7 0.1 80)"), "#151619");
     }
 
     #[test]

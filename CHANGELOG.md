@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-22
+
+### Added
+
+- `[room.art] coin`: the room's own coin for a play currency. Theme colours `chip` and `chip_pot` for the chips on the table.
+- Draw exported hands, hand videos and leaderboard cards with the room's logo, card back, felt print, table outline and palette instead of the built-in ones.
+
+### Fixed
+
+- Labels on the pot and on action badges in exported hands are black or white, whichever reads on the room's accent.
+
 ## [0.32.0] - 2026-12-22
 
 A room can now turn the web client into its own product from `nlh.toml` alone, whichever site hosts the client.

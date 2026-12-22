@@ -1,9 +1,9 @@
 //! A fixed social viewport of the browser replay's stage: paper, seigaiha,
 //! superellipse rail, velvet, seat plates and the same four-suit deck.
-use std::{f64::consts::TAU, fmt::Write, sync::OnceLock};
+use std::{f64::consts::TAU, fmt::Write};
 
 use crate::{
-    config::RoomConfig,
+    config::{RoomConfig, RoomPrints, Table},
     history::{DetailSeat, HandDetail},
     poker::{
         MAX_SEATS,
@@ -13,7 +13,7 @@ use crate::{
 
 use super::{
     Caption, Language as Lang, Layout, Presentation,
-    art::{caption_lines, escape, short},
+    art::{BRAND, caption_lines, escape, readable_on, short},
     avatar,
     replay::{Event, Frame},
 };
@@ -30,11 +30,12 @@ struct Stage {
     cx: i32,
     cy: i32,
     radii: (f64, f64),
+    outline: Outline,
     board_card: i32,
 }
 
 impl Stage {
-    fn new(layout: Layout) -> Self {
+    fn new(layout: Layout, table: Table) -> Self {
         let size = layout.dimensions();
         let (cy, radii, board_card) = match layout {
             Layout::Landscape => (302, (477.0, 185.0), 64),
@@ -46,6 +47,7 @@ impl Stage {
             cx: size.0 as i32 / 2,
             cy,
             radii,
+            outline: Outline::of(table, layout),
             board_card,
         }
     }
@@ -57,15 +59,23 @@ impl Stage {
 
 #[derive(Clone, Copy)]
 pub(crate) struct HandStyle<'a> {
-    light: bool,
     four_color: bool,
     felt: [&'a str; 3],
-    rail: [&'a str; 2],
+    /// Highlight, middle and edge.
+    rail: [&'a str; 3],
+    stitch: &'a str,
+    lip: &'a str,
+    line: &'a str,
+    face: &'a str,
+    suits: [&'a str; 2],
+    chip: &'a str,
     bg: &'a str,
     ink: &'a str,
     foreground: &'a str,
     accent: &'a str,
-    back: &'static str,
+    back: &'a str,
+    prints: [Option<&'a str>; 3],
+    table: Table,
     room: &'a str,
     site: Option<&'a str>,
     entrance: u8,
@@ -110,13 +120,22 @@ impl<'a> HandStyle<'a> {
             _ => emerald,
         };
         Self {
-            light,
             four_color,
             felt,
             rail: [
+                color("rail_hi").unwrap_or("#414757"),
                 color("rail").unwrap_or("#262b39"),
                 color("rail_edge").unwrap_or("#191c27"),
             ],
+            stitch: color("rail_stitch").unwrap_or("#f7d8a1"),
+            lip: color("rail_lip").unwrap_or("#e8bc72"),
+            line: color("felt_line").unwrap_or("#fff7dc"),
+            face: color("card_face").unwrap_or(if light { "#ffffff" } else { "#fbf8f1" }),
+            suits: [
+                color("suit_black").unwrap_or("#15151a"),
+                color("suit_red").unwrap_or("#c8212f"),
+            ],
+            chip: color("chip").unwrap_or("#cb414a"),
             bg: color("bg").unwrap_or(if light { "#f5f3eb" } else { "#17171b" }),
             ink: color("ink").unwrap_or(INK),
             foreground: color("text").unwrap_or(if light { "#17171b" } else { PAPER }),
@@ -124,11 +143,20 @@ impl<'a> HandStyle<'a> {
                 .or_else(|| color("accent"))
                 .or_else(|| color("spot"))
                 .unwrap_or(GOLD),
-            back: if selected == Some("burgundy") {
+            back: color("card_back").unwrap_or(if selected == Some("burgundy") {
                 "#2155be"
             } else {
                 "#d93839"
-            },
+            }),
+            prints: room.map_or([None; 3], |r| {
+                let RoomPrints {
+                    logo,
+                    table,
+                    card_back,
+                } = &r.prints;
+                [logo.as_deref(), table.as_deref(), card_back.as_deref()]
+            }),
+            table: room.map(|r| r.layout.table).unwrap_or_default(),
             room: room.map_or("NLH", |r| &r.name),
             site: room.and_then(|r| r.website.as_deref()),
             entrance: 100,
@@ -169,31 +197,79 @@ fn text(svg: &mut String, x: i32, y: i32, size: u32, color: &str, align: &str, v
     );
 }
 
-// See web/js/poker/geometry.js. Seat centres follow equal arc lengths on
-// the rail, clockwise from bottom centre.
-fn point(rx: f64, ry: f64, n: f64, t: f64) -> (f64, f64) {
-    let (s, c) = t.sin_cos();
-    let round = |v: f64| v.signum() * v.abs().powf(2.0 / n);
-    (rx * round(c), ry * round(s))
+/// The outline of the table, as in the web client's js/poker/geometry.js.
+#[derive(Clone, Copy)]
+enum Outline {
+    /// A superellipse with this exponent.
+    Round(f64),
+    /// An octagon whose corners lose this share of the short radius.
+    Cut(f64),
 }
 
-fn path(rx: f64, ry: f64, n: f64) -> String {
-    let mut d = String::new();
-    for i in 0..96 {
-        let (x, y) = point(rx, ry, n, f64::from(i) * TAU / 96.0);
-        let cmd = if i == 0 { 'M' } else { 'L' };
-        let _ = write!(d, "{cmd}{x:.1} {y:.1}");
+impl Outline {
+    fn of(table: Table, layout: Layout) -> Self {
+        match (table, layout) {
+            (Table::Racetrack, Layout::Landscape) => Self::Round(3.8),
+            (Table::Racetrack, Layout::Portrait) => Self::Round(3.4),
+            (Table::Oval, _) => Self::Round(2.3),
+            (Table::Octagon, _) => Self::Cut(0.5),
+        }
     }
-    d.push('Z');
-    d
+
+    /// The point in the direction of angle `t`, from the centre.
+    fn point(self, rx: f64, ry: f64, t: f64) -> (f64, f64) {
+        let (s, c) = t.sin_cos();
+        match self {
+            Self::Round(n) => {
+                let round = |v: f64| v.signum() * v.abs().powf(2.0 / n);
+                (rx * round(c), ry * round(s))
+            }
+            Self::Cut(cut) => {
+                let corner = cut * rx.min(ry);
+                let edge = (c.abs() * rx + s.abs() * ry) / (rx + ry - corner);
+                let reach = c.abs().max(s.abs()).max(edge);
+                (rx * c / reach, ry * s / reach)
+            }
+        }
+    }
+
+    fn path(self, rx: f64, ry: f64) -> String {
+        let points: Vec<_> = match self {
+            Self::Round(_) => (0..96)
+                .map(|i| self.point(rx, ry, f64::from(i) * TAU / 96.0))
+                .collect(),
+            Self::Cut(cut) => {
+                let corner = cut * rx.min(ry);
+                let (x, y) = (rx - corner, ry - corner);
+                vec![
+                    (rx, y),
+                    (x, ry),
+                    (-x, ry),
+                    (-rx, y),
+                    (-rx, -y),
+                    (-x, -ry),
+                    (x, -ry),
+                    (rx, -y),
+                ]
+            }
+        };
+        let mut d = String::new();
+        for (i, (x, y)) in points.into_iter().enumerate() {
+            let cmd = if i == 0 { 'M' } else { 'L' };
+            let _ = write!(d, "{cmd}{x:.1} {y:.1}");
+        }
+        d.push('Z');
+        d
+    }
 }
 
+/// Seat centres at equal arc lengths on the rail, clockwise from the bottom.
 fn positions(stage: Stage, count: usize) -> impl Iterator<Item = (i32, i32)> {
     let mut outline = Vec::with_capacity(193);
     let (rx, ry) = stage.radii;
-    let n = if stage.portrait() { 3.4 } else { 3.8 };
     for i in 0..=192 {
-        let (x, y) = point(rx, ry, n, TAU / 4.0 + f64::from(i) * TAU / 192.0);
+        let angle = TAU / 4.0 + f64::from(i) * TAU / 192.0;
+        let (x, y) = stage.outline.point(rx, ry, angle);
         let distance = outline
             .last()
             .map_or(0.0, |&(px, py, d): &(f64, f64, f64)| {
@@ -216,25 +292,43 @@ fn positions(stage: Stage, count: usize) -> impl Iterator<Item = (i32, i32)> {
 }
 
 fn background(svg: &mut String, style: HandStyle<'_>, stage: Stage) {
-    static LANDSCAPE: OnceLock<[String; 5]> = OnceLock::new();
-    static PORTRAIT: OnceLock<[String; 5]> = OnceLock::new();
     let (rx, ry) = stage.radii;
-    let (cache, n) = if stage.portrait() {
-        (&PORTRAIT, 3.4)
-    } else {
-        (&LANDSCAPE, 3.8)
-    };
-    let [outer, inner, line, welt, stitch] = cache.get_or_init(|| {
-        [
-            path(rx + 18.0, ry + 11.0, n),
-            path(rx - 15.0, ry - 22.0, n),
-            path((rx - 15.0) * 0.8, (ry - 22.0) * 0.74, n),
-            path(rx + 35.0, ry + 28.0, n),
-            path(rx + 26.0, ry + 19.0, n),
-        ]
-    });
+    let path = |rx, ry| stage.outline.path(rx, ry);
+    let outer = path(rx + 18.0, ry + 11.0);
+    let inner = path(rx - 15.0, ry - 22.0);
+    let welt = path(rx + 35.0, ry + 28.0);
+    let stitch = path(rx + 26.0, ry + 19.0);
     let [hi, mid, lo] = style.felt.map(escape);
-    let [rail, edge] = style.rail.map(escape);
+    let [rail_hi, rail, edge] = style.rail.map(escape);
+    let [logo, print, card_back] = style.prints.map(|image| image.map(escape));
+    let brand = logo.as_deref().map_or_else(
+        || BRAND.to_owned(),
+        |logo| image(logo, 64, 64, "xMidYMid meet"),
+    );
+    // The room's own print takes the place of the line on the cloth.
+    let line = match &print {
+        Some(print) => {
+            let (w, h) = ((rx - 15.0) * 2.0, (ry - 22.0) * 2.0);
+            let (x, y) = (-w / 2.0, -h / 2.0);
+            format!(
+                r##"<clipPath id="felt-clip"><path d="{inner}"/></clipPath><g clip-path="url(#felt-clip)"><image x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{h:.1}" preserveAspectRatio="none" xlink:href="{print}"/></g>"##
+            )
+        }
+        None => format!(
+            r#"<path d="{}" fill="none" stroke="{}" stroke-opacity=".33" stroke-width="1.25"/>"#,
+            path((rx - 15.0) * 0.8, (ry - 22.0) * 0.74),
+            escape(style.line)
+        ),
+    };
+    let back_art = card_back
+        .as_deref()
+        .map(|art| {
+            format!(
+                r##"<clipPath id="card-clip"><rect width="64" height="90" rx="8"/></clipPath><g id="back-art" clip-path="url(#card-clip)">{}</g>"##,
+                image(art, 64, 90, "xMidYMid slice")
+            )
+        })
+        .unwrap_or_default();
     let bg = escape(style.bg);
     let foreground = escape(style.foreground);
     let back = style.back;
@@ -257,21 +351,14 @@ fn background(svg: &mut String, style: HandStyle<'_>, stage: Stage) {
         <path fill="{back}" d="M0 0h4v4H0z"/><path d="M-1 1l2-2M0 4l4-4m-1 5 2-2" stroke="#fff" opacity=".27"/>
       </pattern>
       <radialGradient id="velvet" cx="50%" cy="45%" r="65%"><stop stop-color="{hi}"/><stop offset=".7" stop-color="{mid}"/><stop offset="1" stop-color="{lo}"/></radialGradient>
-      <linearGradient id="rail" x2="0" y2="1"><stop stop-color="#414757"/><stop offset=".38" stop-color="{rail}"/><stop offset="1" stop-color="{edge}"/></linearGradient>
+      <linearGradient id="rail" x2="0" y2="1"><stop stop-color="{rail_hi}"/><stop offset=".38" stop-color="{rail}"/><stop offset="1" stop-color="{edge}"/></linearGradient>
       <linearGradient id="bevel" x2="0" y2="1"><stop stop-color="#fff2d9" stop-opacity=".64"/><stop offset="1" stop-color="#0b0d15"/></linearGradient>
       <linearGradient id="plate" x2="0" y2="1"><stop stop-color="#29262a"/><stop offset="1" stop-color="{ink}"/></linearGradient>
       <path id="club" d="M32 4a11 11 0 0 1 7 20 12 12 0 1 1-3 17q1 11 9 14H19q8-3 9-14a12 12 0 1 1-3-17A11 11 0 0 1 32 4Z"/>
       <path id="diamond" d="M32 3 54 32 32 61 10 32Z"/>
       <path id="heart" d="M32 58 9 34C-8 16 16-3 32 15 48-3 72 16 55 34Z"/>
       <path id="spade" d="M32 3C22 16 5 24 5 38c0 15 17 17 24 7q-2 11-10 15h26q-8-4-10-15c7 10 24 8 24-7C59 24 42 16 32 3Z"/>
-      <g id="brand">
-        <rect x="2" y="2" width="60" height="60" rx="15" fill="#ffcb42" stroke="#151619" stroke-width="4"/>
-        <path fill="#151619" d="M8 33 10 9l14 8q8-2 16 0l14-8 2 24c6 31-54 31-48 0Z"/>
-        <path fill="#ff8564" d="m14 22 1-6 6 4zm36 0-1-6-6 4z"/>
-        <path fill="#fff9e9" d="M12 28h40l-2 6c-2 9-14 9-16 0l-1-3h-2l-1 3c-2 9-14 9-16 0zm16 15h8l-4 4z"/>
-        <path fill="#151619" d="M16 31h11q-5 13-11 0m21 0h11q-5 13-11 0"/>
-        <path fill="#ffcb42" d="m32 17 1.6 4.4L38 23l-4.4 1.6L32 29l-1.6-4.4L26 23l4.4-1.6Z"/>
-      </g>
+      <g id="brand">{brand}</g>{back_art}
     </defs>
     <rect width="{width}" height="{height}" fill="{bg}"/><rect width="{width}" height="{height}" fill="url(#paper)"/>
     <g transform="translate({cx} {cy})">
@@ -280,13 +367,21 @@ fn background(svg: &mut String, style: HandStyle<'_>, stage: Stage) {
       <path d="{outer}" fill="url(#rail)" stroke="url(#rail)" stroke-width="38"/>
       <path d="{outer}" fill="none" stroke="url(#nap)" stroke-width="38" opacity=".45"/>
       <path d="{welt}" fill="none" stroke="url(#bevel)" stroke-width="2"/>
-      <path d="{stitch}" fill="none" stroke="#f7d8a1" stroke-width="1.15" stroke-dasharray="3 4" stroke-linecap="round" opacity=".75"/>
+      <path d="{stitch}" fill="none" stroke="{stitch_color}" stroke-width="1.15" stroke-dasharray="3 4" stroke-linecap="round" opacity=".75"/>
       <path d="{inner}" fill="url(#velvet)" stroke="#0b1018" stroke-width="4"/>
-      <path d="{inner}" fill="url(#nap)" stroke="#e8bc72" stroke-opacity=".65" stroke-width="1.6"/>
-      <path d="{line}" fill="none" stroke="#fff7dc" stroke-opacity=".33" stroke-width="1.25"/>
+      <path d="{inner}" fill="url(#nap)" stroke="{lip}" stroke-opacity=".65" stroke-width="1.6"/>
+      {line}
     </g>"##,
-        ink = escape(style.ink)
+        ink = escape(style.ink),
+        stitch_color = escape(style.stitch),
+        lip = escape(style.lip),
     );
+}
+
+fn image(uri: &str, width: u32, height: u32, fit: &str) -> String {
+    format!(
+        r#"<image width="{width}" height="{height}" preserveAspectRatio="{fit}" xlink:href="{uri}"/>"#
+    )
 }
 
 fn card(
@@ -309,7 +404,8 @@ fn card(
         svg,
         r#"<g transform="translate({x} {y}) scale({scale:.4})">"#
     );
-    let face = if style.light { "#ffffff" } else { "#fbf8f1" };
+    let face = escape(style.face);
+    let [black, red] = style.suits.map(escape);
     let _ = write!(
         svg,
         r##"<rect width="64" height="90" y="3" rx="8" fill="#151619" opacity=".52"/>"##
@@ -326,24 +422,10 @@ fn card(
                 "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A",
             ][usize::from(c % 13)];
             let (suit, color) = match c / 13 {
-                0 => (
-                    "club",
-                    if style.four_color {
-                        "#1d7a3a"
-                    } else {
-                        "#15151a"
-                    },
-                ),
-                1 => (
-                    "diamond",
-                    if style.four_color {
-                        "#1f5fc4"
-                    } else {
-                        "#c8212f"
-                    },
-                ),
-                2 => ("heart", "#c8212f"),
-                _ => ("spade", "#15151a"),
+                0 => ("club", if style.four_color { "#1d7a3a" } else { &black }),
+                1 => ("diamond", if style.four_color { "#1f5fc4" } else { &red }),
+                2 => ("heart", red.as_str()),
+                _ => ("spade", black.as_str()),
             };
             let _ = write!(
                 svg,
@@ -352,6 +434,9 @@ fn card(
               <use href="#{suit}" xlink:href="#{suit}" fill="{color}" transform="translate(26 50) scale(.52)"/>"##
             );
             text(svg, 6, 32, 32, color, "start", rank);
+        }
+        _ if style.prints[2].is_some() => {
+            svg.push_str(r##"<use href="#back-art" xlink:href="#back-art"/>"##);
         }
         _ => {
             let _ = write!(
@@ -622,7 +707,8 @@ impl Scene<'_> {
             let _ = write!(
                 svg,
                 r##"<g transform="translate({bet_x} {bet_y})"><rect x="-29" y="-12" width="58" height="24" rx="12" fill="#151619"/>
-              <circle cx="-17" cy="0" r="7" fill="#cb414a" stroke="#fff8e7" stroke-width="1.4" stroke-dasharray="3 2"/>"##
+              <circle cx="-17" cy="0" r="7" fill="{chip}" stroke="#fff8e7" stroke-width="1.4" stroke-dasharray="3 2"/>"##,
+                chip = escape(self.style.chip)
             );
             text(svg, 6, 5, 13, PAPER, "middle", &amount(st.bet));
             svg.push_str("</g>");
@@ -659,7 +745,15 @@ fn seat_badges(svg: &mut String, dealer: bool, label: Option<&str>, fill: &str) 
             svg,
             r#"<rect x="{x}" y="{TOP}" width="{width}" height="{HEIGHT}" rx="11" fill="{fill}"/>"#
         );
-        text(svg, x + width / 2, cy + 4, size, INK, "middle", label);
+        text(
+            svg,
+            x + width / 2,
+            cy + 4,
+            size,
+            readable_on(fill),
+            "middle",
+            label,
+        );
     }
 }
 
@@ -671,7 +765,7 @@ pub(crate) fn hand(
     style: HandStyle<'_>,
     players: &[Presentation<'_>; MAX_SEATS],
 ) -> String {
-    let stage = Stage::new(style.layout);
+    let stage = Stage::new(style.layout, style.table);
     let (width, height) = stage.size;
     let (cx, cy) = (stage.cx, stage.cy);
     let scene = Scene {
@@ -708,9 +802,12 @@ pub(crate) fn hand(
     );
     background(&mut svg, style, stage);
     svg.push_str(r#"<g font-family="Manrope, sans-serif">"#);
+    svg.push_str(
+        r##"<use href="#brand" xlink:href="#brand" transform="translate(32 17) scale(.5625)"/>"##,
+    );
     text(
         &mut svg,
-        36,
+        78,
         42,
         20,
         style.foreground,
@@ -766,7 +863,7 @@ pub(crate) fn hand(
             cx,
             pot_y + 23,
             18,
-            INK,
+            readable_on(style.accent),
             "middle",
             &format!("{} {}", lang.text("Pot", "Bote"), amount(pot)),
         );
@@ -868,7 +965,13 @@ mod tests {
     fn brand(layout: Layout, middle: Middle, name: &str, site: &str) -> String {
         let style = HandStyle::default().with_brand(Some(name), Some(site));
         let mut svg = String::new();
-        felt_brand(&mut svg, Stage::new(layout), style, Lang::En, middle);
+        felt_brand(
+            &mut svg,
+            Stage::new(layout, Table::default()),
+            style,
+            Lang::En,
+            middle,
+        );
         svg
     }
 
@@ -877,6 +980,48 @@ mod tests {
             .skip(1)
             .map(|rest| rest.split('"').next().unwrap().parse().unwrap())
             .collect()
+    }
+
+    #[test]
+    fn a_table_is_drawn_with_the_rooms_outline_and_art() {
+        let draw = |style: HandStyle<'_>| {
+            let mut svg = String::new();
+            background(&mut svg, style, Stage::new(Layout::Landscape, style.table));
+            card(&mut svg, 0, 0, 36, None, style, false);
+            svg
+        };
+        let stock = draw(HandStyle::default());
+        assert!(stock.contains(BRAND) && !stock.contains("<image"));
+
+        let art = |name: &str| Some(format!("data:image/png;base64,{name}").into());
+        let mut room = RoomConfig::default();
+        room.layout.table = Table::Octagon;
+        room.prints = RoomPrints {
+            logo: art("LOGO"),
+            table: art("FELT"),
+            card_back: art("BACK"),
+        };
+        let own = draw(HandStyle::new(None, None, false, None, Some(&room)));
+        for image in ["LOGO", "FELT", "BACK"] {
+            assert_eq!(
+                own.matches(&format!("base64,{image}\"")).count(),
+                1,
+                "{image}"
+            );
+        }
+        assert!(!own.contains(BRAND) && own.contains(r##"href="#back-art""##));
+        // Eight corners instead of a sampled curve.
+        let edge = Outline::Cut(0.5).path(477.0, 185.0);
+        assert_eq!(edge.matches('L').count(), 7);
+    }
+
+    #[test]
+    fn an_octagon_reaches_its_edges_and_loses_its_corners() {
+        let outline = Outline::Cut(0.5);
+        let (x, y) = outline.point(200.0, 100.0, 0.0);
+        assert!((x - 200.0).abs() < 1e-9 && y.abs() < 1e-9);
+        let (x, y) = outline.point(200.0, 100.0, 100f64.atan2(200.0));
+        assert!(x + y <= 250.0 + 1e-9, "{x} {y}");
     }
 
     #[test]
@@ -893,7 +1038,7 @@ mod tests {
     #[test]
     fn felt_brand_is_printed_in_the_middle_of_an_empty_table() {
         for layout in [Layout::Landscape, Layout::Portrait] {
-            let stage = Stage::new(layout);
+            let stage = Stage::new(layout, Table::default());
             let svg = brand(layout, Middle::Empty, "River <Club>", "river.example");
             assert!(svg.contains(">RIVER &lt;CLUB&gt;</text>"), "{svg}");
             assert!(svg.contains(">RIVER.EXAMPLE</text>"), "{svg}");

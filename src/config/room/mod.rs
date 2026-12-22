@@ -9,6 +9,7 @@
 
 mod assets;
 mod layout;
+mod prints;
 #[cfg(test)]
 mod tests;
 mod theme;
@@ -23,7 +24,8 @@ use serde::{Deserialize, Serialize};
 use super::Errs;
 
 pub use assets::{ASSET_PREFIX, RoomAsset, RoomAssets};
-pub use layout::RoomLayout;
+pub use layout::{RoomLayout, Table};
+pub use prints::RoomPrints;
 pub use theme::{FELTS, RoomTheme};
 
 use theme::valid_font;
@@ -56,6 +58,9 @@ pub struct RoomConfig {
     /// The files of `assets`, read by [`RoomConfig::load_assets`].
     #[serde(skip)]
     pub files: RoomAssets,
+    /// Artwork embedded in exported pictures, read with `files`.
+    #[serde(skip)]
+    pub prints: RoomPrints,
     /// The room's logo: a path on this server (`/v1/room/assets/logo.svg`) or
     /// a `data:image/...` URI. Unset: the built-in mark.
     pub logo: Option<String>,
@@ -88,6 +93,7 @@ impl Default for RoomConfig {
             description: "No-Limit Hold'em cash games and tournaments with play chips and crypto on many networks.".into(),
             assets: None,
             files: RoomAssets::default(),
+            prints: RoomPrints::default(),
             logo: None,
             art: RoomArt::default(),
             fonts: Vec::new(),
@@ -120,10 +126,12 @@ pub struct RoomArt {
     pub table: Option<String>,
     /// The whole back of a card.
     pub card_back: Option<String>,
+    /// The whole coin of a play currency.
+    pub coin: Option<String>,
 }
 
 impl RoomArt {
-    fn images(&self) -> [(&'static str, &Option<String>); 7] {
+    fn images(&self) -> [(&'static str, &Option<String>); 8] {
         [
             ("cash", &self.cash),
             ("tournaments", &self.tournaments),
@@ -132,6 +140,7 @@ impl RoomArt {
             ("pattern", &self.pattern),
             ("table", &self.table),
             ("card_back", &self.card_back),
+            ("coin", &self.coin),
         ]
     }
 }
@@ -176,12 +185,13 @@ pub struct RoomLocale {
 }
 
 impl RoomConfig {
-    /// Reads the files of `room.assets`; `base` is the directory of the
-    /// configuration file.
+    /// Reads the files of `room.assets` and embeds what exported pictures use;
+    /// `base` is the directory of the configuration file.
     pub(super) fn load_assets(&mut self, base: &Path) -> Result<(), String> {
         if let Some(dir) = &self.assets {
             self.files = RoomAssets::load(&base.join(dir))?;
         }
+        self.prints = RoomPrints::load(self.logo.as_deref(), &self.art, &self.files);
         Ok(())
     }
 
@@ -272,7 +282,7 @@ impl RoomConfig {
         {
             e.push(
                 "room.stylesheet",
-                "must be a path on the web client's origin such as /room.css",
+                "must be a path on this server's origin such as /room.css",
             );
         }
         if self.locales.len() > 40 {

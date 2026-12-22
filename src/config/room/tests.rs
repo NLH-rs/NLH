@@ -166,6 +166,7 @@ assets = "."
 logo = "/v1/room/assets/logo.svg"
 [art]
 card_back = "/v1/room/assets/logo.svg"
+coin = "/v1/room/assets/logo.svg"
 [[fonts]]
 family = "Body"
 src = "/v1/room/assets/body.woff2"
@@ -175,7 +176,12 @@ weight = "200 800"
     .unwrap();
     assert_eq!(
         errors(&room),
-        ["room.logo", "room.art.card_back", "room.fonts[0].src"],
+        [
+            "room.logo",
+            "room.art.card_back",
+            "room.art.coin",
+            "room.fonts[0].src"
+        ],
         "nothing is loaded yet"
     );
     room.load_assets(dir.path()).unwrap();
@@ -185,8 +191,31 @@ weight = "200 800"
     assert_eq!(logo.body.as_ref(), b"<svg/>");
     assert!(room.files.get(".DS_Store").is_none());
     let public = serde_json::to_value(&room).unwrap();
-    assert!(public.get("assets").is_none() && public.get("files").is_none());
+    for private in ["assets", "files", "prints"] {
+        assert!(public.get(private).is_none(), "{private}");
+    }
+    let print = "data:image/svg+xml;base64,PHN2Zy8+";
+    assert_eq!(room.prints.logo.as_deref(), Some(print));
+    assert_eq!(room.prints.card_back.as_deref(), Some(print));
+    assert_eq!(room.prints.table, None);
     assert_eq!(public["fonts"][0]["weight"], "200 800");
+}
+
+#[test]
+fn only_formats_the_renderer_draws_are_printed() {
+    let dir = asset_dir(&[("logo.avif", b"x")]);
+    let mut room = RoomConfig {
+        assets: Some(".".into()),
+        logo: Some("/v1/room/assets/logo.avif".into()),
+        ..RoomConfig::default()
+    };
+    room.art.card_back = Some("data:image/png;base64,AAAA".into());
+    room.load_assets(dir.path()).unwrap();
+    assert_eq!(room.prints.logo, None);
+    assert_eq!(
+        room.prints.card_back.as_deref(),
+        room.art.card_back.as_deref()
+    );
 }
 
 #[test]

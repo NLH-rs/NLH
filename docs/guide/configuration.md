@@ -460,7 +460,10 @@ Images in place of the client's own artwork, each a path on this server or a `da
 | `navigation` | Behind the main navigation. |
 | `pattern` | A tile printed faintly behind the pages and the table; only its opacity counts. |
 | `table` | Printed on the felt, stretched to the table's outline and cut to it. |
-| `card_back` | The whole back of a card. |
+| `card_back` | The whole back of a card. It fills the card to its rounded edge, so leave no margin. |
+| `coin` | The whole coin of a play currency, a square image with a round subject. |
+
+Shared pictures (`/hand/<id>.png`, `/benchmarks.png` and local hand videos) use the same logo, card back, felt print, table outline and palette. They embed SVG, PNG, JPEG and WebP artwork; an AVIF image keeps the built-in art there, and text uses the bundled font.
 
 ### `[[room.fonts]]`
 
@@ -503,7 +506,7 @@ shades from them. A visitor's own light or dark choice still wins.
 | Navigation and headers | `nav`, `on_nav`, `hero`, `on_hero` |
 | State | `ok`, `warn`, `danger`, `info`, `win`, `fold`, `call` |
 | Cards | `card_face`, `card_back`, `suit_black`, `suit_red` |
-| Table | `felt_hi`, `felt_mid`, `felt_lo` (the `room` felt), `felt_line`, `rail`, `rail_hi`, `rail_edge`, `rail_lip`, `rail_stitch` |
+| Table | `felt_hi`, `felt_mid`, `felt_lo` (the `room` felt), `felt_line`, `rail`, `rail_hi`, `rail_edge`, `rail_lip`, `rail_stitch`, `chip` (bets), `chip_pot` |
 
 ```toml
 [room]

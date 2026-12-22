@@ -1034,7 +1034,8 @@ description = "No-Limit Hold’em cash games and tournaments with play chips and
 # navigation = "/v1/room/assets/navigation.svg"  # behind the main navigation
 # pattern = "/v1/room/assets/pattern.svg"     # a tile behind pages and the table; only its opacity counts
 # table = "/v1/room/assets/table.svg"         # printed on the felt
-# card_back = "/v1/room/assets/card-back.svg"
+# card_back = "/v1/room/assets/card-back.svg"   # fills the card, no margin
+# coin = "/v1/room/assets/coin.svg"           # the coin of a play currency
 
 # [[room.fonts]]               # up to 8 .woff2 files for the font stacks below
 # family = "Room Sans"

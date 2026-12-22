@@ -63,7 +63,7 @@ pub use prices::{PriceSource, PricesConfig};
 pub(crate) use room::FELTS;
 pub use room::{
     ASSET_PREFIX, RoomArt, RoomAsset, RoomAssets, RoomConfig, RoomFont, RoomLayout, RoomLink,
-    RoomLocale, RoomTheme,
+    RoomLocale, RoomPrints, RoomTheme, Table,
 };
 pub use secrets::{
     ADMIN_TOKEN_MIN_BYTES, ALTCHA_KEY_MIN_BYTES, ENV_ADMIN_TOKEN, ENV_ALTCHA_HMAC_KEY,
