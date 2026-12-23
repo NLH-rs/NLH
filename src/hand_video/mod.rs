@@ -1,5 +1,6 @@
 //! Offline media exporter for the public hand replay.
 
+mod audio;
 mod input;
 mod media;
 
@@ -16,10 +17,11 @@ use uuid::Uuid;
 use crate::{
     config::{Config, FELTS},
     history::HandDetail,
-    poker::{MAX_SEATS, engine::LoggedKind},
     share_art::{
-        Caption, HandStyle, Language, Layout, Presentation,
-        replay::{Event, Frame, frames},
+        HandStyle, Language, Layout, Presentation,
+        broadcast::{Caption, Note, Side, script},
+        referral,
+        replay::frames,
         room_brand, valid_accent,
     },
 };
@@ -32,45 +34,62 @@ const DEFAULT_HOLD_MS: u32 = 1600;
 const MIN_HOLD_MS: u32 = 400;
 const MAX_HOLD_MS: u32 = 5000;
 const MAX_DURATION_MS: u32 = 300_000;
-const FRAME_MS: u32 = 40; // 25 fps
+
+pub(crate) const AFTER_HELP: &str = "\
+The format follows the output's extension: .mp4 is the whole hand with sound,
+.png and .svg are one step. An MP4 needs ffmpeg (with libx264 and AAC) on PATH.
+
+A link carries its view along: lang, theme, felt, deck, accent, layout, step and
+ref in its query are used unless an option overrides them. The logo, table and
+colors come from the link's room.
+
+Examples:
+  nlh hand \"https://poker.example.com/hand/<uuid>?lang=es&layout=portrait\" -o replay.mp4
+  nlh hand hand.json --config nlh.toml -o replay.mp4
+  nlh hand https://poker.example.com/hand/<uuid> --step 7 --ref 123 -o flop.png";
 
 #[derive(Args, Debug)]
 pub struct Options {
-    /// Local hand JSON file or a public HTTP(S) hand page/JSON export URL.
+    /// Link to a completed hand, or a local JSON export of one.
     #[arg(value_name = "INPUT")]
     input: OsString,
-    /// Output .mp4, .svg, or .png file.
+    /// File to write: .mp4, .png or .svg.
     #[arg(short, long, value_name = "OUTPUT")]
     output: PathBuf,
     /// Zero-based step for SVG or PNG (default: the linked step or final result).
     #[arg(long, value_name = "N")]
     step: Option<usize>,
     /// Local JSON with per-seat display names and PNG avatars.
-    #[arg(long, value_name = "FILE")]
+    #[arg(help_heading = "Editing", long, value_name = "FILE")]
     presentation: Option<PathBuf>,
     /// Local author-provided commentary JSON for MP4 output.
-    #[arg(long, value_name = "FILE")]
+    #[arg(help_heading = "Editing", long, value_name = "FILE")]
     commentary: Option<PathBuf>,
     /// Replay language tag (overrides the URL's lang parameter).
-    #[arg(long, value_name = "TAG")]
+    #[arg(help_heading = "Look", long, value_name = "TAG")]
     lang: Option<String>,
     /// Replay color theme (default: room theme or dark).
-    #[arg(long, value_parser = ["dark", "light"])]
+    #[arg(help_heading = "Look", long, value_parser = ["dark", "light"])]
     theme: Option<String>,
     /// Felt palette (room uses the supplied configuration).
-    #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(FELTS.iter().copied()))]
+    #[arg(help_heading = "Look", long, value_parser = clap::builder::PossibleValuesParser::new(FELTS.iter().copied()))]
     felt: Option<String>,
     /// Two- or four-color cards.
-    #[arg(long, value_parser = ["two", "four"])]
+    #[arg(help_heading = "Look", long, value_parser = ["two", "four"])]
     deck: Option<String>,
     /// Override the room accent with an RGB hex color, e.g. '#ffcb42'.
-    #[arg(long)]
+    #[arg(help_heading = "Look", long)]
     accent: Option<String>,
-    /// Landscape (1200×630) or portrait (720×1280); defaults to the linked layout or landscape.
-    #[arg(long, value_enum)]
+    /// Landscape (images 1200×630, video 1920×1080) or portrait (images
+    /// 720×1280, video 1080×1920); defaults to the linked layout or landscape.
+    #[arg(help_heading = "Look", long, value_enum)]
     layout: Option<Layout>,
-    /// Do not include the action cue audio track.
-    #[arg(long)]
+    /// Invitation number printed after the site, as in example.com?123
+    /// (overrides the URL's ref parameter).
+    #[arg(help_heading = "Look", long = "ref", value_name = "NUMBER", value_parser = parse_referral)]
+    referral: Option<u64>,
+    /// Leave out the sound.
+    #[arg(help_heading = "Editing", long)]
     mute: bool,
     /// Replace an existing output file.
     #[arg(long)]
@@ -85,33 +104,18 @@ struct Commentary {
     entries: Vec<Entry>,
 }
 
-#[derive(Clone, Copy, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
-#[serde(rename_all = "lowercase")]
-enum At {
-    Before,
-    After,
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Entry {
     action_index: usize,
-    at: At,
+    at: Side,
     text: String,
     hold_ms: Option<u32>,
     seat: Option<usize>,
 }
 
-struct Note<'a> {
-    caption: Caption<'a>,
-    hold_ms: u32,
-}
-
-struct Segment<'a> {
-    frame: Frame<'a>,
-    caption: Option<Caption<'a>>,
-    duration_ms: u32,
-    cue: Option<LoggedKind>,
+fn parse_referral(value: &str) -> Result<u64, String> {
+    referral(value).ok_or_else(|| "must be an invitation number such as 123".into())
 }
 
 pub(crate) fn run(options: Options, config: Option<&Path>) -> Result<(), String> {
@@ -128,7 +132,8 @@ pub(crate) fn run(options: Options, config: Option<&Path>) -> Result<(), String>
         hand,
         embedded,
         view,
-    } = input::load(&options.input, format.is_video())?;
+        room,
+    } = input::load(&options.input, format.is_video(), config.is_none())?;
     if hand.actions.len() > MAX_ACTIONS {
         return Err(format!("hand exceeds the limit of {MAX_ACTIONS} actions"));
     }
@@ -169,7 +174,7 @@ pub(crate) fn run(options: Options, config: Option<&Path>) -> Result<(), String>
             options.felt.as_deref().or(view.felt.as_deref()),
             options.deck.as_deref().or(view.deck.as_deref()) == Some("four"),
             options.accent.as_deref().or(view.accent.as_deref()),
-            config.as_ref().map(|c| &c.room),
+            config.as_ref().map(|c| &c.room).or(room.as_ref()),
         )
         .with_brand(
             brand.map(|r| r.name.as_str()),
@@ -178,7 +183,8 @@ pub(crate) fn run(options: Options, config: Option<&Path>) -> Result<(), String>
                 .or_else(|| hand.room.as_ref().and_then(|r| r.website.as_deref()))
                 .or(view.site.as_deref()),
         )
-        .with_layout(options.layout.or(view.layout).unwrap_or_default()),
+        .with_layout(options.layout.or(view.layout).unwrap_or_default())
+        .with_referral(options.referral.or(view.referral)),
     };
     if !format.is_video() {
         let timeline = frames(&hand);
@@ -188,13 +194,49 @@ pub(crate) fn run(options: Options, config: Option<&Path>) -> Result<(), String>
             .ok_or_else(|| format!("--step must be between 0 and {last_step} for this hand"))?;
         return media::write_still(render, *frame, format, parent, &options);
     }
+    if let Some(note) = private_cards(&hand, unix_ms()) {
+        eprintln!("note: {note}");
+    }
     let commentary = load_commentary(options.commentary.as_deref(), embedded)?;
-    let segments = timeline(&hand, commentary.as_ref(), &players)?;
-    let duration_ms = segments.iter().map(|s| s.duration_ms).sum::<u32>();
+    let mut notes = prepare_notes(&hand, commentary.as_ref())?;
+    let shots = script(&hand, |index, side| {
+        notes.remove(&(index, side)).unwrap_or_default()
+    });
+    let duration_ms = shots.iter().map(|shot| shot.duration_ms).sum::<u32>();
     if duration_ms > MAX_DURATION_MS {
         return Err("replay exceeds 5 minutes; shorten or remove commentary".into());
     }
-    media::write_video(render, &segments, duration_ms, parent, &options)
+    media::write_video(render, &shots, duration_ms, parent, &options)
+}
+
+/// Why some hands stay face down in the video, and when they can be shown.
+fn private_cards(hand: &HandDetail, now: u64) -> Option<String> {
+    let hidden = hand.seats.iter().filter(|s| s.cards.is_none()).count();
+    if hidden == 0 {
+        return None;
+    }
+    let when = match hand.reveal_at.map(|at| at.saturating_sub(now)) {
+        Some(0) => "download the hand again to show them".to_owned(),
+        Some(wait) => {
+            let minutes = wait.div_ceil(60_000);
+            format!(
+                "the room publishes them in {} h {} min",
+                minutes / 60,
+                minutes % 60
+            )
+        }
+        None => "the room has not said when it publishes them".to_owned(),
+    };
+    Some(format!(
+        "the cards of {hidden} of {} players are still private and stay face down; {when}",
+        hand.seats.len()
+    ))
+}
+
+fn unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis().try_into().unwrap_or(u64::MAX))
 }
 
 fn load_commentary(
@@ -218,8 +260,7 @@ fn load_commentary(
 fn prepare_notes<'a>(
     hand: &'a HandDetail,
     commentary: Option<&'a Commentary>,
-    players: &[Presentation<'a>; MAX_SEATS],
-) -> Result<BTreeMap<(usize, At), Vec<Note<'a>>>, String> {
+) -> Result<BTreeMap<(usize, Side), Vec<Note<'a>>>, String> {
     let mut notes: BTreeMap<_, Vec<_>> = BTreeMap::new();
     let Some(commentary) = commentary else {
         return Ok(notes);
@@ -247,11 +288,9 @@ fn prepare_notes<'a>(
         if entry.seat.is_some_and(|seat| seat != action.seat) {
             return Err(invalid("seat does not match the acting seat"));
         }
-        let speaker = hand
-            .seats
-            .iter()
-            .find(|s| s.seat == action.seat)
-            .ok_or_else(|| invalid("acting seat is not dealt into this hand"))?;
+        if !hand.seats.iter().any(|seat| seat.seat == action.seat) {
+            return Err(invalid("acting seat is not dealt into this hand"));
+        }
         let text = entry.text.trim();
         if text.is_empty()
             || text.chars().count() > MAX_CAPTION_CHARS
@@ -272,94 +311,11 @@ fn prepare_notes<'a>(
             .or_default()
             .push(Note {
                 caption: Caption {
-                    speaker: players[speaker.seat].name.unwrap_or(&speaker.name),
                     text,
-                    seat: speaker.seat,
+                    seat: action.seat,
                 },
-                hold_ms: hold_ms.div_ceil(FRAME_MS) * FRAME_MS,
+                hold_ms,
             });
     }
     Ok(notes)
-}
-
-fn timeline<'a>(
-    hand: &'a HandDetail,
-    commentary: Option<&'a Commentary>,
-    players: &[Presentation<'a>; MAX_SEATS],
-) -> Result<Vec<Segment<'a>>, String> {
-    let mut notes = prepare_notes(hand, commentary, players)?;
-    let mut segments = Vec::new();
-    let mut previous = None;
-    let mut append_notes = |segments: &mut Vec<_>, key, frame| {
-        for note in notes.remove(&key).into_iter().flatten() {
-            let mut hold_ms = note.hold_ms;
-            if let Some(prefix) = reveal_prefix(note.caption.text, hold_ms) {
-                let reveal_ms = 280;
-                segments.push(Segment {
-                    frame,
-                    caption: Some(Caption {
-                        speaker: note.caption.speaker,
-                        text: prefix,
-                        seat: note.caption.seat,
-                    }),
-                    duration_ms: reveal_ms,
-                    cue: None,
-                });
-                hold_ms -= reveal_ms;
-            }
-            segments.push(Segment {
-                frame,
-                caption: Some(note.caption),
-                duration_ms: hold_ms,
-                cue: None,
-            });
-        }
-    };
-    for frame in frames(hand) {
-        if let (Some(index), Some(prior)) = (frame.action_index, previous) {
-            append_notes(&mut segments, (index, At::Before), prior);
-        }
-        let (duration_ms, cue) = match frame.event {
-            Event::Deal => (1000, None),
-            Event::Action(action) => (480, Some(action.kind)),
-            Event::Street => (880, None),
-            Event::Runout => (880, None),
-            Event::Result => (2200, None),
-        };
-        segments.push(Segment {
-            frame,
-            caption: None,
-            duration_ms,
-            cue,
-        });
-        if let Some(index) = frame.action_index {
-            append_notes(&mut segments, (index, At::After), frame);
-        }
-        previous = Some(frame);
-    }
-    Ok(segments)
-}
-
-fn reveal_prefix(text: &str, hold_ms: u32) -> Option<&str> {
-    if hold_ms < 1000 {
-        return None;
-    }
-    let split = text
-        .char_indices()
-        .filter(|&(_, ch)| ch.is_whitespace())
-        .min_by_key(|(index, _)| index.abs_diff(text.len() / 2))?
-        .0;
-    Some(text[..split].trim_end())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn staged_reveal_keeps_unicode_words_intact_and_skips_short_holds() {
-        assert_eq!(reveal_prefix("Voy a esperar aquí", 1600), Some("Voy a"));
-        assert_eq!(reveal_prefix("Voy a esperar aquí", 400), None);
-        assert_eq!(reveal_prefix("Esperaré", 1600), None);
-    }
 }

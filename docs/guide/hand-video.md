@@ -1,44 +1,69 @@
 # Hand videos
 
-Render a completed public hand with `hand` (also available as `render-hand`).
-For MP4 output, install [FFmpeg](https://ffmpeg.org/download.html) with `libx264`
-support and make `ffmpeg` available on `PATH`. SVG and PNG do not require FFmpeg.
+`nlh hand` turns a completed hand into a video to post, or one step of it into a
+picture. For MP4 output, install [FFmpeg](https://ffmpeg.org/download.html) with
+`libx264` support and make `ffmpeg` available on `PATH`. SVG and PNG do not need it.
 
 ```sh
-npx pokeroom hand "https://room.example/hand/<uuid>?lang=es" -o replay.mp4
-npx pokeroom hand ./hand.json -o replay.mp4 --lang es
+npx pokeroom hand "https://room.example/hand/<uuid>?lang=es&layout=portrait" -o replay.mp4
+npx pokeroom hand ./hand.json --config ./nlh.toml -o replay.mp4
 npx pokeroom hand ./hand.json -o deal.svg --step 0
-npx pokeroom hand ./hand.json -o result.png
-npx pokeroom hand ./hand.json --layout portrait -o reel.mp4
+npx pokeroom hand "https://room.example/hand/<uuid>" --ref 123 -o result.png
 ```
 
+The web client's **Share this hand** dialog copies this command, with the current look
+filled in.
+
 `INPUT` is a hand URL, its `.json` URL, or a local file downloaded from the
-replay's share menu. The `-o` (`--output`) extension selects `.mp4`, `.svg`, or
-`.png`. For still images, `--step N` chooses a zero-based replay step (0 is the
-deal; street changes and actions advance the timeline). Without `--step`,
-stills use the linked replay step if present, or the final result. The command does not use
-an account token, upload commentary, or overwrite an existing file unless you
-pass `--force`. URL inputs use the public export from that room; local inputs
-need no network once the CLI is installed. `--lang` overrides the URL's language
-for the table labels (English and Spanish). Supplied comments are not translated.
+Share dialog. The extension of `-o` (`--output`) selects `.mp4`, `.svg` or
+`.png`. For pictures, `--step N` chooses a zero-based replay step (0 is the
+deal; street changes and actions advance the timeline). Without it, they use
+the linked step, or the final result. The command does not use an account token,
+upload anything, or overwrite an existing file unless you pass `--force`. URL inputs use
+the public export of that room; local inputs need no network.
 
-Use `--layout portrait` for vertical 9:16 (720×1280) or `--layout landscape`
-for horizontal social cards (1200×630). Both layouts work with SVG, PNG, and
-MP4 and arrange the table for the frame. If you omit `--layout`, the command
-uses the linked layout if present, or landscape.
+## What the video shows
 
-The exporter uses the replay's felt, card faces, backs, and seat portraits for
-all three formats, and picks up the appearance options from a shared replay URL.
-The room name and website, when the source provides them, are printed on the
-cloth as on the live table: in the middle before the flop, then below the board. A seat played under one benchmark key uses its published alias only if
-the owner has linked that alias to their profile.
-Override them with `--theme light`,
-`--felt sapphire`, `--deck four` or `--accent '#ffcb42'`. Pass `--config
-./nlh.toml` to use a room's configured colors and choose `--felt room` for that
-room's custom cloth. Without these options the renderer uses the default look.
+The video is edited like a televised hand:
 
-The MP4 uses H.264 and short action sound effects. Use `--mute` for no audio
-track. Commentary is displayed as text; the command does not synthesize speech.
+* it opens on the players and their stacks, and asks who wins;
+* the hole cards the room has made public are face up from the start, with each player's exact chance to
+  win, updated on every action and card. Cards that are still private stay face down and no odds are
+  shown for them. A room publishes folded cards some time after the hand (a day by default), and the
+  command says when;
+* big bets, all-ins and a tense river get more time, quiet folds less;
+* it ends on the winner, the winning hand and the link to the room.
+
+Sounds are the recordings the game itself plays. Use `--mute` for no audio
+track. Videos are H.264 with AAC at 30 frames a second, 1920×1080 or, with `--layout portrait`,
+1080×1920. Pictures are 1200×630 or 720×1280.
+
+## Look and language
+
+With a link, everything comes from its room: the logo, name, table shape, felt print,
+card backs, chips and colors. For a local file, pass the room's own `--config ./nlh.toml`;
+without it the renderer uses the default look.
+
+The link also carries its view. These query parameters are used unless an option
+overrides them:
+
+| In the link | Option | Values |
+|---|---|---|
+| `lang` | `--lang` | a language of the web client, such as `es` or `pt-BR` |
+| `layout` | `--layout` | `landscape`, `portrait` |
+| `theme` | `--theme` | `dark`, `light` |
+| `felt` | `--felt` | `emerald`, `sapphire`, `burgundy`, `graphite`, `room` |
+| `deck` | `--deck` | `two`, `four` |
+| `accent` | `--accent` | a hex color, `#ffcb42` (`%23ffcb42` in a link) |
+| `step` | `--step` | the step of a picture |
+| `ref` | `--ref` | an invitation number |
+
+The bottom right corner prints the room's address, short enough to type:
+`example.com`, or `example.com?123` with an invitation number. A friend who opens it
+and signs up counts as invited by that player.
+
+A seat played under one benchmark key uses its published alias only if
+the owner has linked that alias to their profile. Supplied commentary is not translated.
 
 ## Customize player names and avatars
 

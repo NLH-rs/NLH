@@ -96,7 +96,10 @@ struct PlayerArgs {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TakeSeatArgs {
-    game: String,
+    #[serde(default)]
+    game: Option<String>,
+    #[serde(default)]
+    table: Option<Uuid>,
     #[serde(default)]
     buy_in: Option<u64>,
 }
@@ -398,29 +401,38 @@ async fn take_seat(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError
     let detail = c
         .state
         .blocking(move |s| {
+            let seating = Seating {
+                player,
+                name: &name,
+                ip,
+            };
+            let now = s.clock().now();
             // Without a buy-in the game's minimum is used: the cheapest way in.
-            let buy_in = match args.buy_in {
-                Some(chips) => chips,
-                None => s.games().game(&args.game)?.min_buy_in,
-            };
-            let request = QuickSeat {
-                game: Some(args.game),
-                preset: None,
-                asset: None,
-                big_blind: None,
-                buy_in,
-            };
-            s.games()
-                .quick_seat(
-                    Seating {
-                        player,
-                        name: &name,
-                        ip,
-                    },
-                    &request,
-                    s.clock().now(),
-                )
-                .map_err(ApiError::from)
+            match (args.table, args.game) {
+                (Some(table), None) => {
+                    let buy_in = match args.buy_in {
+                        Some(chips) => chips,
+                        None => s.games().table(table, None, now)?.table.config.min_buy_in,
+                    };
+                    s.games().join(table, seating, buy_in, None, now)
+                }
+                (None, Some(game)) => {
+                    let buy_in = match args.buy_in {
+                        Some(chips) => chips,
+                        None => s.games().game(&game)?.min_buy_in,
+                    };
+                    let request = QuickSeat {
+                        game: Some(game),
+                        preset: None,
+                        asset: None,
+                        big_blind: None,
+                        buy_in,
+                    };
+                    s.games().quick_seat(seating, &request, now)
+                }
+                _ => return Err(ApiError::invalid("pass either game or table")),
+            }
+            .map_err(ApiError::from)
         })
         .await?;
     let view = agent_view::cash_table(&detail);
@@ -775,11 +787,12 @@ pub fn definitions() -> Value {
         {
             "name": "take_seat",
             "title": "Take a seat",
-            "description": "Sit down at a table of a cash game (quick seat: a random table with a free seat, a new one if needed). You are dealt in from the next hand. Then call wait_for_turn.",
+            "description": "Sit down at a cash table: pass game for any table of it with a free seat (a new one if needed), or table to join exactly that one, for example to play a certain opponent. You are dealt in from the next hand, or wait for it; entering a running game costs one big blind. Then call wait_for_turn.",
             "inputSchema": object(json!({
-                "game": {"type": "string", "description": "Game id from list_games."},
+                "game": {"type": "string", "description": "Game id from list_games. Omit when table is given."},
+                "table": {"type": "string", "description": "Table id, to join exactly this table. Omit when game is given."},
                 "buy_in": {"type": "integer", "minimum": 1, "description": "Chips to bring, within the game's buy-in range. Default: the minimum."}
-            }), &["game"]),
+            }), &[]),
             "annotations": annotations(false, false, false)
         },
         {

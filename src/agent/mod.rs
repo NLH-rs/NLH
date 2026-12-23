@@ -1,17 +1,29 @@
-//! One unattended play-chip cash seat, with push updates and revision-guarded actions.
+//! An unattended cash game player: it keeps one seat, decides with a language
+//! model or built-in rules, and stops when its goal or limits say so.
+//!
+//! It is a client of the public REST and WebSocket API, not of MCP: a push per
+//! turn and revision-guarded actions need no model to run the loop.
 
 mod account;
 mod api;
+mod coach;
+mod context;
+mod goal;
 mod llm;
-mod notes;
 mod policy;
 #[cfg(test)]
 mod tests;
 
-use std::{collections::VecDeque, path::PathBuf, pin::Pin, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    path::PathBuf,
+    pin::Pin,
+    sync::Arc,
+    time::Duration,
+};
 
 use clap::{Args, ValueEnum};
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{FutureExt, SinkExt, StreamExt};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use tokio::{
@@ -23,6 +35,7 @@ use uuid::Uuid;
 
 use crate::{
     clock::unix_millis,
+    history::HandDetail,
     poker::{
         engine::{HandView, LegalActions},
         rng,
@@ -30,319 +43,584 @@ use crate::{
 };
 
 use self::{
-    account::Game,
+    account::{Account, Game, Seated, Target, patient},
     api::{Api, Frame, Socket, Table},
-    llm::{Llm, Usage},
+    coach::{Coach, Duties, Snapshot},
+    goal::{End, Limits, Money, Plan},
+    llm::{Failure, Llm, Question},
 };
 
 type Result<T, E = Box<dyn std::error::Error + Send + Sync>> = std::result::Result<T, E>;
 
-pub(crate) const ENV_HELP: &str = "\
-Environment:
-  NLH_TOKEN          Account token or, preferably, a scoped agent key.
-  NLH_BASE           Server URL when --base is not supplied.
-  OPENAI_BASE_URL    Chat Completions base URL (e.g. https://api.openai.com/v1).
-  OPENAI_API_KEY     API key for the model provider.
-  OPENAI_MODEL       Model name.
-  OPENAI_MAX_TOKENS  Optional output token limit (default: 800).
+/// The loop looks for the wanted opponent this long, and this often.
+const SEARCH_TIME: Duration = Duration::from_secs(600);
+const SEARCH_EVERY: Duration = Duration::from_secs(10);
+/// An opponent who left may be back for the next hand.
+const OPPONENT_GRACE: Duration = Duration::from_secs(45);
+/// After this many failed decisions in a row the model gets a rest, so an
+/// outage does not run down every clock.
+const BREAKER_TRIPS: u32 = 3;
+const BREAKER_REST: Duration = Duration::from_secs(60);
+const REFUSED_REST: Duration = Duration::from_secs(300);
 
-Use HTTPS for remote services. The llm policy sends your game view to the model provider.
-Use --policy rules to play without a model provider.";
+/// Exit status when the session ended before its goal or limit.
+pub(crate) const NOT_ACHIEVED: u8 = 3;
+
+pub(crate) const AFTER_HELP: &str = "\
+Environment:
+  NLH_BASE         Room URL when --base is not given.
+  NLH_TOKEN        Account token or, better, a scoped agent key.
+  OPENAI_BASE_URL  Chat Completions base URL (e.g. https://api.openai.com/v1).
+  OPENAI_API_KEY   API key of the model provider.
+  OPENAI_MODEL     Model name.
+
+Examples:
+  nlh agent --game play-6-max-5-10 --hands 200
+  nlh agent --goal \"Play 100 hands at a 9-max table and leave\"
+  nlh agent --goal \"Join the table with Opus and play until its strategy and weaknesses are clear\"
+  nlh agent --goal \"Play until I am 10 USDC up or down\" --real-money
+  nlh agent --goal \"...\" --dry-run
+
+Progress goes to stderr; the last line on stdout is a JSON summary.
+Exit status: 0 done as asked, 1 error, 2 wrong usage, 3 ended before the goal or limit was reached.
+
+The llm policy sends your view of the game to the model provider. Use HTTPS for remote services.";
 
 #[derive(Args, Debug)]
+#[command(group = clap::ArgGroup::new("what").required(true).multiple(true).args(["game", "table", "goal"]))]
 pub struct Options {
-    /// Play-chip cash game ID from GET /v1/games (e.g. play-6-max-5-10).
-    #[arg(long, value_parser = account::game_id)]
-    game: String,
-    /// Room URL (default: NLH_BASE or http://127.0.0.1:8080).
-    #[arg(long, value_name = "URL")]
-    base: Option<String>,
-    /// Buy-in in play chips (default: 100 big blinds within the allowed range).
-    #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
-    buy_in: Option<u64>,
-    /// Account name for new registration (default: generated).
-    #[arg(long)]
-    name: Option<String>,
-    /// Read or save a private JSON token bound to this room URL.
-    #[arg(long, value_name = "FILE")]
-    token_file: Option<PathBuf>,
-    /// Decision policy.
-    #[arg(long, value_enum, default_value = "llm")]
-    policy: Policy,
-    /// What to play when the model cannot provide a timely, legal move.
-    #[arg(long, value_enum, default_value = "safe")]
-    fallback: Fallback,
-    /// Reserve this many milliseconds before the room's turn deadline.
-    #[arg(long, default_value_t = 4_000)]
-    margin_ms: u64,
-    /// Total time cap for one model decision, including provider retries.
-    #[arg(long, default_value_t = 20_000, value_parser = clap::value_parser!(u64).range(1..=300_000))]
-    llm_timeout_ms: u64,
-    /// Disable loading and updating opponent notes with the LLM policy.
-    #[arg(long)]
-    no_notes: bool,
-    /// Leave after this many completed hands (default: play until interrupted).
-    #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
+    /// Cash game to play: an id from GET /v1/games (e.g. play-6-max-5-10).
+    #[arg(long, value_name = "ID", value_parser = account::game_id, help_heading = "Task")]
+    game: Option<String>,
+    /// Sit at exactly this table.
+    #[arg(
+        long,
+        value_name = "UUID",
+        conflicts_with = "game",
+        help_heading = "Task"
+    )]
+    table: Option<Uuid>,
+    /// What to achieve, in your own words. It is turned into a plan once;
+    /// hands, time and money are then enforced exactly, and any other
+    /// condition is judged by the model after every hand.
+    #[arg(long, value_name = "TEXT", help_heading = "Task")]
+    goal: Option<String>,
+    /// Print the plan for the task as JSON and exit without playing.
+    #[arg(long, help_heading = "Task")]
+    dry_run: bool,
+
+    /// Leave after this many completed hands.
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u64).range(1..), help_heading = "Limits")]
     hands: Option<u64>,
-    /// Label to include in the final summary (default: account name).
-    #[arg(long)]
+    /// Leave after this many minutes, once the hand is over.
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u64).range(1..), help_heading = "Limits")]
+    max_minutes: Option<u64>,
+    /// Never put more than this at risk: chips, 50bb, or an amount of the
+    /// game's currency such as 10usdc.
+    #[arg(long, value_name = "AMOUNT", help_heading = "Limits")]
+    max_loss: Option<Money>,
+    /// Leave once this much is won, in the same units.
+    #[arg(long, value_name = "AMOUNT", help_heading = "Limits")]
+    stop_win: Option<Money>,
+    /// Buy-in in chips (default: 100 big blinds within the allowed range).
+    #[arg(long, value_name = "CHIPS", value_parser = clap::value_parser!(u64).range(1..), help_heading = "Limits")]
+    buy_in: Option<u64>,
+    /// Allow games for real money. Needs a loss limit, here or in the goal.
+    #[arg(long, help_heading = "Limits")]
+    real_money: bool,
+
+    /// Room URL.
+    #[arg(
+        long,
+        value_name = "URL",
+        env = "NLH_BASE",
+        default_value = "http://127.0.0.1:8080",
+        hide_env = true,
+        help_heading = "Account"
+    )]
+    base: String,
+    /// Name of a new account (default: generated).
+    #[arg(long, value_name = "NAME", help_heading = "Account")]
+    name: Option<String>,
+    /// Read or save the account token in this private file, bound to the room.
+    #[arg(long, value_name = "FILE", help_heading = "Account")]
+    token_file: Option<PathBuf>,
+
+    /// Who decides: the language model, or built-in rules without one.
+    #[arg(long, value_enum, default_value_t = Policy::Llm, help_heading = "Decisions")]
+    policy: Policy,
+    /// What to play when the model has no legal move in time.
+    #[arg(long, value_enum, default_value_t = Fallback::Rules, help_heading = "Decisions")]
+    fallback: Fallback,
+    /// Reserve this much of every turn for sending the action.
+    #[arg(
+        long,
+        value_name = "MS",
+        default_value_t = 4_000,
+        help_heading = "Decisions"
+    )]
+    margin_ms: u64,
+    /// Most time for one decision, all retries included.
+    #[arg(long, value_name = "MS", default_value_t = 20_000, value_parser = clap::value_parser!(u64).range(1..=300_000), help_heading = "Decisions")]
+    llm_timeout_ms: u64,
+    /// Neither read nor write notes about opponents.
+    #[arg(long, help_heading = "Decisions")]
+    no_notes: bool,
+
+    /// Name of this run in the summary (default: the account's name).
+    #[arg(long, value_name = "TEXT", help_heading = "Output")]
     label: Option<String>,
+    /// Also print the reason for every decision.
+    #[arg(short, long, help_heading = "Output")]
+    verbose: bool,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum Policy {
+    /// The model in OPENAI_MODEL.
     Llm,
+    /// Built-in rules; no model provider needed.
     Rules,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum Fallback {
-    Safe,
+    /// Play by the built-in rules.
     Rules,
+    /// Check if it is free, else fold.
+    Safe,
 }
 
-pub(crate) fn run(options: Options) -> Result<()> {
+/// Plays as asked; `false` if the session ended before its goal was reached.
+pub(crate) fn run(options: Options) -> Result<bool> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     runtime.block_on(run_until(options, crate::app::shutdown_signal()))
 }
 
-async fn run_until(options: Options, shutdown: impl Future<Output = ()>) -> Result<()> {
+async fn run_until(options: Options, shutdown: impl Future<Output = ()>) -> Result<bool> {
     // Poll the signal during startup as well as play, but do not cancel a
     // seating POST mid-flight: its response is needed for graceful cleanup.
+    // Fused, because cleanup polls it again after it has fired.
+    let shutdown = shutdown.fuse();
     tokio::pin!(shutdown);
     let setup = setup(&options);
     tokio::pin!(setup);
-    let (api, game, me, llm) = tokio::select! {
+    let ready = tokio::select! {
         biased;
-        () = &mut shutdown => return Ok(()),
+        () = &mut shutdown => return Ok(true),
         result = &mut setup => result?,
     };
-    run_session(&options, api, &game, me, llm, shutdown).await
+    match ready {
+        Some(session) => session.run(shutdown).await,
+        None => Ok(true),
+    }
 }
 
-async fn run_session(
-    options: &Options,
-    api: Api,
-    game: &Game,
-    mut me: account::Account,
-    llm: Option<Llm>,
-    mut shutdown: Pin<&mut impl Future<Output = ()>>,
-) -> Result<()> {
-    let api = Arc::new(api);
-    let mut runner = Runner {
-        api: &api,
-        tls: Arc::new(crate::http::tls_config()?),
-        game,
-        options,
-        llm,
-        stats: Stats::default(),
-        notes: None,
-        jobs: None,
+/// Everything decided before the first seat; `None` after a dry run.
+async fn setup(options: &Options) -> Result<Option<Session<'_>>> {
+    let mut api = Api::new(api::base_url(&options.base)?)?;
+    let llm = match options.policy {
+        Policy::Llm => Some(Llm::from_env()?),
+        Policy::Rules => None,
     };
-    let mut worker = None;
-    if let Some(llm) = runner.llm.as_ref().filter(|_| !options.no_notes) {
-        let cache = tokio::select! {
-            biased;
-            () = &mut shutdown => return Ok(()),
-            cache = notes::load(&api) => cache,
-        };
-        let (update, read) = watch::channel(notes::Snapshot {
-            notes: cache,
-            ..notes::Snapshot::default()
+    if options.goal.is_some() && llm.is_none() {
+        return Err("--goal needs --policy llm".into());
+    }
+    // Reject a token-file room mismatch before any HTTP request, and settle
+    // the task with public requests before using or creating an account.
+    let credentials = account::credentials(&api.base, options.token_file.as_deref())?;
+    let games = match &options.goal {
+        Some(_) => Game::list(&api, options.real_money).await?,
+        None => Vec::new(),
+    };
+    let mut plan = Plan::make(options, &games, llm.as_ref()).await?;
+    if let Some(table) = options.table {
+        let table = patient(async || api.table(table).await).await?;
+        plan.game = Some(table.game);
+    }
+    let game = match &plan.game {
+        Some(id) => Some(Game::find(&api, id, options.real_money).await?),
+        None => None,
+    };
+    let limits = game
+        .as_ref()
+        .map(|game| Limits::of(&plan, options, game))
+        .transpose()?;
+    if options.goal.is_some() || options.dry_run {
+        let shown = json!({
+            "game": plan.game, "table": options.table, "opponent": plan.opponent,
+            "limits_in_chips": limits, "until": plan.until, "style": plan.style,
         });
-        let (send, receive) = mpsc::channel(4);
-        worker = Some(tokio::spawn(notes::run(
-            api.clone(),
-            llm.clone(),
-            me.id,
-            game.asset.clone(),
-            receive,
-            update,
-        )));
-        runner.notes = Some(read);
-        runner.jobs = Some(send);
+        if options.dry_run {
+            println!("{shown:#}");
+            return Ok(None);
+        }
+        eprintln!("agent: plan {shown}");
+    }
+    api.token = credentials;
+    let me = account::bootstrap(&mut api, options).await?;
+    Ok(Some(Session {
+        api: Arc::new(api),
+        tls: Arc::new(crate::http::tls_config()?),
+        options,
+        plan,
+        me,
+        breaker: Breaker::default(),
+        llm,
+        game,
+        limits: limits.unwrap_or_default(),
+        net: 0,
+        started: Instant::now(),
+        stats: Stats::default(),
+        known: watch::channel(Snapshot::default()).1,
+        hands: None,
+        unsettled: VecDeque::new(),
+    }))
+}
+
+/// Why a table was left.
+enum Exit {
+    End(End),
+    /// The seat is gone: busted, or removed for missing turns.
+    Lost,
+    OpponentLeft,
+}
+
+struct Session<'a> {
+    api: Arc<Api>,
+    tls: Arc<rustls::ClientConfig>,
+    options: &'a Options,
+    plan: Plan,
+    me: Account,
+    llm: Option<Llm>,
+    breaker: Breaker,
+    /// The game being played; an opponent's table may decide it.
+    game: Option<Game>,
+    limits: Limits,
+    /// Chips won or lost in completed hands.
+    net: i128,
+    started: Instant,
+    stats: Stats,
+    known: watch::Receiver<Snapshot>,
+    hands: Option<mpsc::UnboundedSender<Arc<HandDetail>>>,
+    /// Completed hands whose result could not be read yet.
+    unsettled: VecDeque<Uuid>,
+}
+
+/// Skips the model for a while after it failed repeatedly.
+#[derive(Default)]
+struct Breaker {
+    failed: u32,
+    rest_until: Option<Instant>,
+}
+
+impl Breaker {
+    fn open(&self) -> bool {
+        self.rest_until.is_some_and(|until| Instant::now() < until)
     }
 
-    let result = loop {
-        let mut stopping = false;
-        let first = {
-            let seating = account::seat(&api, game, options, &me);
-            tokio::pin!(seating);
-            tokio::select! {
-                biased;
-                () = &mut shutdown => {
-                    stopping = true;
-                    seating.await
-                }
-                result = &mut seating => result,
-            }
-        };
-        let first = match first {
-            Ok(table) => table,
-            Err(e) if stopping => {
-                eprintln!("agent: could not confirm seat during shutdown: {e}");
-                break Ok(End::Stopped);
-            }
-            Err(e) => break Err(e),
-        };
-        let id = first.id;
-        println!("agent: seated at {id} ({})", game.id);
-        let outcome = if stopping {
-            Ok(End::Stopped)
-        } else {
-            tokio::select! {
-                biased;
-                () = &mut shutdown => Ok(End::Stopped),
-                result = runner.play(first, me.id) => result,
-            }
-        };
-        if matches!(outcome, Ok(End::Leaving)) {
-            break outcome;
-        } else if matches!(outcome, Ok(End::Lost)) {
-            let updated = tokio::select! {
-                biased;
-                () = &mut shutdown => break Ok(End::Stopped),
-                reply = async {
-                    sleep(Duration::from_millis(1500)).await;
-                    api.get("v1/me").await
-                } => reply,
-            };
-            match updated {
-                Ok(account) => me = account,
-                Err(e) => break Err(e.into()),
-            }
-        } else {
-            // Leaving mid-hand marks the seat to fold and leave under room rules.
-            let left: Result<Table, _> =
-                api::json(api.request(Method::POST, &format!("v1/tables/{id}/leave"))).await;
-            if let Err(e) = left
-                && !e.is("not_seated")
-                && !e.status(StatusCode::NOT_FOUND)
-            {
-                eprintln!("agent: leave failed: {e}");
-                break outcome.and(Err(e.into()));
-            }
-            break outcome;
-        }
-    };
+    fn succeeded(&mut self) {
+        *self = Self::default();
+    }
 
-    drop(runner.jobs.take());
-    if let Some(mut worker) = worker {
-        if matches!(result, Ok(End::HandLimit)) {
-            // Give the final completed hand a chance to persist its notes,
-            // without holding the seat or waiting indefinitely at exit.
+    fn failed(&mut self, failure: Failure) {
+        self.failed += 1;
+        let rest = match failure {
+            Failure::Refused(_) => REFUSED_REST,
+            _ if self.failed >= BREAKER_TRIPS => BREAKER_REST,
+            _ => return,
+        };
+        eprintln!(
+            "agent: {failure}; playing without it for {} s",
+            rest.as_secs()
+        );
+        // One more failure after the rest opens it again.
+        self.rest_until = Some(Instant::now() + rest);
+    }
+}
+
+impl Session<'_> {
+    async fn run(mut self, mut shutdown: Pin<&mut impl Future<Output = ()>>) -> Result<bool> {
+        let duties = Duties {
+            notes: !self.options.no_notes && self.llm.is_some(),
+            until: self.plan.goal.clone().zip(self.plan.until.clone()),
+        };
+        let (coach, known) = Coach::new(self.api.clone(), self.llm.clone(), self.me.id, duties);
+        let (send, receive) = mpsc::unbounded_channel();
+        self.known = known;
+        self.hands = Some(send);
+        let mut coach = tokio::spawn(coach.run(receive));
+
+        let result = self.sit_and_play(shutdown.as_mut()).await;
+
+        self.hands = None;
+        // Let the coach finish with the last hand, unless someone waits.
+        if !matches!(result, Ok(End::Stopped) | Err(_)) {
             tokio::select! {
                 biased;
                 () = &mut shutdown => {}
-                _ = timeout(Duration::from_secs(5), &mut worker) => {}
+                _ = timeout(Duration::from_secs(20), &mut coach) => {}
             }
         }
-        if !worker.is_finished() {
-            worker.abort();
-            let _ = worker.await;
+        coach.abort();
+        let end = match &result {
+            Ok(end) => Some(*end),
+            Err(_) => None,
+        };
+        let achieved = end.is_some_and(|end| end.achieved(&self.plan, &self.limits));
+        self.summarize(end, achieved);
+        result.map(|_| achieved)
+    }
+
+    /// Finds a seat and plays, again and again, until something ends it.
+    async fn sit_and_play(
+        &mut self,
+        mut shutdown: Pin<&mut impl Future<Output = ()>>,
+    ) -> Result<End> {
+        loop {
+            if let Some(end) = self.due() {
+                return Ok(end);
+            }
+            let mut table = self.options.table;
+            let mut opponent = None;
+            if let Some(name) = self.plan.opponent.clone() {
+                let found = tokio::select! {
+                    biased;
+                    () = &mut shutdown => return Ok(End::Stopped),
+                    found = self.find_opponent(&name) => found?,
+                };
+                let Some((player, id)) = found else {
+                    return Ok(End::NoOpponent);
+                };
+                (table, opponent) = (Some(id), Some(player));
+            }
+            let game = self.game.clone().ok_or("no game to play was chosen")?;
+            let mut stopping = false;
+            let seated = {
+                let (api, me) = (self.api.clone(), &self.me);
+                let target = Target { game: &game, table };
+                // Play chips may overshoot a loss limit too small for one
+                // buy-in; the first seat is taken anyway.
+                let strict = game.real_money || self.stats.hands > 0;
+                let budget = self.limits.budget(self.net).map(|budget| {
+                    if strict {
+                        budget
+                    } else {
+                        budget.max(game.min_buy_in)
+                    }
+                });
+                let seating = account::seat(&api, target, self.options.buy_in, budget, me);
+                tokio::pin!(seating);
+                tokio::select! {
+                    biased;
+                    () = &mut shutdown => {
+                        stopping = true;
+                        seating.await
+                    }
+                    result = &mut seating => result,
+                }
+            };
+            let first = match seated {
+                Ok(Seated::At(table, resumed)) => {
+                    self.check_exposure(&table, resumed, &game)?;
+                    *table
+                }
+                Ok(Seated::TooExpensive(least)) => {
+                    eprintln!(
+                        "agent: a seat costs at least {}, more than the loss limit leaves",
+                        game.money(least.into())
+                    );
+                    if self.stats.hands == 0 {
+                        return Err("raise the loss limit or choose a smaller game".into());
+                    }
+                    return Ok(End::Budget);
+                }
+                Ok(Seated::Full) => {
+                    eprintln!("agent: the table is full; waiting for a seat");
+                    tokio::select! {
+                        biased;
+                        () = &mut shutdown => return Ok(End::Stopped),
+                        () = sleep(SEARCH_EVERY) => continue,
+                    }
+                }
+                Err(e) if stopping => {
+                    eprintln!("agent: could not confirm seat during shutdown: {e}");
+                    return Ok(End::Stopped);
+                }
+                Err(e) => return Err(e),
+            };
+            let id = first.id;
+            eprintln!("agent: seated at {id} ({})", game.id);
+            let outcome = if stopping {
+                Ok(Exit::End(End::Stopped))
+            } else {
+                tokio::select! {
+                    biased;
+                    () = &mut shutdown => Ok(Exit::End(End::Stopped)),
+                    result = self.play(first, &game, opponent) => result,
+                }
+            };
+            match outcome {
+                Ok(Exit::Lost) => {
+                    self.settle().await;
+                    tokio::select! {
+                        biased;
+                        () = &mut shutdown => return Ok(End::Stopped),
+                        () = sleep(Duration::from_millis(1500)) => {}
+                    }
+                }
+                Ok(Exit::End(End::Left)) => return Ok(End::Left),
+                Ok(Exit::OpponentLeft) => {
+                    self.leave(id).await?;
+                    eprintln!("agent: the opponent left; looking again");
+                }
+                Ok(Exit::End(end)) => {
+                    self.leave(id).await?;
+                    return Ok(end);
+                }
+                Err(e) => {
+                    if let Err(left) = self.leave(id).await {
+                        eprintln!("agent: leave failed: {left}");
+                    }
+                    return Err(e);
+                }
+            }
         }
     }
-    if let Some(notes) = &runner.notes {
-        let snapshot = notes.borrow();
-        runner.stats.notes_written = snapshot.written;
-        runner.stats.tokens.add(&snapshot.usage);
+
+    /// Leaving mid-hand folds and gives up the seat under the room's rules.
+    async fn leave(&self, table: Uuid) -> Result<()> {
+        let path = format!("v1/tables/{table}/leave");
+        let left: Result<Table, _> =
+            patient(async || api::json(self.api.request(Method::POST, &path)).await).await;
+        match left {
+            Err(e) if !e.is("not_seated") && !e.status(StatusCode::NOT_FOUND) => {
+                Err(format!("could not leave table {table}: {e}").into())
+            }
+            _ => Ok(()),
+        }
     }
-    runner
-        .stats
-        .print(options.label.as_deref().unwrap_or(&me.name));
-    result.map(|_| ())
-}
 
-async fn setup(options: &Options) -> Result<(Api, Game, account::Account, Option<Llm>)> {
-    let base = options
-        .base
-        .clone()
-        .or_else(|| std::env::var("NLH_BASE").ok());
-    let mut api = Api::new(api::base_url(
-        base.as_deref().unwrap_or("http://127.0.0.1:8080"),
-    )?)?;
-    let llm = match options.policy {
-        Policy::Llm => Some(Llm::new(Duration::from_millis(options.llm_timeout_ms))?),
-        Policy::Rules => None,
-    };
-    // Reject a token-file room mismatch before any HTTP request. Validate the
-    // game with unauthenticated requests before using or establishing an account.
-    let credentials = account::credentials(&api.base, options.token_file.as_deref())?;
-    let game = Game::play_game(&api, &options.game).await?;
-    api.token = credentials;
-    let me = account::bootstrap(&mut api, options).await?;
-    Ok((api, game, me, llm))
-}
+    /// A seat from before this session may hold more than the limit allows.
+    fn check_exposure(&self, table: &Table, resumed: bool, game: &Game) -> Result<()> {
+        let stack = own_seat(table, self.me.id)
+            .and_then(|you| table.table.seats[you].as_ref())
+            .map_or(0, |seat| seat.stack);
+        if resumed
+            && game.real_money
+            && self
+                .limits
+                .budget(self.net)
+                .is_some_and(|budget| stack > budget)
+        {
+            return Err(format!(
+                "the account already sits at table {} with {}, more than the loss limit; leave it first",
+                table.id,
+                game.money(stack.into())
+            )
+            .into());
+        }
+        Ok(())
+    }
 
-enum End {
-    HandLimit,
-    Leaving,
-    Lost,
-    Stopped,
-}
+    /// Waits for the wanted opponent to sit somewhere with a free seat, and
+    /// takes over the game of that table.
+    async fn find_opponent(&mut self, name: &str) -> Result<Option<(Uuid, Uuid)>> {
+        let (player, name) = account::player(&self.api, name).await?;
+        if player == self.me.id {
+            return Err("the goal names this account as its own opponent".into());
+        }
+        let wanted = self.plan.game.clone();
+        let give_up = Instant::now() + SEARCH_TIME;
+        let mut announced = false;
+        loop {
+            if let Some(table) = account::table_with(&self.api, player, wanted.as_deref()).await? {
+                let game = Game::find(&self.api, &table.game, self.options.real_money).await?;
+                let seated = own_seat(&table, self.me.id).is_some();
+                if seated || table.table.seats.iter().any(Option::is_none) {
+                    self.limits = Limits::of(&self.plan, self.options, &game)?;
+                    self.game = Some(game);
+                    eprintln!("agent: {name} sits at {}", table.id);
+                    return Ok(Some((player, table.id)));
+                }
+            }
+            if Instant::now() >= give_up {
+                eprintln!("agent: {name} did not turn up at a table with a free seat");
+                return Ok(None);
+            }
+            if !announced {
+                eprintln!("agent: waiting for {name} to sit down");
+                announced = true;
+            }
+            sleep(SEARCH_EVERY).await;
+        }
+    }
 
-struct Runner<'a> {
-    api: &'a Api,
-    tls: Arc<rustls::ClientConfig>,
-    game: &'a Game,
-    options: &'a Options,
-    llm: Option<Llm>,
-    stats: Stats,
-    notes: Option<watch::Receiver<notes::Snapshot>>,
-    jobs: Option<mpsc::Sender<notes::Job>>,
-}
+    /// The limit or goal that ends the session now, between hands.
+    fn due(&self) -> Option<End> {
+        if self.known.borrow().met {
+            return Some(End::Goal);
+        }
+        let minutes = self.started.elapsed().as_secs() / 60;
+        self.limits.reached(self.stats.hands, self.net, minutes)
+    }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct TurnKey {
-    hand: u64,
-    since: u64,
-}
+    /// Reads the results of completed hands.
+    async fn settle(&mut self) {
+        while let Some(&hand) = self.unsettled.front() {
+            let path = format!("v1/hands/{hand}");
+            let read = timeout(api::TIMEOUT, self.api.get::<HandDetail>(&path)).await;
+            let hand = match read {
+                Ok(Ok(hand)) => hand,
+                Ok(Err(e)) if !e.transient() => {
+                    eprintln!("agent: could not read hand {hand}: {e}");
+                    self.unsettled.pop_front();
+                    continue;
+                }
+                // The next hand will try again.
+                _ => return,
+            };
+            self.unsettled.pop_front();
+            let net = hand.net(self.me.id).unwrap_or_default();
+            self.net += net;
+            let money = |chips| match &self.game {
+                Some(game) => game.money(chips),
+                None => format!("{chips} chips"),
+            };
+            eprintln!(
+                "agent: hand {} {:+}; session {} after {} hands",
+                hand.summary.hand_number,
+                net,
+                money(self.net),
+                self.stats.hands
+            );
+            if let Some(hands) = &self.hands {
+                let _ = hands.send(Arc::new(hand));
+            }
+        }
+    }
 
-struct Turn<'a> {
-    key: TurnKey,
-    deadline: u64,
-    you: usize,
-    hand: &'a HandView,
-    legal: &'a LegalActions,
-}
-
-impl<'a> Turn<'a> {
-    fn of(view: &'a Table, you: usize) -> Option<Self> {
-        let table = &view.table;
-        let hand = table
-            .hand
-            .as_ref()
-            .filter(|h| !h.finished && h.actor == Some(you))?;
-        Some(Self {
-            key: TurnKey {
-                hand: table.hand_number,
-                since: table.turn_started_at?,
-            },
-            deadline: view.turn_deadline?,
-            you,
-            hand,
-            legal: hand.legal.as_ref()?,
+    /// The session as the model sees it.
+    fn status(&self) -> Value {
+        let known = self.known.borrow();
+        json!({
+            "hands_played": self.stats.hands, "net_chips": whole(self.net),
+            "limits_in_chips": self.limits, "goal_assessment": known.assessment,
         })
     }
-}
 
-fn own_seat(view: &Table, player: Uuid) -> Option<usize> {
-    let you = view.table.you?;
-    let seat = view.table.seats.get(you)?.as_ref()?;
-    (seat.player == player).then_some(you)
-}
-
-impl Runner<'_> {
-    async fn play(&mut self, first: Table, player: Uuid) -> Result<End> {
+    async fn play(&mut self, first: Table, game: &Game, opponent: Option<Uuid>) -> Result<Exit> {
         let id = first.id;
+        let player = self.me.id;
         let topic = format!("table:{id}");
-        let mut history = History::default();
         let mut revision = first.revision;
         let mut last_hand = first.last_hand;
         let mut played = None;
         let mut acted = None;
+        let mut reasons: (u64, Vec<String>) = Default::default();
+        let mut opponent_seen = Instant::now();
         let mut pending = Some(first);
         let mut socket = None;
         let mut retry = Instant::now();
@@ -352,14 +630,11 @@ impl Runner<'_> {
             if let Some(view) = pending.take()
                 && view.revision >= revision
             {
-                if view.id != id || !self.game.accepts(&view) {
+                if view.id != id || !game.accepts(&view) {
                     return Err("received a table update for a different game".into());
                 }
                 let you = own_seat(&view, player);
                 revision = view.revision;
-                if let Some(hand) = view.table.hand.as_ref() {
-                    history.observe(view.table.hand_number, hand);
-                }
                 let dealt = you.is_some_and(|you| {
                     view.table
                         .hand
@@ -377,32 +652,39 @@ impl Runner<'_> {
                         && (played == Some(finished_number) || (dealt && !view.table.hand_live))
                     {
                         self.stats.hands += 1;
-                        println!("agent: completed hand {hand} ({})", self.stats.hands);
-                        if let Some(jobs) = &self.jobs {
-                            let _ = jobs.try_send(notes::Job { hand, table: id });
-                        }
-                        if self
-                            .options
-                            .hands
-                            .is_some_and(|limit| self.stats.hands >= limit)
-                        {
-                            return Ok(End::HandLimit);
-                        }
+                        self.unsettled.push_back(hand);
                     }
                 }
-                let Some(you) = you else { return Ok(End::Lost) };
+                self.settle().await;
+                let Some(you) = you else {
+                    return Ok(Exit::Lost);
+                };
                 if view.table.seats[you].as_ref().is_some_and(|s| s.leaving) {
-                    return Ok(End::Leaving);
+                    return Ok(Exit::End(End::Left));
                 }
-                if dealt && view.table.hand_live {
+                let playing = dealt && view.table.hand_live;
+                if playing {
                     played = Some(view.table.hand_number);
+                } else if let Some(end) = self.due() {
+                    return Ok(Exit::End(end));
+                }
+                if let Some(opponent) = opponent {
+                    let mut seats = view.table.seats.iter().flatten();
+                    if seats.any(|seat| seat.player == opponent) {
+                        opponent_seen = Instant::now();
+                    } else if !playing && opponent_seen.elapsed() > OPPONENT_GRACE {
+                        return Ok(Exit::OpponentLeft);
+                    }
                 }
                 if let Some(turn) = Turn::of(&view, you)
                     && acted != Some(turn.key)
                     && turn.deadline > unix_millis()
                 {
                     acted = Some(turn.key);
-                    pending = self.act(&view, &turn, &history, player).await?;
+                    if reasons.0 != turn.key.hand {
+                        reasons = (turn.key.hand, Vec::new());
+                    }
+                    pending = self.act(&view, &turn, game, &mut reasons.1).await?;
                     if pending.is_some() {
                         continue;
                     }
@@ -414,7 +696,7 @@ impl Runner<'_> {
                 () = sleep_until(poll_at) => {
                     match self.api.table(id).await {
                         Ok(view) => pending = Some(view),
-                        Err(e) if e.status(StatusCode::NOT_FOUND) => return Ok(End::Lost),
+                        Err(e) if e.status(StatusCode::NOT_FOUND) => return Ok(Exit::Lost),
                         Err(e) if e.transient() => {
                             self.stats.http_errors += 1;
                         }
@@ -477,52 +759,81 @@ impl Runner<'_> {
         }
     }
 
+    /// The model's move and why; `None` without a model.
+    async fn ask(
+        &mut self,
+        view: &Table,
+        turn: &Turn<'_>,
+        reasons: &mut Vec<String>,
+    ) -> Option<Result<crate::poker::engine::Action, &'static str>> {
+        let llm = self.llm.as_ref()?;
+        if self.breaker.open() {
+            return Some(Err("model_resting"));
+        }
+        let budget = turn
+            .deadline
+            .saturating_sub(unix_millis())
+            .saturating_sub(self.options.margin_ms)
+            .min(self.options.llm_timeout_ms);
+        if budget == 0 {
+            return Some(Err("no_time"));
+        }
+        let deadline = Instant::now() + Duration::from_millis(budget);
+        let known = self.known.borrow().clone();
+        let data = context::document(view, turn, &known, reasons, self.status());
+        let system = policy::instructions(self.plan.goal.as_deref(), self.plan.style.as_deref());
+        let question = Question {
+            system: &system,
+            data: &data,
+            name: "decision",
+            schema: policy::Decision::schema(),
+        };
+        let chosen = llm
+            .ask_urgently(&question, deadline, |decision: policy::Decision| {
+                decision.legalize(turn.legal)
+            })
+            .await;
+        Some(match chosen {
+            Ok((action, reason)) => {
+                self.breaker.succeeded();
+                if let Some(reason) = reason {
+                    if self.options.verbose {
+                        eprintln!("agent: {reason}");
+                    }
+                    reasons.push(format!("{:?}: {reason}", turn.hand.street));
+                }
+                Ok(action)
+            }
+            Err(failure) => {
+                self.breaker.failed(failure);
+                Err(failure.name())
+            }
+        })
+    }
+
     async fn act(
         &mut self,
         view: &Table,
         turn: &Turn<'_>,
-        history: &History,
-        player: Uuid,
+        game: &Game,
+        reasons: &mut Vec<String>,
     ) -> Result<Option<Table>> {
         let began = Instant::now();
         let mut source = "rules";
-        let mut decision = if let Some(llm) = &mut self.llm {
-            let budget = turn
-                .deadline
-                .saturating_sub(unix_millis())
-                .saturating_sub(self.options.margin_ms)
-                .min(self.options.llm_timeout_ms);
-            let choose = if budget == 0 {
-                Err("no_time")
-            } else {
-                let prompt = prompt(view, turn, history, self.notes.as_ref());
-                match timeout(Duration::from_millis(budget), llm.decide(&prompt)).await {
-                    Err(_) => Err("timeout"),
-                    Ok(Err(_)) => Err("provider_error"),
-                    Ok(Ok((decision, usage))) => {
-                        self.stats.tokens.add(&usage);
-                        decision
-                            .and_then(|d| d.legalize(turn.legal))
-                            .ok_or("invalid_decision")
-                    }
-                }
-            };
-            match choose {
-                Ok(action) => {
-                    source = "llm";
-                    Some(action)
-                }
-                Err(reason) => {
-                    source = "fallback";
-                    self.stats.fallback(reason);
-                    match self.options.fallback {
-                        Fallback::Safe => policy::safe(turn.legal),
-                        Fallback::Rules => policy::rules(turn.hand, turn.you, turn.legal),
-                    }
+        let mut decision = match self.ask(view, turn, reasons).await {
+            None => policy::rules(turn.hand, turn.you, turn.legal),
+            Some(Ok(action)) => {
+                source = "llm";
+                Some(action)
+            }
+            Some(Err(reason)) => {
+                source = "fallback";
+                self.stats.fallback(reason);
+                match self.options.fallback {
+                    Fallback::Safe => policy::safe(turn.legal),
+                    Fallback::Rules => policy::rules(turn.hand, turn.you, turn.legal),
                 }
             }
-        } else {
-            policy::rules(turn.hand, turn.you, turn.legal)
         };
         let mut fresh = None;
         let mut revision = view.revision;
@@ -542,7 +853,7 @@ impl Runner<'_> {
             {
                 Ok(Ok(updated)) => {
                     self.stats.acted(began.elapsed());
-                    println!(
+                    eprintln!(
                         "agent: hand {} {:?}: {:?} ({source})",
                         turn.key.hand, turn.hand.street, action
                     );
@@ -577,8 +888,8 @@ impl Runner<'_> {
                 break;
             }
             match timeout(Duration::from_millis(remaining), self.api.table(view.id)).await {
-                Ok(Ok(updated)) if updated.id == view.id && self.game.accepts(&updated) => {
-                    let current = own_seat(&updated, player)
+                Ok(Ok(updated)) if updated.id == view.id && game.accepts(&updated) => {
+                    let current = own_seat(&updated, self.me.id)
                         .filter(|&you| {
                             updated.table.seats[you]
                                 .as_ref()
@@ -599,6 +910,79 @@ impl Runner<'_> {
         }
         Ok(fresh)
     }
+
+    /// One JSON line on stdout: what came of the session.
+    fn summarize(&mut self, end: Option<End>, achieved: bool) {
+        let known = self.known.borrow().clone();
+        let usage = self.llm.as_ref().map(Llm::usage).unwrap_or_default();
+        let mut latency = Vec::from(std::mem::take(&mut self.stats.latency));
+        latency.sort_unstable();
+        let percentile =
+            |q: usize| latency.get((latency.len() * q).div_ceil(100).saturating_sub(1));
+        let stats = &self.stats;
+        let mut summary = json!({
+            "agent": self.options.label.as_deref().unwrap_or(&self.me.name),
+            "goal": self.plan.goal, "ended": end, "achieved": achieved,
+            "game": self.game.as_ref().map(|game| &game.id),
+            "hands": stats.hands, "net_chips": whole(self.net),
+            "minutes": self.started.elapsed().as_secs() / 60,
+            "assessment": known.assessment,
+            "decisions": stats.decisions,
+            "decision_ms_p50": percentile(50), "decision_ms_p95": percentile(95),
+            "fallbacks": stats.fallbacks, "tokens": usage,
+            "model_retries": self.llm.as_ref().map_or(0, Llm::retries),
+            "notes_written": known.written,
+            "ws_connects": stats.ws_connects, "ws_errors": stats.ws_errors, "polls": stats.polls,
+            "http_errors": stats.http_errors, "stale_revisions": stats.stale_revisions,
+        });
+        if let Some(game) = &self.game {
+            summary["net_big_blinds"] = json!(self.net as f64 / game.big_blind.max(1) as f64);
+            if game.real_money {
+                summary["net_currency"] = json!(game.worth(self.net));
+            }
+        }
+        println!("{summary}");
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct TurnKey {
+    hand: u64,
+    since: u64,
+}
+
+struct Turn<'a> {
+    key: TurnKey,
+    deadline: u64,
+    you: usize,
+    hand: &'a HandView,
+    legal: &'a LegalActions,
+}
+
+impl<'a> Turn<'a> {
+    fn of(view: &'a Table, you: usize) -> Option<Self> {
+        let table = &view.table;
+        let hand = table
+            .hand
+            .as_ref()
+            .filter(|h| !h.finished && h.actor == Some(you))?;
+        Some(Self {
+            key: TurnKey {
+                hand: table.hand_number,
+                since: table.turn_started_at?,
+            },
+            deadline: view.turn_deadline?,
+            you,
+            hand,
+            legal: hand.legal.as_ref()?,
+        })
+    }
+}
+
+fn own_seat(view: &Table, player: Uuid) -> Option<usize> {
+    let you = view.table.you?;
+    let seat = view.table.seats.get(you)?.as_ref()?;
+    (seat.player == player).then_some(you)
 }
 
 async fn next_message(
@@ -614,19 +998,22 @@ fn retry_after(backoff: usize) -> Instant {
     Instant::now() + Duration::from_millis((backoff / 2 + rng::below(backoff)) as u64)
 }
 
+/// A chip count as JSON knows it.
+fn whole(chips: i128) -> i64 {
+    chips.clamp(i64::MIN.into(), i64::MAX.into()) as i64
+}
+
 #[derive(Default)]
 struct Stats {
     hands: u64,
     decisions: u64,
     latency: VecDeque<u64>,
-    fallbacks: std::collections::BTreeMap<&'static str, u64>,
+    fallbacks: BTreeMap<&'static str, u64>,
     ws_connects: u64,
     ws_errors: u64,
     polls: u64,
     stale_revisions: u64,
     http_errors: u64,
-    notes_written: u64,
-    tokens: Usage,
 }
 
 impl Stats {
@@ -642,105 +1029,4 @@ impl Stats {
         *self.fallbacks.entry(reason).or_default() += 1;
         eprintln!("agent: fallback ({reason})");
     }
-
-    fn print(&mut self, label: &str) {
-        let latency = self.latency.make_contiguous();
-        latency.sort_unstable();
-        let percentile =
-            |q: usize| latency.get((latency.len() * q).div_ceil(100).saturating_sub(1));
-        println!(
-            "SUMMARY {}",
-            json!({
-                "agent": label, "hands": self.hands, "decisions": self.decisions,
-                "decision_ms_p50": percentile(50), "decision_ms_p95": percentile(95),
-                "fallbacks": self.fallbacks, "tokens": self.tokens, "notes_written": self.notes_written,
-                "ws_connects": self.ws_connects, "ws_errors": self.ws_errors, "polls": self.polls,
-                "http_errors": self.http_errors, "stale_revisions": self.stale_revisions,
-            })
-        );
-    }
-}
-
-#[derive(Default)]
-struct History {
-    previous: Option<(u64, HandView)>,
-    changes: VecDeque<Value>,
-}
-
-impl History {
-    fn observe(&mut self, number: u64, hand: &HandView) {
-        if let Some((prev_number, previous)) = &self.previous
-            && *prev_number == number
-        {
-            // Pushes can coalesce. Include only public changes we can
-            // confirm, not guessed action types or their order.
-            for (before, after) in previous.players.iter().zip(&hand.players) {
-                let folded = after.folded && !before.folded;
-                let committed = after.committed.saturating_sub(before.committed);
-                if folded || committed != 0 {
-                    if self.changes.len() == 24 {
-                        self.changes.pop_front();
-                    }
-                    self.changes.push_back(json!({
-                        "observed_on": hand.street, "seat": after.seat, "folded": folded, "chips_added": committed,
-                    }));
-                }
-            }
-        } else {
-            self.changes.clear();
-        }
-        self.previous = Some((number, hand.clone()));
-    }
-}
-
-fn card_names(cards: &[u8]) -> Vec<String> {
-    cards
-        .iter()
-        .filter_map(|&c| {
-            let rank = *b"23456789TJQKA".get(usize::from(c % 13))?;
-            let suit = *b"cdhs".get(usize::from(c / 13))?;
-            Some(format!("{}{}", char::from(rank), char::from(suit)))
-        })
-        .collect()
-}
-
-fn prompt(
-    view: &Table,
-    turn: &Turn<'_>,
-    history: &History,
-    notes: Option<&watch::Receiver<notes::Snapshot>>,
-) -> Value {
-    let notes = notes.map(watch::Receiver::borrow);
-    let hand = turn.hand;
-    let players: Vec<_> = hand
-        .players
-        .iter()
-        .filter(|p| p.occupied)
-        .map(|p| {
-            let id = view
-                .table
-                .seats
-                .get(p.seat)
-                .and_then(Option::as_ref)
-                .map(|s| s.player);
-            let note = id
-                .filter(|_| p.seat != turn.you)
-                .and_then(|id| notes.as_ref()?.notes.get(&id))
-                .map(|note| note.text.as_str());
-            json!({
-                "seat": p.seat, "name": id.and_then(|id| view.names.get(&id)),
-                "stack": p.stack, "street_bet": p.street_bet,
-                "folded": p.folded, "all_in": p.all_in, "opponent_note": note
-            })
-        })
-        .collect();
-    let cards = hand.players.get(turn.you).and_then(|p| p.hole_cards);
-    json!({
-        "hand_number": turn.key.hand, "street": hand.street, "you": turn.you,
-        "button": hand.button, "small_blind_seat": hand.small_blind_seat, "big_blind_seat": hand.big_blind_seat,
-        "blinds": [hand.small_blind, hand.big_blind], "legal": turn.legal,
-        "hole_cards": card_names(cards.as_ref().map_or(&[], |c| &c[..])),
-        "board": card_names(&hand.board), "pot": hand.pot, "current_bet": hand.current_bet,
-        "players": players, "observed_changes": history.changes,
-    })
 }

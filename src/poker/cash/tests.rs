@@ -222,6 +222,76 @@ fn heads_up_transition_does_not_repeat_the_big_blind() {
     assert_eq!(table.hand.as_ref().unwrap().big_blind_seat(), 1);
 }
 
+/// Folds or checks the live hand to its end.
+fn play_out(table: &mut CashTable) {
+    while let Some(actor) = table.actor() {
+        let legal = table.view(None).hand.unwrap().legal.unwrap();
+        let action = if legal.can_check {
+            Action::Check
+        } else {
+            Action::Fold
+        };
+        table.act(actor, action, 1).unwrap();
+    }
+}
+
+fn big_blinds(table: &CashTable) -> Vec<usize> {
+    table
+        .view(None)
+        .hand
+        .unwrap()
+        .actions
+        .iter()
+        .filter(|a| a.kind == crate::poker::engine::LoggedKind::BigBlind)
+        .map(|a| a.seat)
+        .collect()
+}
+
+#[test]
+fn entering_a_running_game_costs_one_big_blind() {
+    let mut table = table_with(6, &[(1, 100), (2, 100), (3, 100), (4, 100)]);
+    table.deal(0).unwrap();
+    assert_eq!(big_blinds(&table), [2], "players who start together");
+    play_out(&mut table);
+
+    // Seat 3 is next in the big blind: leaving and coming back does not
+    // dodge it, wherever the player sits down.
+    table.leave(id(4), 1).unwrap();
+    table.join(id(4), 100, Some(5)).unwrap();
+    table.join(id(5), 100, Some(3)).unwrap();
+    table.deal(2).unwrap();
+    assert_eq!(big_blinds(&table), [3, 5], "5 is the big blind, 4 posts");
+    play_out(&mut table);
+    table.deal(3).unwrap();
+    assert_eq!(big_blinds(&table).len(), 1, "it is due once");
+    play_out(&mut table);
+}
+
+#[test]
+fn a_small_blind_does_not_settle_the_entry_and_heads_up_owes_nothing() {
+    let mut table = table_with(4, &[(1, 100), (2, 100), (3, 100)]);
+    table.deal(0).unwrap();
+    play_out(&mut table);
+    // The button moves to seat 1; the newcomer in seat 2 pays the small blind.
+    table.leave(id(3), 1).unwrap();
+    table.join(id(4), 100, Some(2)).unwrap();
+    table.deal(2).unwrap();
+    assert_eq!(table.hand.as_ref().unwrap().small_blind_seat(), 2);
+    assert_eq!(big_blinds(&table), [0]);
+    play_out(&mut table);
+    table.deal(3).unwrap();
+    assert_eq!(big_blinds(&table), [1, 2], "on the button, still owing");
+    play_out(&mut table);
+
+    let mut table = table_with(3, &[(1, 100), (2, 100)]);
+    table.deal(0).unwrap();
+    play_out(&mut table);
+    table.leave(id(1), 1).unwrap();
+    table.join(id(3), 100, Some(2)).unwrap();
+    table.deal(2).unwrap();
+    assert_eq!(big_blinds(&table).len(), 1);
+}
+
 #[test]
 fn mid_hand_join_waits_and_hand_privacy_follows_the_dealt_player() {
     let mut table = table_with(4, &[(1, 100), (2, 100)]);

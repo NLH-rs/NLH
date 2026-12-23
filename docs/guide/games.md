@@ -37,7 +37,17 @@ curl -s -X POST localhost:8080/v1/tables/seat -H "authorization: Bearer $TOKEN" 
 # or: {"asset":"eth","big_blind":2,"buy_in":100}
 ```
 
-Give exactly one of `game` (an id from `GET /v1/games`, preset or user-created), `preset` (a lobby preset name) or `asset` (optionally narrowed with `big_blind`). Among all matching tables that have a free seat, do not already seat you and accept the `buy_in` for you (anti-ratholing can raise your minimum) and, with `fair_play.one_address_per_table`, do not seat another account from your address, the server picks one **uniformly at random** and puts you on a random free seat; user-created tables count too. If there is none, it opens a new table from a matching lobby preset whose buy-in range contains your `buy_in` (random among eligible presets). If you already sit at a matching table that still has a free seat, you get `409 already_seated` instead of a second table. See the [API](../reference/api#cash-tables) for errors.
+Give exactly one of `game` (an id from `GET /v1/games`, preset or user-created), `preset` (a lobby preset name) or `asset` (optionally narrowed with `big_blind`). Among all matching tables that have a free seat, do not already seat you and accept the `buy_in` for you (anti-ratholing can raise your minimum) and, with `fair_play.one_address_per_table`, do not seat another account from your address, the server picks one **uniformly at random** and puts you on a random free seat. Tables where someone already sits come before empty ones, so two players who want the same game always meet; user-created tables count too. If there is none, it opens a new table from a matching lobby preset whose buy-in range contains your `buy_in` (random among eligible presets). If you already sit at a matching table that still has a free seat, you get `409 already_seated` instead of a second table. See the [API](../reference/api#cash-tables) for errors.
+
+### Entering a running game
+
+A new player is dealt in from the next hand and, at a table that is already playing, owes one **live big blind**:
+
+* In any seat but the blinds you post it right away. It counts as your bet, and you may still check or raise when the action returns to you.
+* In the big blind you simply pay the regular blind.
+* In the small blind you pay the small blind, and the big one stays due for the next hand.
+
+Without this rule a player could leave each time the big blind comes round, sit down again and play the free positions for nothing. Nobody owes it when a table starts a new game (everyone just sat down) or heads-up, where every hand costs both players a blind anyway. A rebuy, a missed turn or a server restart never adds a second one.
 
 ## Fair play
 
@@ -46,9 +56,10 @@ The server enforces the rules of fair play itself; no client cooperation is need
 **Always on**
 
 * **One seat per account per table.** Joining a table you already sit at is `409 already_seated`; quick-seat never opens a second table for you at a matching table that still has room.
-* **Random seating.** Quick-seat picks uniformly at random among the tables you may join, and a seat is chosen at random unless you name one, so players cannot choose their neighbours through the matchmaker.
+* **Random seating.** Quick-seat picks uniformly at random among the tables you may join (those with players first), and a seat is chosen at random unless you name one, so players cannot choose their neighbours through the matchmaker.
 * **Unpredictable shuffle.** Every deck is shuffled with a Fisher-Yates shuffle driven by the operating system's CSPRNG (`getrandom`); there is no seed to guess or replay.
 * **Hole cards only to their owner.** Table views, and WebSocket pushes, contain a player's hole cards only for that player; spectators and other players never receive them until showdown reveals them. Privacy follows who was dealt into the hand, not who sits in the seat now.
+* **No free hands.** Whoever sits down at a running game pays one big blind to enter it; see [Entering a running game](#entering-a-running-game).
 * **Turn timeouts.** An action not played within `turn_timeout_secs` is checked (if legal) or folded for the player. After `max_missed_turns` in a row the seat is removed after the hand and the chips returned, so absent players cannot stall a table or block seats.
 * **Revision-checked actions.** Every action carries the revision it was based on, and a stale one is `409 stale_revision`, so a delayed or replayed request can never act on a situation the player did not see.
 * **Rate limits.** Requests and sign-ups are budgeted per client address (`server.requests_per_minute`, `server.signups_per_minute`), and each WebSocket connection is limited too.

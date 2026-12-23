@@ -2,6 +2,8 @@
 
 mod art;
 mod avatar;
+pub(crate) mod broadcast;
+mod lang;
 pub(crate) mod replay;
 mod table;
 
@@ -13,6 +15,7 @@ use crate::{
 use replay::Frame;
 
 pub(crate) use art::{Board, CardBrand, benchmarks, escape, png};
+pub(crate) use lang::Language;
 pub(crate) use table::{HandStyle, hand, valid_accent};
 
 #[derive(Clone, Copy, Default)]
@@ -33,6 +36,14 @@ pub(crate) fn site_host(url: &reqwest::Url) -> Option<String> {
         Some(port) => format!("{host}:{port}"),
         None => host.into(),
     })
+}
+
+/// Reads the invitation number of a player's link (`example.com?123`).
+pub(crate) fn referral(value: &str) -> Option<u64> {
+    let plain = (1..=16).contains(&value.len())
+        && !value.starts_with('0')
+        && value.bytes().all(|b| b.is_ascii_digit());
+    plain.then(|| value.parse().ok()).flatten()
 }
 
 pub(crate) fn room_brand(config: &Config) -> HandRoom {
@@ -74,52 +85,12 @@ impl Layout {
     }
 }
 
-#[derive(Clone, Copy, Default)]
-pub(crate) enum Language {
-    #[default]
-    En,
-    Es,
-}
-
-impl Language {
-    pub(crate) fn parse(tag: &str) -> Self {
-        if tag
-            .split('-')
-            .next()
-            .is_some_and(|tag| tag.eq_ignore_ascii_case("es"))
-        {
-            Self::Es
-        } else {
-            Self::En
-        }
-    }
-
-    pub(crate) fn text<T>(self, en: T, es: T) -> T {
-        match self {
-            Self::En => en,
-            Self::Es => es,
-        }
-    }
-
-    pub(crate) fn code(self) -> &'static str {
-        self.text("en", "es")
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct Caption<'a> {
-    pub(crate) speaker: &'a str,
-    pub(crate) text: &'a str,
-    pub(crate) seat: usize,
-}
-
 pub(crate) fn hand_png(
     detail: &HandDetail,
     frame: Frame<'_>,
     lang: Language,
-    caption: Option<Caption<'_>>,
     style: HandStyle<'_>,
     players: &[Presentation<'_>; MAX_SEATS],
 ) -> Result<Vec<u8>, String> {
-    png(&hand(detail, frame, lang, caption, style, players))
+    png(&hand(detail, frame, lang, style, players))
 }

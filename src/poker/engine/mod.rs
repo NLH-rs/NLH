@@ -276,7 +276,8 @@ pub struct UncalledReturn {
 pub enum LoggedKind {
     /// The forced small blind.
     SmallBlind,
-    /// The forced big blind.
+    /// The forced big blind, or the same amount posted by a player who entered
+    /// a game in progress.
     BigBlind,
     /// A forced ante. The engine plays without antes today, so it never logs
     /// one; the kind exists so stored hands and the API need not change when
@@ -499,17 +500,19 @@ impl Hand {
         big_blind: u64,
         rake: Rake,
     ) -> Result<Self, RuleError> {
-        Self::with_rake_at(stacks, button, small_blind, big_blind, rake, 0)
+        Self::with_rake_at(stacks, button, small_blind, big_blind, rake, &[], 0)
     }
 
     /// [`Hand::with_rake`] stamping the blind posts of the action log with
-    /// `now` (Unix ms), as the tables do.
+    /// `now` (Unix ms), as the tables do. The seats in `entering` post a live
+    /// big blind out of turn, unless they pay a blind in this hand anyway.
     pub fn with_rake_at(
         stacks: &[u64],
         button: usize,
         small_blind: u64,
         big_blind: u64,
         rake: Rake,
+        entering: &[usize],
         now: u64,
     ) -> Result<Self, RuleError> {
         Self::deal_raked(
@@ -519,6 +522,7 @@ impl Hand {
             big_blind,
             rake,
             rng::shuffled_deck(),
+            entering,
             now,
         )
     }
@@ -532,10 +536,20 @@ impl Hand {
         big_blind: u64,
         deck: [u8; 52],
     ) -> Result<Self, RuleError> {
-        Self::deal_raked(stacks, button, small_blind, big_blind, Rake::NONE, deck, 0)
+        Self::deal_raked(
+            stacks,
+            button,
+            small_blind,
+            big_blind,
+            Rake::NONE,
+            deck,
+            &[],
+            0,
+        )
     }
 
     /// Deals from an explicit deck.
+    #[expect(clippy::too_many_arguments)]
     fn deal_raked(
         stacks: &[u64],
         button: usize,
@@ -543,6 +557,7 @@ impl Hand {
         big_blind: u64,
         rake: Rake,
         deck: [u8; 52],
+        entering: &[usize],
         now: u64,
     ) -> Result<Self, RuleError> {
         rake.validate()?;
@@ -611,10 +626,17 @@ impl Hand {
             hand.players[seat].hole = Some([hand.deck[i], hand.deck[i + count]]);
         }
         hand.next_card = count * 2;
-        for (seat, blind, kind) in [
+        let blinds = [
             (small_blind_seat, small_blind, LoggedKind::SmallBlind),
             (big_blind_seat, big_blind, LoggedKind::BigBlind),
-        ] {
+        ];
+        let entries = occupied
+            .iter()
+            .filter(|&seat| {
+                entering.contains(seat) && ![small_blind_seat, big_blind_seat].contains(seat)
+            })
+            .map(|&seat| (seat, big_blind, LoggedKind::BigBlind));
+        for (seat, blind, kind) in blinds.into_iter().chain(entries) {
             let player = &mut hand.players[seat];
             player.commit(player.stack.min(blind));
             hand.log_action(seat, kind, 0, now, false);
@@ -835,6 +857,11 @@ impl Hand {
         } else {
             self.players.iter().map(|player| player.committed).sum()
         }
+    }
+
+    /// Seat posting the small blind.
+    pub fn small_blind_seat(&self) -> usize {
+        self.small_blind_seat
     }
 
     /// Seat posting the big blind.

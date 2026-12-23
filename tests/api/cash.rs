@@ -597,6 +597,43 @@ async fn random_matching_spreads_over_matching_tables() {
 }
 
 #[tokio::test]
+async fn random_matching_seats_two_waiting_players_together() {
+    let app = App::play("");
+    app.tick(0);
+    let a = app.signup("a").await;
+    for i in 0..3 {
+        let (s, _) = app
+            .post(
+                "/v1/tables",
+                &a.token,
+                json!({"name": format!("t{i}"), "asset":"play","seats":2,"small_blind":1,"big_blind":2,"min_buy_in":40,"max_buy_in":200}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::CREATED);
+    }
+    let mut tables = Vec::new();
+    for i in 0..6 {
+        let p = app.signup(&format!("p{i}")).await;
+        let (s, v) = app
+            .post(
+                "/v1/tables/seat",
+                &p.token,
+                json!({"game": "play-1-2-2max-40-200", "buy_in": 50}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        tables.push(v["id"].as_str().expect("id").to_owned());
+    }
+    for pair in tables.chunks(2) {
+        assert_eq!(
+            pair[0], pair[1],
+            "nobody waits alone next to an empty table"
+        );
+    }
+    app.assert_books();
+}
+
+#[tokio::test]
 async fn games_survive_a_restart() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("nlh.sqlite");

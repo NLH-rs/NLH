@@ -4,22 +4,28 @@ use std::{
     fs,
     io::{self, Read, Write},
     path::Path,
+    time::Duration,
 };
 
 use reqwest::{Method, StatusCode, Url};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
+use tokio::time::{Instant, sleep};
 use uuid::Uuid;
 
 use crate::{
     altcha::{self, Challenge},
     config::ALTCHA_MAX_NUMBER,
+    poker::rng,
 };
 
 use super::{
     Options, Result,
     api::{self, Api, Table},
 };
+
+/// How long a read waits for a room that restarts or is briefly out of reach.
+const PATIENCE: Duration = Duration::from_secs(300);
 
 #[derive(Deserialize)]
 pub(super) struct Account {
@@ -41,19 +47,41 @@ struct Seat {
     leaving: bool,
 }
 
-#[derive(Deserialize)]
+/// A cash game: tables with the same stakes, seats and buy-in range.
+#[derive(Clone, Debug, Deserialize)]
 pub(super) struct Game {
     pub(super) id: String,
     pub(super) asset: String,
-    big_blind: u64,
-    min_buy_in: u64,
+    #[serde(default)]
+    seats: usize,
+    #[serde(default)]
+    small_blind: u64,
+    pub(super) big_blind: u64,
+    pub(super) min_buy_in: u64,
     max_buy_in: u64,
+    #[serde(default)]
+    symbol: String,
+    #[serde(default)]
+    pub(super) real_money: bool,
+    #[serde(default)]
+    players: u64,
+    /// Units of the currency in one chip.
+    #[serde(default = "one")]
+    chip_value: f64,
+}
+
+fn one() -> f64 {
+    1.0
 }
 
 #[derive(Deserialize)]
 struct Asset {
     id: String,
     kind: String,
+    #[serde(default)]
+    symbol: String,
+    decimals: Option<i32>,
+    unit: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -80,26 +108,100 @@ pub(super) fn game_id(value: &str) -> Result<String, &'static str> {
 }
 
 impl Game {
-    pub(super) async fn play_game(api: &Api, game: &str) -> Result<Self> {
-        let found: Self = api.get(&format!("v1/games/{game}")).await?;
-        if found.id != game || found.min_buy_in > found.max_buy_in {
+    /// The games in the lobby: play chips only unless `real_money`.
+    pub(super) async fn list(api: &Api, real_money: bool) -> Result<Vec<Self>> {
+        let games: Vec<Self> = patient(async || api.get("v1/games").await).await?;
+        let assets: Vec<Asset> = patient(async || api.get("v1/assets").await).await?;
+        Ok(games
+            .into_iter()
+            .filter_map(|game| game.priced(&assets, real_money).ok())
+            .collect())
+    }
+
+    pub(super) async fn find(api: &Api, id: &str, real_money: bool) -> Result<Self> {
+        let found: Self = patient(async || api.get(&format!("v1/games/{id}")).await)
+            .await
+            .map_err(|err| {
+                if err.status(StatusCode::NOT_FOUND) {
+                    format!("this room has no game {id}; see GET /v1/games")
+                } else {
+                    format!("cannot read game {id}: {err}")
+                }
+            })?;
+        if found.id != id {
             return Err("server returned invalid game details".into());
         }
-        let assets: Vec<Asset> = api.get("v1/assets").await?;
-        if !assets
+        let assets: Vec<Asset> = patient(async || api.get("v1/assets").await).await?;
+        found.priced(&assets, real_money)
+    }
+
+    /// Trusts the asset list, not the game, on what is real money.
+    fn priced(mut self, assets: &[Asset], real_money: bool) -> Result<Self> {
+        let asset = assets
             .iter()
-            .any(|a| a.id == found.asset && a.kind == "play")
-        {
-            return Err("the agent only plays play-chip cash games".into());
+            .find(|asset| asset.id == self.asset)
+            .ok_or("server returned a game with an unknown asset")?;
+        if self.min_buy_in > self.max_buy_in || self.big_blind == 0 {
+            return Err("server returned invalid game details".into());
         }
-        Ok(found)
+        self.real_money = asset.kind != "play";
+        if self.real_money {
+            if !real_money {
+                return Err("the agent plays play-chip games only without --real-money".into());
+            }
+            let unit = asset.unit.as_deref().and_then(|unit| unit.parse().ok());
+            let (Some(unit), Some(decimals)) = (unit, asset.decimals) else {
+                return Err("server did not say what a chip of this game is worth".into());
+            };
+            let unit: f64 = unit;
+            self.chip_value = unit / 10_f64.powi(decimals);
+            if !self.chip_value.is_finite() || self.chip_value <= 0.0 {
+                return Err("server did not say what a chip of this game is worth".into());
+            }
+            self.symbol.clone_from(&asset.symbol);
+        }
+        Ok(self)
+    }
+
+    /// For the planner.
+    pub(super) fn describe(&self) -> Value {
+        let mut game = json!({
+            "id": self.id, "seats": self.seats, "blinds": [self.small_blind, self.big_blind],
+            "buy_in_chips": [self.min_buy_in, self.max_buy_in],
+            "currency": if self.real_money { &*self.symbol } else { "play chips" },
+            "real_money": self.real_money, "players_seated": self.players,
+        });
+        if self.real_money {
+            game["buy_in_currency"] =
+                json!([self.min_buy_in, self.max_buy_in].map(|chips| self.worth(chips.into())));
+        }
+        game
+    }
+
+    pub(super) fn chip_value(&self) -> f64 {
+        self.chip_value
+    }
+
+    /// `chips` in the game's currency.
+    pub(super) fn worth(&self, chips: i128) -> f64 {
+        chips as f64 * self.chip_value
+    }
+
+    /// `chips` for people: with the currency if there is one.
+    pub(super) fn money(&self, chips: i128) -> String {
+        if self.real_money {
+            format!("{chips} chips ({} {})", self.worth(chips), self.symbol)
+        } else {
+            format!("{chips} chips")
+        }
     }
 
     pub(super) fn accepts(&self, table: &Table) -> bool {
         table.game == self.id && table.asset == self.asset
     }
 
-    fn buy_in(&self) -> u64 {
+    /// A hundred big blinds, if the game allows it.
+    pub(super) fn buy_in(&self) -> u64 {
         self.big_blind
             .saturating_mul(100)
             .clamp(self.min_buy_in, self.max_buy_in)
@@ -157,7 +259,7 @@ pub(super) async fn bootstrap(api: &mut Api, options: &Options) -> Result<Accoun
         }
         api.token = Some(token.token);
     }
-    Ok(api.get("v1/me").await?)
+    Ok(patient(async || api.get("v1/me").await).await?)
 }
 
 fn load_token(path: &Path, base: &Url) -> Result<Option<String>> {
@@ -207,68 +309,216 @@ fn save_token(path: &Path, token: &StoredToken) -> Result<()> {
     Ok(())
 }
 
-async fn existing(api: &Api, game: &Game, account: &Account) -> Result<Option<Table>> {
-    let mut matching = account
-        .games
-        .tables
-        .iter()
-        .filter(|s| s.game == game.id && s.asset == game.asset);
-    let Some(seat) = matching.next() else {
-        return Ok(None);
+/// Repeats a read that fails for a passing reason, such as the room's
+/// restart, for up to [`PATIENCE`].
+pub(super) async fn patient<T>(
+    mut attempt: impl AsyncFnMut() -> Result<T, api::Error>,
+) -> Result<T, api::Error> {
+    let until = Instant::now() + PATIENCE;
+    let mut pause = 500;
+    loop {
+        match attempt().await {
+            Err(err) if err.transient() && Instant::now() < until => {
+                sleep(Duration::from_millis(
+                    (pause / 2 + rng::below(pause)) as u64,
+                ))
+                .await;
+                pause = (pause * 2).min(15_000);
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Where to sit: any table of the game, or this one.
+#[derive(Clone, Copy)]
+pub(super) struct Target<'a> {
+    pub(super) game: &'a Game,
+    pub(super) table: Option<Uuid>,
+}
+
+impl Target<'_> {
+    async fn existing(self, api: &Api, account: &Account) -> Result<Option<Table>> {
+        let mut matching = account.games.tables.iter().filter(|s| {
+            s.game == self.game.id
+                && s.asset == self.game.asset
+                && self.table.is_none_or(|table| table == s.id)
+        });
+        let Some(seat) = matching.next() else {
+            return Ok(None);
+        };
+        if matching.next().is_some() {
+            return Err(
+                "account has multiple seats in this game; leave the extras or name one with --table"
+                    .into(),
+            );
+        }
+        if seat.leaving {
+            return Err("seat is already leaving; wait for the hand to finish".into());
+        }
+        match patient(async || api.table(seat.id).await).await {
+            Ok(table) if table.table.you.is_some() => Ok(Some(table)),
+            Ok(_) => Ok(None),
+            Err(e) if e.status(StatusCode::NOT_FOUND) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    async fn post(self, api: &Api, buy_in: u64) -> Result<Table, api::Error> {
+        match self.table {
+            Some(id) => {
+                api.post(
+                    &format!("v1/tables/{id}/join"),
+                    &json!({ "buy_in": buy_in }),
+                )
+                .await
+            }
+            None => {
+                api.post(
+                    "v1/tables/seat",
+                    &json!({"game": self.game.id, "buy_in": buy_in}),
+                )
+                .await
+            }
+        }
+    }
+}
+
+/// A seat, or why there is none.
+pub(super) enum Seated {
+    /// `true` if it was already taken before.
+    At(Box<Table>, bool),
+    /// The cheapest buy-in exceeds the budget.
+    TooExpensive(u64),
+    /// Nobody can sit there now.
+    Full,
+}
+
+/// Sits down, or resumes the seat the account already has. `wanted` is an
+/// explicit buy-in; `budget` is the most a buy-in may cost.
+pub(super) async fn seat(
+    api: &Api,
+    target: Target<'_>,
+    wanted: Option<u64>,
+    budget: Option<u64>,
+    me: &Account,
+) -> Result<Seated> {
+    let game = target.game;
+    let me = Account::read(api, me).await?;
+    let checked = |table: Table, resumed| {
+        if !game.accepts(&table) || super::own_seat(&table, me.id).is_none() {
+            return Err("server did not return a seat in the requested game".into());
+        }
+        Ok(Seated::At(Box::new(table), resumed))
     };
-    if matching.next().is_some() {
-        return Err(
-            "account has multiple seats in this game; leave the extras before running the agent"
-                .into(),
-        );
+    if let Some(table) = target.existing(api, &me).await? {
+        return checked(table, true);
     }
-    if seat.leaving {
-        return Err("seat is already leaving; wait for the hand to finish".into());
+    let budget = budget.unwrap_or(u64::MAX);
+    if game.min_buy_in > budget {
+        return Ok(Seated::TooExpensive(game.min_buy_in));
     }
-    match api.table(seat.id).await {
-        Ok(table) if table.table.you.is_some() => Ok(Some(table)),
-        Ok(_) => Ok(None),
-        Err(e) if e.status(StatusCode::NOT_FOUND) => Ok(None),
+    let buy_in = wanted.unwrap_or_else(|| game.buy_in()).min(budget);
+    let mut result = target.post(api, buy_in).await;
+    if let Err(e) = &result
+        && let Some((min, max)) = e.buy_in_range()
+        && wanted.is_none()
+        && !(min..=max).contains(&buy_in)
+    {
+        // The room wants back at least what this account just left with.
+        if min > budget {
+            return Ok(Seated::TooExpensive(min));
+        }
+        result = target.post(api, buy_in.clamp(min, max)).await;
+    }
+    match result {
+        Ok(table) => checked(table, false),
+        Err(e) if e.is("table_full") || e.is("seat_taken") => Ok(Seated::Full),
+        // The request may have arrived although its answer did not.
+        Err(e) if e.is("already_seated") || e.transient() => {
+            let me = Account::read(api, &me).await?;
+            match target.existing(api, &me).await? {
+                Some(table) => checked(table, false),
+                None => Err(e.into()),
+            }
+        }
         Err(e) => Err(e.into()),
     }
 }
 
-pub(super) async fn seat(api: &Api, game: &Game, options: &Options, me: &Account) -> Result<Table> {
-    let table = if let Some(table) = existing(api, game, me).await? {
-        table
-    } else {
-        let buy_in = options.buy_in.unwrap_or_else(|| game.buy_in());
-        let post = |buy_in| async move {
-            api.post(
-                "v1/tables/seat",
-                &json!({"game": game.id, "buy_in": buy_in}),
-            )
-            .await
-        };
-        let result = match post(buy_in).await {
-            Err(e) if options.buy_in.is_none() => match e.buy_in_range() {
-                Some((min, max)) if !(min..=max).contains(&buy_in) => {
-                    post(buy_in.clamp(min, max)).await
-                }
-                _ => Err(e),
-            },
-            other => other,
-        };
-        match result {
-            Ok(table) => table,
-            // Also reconcile an ambiguous POST timeout before considering another seat.
-            Err(e) if e.is("already_seated") || e.transient() => {
-                existing(api, game, &api.get("v1/me").await?)
-                    .await?
-                    .ok_or(e)?
-            }
-            Err(e) => return Err(e.into()),
-        }
-    };
-    if !game.accepts(&table) || super::own_seat(&table, me.id).is_none() {
-        return Err("server did not return a seat in the requested play-chip game".into());
+/// The table where `player` sits, among the occupied ones.
+pub(super) async fn table_with(
+    api: &Api,
+    player: Uuid,
+    game: Option<&str>,
+) -> Result<Option<Table>> {
+    #[derive(Deserialize)]
+    struct Page {
+        items: Vec<Item>,
+        next: Option<Uuid>,
     }
-    Ok(table)
+    #[derive(Deserialize)]
+    struct Item {
+        id: Uuid,
+    }
+    let mut path = "v1/tables/discover?limit=100".to_owned();
+    loop {
+        let page: Page = patient(async || api.get(&path).await).await?;
+        for item in page.items {
+            match patient(async || api.table(item.id).await).await {
+                Ok(table)
+                    if game.is_none_or(|game| table.game == game)
+                        && table
+                            .table
+                            .seats
+                            .iter()
+                            .flatten()
+                            .any(|seat| seat.player == player && !seat.leaving) =>
+                {
+                    return Ok(Some(table));
+                }
+                Ok(_) => {}
+                Err(e) if e.status(StatusCode::NOT_FOUND) => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        let Some(next) = page.next else {
+            return Ok(None);
+        };
+        path = format!("v1/tables/discover?limit=100&after={next}");
+    }
+}
+
+/// The account called `name`, compared without case.
+pub(super) async fn player(api: &Api, name: &str) -> Result<(Uuid, String)> {
+    #[derive(Deserialize)]
+    struct Profile {
+        id: Uuid,
+        name: String,
+    }
+    let mut url = api.base.join("v1/players/")?;
+    url.path_segments_mut()
+        .map_err(|()| "invalid room URL")?
+        .pop_if_empty()
+        .push(name);
+    match patient(async || api::json::<Profile>(api.client.get(url.clone())).await).await {
+        Ok(profile) => Ok((profile.id, profile.name)),
+        Err(e) if e.status(StatusCode::NOT_FOUND) => {
+            Err(format!("this room has no player called {name:?}").into())
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
+impl Account {
+    /// The account as it is now.
+    async fn read(api: &Api, known: &Self) -> Result<Self> {
+        let me: Self = patient(async || api.get("v1/me").await).await?;
+        if me.id != known.id {
+            return Err("the credentials now belong to another account".into());
+        }
+        Ok(me)
+    }
 }
 
 #[cfg(test)]

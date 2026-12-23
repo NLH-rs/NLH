@@ -24,7 +24,7 @@ pub(super) struct Seat {
     committed: u64,
     pub(super) folded: bool,
     pub(super) last: Option<LoggedKind>,
-    all_in: bool,
+    pub(super) all_in: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -36,7 +36,7 @@ pub(crate) struct Frame<'a> {
     pub(super) board: &'a [u8],
     pub(super) pot: u64,
     pub(super) seats: [Option<Seat>; MAX_SEATS],
-    runout: bool,
+    pub(super) runout: bool,
     before_runout: bool,
 }
 

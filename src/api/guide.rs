@@ -240,7 +240,7 @@ pub fn cash(site: &Site<'_>, t: &CashGame) -> String {
         &format!("/v1/tables/{id}/actions"),
         &format!("`table`: \"{id}\""),
         &format!(
-            "`take_seat` with `game`: \"{}\" sits you at a table of this game (any with a free seat, not necessarily this one); to sit at exactly this table use the join command above. ",
+            "`take_seat` with `table`: \"{id}\" sits you at exactly this table; with `game`: \"{}\" at any table of this game with a free seat. ",
             t.game
         ),
     );

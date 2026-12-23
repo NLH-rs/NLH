@@ -68,13 +68,26 @@ pub(super) fn short(value: &str, limit: usize) -> String {
     text
 }
 
-pub(crate) fn png(svg: &str) -> Result<Vec<u8>, String> {
+/// Parses a picture with the bundled fonts: Manrope, and Noto for the scripts
+/// of the catalog that Manrope does not cover.
+fn tree(svg: &str) -> Result<usvg::Tree, String> {
     static FONTS: OnceLock<usvg::FontdbResolver> = OnceLock::new();
     let fonts = FONTS.get_or_init(|| {
         usvg::FontdbResolver::new(|| {
+            const FONTS: [&[u8]; 8] = [
+                include_bytes!("fonts/Manrope-Regular.ttf"),
+                include_bytes!("fonts/Manrope-Bold.ttf"),
+                include_bytes!("fonts/NotoSansArabic-Bold.ttf"),
+                include_bytes!("fonts/NotoSansBengali-Bold.ttf"),
+                include_bytes!("fonts/NotoSansDevanagari-Bold.ttf"),
+                include_bytes!("fonts/NotoSansJP-Bold.ttf"),
+                include_bytes!("fonts/NotoSansKR-Bold.ttf"),
+                include_bytes!("fonts/NotoSansSC-Bold.ttf"),
+            ];
             let mut fonts = usvg::fontdb::Database::new();
-            fonts.load_font_data(include_bytes!("fonts/Manrope-Regular.ttf").to_vec());
-            fonts.load_font_data(include_bytes!("fonts/Manrope-Bold.ttf").to_vec());
+            for font in FONTS {
+                fonts.load_font_source(usvg::fontdb::Source::Binary(std::sync::Arc::new(font)));
+            }
             fonts.set_sans_serif_family("Manrope");
             fonts
         })
@@ -87,17 +100,31 @@ pub(crate) fn png(svg: &str) -> Result<Vec<u8>, String> {
         font: fonts,
         ..Default::default()
     };
-    let tree =
-        usvg::Tree::from_str(svg, &options, &resolvers).map_err(|error| error.to_string())?;
-    let size = tree.size().to_int_size();
+    usvg::Tree::from_str(svg, &options, &resolvers).map_err(|error| error.to_string())
+}
+
+/// Draws a picture `scale` times its size.
+pub(crate) fn rasterize(svg: &str, scale: f32) -> Result<tiny_skia::Pixmap, String> {
+    let tree = tree(svg)?;
+    let size = tree
+        .size()
+        .to_int_size()
+        .scale_by(scale)
+        .ok_or("invalid picture size")?;
     let mut pixmap = tiny_skia::Pixmap::new(size.width(), size.height())
         .ok_or_else(|| "cannot allocate share image".to_owned())?;
     resvg::render(
         &tree,
-        tiny_skia::Transform::identity(),
+        tiny_skia::Transform::from_scale(scale, scale),
         &mut pixmap.as_mut(),
     );
-    pixmap.encode_png().map_err(|error| error.to_string())
+    Ok(pixmap)
+}
+
+pub(crate) fn png(svg: &str) -> Result<Vec<u8>, String> {
+    rasterize(svg, 1.0)?
+        .encode_png()
+        .map_err(|error| error.to_string())
 }
 
 /// The room a card is printed for.
@@ -152,7 +179,7 @@ struct Card {
     svg: String,
 }
 impl Card {
-    fn new(title: &str, brand: &CardBrand<'_>, label: &str, height: u32) -> Self {
+    fn new(title: &str, brand: &CardBrand<'_>, height: u32) -> Self {
         let title_xml = escape(title);
         let (accent, bg) = (brand.accent, brand.bg);
         let mut card = Self {
@@ -175,14 +202,7 @@ impl Card {
             card.svg,
             r#"<g transform="translate(1012 36) scale(2)">{mark}</g>"#
         );
-        card.text(
-            61,
-            68,
-            23,
-            accent,
-            true,
-            &format!("{}  /  {label}", brand.name),
-        );
+        card.text(61, 68, 23, accent, true, brand.name);
         card.text(60, 134, 52, brand.text, true, title);
         card
     }
@@ -231,37 +251,28 @@ pub(crate) fn benchmarks(
         compact,
         context,
     } = board;
-    let title = lang.text("Poker benchmarks", "Clasificación de póquer");
+    let words = &lang.board;
+    let title = &words.title;
     let draw = if compact {
         rows.players.len().min(SOCIAL_ROWS)
     } else {
         rows.players.len()
     };
     let height = HEIGHT + 42 * (draw.saturating_sub(SOCIAL_ROWS) as u32);
-    let mut card = Card::new(
-        title,
-        brand,
-        lang.text("LEADERBOARD", "CLASIFICACIÓN"),
-        height,
-    );
+    let mut card = Card::new(title, brand, height);
     let start = u64::from(offset);
     let caption = if draw > 0 {
-        let of = lang.text("of", "de");
-        format!("{}–{} {of} {}", start + 1, start + draw as u64, rows.total)
+        lang.range(start + 1, start + draw as u64, rows.total)
     } else {
-        lang.text(
-            "No qualifying results on this page",
-            "No hay resultados en esta página",
-        )
-        .into()
+        words.empty.clone()
     };
     card.text(62, 174, 25, brand.soft, false, &caption);
     if draw > 0 {
         for (x, label) in [
             (77, "#"),
-            (226, lang.text("Player / key", "Jugador / clave")),
-            (609, lang.text("Hands", "Manos")),
-            (778, "Net BB"),
+            (226, &words.player),
+            (609, &words.hands),
+            (778, &words.net),
             (997, "BB / 100"),
         ] {
             card.text(x, 220, 20, brand.soft, true, label);
@@ -365,10 +376,12 @@ mod tests {
                 compact: true,
                 context: "",
             };
-            benchmarks(board, &CardBrand::of(room), Lang::En, |_, _| String::new())
+            benchmarks(board, &CardBrand::of(room), Lang::default(), |_, _| {
+                String::new()
+            })
         };
         let plain = draw(&room);
-        assert!(plain.contains("A &amp; B  /  LEADERBOARD") && plain.contains(MINT));
+        assert!(plain.contains(">A &amp; B</text>") && plain.contains(MINT));
         room.theme.dark.insert("accent".into(), "#ff5a7a".into());
         assert!(draw(&room).contains("#ff5a7a") && draw(&room).contains(BG));
         for (key, color) in [

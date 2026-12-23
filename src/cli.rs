@@ -2,7 +2,11 @@
 
 use std::{path::PathBuf, process::ExitCode};
 
-use clap::{Parser, Subcommand};
+use clap::{
+    CommandFactory, Parser, Subcommand,
+    builder::styling::{AnsiColor, Styles},
+};
+use clap_complete::Shell;
 
 use crate::{
     agent, app,
@@ -10,12 +14,29 @@ use crate::{
     hand_video, healthcheck,
 };
 
-/// nlh: a no-limit hold'em server for cash tables and tournaments.
+const STYLES: Styles = Styles::styled()
+    .header(AnsiColor::Yellow.on_default().bold())
+    .usage(AnsiColor::Yellow.on_default().bold())
+    .literal(AnsiColor::Green.on_default().bold())
+    .placeholder(AnsiColor::Cyan.on_default());
+
+const AFTER_HELP: &str = "\
+Examples:
+  nlh serve --config nlh.toml
+  nlh check-config --config nlh.toml
+  nlh hand https://poker.example.com/hand/<uuid> -o replay.mp4
+  nlh agent --goal \"Play 100 hands at a 9-max table and leave\"
+  nlh completions zsh > ~/.zfunc/_nlh
+
+Exit status: 0 success, 1 error, 2 wrong usage; `nlh agent` also has its own.
+Documentation: https://nlh-rs.github.io/NLH/";
+
+/// The command line.
 #[derive(Debug, Parser)]
-#[command(name = "nlh", version, about)]
+#[command(name = "nlh", version, about = "No-limit hold'em: the server, an agent that plays, and hand videos.", after_help = AFTER_HELP, styles = STYLES, max_term_width = 100)]
 pub struct Cli {
     /// Configuration file. Without it: $NLH_CONFIG, then ./nlh.toml if it
-    /// exists, else the built-in defaults. $NLH_BIND overrides server.bind.
+    /// exists, else the built-in defaults.
     #[arg(short, long, global = true, value_name = "FILE")]
     pub config: Option<PathBuf>,
     /// What to do (default: serve).
@@ -26,7 +47,7 @@ pub struct Cli {
 /// Subcommands.
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Run the server (the default).
+    /// Run the server (the default). $NLH_BIND overrides server.bind.
     Serve,
     /// Validate the configuration and the secrets in the environment, then exit.
     CheckConfig,
@@ -37,12 +58,17 @@ pub enum Command {
         /// 127.0.0.1 for a wildcard bind; port 8080 when $NLH_BIND is unset or unparsable).
         url: Option<String>,
     },
-    /// Run a poker agent in one play-chip cash game.
-    #[command(after_help = agent::ENV_HELP)]
+    /// Play cash games unattended, towards a goal or a limit.
+    #[command(after_help = agent::AFTER_HELP)]
     Agent(agent::Options),
-    /// Render a completed poker hand as SVG, PNG, or MP4 (MP4 requires FFmpeg).
-    #[command(visible_alias = "render-hand")]
+    /// Turn a completed hand into a video, or one step of it into a picture.
+    #[command(after_help = hand_video::AFTER_HELP)]
     Hand(hand_video::Options),
+    /// Print a completion script for your shell.
+    Completions {
+        /// The shell to complete in.
+        shell: Shell,
+    },
 }
 
 fn env(name: &str) -> Option<String> {
@@ -58,77 +84,54 @@ fn load(cli: &Cli) -> Result<(Config, Secrets), LoadError> {
 
 /// Entry point used by `main`.
 pub fn main() -> ExitCode {
-    let cli = Cli::parse();
+    match run(Cli::parse()) {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error + Send + Sync>> {
     match cli.command {
-        Some(Command::Agent(options)) => match agent::run(options) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(e) => {
-                eprintln!("agent: {e}");
-                ExitCode::FAILURE
-            }
-        },
-        Some(Command::Hand(options)) => match hand_video::run(options, cli.config.as_deref()) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(e) => {
-                eprintln!("hand: {e}");
-                ExitCode::FAILURE
-            }
-        },
+        Some(Command::Agent(options)) => {
+            let achieved = agent::run(options)?;
+            return Ok(if achieved {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(agent::NOT_ACHIEVED)
+            });
+        }
+        Some(Command::Hand(options)) => hand_video::run(options, cli.config.as_deref())?,
+        Some(Command::Completions { shell }) => {
+            clap_complete::generate(shell, &mut Cli::command(), "nlh", &mut std::io::stdout());
+        }
         Some(Command::Healthcheck { ref url }) => {
             let url = url
                 .clone()
                 .unwrap_or_else(|| healthcheck::default_url(env(ENV_BIND).as_deref()));
-            match healthcheck::probe(&url) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(e) => {
-                    eprintln!("healthcheck {url}: {e}");
-                    ExitCode::FAILURE
-                }
-            }
+            healthcheck::probe(&url).map_err(|e| format!("healthcheck {url}: {e}"))?;
         }
-        Some(Command::CheckConfig) => match load(&cli) {
-            Ok((cfg, secrets)) => {
-                println!(
-                    "configuration OK: {} asset(s), {} cash preset(s), {} tournament template(s), payout worker {}, admin API {}",
-                    cfg.assets.len(),
-                    cfg.lobby.cash.len(),
-                    cfg.lobby.tournaments.len(),
-                    if secrets.payout_active(&cfg) {
-                        "on"
-                    } else {
-                        "off"
-                    },
-                    if secrets.admin_token.is_some() {
-                        "on"
-                    } else {
-                        "off"
-                    },
-                );
-                ExitCode::SUCCESS
-            }
-            Err(e) => {
-                eprintln!("error: {e}");
-                ExitCode::FAILURE
-            }
-        },
-        Some(Command::Serve) | None => match load(&cli) {
-            Ok((cfg, secrets)) => {
-                app::init_tracing(cfg.server.log_format);
-                match app::run(cfg, secrets) {
-                    Ok(()) => ExitCode::SUCCESS,
-                    Err(e) => {
-                        tracing::error!(error = %e, "fatal");
-                        eprintln!("error: {e}");
-                        ExitCode::FAILURE
-                    }
-                }
-            }
-            Err(e) => {
-                eprintln!("error: {e}");
-                ExitCode::FAILURE
-            }
-        },
+        Some(Command::CheckConfig) => {
+            let (cfg, secrets) = load(&cli)?;
+            let state = |on| if on { "on" } else { "off" };
+            println!(
+                "configuration OK: {} asset(s), {} cash preset(s), {} tournament template(s), payout worker {}, admin API {}",
+                cfg.assets.len(),
+                cfg.lobby.cash.len(),
+                cfg.lobby.tournaments.len(),
+                state(secrets.payout_active(&cfg)),
+                state(secrets.admin_token.is_some()),
+            );
+        }
+        Some(Command::Serve) | None => {
+            let (cfg, secrets) = load(&cli)?;
+            app::init_tracing(cfg.server.log_format);
+            app::run(cfg, secrets).inspect_err(|e| tracing::error!(error = %e, "fatal"))?;
+        }
     }
+    Ok(ExitCode::SUCCESS)
 }
 
 #[cfg(test)]
@@ -161,6 +164,14 @@ mod tests {
     }
 
     #[test]
+    fn the_command_line_is_consistent_and_completes() {
+        Cli::command().debug_assert();
+        let mut script = Vec::new();
+        clap_complete::generate(Shell::Zsh, &mut Cli::command(), "nlh", &mut script);
+        assert!(String::from_utf8(script).unwrap().contains("--goal"));
+    }
+
+    #[test]
     fn hand_requires_positional_input_and_named_output() {
         assert!(matches!(
             Cli::try_parse_from([
@@ -180,11 +191,11 @@ mod tests {
             .command,
             Some(Command::Hand(_))
         ));
-        for subcommand in ["hand", "render-hand"] {
+        {
             assert!(matches!(
                 Cli::try_parse_from([
                     "nlh",
-                    subcommand,
+                    "hand",
                     "hand.json",
                     "-o",
                     "hand.mp4",

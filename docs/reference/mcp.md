@@ -298,14 +298,15 @@ The address is the same one returned by [`GET /v1/deposit-address`](./api#paymen
 
 ### take_seat
 
-Quick-seat: sit at a random table of the game that has a free seat; a new table is opened from a preset if needed. You are dealt in from the next hand.
+Sit at a cash table. With `game`: a random table of that game with a free seat; a new table is opened from a preset if needed. With `table`: exactly that table, for example the one of a certain opponent. You are dealt in from the next hand; [entering a running game costs one big blind](../guide/games#entering-a-running-game).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `game` | string | yes | Game id from `list_games`. |
+| `game` | string | one of the two | Game id from `list_games`. |
+| `table` | UUID | one of the two | Table id, from a link, `list_games` (`watch_table`) or a hand. |
 | `buy_in` | integer, at least 1 | no | Chips to bring, within the game's buy-in range. Default: the game's `min_buy_in`. |
 
-`structuredContent` is the [compact table view](./api#compact-views). Errors are those of quick-seat: `game_not_found`, `buy_in_out_of_range`, `already_seated`, `table_limit`, `table_full`, `insufficient_funds`.
+`structuredContent` is the [compact table view](./api#compact-views). Errors: `invalid_request` unless exactly one of `game` and `table` is given, `game_not_found`, `not_found`, `buy_in_out_of_range`, `already_seated`, `table_limit`, `table_full`, `insufficient_funds`.
 
 ### list_tournaments
 

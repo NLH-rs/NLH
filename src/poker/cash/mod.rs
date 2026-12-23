@@ -14,6 +14,11 @@
 //! # Lifecycle of a seat
 //! * Joining or rebuying is allowed at any time; a player who joins during a
 //!   hand is simply not dealt in until the next one.
+//! * A player entering a game in progress owes one big blind. Unless the first
+//!   hand puts them in the big blind they post it out of turn (it is live), so
+//!   leaving before the blinds and sitting down again never plays for free.
+//!   Players who start a game together owe nothing extra, and neither does
+//!   anyone heads-up, where every hand costs both players a blind.
 //! * Leaving outside a live hand removes the seat at once. Leaving while dealt
 //!   into a live hand marks the seat `leaving`: it is folded the moment it is
 //!   its turn (no waiting for a timeout) and removed, with its stack, when the
@@ -127,6 +132,9 @@ struct Seat {
     /// A requested departure that preserves normal play until settlement.
     #[serde(default)]
     finish_hand: bool,
+    /// Has not paid a big blind since sitting down at a running game.
+    #[serde(default)]
+    owes_blind: bool,
 }
 
 impl Seat {
@@ -476,6 +484,7 @@ impl CashTable {
             missed_turns: 0,
             leaving: None,
             finish_hand: false,
+            owes_blind: true,
         });
         Ok(index)
     }
@@ -627,12 +636,14 @@ impl CashTable {
                 .find(|&idx| stacks[idx] > 0)
                 .expect("at least two funded seats")
         });
+        let entering = self.entering(&stacks);
         let hand = Hand::with_rake_at(
             &stacks,
             button,
             self.config.small_blind,
             self.config.big_blind,
             self.config.rake,
+            entering.as_deref().unwrap_or_default(),
             now,
         )?;
         for (index, seat) in self.seats.iter_mut().enumerate() {
@@ -640,6 +651,10 @@ impl CashTable {
             if let Some(seat) = seat.as_mut().filter(|_| stacks[index] > 0) {
                 self.dealt[index] = Some(seat.player);
                 seat.stack = 0; // the chips now live in the hand
+                // Paying only the small blind first leaves the big one due.
+                if entering.is_none() || index != hand.small_blind_seat() {
+                    seat.owes_blind = false;
+                }
             }
         }
         self.hand = Some(hand);
@@ -652,6 +667,25 @@ impl CashTable {
         let mut outs = Vec::new();
         self.advance(now, &mut outs);
         Ok(outs)
+    }
+
+    /// The funded seats that still owe their entry blind, or `None` when this
+    /// deal starts a new game: everybody just sat down.
+    fn entering(&self, stacks: &[u64]) -> Option<Vec<usize>> {
+        let owing = |index: &usize| {
+            self.seats[*index]
+                .as_ref()
+                .is_some_and(|seat| seat.owes_blind)
+        };
+        let funded: Vec<usize> = (0..stacks.len()).filter(|&i| stacks[i] > 0).collect();
+        if funded.iter().all(owing) {
+            return None;
+        }
+        Some(if funded.len() == 2 {
+            Vec::new()
+        } else {
+            funded.into_iter().filter(owing).collect()
+        })
     }
 
     /// The earliest time at which [`CashTable::tick`] can change the table, or

@@ -60,7 +60,7 @@ async fn cash_table_guide_names_the_table_and_how_to_join() {
         "never the account token",
         "If setup fails, stop; never use another credential.",
         "idle seats can still pay blinds",
-        "`take_seat` with `game`: \"play-1-2\"",
+        &format!("`take_seat` with `table`: \"{id}\""),
     ] {
         assert!(guide.contains(want), "missing {want:?} in\n{guide}");
     }

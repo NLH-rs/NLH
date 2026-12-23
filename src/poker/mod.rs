@@ -24,6 +24,7 @@
 pub mod cash;
 mod completed;
 pub mod engine;
+pub(crate) mod equity;
 pub mod error;
 pub(crate) mod evaluator;
 pub mod rng;

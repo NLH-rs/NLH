@@ -154,6 +154,41 @@ fn both_short_blinds_remain_live_when_the_bring_in_drops_after_a_fold() {
 }
 
 #[test]
+fn an_entry_blind_is_live_and_keeps_the_option_to_raise() {
+    let deck = std::array::from_fn(|card| card as u8);
+    // Seat 0 is the button; seats 2 (the big blind) and 4 are entering.
+    let mut hand = Hand::deal_raked(&[100; 5], 0, 5, 10, Rake::NONE, deck, &[2, 4], 0).unwrap();
+    let posts: Vec<_> = hand
+        .record_for_test()
+        .iter()
+        .map(|a| (a.seat, a.kind, a.amount, a.pot))
+        .collect();
+    assert_eq!(
+        posts,
+        [
+            (1, LoggedKind::SmallBlind, 5, 5),
+            (2, LoggedKind::BigBlind, 10, 15),
+            (4, LoggedKind::BigBlind, 10, 25),
+        ]
+    );
+    play(&mut hand, &[(3, Action::Call)]);
+    let legal = hand.view(None).legal.unwrap();
+    assert_eq!(hand.actor(), Some(4));
+    assert!(legal.can_check && legal.min_raise_to == Some(20));
+    play(
+        &mut hand,
+        &[
+            (4, Action::Check),
+            (0, Action::Fold),
+            (1, Action::Call),
+            (2, Action::Check),
+        ],
+    );
+    assert_eq!(hand.view(None).street, Street::Flop);
+    assert_eq!(hand.pot(), 40);
+}
+
+#[test]
 fn cumulative_short_raises_reopen_only_for_players_facing_a_full_increment() {
     let mut h = hand(&[190, 1000, 1000, 1000, 145, 1000], 0);
     play(
@@ -514,7 +549,17 @@ fn raked(stacks: &[u64], button: usize, rake: Rake, prefix: &[u8]) -> Hand {
         .copied()
         .chain((0..52).filter(|card| !prefix.contains(card)))
         .collect();
-    Hand::deal_raked(stacks, button, 5, 10, rake, deck.try_into().unwrap(), 0).unwrap()
+    Hand::deal_raked(
+        stacks,
+        button,
+        5,
+        10,
+        rake,
+        deck.try_into().unwrap(),
+        &[],
+        0,
+    )
+    .unwrap()
 }
 
 #[test]
@@ -715,7 +760,7 @@ fn random_raked_hands_conserve_chips() {
         for i in (1..deck.len()).rev() {
             deck.swap(i, sample(i as u64 + 1) as usize);
         }
-        let mut h = Hand::deal_raked(&stacks, button, sb, bb, policy, deck, 0).unwrap();
+        let mut h = Hand::deal_raked(&stacks, button, sb, bb, policy, deck, &[], 0).unwrap();
         for _ in 0..256 {
             // Stacks + pots + rake taken always equal the chips dealt in.
             assert_eq!(h.total_chips(), total, "{context}");
@@ -838,6 +883,7 @@ fn timed_actions_are_stamped_and_raises_are_told_from_bets() {
         10,
         Rake::NONE,
         deck.try_into().unwrap(),
+        &[],
         7,
     )
     .unwrap();

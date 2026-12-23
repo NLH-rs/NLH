@@ -468,6 +468,36 @@ pub struct HandRoom {
 }
 
 impl HandDetail {
+    /// Chips `player` won or lost in this hand; `None` if not dealt in.
+    pub(crate) fn net(&self, player: Uuid) -> Option<i128> {
+        let seat = self.seats.iter().find(|s| s.player == player)?.seat;
+        let put = |seat: usize| -> i128 {
+            let own = self.actions.iter().filter(|a| a.seat == seat);
+            own.map(|a| i128::from(a.amount)).sum()
+        };
+        let won: i128 = self
+            .pots
+            .iter()
+            .flat_map(|pot| &pot.winners)
+            .filter(|winner| winner.seat == seat)
+            .map(|winner| i128::from(winner.amount))
+            .sum();
+        // Chips nobody matched went back to the seat that put in the most.
+        let wagered: i128 = self.actions.iter().map(|a| i128::from(a.amount)).sum();
+        let returned = wagered - i128::from(self.summary.pot);
+        let returned = if returned > 0
+            && self
+                .seats
+                .iter()
+                .all(|other| other.seat == seat || put(other.seat) < put(seat))
+        {
+            returned
+        } else {
+            0
+        };
+        Some(won + returned - put(seat))
+    }
+
     /// Check the structural assumptions of offline replay for user-edited
     /// documents. This neither verifies results nor grants access to any cards.
     pub(crate) fn validate_for_replay(&self) -> Result<(), &'static str> {

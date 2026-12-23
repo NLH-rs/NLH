@@ -90,7 +90,8 @@ pub async fn create(
 }
 
 /// `POST /v1/tables/seat`: random matching. Seats you at a uniformly random
-/// matching table with a free seat (opening a lobby preset table if needed).
+/// matching table with a free seat, one with players before an empty one
+/// (opening a lobby preset table if needed).
 /// Name the game by its `game` id (from `GET /v1/games`), or by `preset`, or
 /// by `asset`.
 pub async fn quick_seat(

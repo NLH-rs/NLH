@@ -190,6 +190,8 @@ impl Games {
 
     /// Random matching: seats the player at a uniformly random table with a
     /// free seat that matches, opening a lobby preset table if none does.
+    /// Tables with players come first, so two people who want the same game
+    /// never wait for each other at two empty tables.
     /// Tables the player may not join (already seated, the buy-in outside
     /// their range, an account from the same address, see `ip`) are skipped.
     pub fn quick_seat(
@@ -234,7 +236,7 @@ impl Games {
         let in_range = |reg: &Registry, e: &CashEntry| {
             self.allowed_buy_in(reg, e, player, now).contains(&buy_in)
         };
-        let candidates: Vec<Uuid> = reg
+        let (peopled, empty): (Vec<&CashEntry>, Vec<&CashEntry>) = reg
             .cash
             .values()
             .filter(|e| {
@@ -244,10 +246,10 @@ impl Games {
                     && in_range(&reg, e)
                     && !self.seat_conflict(&reg, e.id, player, ip)
             })
-            .map(|e| e.id)
-            .collect();
+            .partition(|e| e.table.players().any(|p| !e.table.is_leaving(p)));
+        let candidates = if peopled.is_empty() { empty } else { peopled };
         if !candidates.is_empty() {
-            let id = candidates[rng::below(candidates.len())];
+            let id = candidates[rng::below(candidates.len())].id;
             let allowed = {
                 let e = reg.cash.get(&id).ok_or(GameError::NotFound("table"))?;
                 self.allowed_buy_in(&reg, e, player, now)

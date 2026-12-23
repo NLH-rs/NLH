@@ -5,33 +5,30 @@ use std::{f64::consts::TAU, fmt::Write};
 use crate::{
     config::{RoomConfig, RoomPrints, Table},
     history::{DetailSeat, HandDetail},
-    poker::{
-        MAX_SEATS,
-        engine::{LoggedKind, Street},
-    },
+    poker::{MAX_SEATS, engine::LoggedKind},
 };
 
 use super::{
-    Caption, Language as Lang, Layout, Presentation,
-    art::{BRAND, caption_lines, escape, readable_on, short},
+    Language as Lang, Layout, Presentation,
+    art::{BRAND, escape, readable_on, short},
     avatar,
     replay::{Event, Frame},
 };
 
-const PAPER: &str = "#fff8e7";
+pub(super) const PAPER: &str = "#fff8e7";
 const GOLD: &str = "#ffcb42";
-const WIN: &str = "#8be2a3";
-const INK: &str = "#151619";
+pub(super) const WIN: &str = "#8be2a3";
+pub(super) const INK: &str = "#151619";
 
 #[derive(Clone, Copy)]
-struct Stage {
-    layout: Layout,
-    size: (u32, u32),
-    cx: i32,
-    cy: i32,
+pub(super) struct Stage {
+    pub(super) layout: Layout,
+    pub(super) size: (u32, u32),
+    pub(super) cx: i32,
+    pub(super) cy: i32,
     radii: (f64, f64),
     outline: Outline,
-    board_card: i32,
+    pub(super) board_card: i32,
 }
 
 impl Stage {
@@ -52,7 +49,25 @@ impl Stage {
         }
     }
 
-    fn portrait(self) -> bool {
+    /// The stage of a video: 16:9 or 9:16, with larger community cards.
+    pub(super) fn broadcast(layout: Layout, table: Table) -> Self {
+        let still = Self::new(layout, table);
+        match layout {
+            Layout::Landscape => Self {
+                size: (1200, 675),
+                cy: 332,
+                board_card: 70,
+                ..still
+            },
+            Layout::Portrait => Self {
+                cy: 606,
+                board_card: 60,
+                ..still
+            },
+        }
+    }
+
+    pub(super) fn portrait(self) -> bool {
         matches!(self.layout, Layout::Portrait)
     }
 }
@@ -68,18 +83,18 @@ pub(crate) struct HandStyle<'a> {
     line: &'a str,
     face: &'a str,
     suits: [&'a str; 2],
-    chip: &'a str,
+    pub(super) chip: &'a str,
     bg: &'a str,
     ink: &'a str,
-    foreground: &'a str,
-    accent: &'a str,
+    pub(super) foreground: &'a str,
+    pub(super) accent: &'a str,
     back: &'a str,
     prints: [Option<&'a str>; 3],
-    table: Table,
-    room: &'a str,
+    pub(super) table: Table,
+    pub(super) room: &'a str,
     site: Option<&'a str>,
-    entrance: u8,
-    layout: Layout,
+    referral: Option<u64>,
+    pub(super) layout: Layout,
 }
 
 impl Default for HandStyle<'_> {
@@ -159,13 +174,23 @@ impl<'a> HandStyle<'a> {
             table: room.map(|r| r.layout.table).unwrap_or_default(),
             room: room.map_or("NLH", |r| &r.name),
             site: room.and_then(|r| r.website.as_deref()),
-            entrance: 100,
+            referral: None,
             layout: Layout::Landscape,
         }
     }
 
-    pub(crate) fn with_entrance(self, entrance: u8) -> Self {
-        Self { entrance, ..self }
+    /// Whose invitation the printed link carries.
+    pub(crate) fn with_referral(self, referral: Option<u64>) -> Self {
+        Self { referral, ..self }
+    }
+
+    /// The link to type: the site, and the inviting player's number.
+    pub(super) fn link(&self) -> Option<String> {
+        let site = short(self.site.filter(|site| !site.is_empty())?, 64);
+        Some(match self.referral {
+            Some(number) => format!("{site}?{number}"),
+            None => site,
+        })
     }
 
     pub(crate) fn with_layout(self, layout: Layout) -> Self {
@@ -188,7 +213,15 @@ pub(crate) fn valid_accent(value: &str) -> bool {
             .is_some_and(|rgb| rgb.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-fn text(svg: &mut String, x: i32, y: i32, size: u32, color: &str, align: &str, value: &str) {
+pub(super) fn text(
+    svg: &mut String,
+    x: i32,
+    y: i32,
+    size: u32,
+    color: &str,
+    align: &str,
+    value: &str,
+) {
     let value = escape(value);
     let color = escape(color);
     let _ = write!(
@@ -264,7 +297,7 @@ impl Outline {
 }
 
 /// Seat centres at equal arc lengths on the rail, clockwise from the bottom.
-fn positions(stage: Stage, count: usize) -> impl Iterator<Item = (i32, i32)> {
+pub(super) fn positions(stage: Stage, count: usize) -> impl Iterator<Item = (i32, i32)> {
     let mut outline = Vec::with_capacity(193);
     let (rx, ry) = stage.radii;
     for i in 0..=192 {
@@ -291,7 +324,38 @@ fn positions(stage: Stage, count: usize) -> impl Iterator<Item = (i32, i32)> {
     })
 }
 
-fn background(svg: &mut String, style: HandStyle<'_>, stage: Stage) {
+/// Definitions the cards, plates and marks refer to.
+pub(super) fn defs(style: HandStyle<'_>) -> String {
+    let [logo, _, card_back] = style.prints.map(|image| image.map(escape));
+    let brand = logo.as_deref().map_or_else(
+        || BRAND.to_owned(),
+        |logo| image(logo, 64, 64, "xMidYMid meet"),
+    );
+    let back_art = card_back
+        .as_deref()
+        .map(|art| {
+            format!(
+                r##"<clipPath id="card-clip"><rect width="64" height="90" rx="8"/></clipPath><g id="back-art" clip-path="url(#card-clip)">{}</g>"##,
+                image(art, 64, 90, "xMidYMid slice")
+            )
+        })
+        .unwrap_or_default();
+    let back = escape(style.back);
+    let ink = escape(style.ink);
+    format!(
+        r##"<linearGradient id="plate" x2="0" y2="1"><stop stop-color="#29262a"/><stop offset="1" stop-color="{ink}"/></linearGradient>
+      <pattern id="back" width="4" height="4" patternUnits="userSpaceOnUse">
+        <path fill="{back}" d="M0 0h4v4H0z"/><path d="M-1 1l2-2M0 4l4-4m-1 5 2-2" stroke="#fff" opacity=".27"/>
+      </pattern>
+      <path id="club" d="M32 4a11 11 0 0 1 7 20 12 12 0 1 1-3 17q1 11 9 14H19q8-3 9-14a12 12 0 1 1-3-17A11 11 0 0 1 32 4Z"/>
+      <path id="diamond" d="M32 3 54 32 32 61 10 32Z"/>
+      <path id="heart" d="M32 58 9 34C-8 16 16-3 32 15 48-3 72 16 55 34Z"/>
+      <path id="spade" d="M32 3C22 16 5 24 5 38c0 15 17 17 24 7q-2 11-10 15h26q-8-4-10-15c7 10 24 8 24-7C59 24 42 16 32 3Z"/>
+      <g id="brand">{brand}</g>{back_art}"##
+    )
+}
+
+pub(super) fn background(svg: &mut String, style: HandStyle<'_>, stage: Stage) {
     let (rx, ry) = stage.radii;
     let path = |rx, ry| stage.outline.path(rx, ry);
     let outer = path(rx + 18.0, ry + 11.0);
@@ -300,11 +364,7 @@ fn background(svg: &mut String, style: HandStyle<'_>, stage: Stage) {
     let stitch = path(rx + 26.0, ry + 19.0);
     let [hi, mid, lo] = style.felt.map(escape);
     let [rail_hi, rail, edge] = style.rail.map(escape);
-    let [logo, print, card_back] = style.prints.map(|image| image.map(escape));
-    let brand = logo.as_deref().map_or_else(
-        || BRAND.to_owned(),
-        |logo| image(logo, 64, 64, "xMidYMid meet"),
-    );
+    let print = style.prints[1].map(escape);
     // The room's own print takes the place of the line on the cloth.
     let line = match &print {
         Some(print) => {
@@ -320,18 +380,8 @@ fn background(svg: &mut String, style: HandStyle<'_>, stage: Stage) {
             escape(style.line)
         ),
     };
-    let back_art = card_back
-        .as_deref()
-        .map(|art| {
-            format!(
-                r##"<clipPath id="card-clip"><rect width="64" height="90" rx="8"/></clipPath><g id="back-art" clip-path="url(#card-clip)">{}</g>"##,
-                image(art, 64, 90, "xMidYMid slice")
-            )
-        })
-        .unwrap_or_default();
     let bg = escape(style.bg);
     let foreground = escape(style.foreground);
-    let back = style.back;
     let (width, height) = stage.size;
     let (cx, cy) = (stage.cx, stage.cy);
     let _ = write!(
@@ -347,18 +397,10 @@ fn background(svg: &mut String, style: HandStyle<'_>, stage: Stage) {
         <path fill="#000" opacity=".22" d="M0 2h1v1H0zm4 3h1v1H4zm4 3h1v1H8z"/>
         <path fill="#fff" opacity=".19" d="M2 0h1v1H2zm4 2h1v1H6zm-4 5h1v1H2z"/>
       </pattern>
-      <pattern id="back" width="4" height="4" patternUnits="userSpaceOnUse">
-        <path fill="{back}" d="M0 0h4v4H0z"/><path d="M-1 1l2-2M0 4l4-4m-1 5 2-2" stroke="#fff" opacity=".27"/>
-      </pattern>
       <radialGradient id="velvet" cx="50%" cy="45%" r="65%"><stop stop-color="{hi}"/><stop offset=".7" stop-color="{mid}"/><stop offset="1" stop-color="{lo}"/></radialGradient>
       <linearGradient id="rail" x2="0" y2="1"><stop stop-color="{rail_hi}"/><stop offset=".38" stop-color="{rail}"/><stop offset="1" stop-color="{edge}"/></linearGradient>
       <linearGradient id="bevel" x2="0" y2="1"><stop stop-color="#fff2d9" stop-opacity=".64"/><stop offset="1" stop-color="#0b0d15"/></linearGradient>
-      <linearGradient id="plate" x2="0" y2="1"><stop stop-color="#29262a"/><stop offset="1" stop-color="{ink}"/></linearGradient>
-      <path id="club" d="M32 4a11 11 0 0 1 7 20 12 12 0 1 1-3 17q1 11 9 14H19q8-3 9-14a12 12 0 1 1-3-17A11 11 0 0 1 32 4Z"/>
-      <path id="diamond" d="M32 3 54 32 32 61 10 32Z"/>
-      <path id="heart" d="M32 58 9 34C-8 16 16-3 32 15 48-3 72 16 55 34Z"/>
-      <path id="spade" d="M32 3C22 16 5 24 5 38c0 15 17 17 24 7q-2 11-10 15h26q-8-4-10-15c7 10 24 8 24-7C59 24 42 16 32 3Z"/>
-      <g id="brand">{brand}</g>{back_art}
+      {shared}
     </defs>
     <rect width="{width}" height="{height}" fill="{bg}"/><rect width="{width}" height="{height}" fill="url(#paper)"/>
     <g transform="translate({cx} {cy})">
@@ -372,7 +414,7 @@ fn background(svg: &mut String, style: HandStyle<'_>, stage: Stage) {
       <path d="{inner}" fill="url(#nap)" stroke="{lip}" stroke-opacity=".65" stroke-width="1.6"/>
       {line}
     </g>"##,
-        ink = escape(style.ink),
+        shared = defs(style),
         stitch_color = escape(style.stitch),
         lip = escape(style.lip),
     );
@@ -384,7 +426,7 @@ fn image(uri: &str, width: u32, height: u32, fit: &str) -> String {
     )
 }
 
-fn card(
+pub(super) fn card(
     svg: &mut String,
     x: i32,
     y: i32,
@@ -394,11 +436,7 @@ fn card(
     win: bool,
 ) {
     let scale = f64::from(width) / 64.0;
-    let lift = if win {
-        width * i32::from(style.entrance) / 1200
-    } else {
-        0
-    };
+    let lift = if win { width / 12 } else { 0 };
     let y = y - lift;
     let _ = write!(
         svg,
@@ -449,7 +487,7 @@ fn card(
     svg.push_str("</g>");
 }
 
-fn amount(n: u64) -> String {
+pub(super) fn amount(n: u64) -> String {
     const UNITS: [(u64, &str); 6] = [
         (1_000_000_000_000_000_000, "E"),
         (1_000_000_000_000_000, "P"),
@@ -471,21 +509,7 @@ fn amount(n: u64) -> String {
     n.to_string()
 }
 
-fn action(lang: Lang, value: LoggedKind) -> &'static str {
-    match value {
-        LoggedKind::SmallBlind => lang.text("SB", "CP"),
-        LoggedKind::BigBlind => lang.text("BB", "CG"),
-        LoggedKind::Ante => "Ante",
-        LoggedKind::Fold => lang.text("Fold", "Retiro"),
-        LoggedKind::Check => lang.text("Check", "Paso"),
-        LoggedKind::Call => lang.text("Call", "Iguala"),
-        LoggedKind::Bet => lang.text("Bet", "Apuesta"),
-        LoggedKind::Raise => lang.text("Raise", "Sube"),
-        LoggedKind::AllIn => "All-in",
-    }
-}
-
-fn name<'a>(seat: &'a DetailSeat, players: &[Presentation<'a>; MAX_SEATS]) -> &'a str {
+pub(super) fn name<'a>(seat: &'a DetailSeat, players: &[Presentation<'a>; MAX_SEATS]) -> &'a str {
     players
         .get(seat.seat)
         .and_then(|p| p.name)
@@ -495,7 +519,7 @@ fn name<'a>(seat: &'a DetailSeat, players: &[Presentation<'a>; MAX_SEATS]) -> &'
 
 /// What already lies on the middle of the cloth.
 #[derive(Clone, Copy)]
-enum Middle {
+pub(super) enum Middle {
     Empty,
     Pot,
     Board,
@@ -544,7 +568,13 @@ impl Print {
 /// (`.felt-brand` in the web client's css/table.css): mark, name, site and the
 /// engine credit. It is centred on an empty table and otherwise keeps clear of
 /// the pot and the board, so the room can always be read.
-fn felt_brand(svg: &mut String, stage: Stage, style: HandStyle<'_>, lang: Lang, middle: Middle) {
+pub(super) fn felt_brand(
+    svg: &mut String,
+    stage: Stage,
+    style: HandStyle<'_>,
+    lang: Lang,
+    middle: Middle,
+) {
     // The live table's `--u` and the width that is free between the seats.
     let (unit, width) = match (stage.layout, middle) {
         (Layout::Landscape, _) => (11.0, 520.0),
@@ -574,8 +604,7 @@ fn felt_brand(svg: &mut String, stage: Stage, style: HandStyle<'_>, lang: Lang, 
         ));
     }
     if full && !style.room.trim().eq_ignore_ascii_case("NLH") {
-        let credit = lang.text("Powered by NLH", "Con tecnología de NLH");
-        lines.push(Print::new(credit, unit, 0.3, false, width));
+        lines.push(Print::new(&lang.credit, unit, 0.3, false, width));
     }
     let height = mark + lines.iter().map(|line| gap + line.size).sum::<f64>();
     let cx = f64::from(stage.cx);
@@ -608,7 +637,6 @@ struct Scene<'a> {
     hand: &'a HandDetail,
     frame: Frame<'a>,
     lang: Lang,
-    caption: Option<Caption<'a>>,
     style: HandStyle<'a>,
     stage: Stage,
     players: &'a [Presentation<'a>; MAX_SEATS],
@@ -635,8 +663,7 @@ impl Scene<'_> {
             .find(|w| w.seat == seat.seat)
             .and_then(|w| w.best)
             .filter(|_| result);
-        let current = self.caption.is_some_and(|c| c.seat == seat.seat)
-            || matches!(self.frame.event, Event::Action(a) if a.seat == seat.seat);
+        let current = matches!(self.frame.event, Event::Action(a) if a.seat == seat.seat);
         let display = name(seat, self.players);
         let title = escape(display);
         let opacity = if st.folded && !current { ".62" } else { "1" };
@@ -664,7 +691,7 @@ impl Scene<'_> {
         let badge = won.map(|w| format!("+{}", amount(w.amount))).or_else(|| {
             st.last
                 .filter(|_| current || st.folded)
-                .map(|kind| action(self.lang, kind).to_owned())
+                .map(|kind| self.lang.action(kind).to_owned())
         });
         let fill = if won.is_some() {
             WIN
@@ -761,7 +788,6 @@ pub(crate) fn hand(
     hand: &HandDetail,
     frame: Frame<'_>,
     lang: Lang,
-    caption: Option<Caption<'_>>,
     style: HandStyle<'_>,
     players: &[Presentation<'_>; MAX_SEATS],
 ) -> String {
@@ -772,30 +798,17 @@ pub(crate) fn hand(
         hand,
         frame,
         lang,
-        caption,
         style,
         stage,
         players,
     };
     let summary = &hand.summary;
     let label = match frame.event {
-        Event::Deal => lang.text("Deal", "Reparto"),
-        Event::Runout => "All-in",
-        Event::Result => lang.text("Result", "Resultado"),
-        _ => match frame.street {
-            Street::Preflop => "Preflop",
-            Street::Flop => "Flop",
-            Street::Turn => "Turn",
-            Street::River => "River",
-        },
+        Event::Runout => lang.action(LoggedKind::AllIn),
+        Event::Result => &lang.result,
+        _ => lang.street(frame.street),
     };
-    let title = format!(
-        "{} #{} · {label} · {} {}",
-        lang.text("Poker hand", "Mano de póquer"),
-        summary.hand_number,
-        lang.text("Step", "Paso"),
-        frame.index
-    );
+    let title = format!("{} · {label}", lang.hand(summary.hand_number));
     let title = escape(&title);
     let mut svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img"><title>{title}</title>"#
@@ -865,7 +878,7 @@ pub(crate) fn hand(
             18,
             readable_on(style.accent),
             "middle",
-            &format!("{} {}", lang.text("Pot", "Bote"), amount(pot)),
+            &format!("{} {}", lang.pot, amount(pot)),
         );
     }
     let gap = card_w / 8;
@@ -873,18 +886,11 @@ pub(crate) fn hand(
     for i in 0..5 {
         let x = start + (card_w + gap) * i;
         if let Some(&c) = frame.board.get(i as usize) {
-            let enters = matches!(frame.event, Event::Street)
-                && (frame.street == Street::Flop || i as usize + 1 == frame.board.len());
-            let w = if enters {
-                card_w * i32::from(style.entrance) / 100
-            } else {
-                card_w
-            };
             card(
                 &mut svg,
-                x + (card_w - w) / 2,
-                board_y + (card_h - w * 90 / 64) / 2,
-                w,
+                x,
+                board_y,
+                card_w,
                 Some(c),
                 style,
                 best.contains(&c),
@@ -901,57 +907,30 @@ pub(crate) fn hand(
     for (seat, (x, y)) in seats.iter().zip(positions(stage, seats.len())) {
         scene.seat(&mut svg, seat, x + cx, y + cy);
     }
-    if let Some(caption) = caption {
-        let (columns, rows, left, headroom) = if stage.portrait() {
-            (54, 4, 36, 26)
-        } else {
-            (74, 3, 260, 0)
-        };
-        let lines = caption_lines(caption.text, columns, rows);
-        let h = 8 + headroom + 24 * lines.len() as i32;
-        let top = height as i32 - h;
-        let _ = write!(
-            svg,
-            r##"<rect x="0" y="{top}" width="{width}" height="{h}" fill="#151619" opacity=".96"/>"##
-        );
-        let speaker = seats
-            .iter()
-            .find(|s| s.seat == caption.seat)
-            .map_or(caption.speaker, |s| name(s, players));
+    let footer = height as i32 - 28;
+    text(
+        &mut svg,
+        36,
+        footer,
+        16,
+        style.foreground,
+        "start",
+        &format!(
+            "{}/{} {}",
+            amount(summary.small_blind),
+            amount(summary.big_blind),
+            short(&summary.asset, 12)
+        ),
+    );
+    if let Some(link) = style.link() {
         text(
             &mut svg,
-            32,
-            top + 24,
-            16,
-            GOLD,
-            "start",
-            &short(speaker, 23),
-        );
-        for (i, line) in lines.iter().enumerate() {
-            text(
-                &mut svg,
-                left,
-                top + headroom + 24 + 24 * i as i32,
-                20,
-                PAPER,
-                "start",
-                line,
-            );
-        }
-    } else {
-        text(
-            &mut svg,
-            36,
-            height as i32 - 28,
-            16,
+            width as i32 - 36,
+            footer,
+            20,
             style.foreground,
-            "start",
-            &format!(
-                "{}/{} {}",
-                amount(summary.small_blind),
-                amount(summary.big_blind),
-                short(&summary.asset, 12)
-            ),
+            "end",
+            &link,
         );
     }
     svg.push_str("</g></svg>");
@@ -969,7 +948,7 @@ mod tests {
             &mut svg,
             Stage::new(layout, Table::default()),
             style,
-            Lang::En,
+            Lang::default(),
             middle,
         );
         svg

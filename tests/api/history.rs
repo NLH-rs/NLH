@@ -346,10 +346,10 @@ async fn share_cards_serve_real_images_and_crawler_metadata() {
         .await;
     assert_eq!(status, StatusCode::OK);
     let svg = svg.as_str().unwrap();
-    assert!(svg.contains("Reparto") && svg.contains("Paso 0"));
+    assert!(svg.contains("Mano n.º 1 · Preflop"));
     assert!(svg.contains("#f5f3eb") && svg.contains("#9b3445") && svg.contains("#2155be"));
     assert!(svg.contains(r#"viewBox="0 0 720 1280""#));
-    assert!(svg.contains(">ROOM.EXAMPLE</text>"));
+    assert!(svg.contains(">ROOM.EXAMPLE</text>") && svg.contains(">room.example</text>"));
     assert!(svg.contains("url(#back)") && !svg.contains("COMMUNITY CARDS"));
     let (status, svg) = app.get(&format!("/hand/{id}.svg?lang=es"), None).await;
     assert_eq!(status, StatusCode::OK);
@@ -368,6 +368,13 @@ async fn share_cards_serve_real_images_and_crawler_metadata() {
         .0,
         StatusCode::BAD_REQUEST
     );
+    let (status, svg) = app.get(&format!("/hand/{id}.svg?ref=123"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(svg.as_str().unwrap().contains(">room.example?123</text>"));
+    for bad in ["0", "abc", "-1", "1%26x"] {
+        let (status, _) = app.get(&format!("/hand/{id}.svg?ref={bad}"), None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    }
     let (status, svg) = app
         .get(
             "/benchmarks.svg?players=all&min_hands=1&from=2023-11-14&to=2023-11-14",
@@ -376,7 +383,7 @@ async fn share_cards_serve_real_images_and_crawler_metadata() {
         .await;
     assert_eq!(status, StatusCode::OK);
     let svg = svg.as_str().unwrap();
-    assert!(svg.contains("All players") && svg.contains("Min. hands 1"));
+    assert!(svg.contains("All players") && svg.contains("Minimum hands 1"));
     assert!(svg.contains("2023-11-14 — 2023-11-14 UTC"));
 
     let (status, meta) = app
@@ -387,7 +394,7 @@ async fn share_cards_serve_real_images_and_crawler_metadata() {
         .await;
     assert_eq!(status, StatusCode::OK);
     let meta = meta.as_str().unwrap();
-    assert!(meta.contains("<html lang=\"es\">"));
+    assert!(meta.contains("<html lang=\"es\" dir=\"ltr\">"));
     assert!(meta.contains("twitter:card"));
     assert!(meta.contains(&format!(
         "https://room.example/hand/{id}.png?lang=es&amp;step=0&amp;theme=light&amp;felt=sapphire&amp;deck=four&amp;layout=portrait"

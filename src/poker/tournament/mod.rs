@@ -1102,6 +1102,7 @@ impl Tournament {
             level.small_blind,
             level.big_blind,
             Rake::NONE,
+            &[],
             now,
         ) {
             Ok(hand) => hand,

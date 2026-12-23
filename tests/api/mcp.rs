@@ -665,6 +665,12 @@ async fn tool_failures_are_results_not_protocol_errors() {
         ),
         ("take_seat", json!({}), "invalid_request"),
         (
+            "take_seat",
+            json!({"game": "play-1-2", "table": uuid()}),
+            "invalid_request",
+        ),
+        ("take_seat", json!({"table": uuid()}), "not_found"),
+        (
             "act",
             json!({"table": uuid(), "action": "fold"}),
             "invalid_request",
@@ -745,7 +751,8 @@ async fn two_agents_play_a_hand_through_mcp() {
     assert!(seated["structuredContent"]["size"].as_u64() > Some(1));
     assert!(text(&seated).contains("Cash table") && text(&seated).contains("alice (you)"));
     assert!(text(&seated).contains("Empty seats:"), "{}", text(&seated));
-    let seated = call(&app, &kb, "take_seat", json!({"game": game, "buy_in": 150})).await;
+    let exact = json!({"table": table_id, "buy_in": 150});
+    let seated = call(&app, &kb, "take_seat", exact).await;
     assert_eq!(seated["structuredContent"]["table"], table_id.as_str());
     let (_, me) = app.get("/v1/me", Some(&bob.token)).await;
     assert_eq!(me["balances"]["play"], 10_000 - 150);

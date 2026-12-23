@@ -1,30 +1,25 @@
 use std::{
-    ffi::OsStr,
-    fmt::Write as _,
-    fs::{self, File},
-    io::{self, BufWriter, Write},
+    fs,
+    io::{self, IsTerminal, Write},
     path::Path,
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
+    thread,
 };
 
 use crate::{
     history::HandDetail,
-    poker::{MAX_SEATS, engine::LoggedKind},
+    poker::MAX_SEATS,
     share_art::{
         self, HandStyle, Language, Presentation,
-        replay::{Event, Frame},
+        broadcast::{Broadcast, Shot},
+        replay::Frame,
     },
 };
 
-use super::{Options, Segment};
+use super::{Options, audio};
 
-const MAX_PNG_BYTES: usize = 4 * 1024 * 1024;
-const MAX_FRAME_BYTES: usize = 256 * 1024 * 1024;
 const MAX_MP4_BYTES: u64 = 96 * 1024 * 1024;
-const SAMPLE_RATE: u32 = 24_000;
-const SAMPLES_PER_MS: u32 = SAMPLE_RATE / 1000;
-const CUE_SAMPLES: u32 = 80 * SAMPLES_PER_MS;
-const CUE_ATTACK: u32 = 3 * SAMPLES_PER_MS;
+const FPS: u32 = 30;
 const FFMPEG_HINT: &str = "install FFmpeg with libx264 and AAC encoders and put ffmpeg on PATH";
 
 #[derive(Clone, Copy)]
@@ -95,8 +90,8 @@ pub(super) fn write_still(
         players,
     } = render;
     let bytes = match format {
-        OutputFormat::Svg => share_art::hand(hand, frame, lang, None, style, players).into_bytes(),
-        OutputFormat::Png => share_art::hand_png(hand, frame, lang, None, style, players)
+        OutputFormat::Svg => share_art::hand(hand, frame, lang, style, players).into_bytes(),
+        OutputFormat::Png => share_art::hand_png(hand, frame, lang, style, players)
             .map_err(|err| format!("cannot render replay image: {err}"))?,
         OutputFormat::Mp4 => unreachable!("MP4 output uses write_video"),
     };
@@ -116,7 +111,7 @@ pub(super) fn write_still(
 
 pub(super) fn write_video(
     render: Render<'_>,
-    segments: &[Segment<'_>],
+    shots: &[Shot<'_>],
     duration_ms: u32,
     parent: &Path,
     options: &Options,
@@ -137,22 +132,17 @@ pub(super) fn write_video(
         )
     })?;
     let dir = workspace.path();
-    render_frames(render, segments, dir)?;
     if !options.mute {
-        write_wav(&dir.join("cues.wav"), segments, duration_ms)
-            .map_err(|err| format!("cannot write temporary cue audio: {err}"))?;
+        audio::write(&dir.join("sound.wav"), shots, duration_ms)?;
     }
     let video = tempfile::Builder::new()
         .suffix(".mp4")
         .tempfile_in(dir)
         .map_err(|err| format!("cannot create temporary MP4: {err}"))?
         .into_temp_path();
-    encode(
-        dir,
-        video.file_name().expect("temporary file name"),
-        options.mute,
-        duration_ms,
-    )?;
+    let mut broadcast = Broadcast::new(render.hand, render.lang, render.style, render.players)?;
+    let encoder = encoder(dir, &video, broadcast.size(), options.mute)?;
+    film(&mut broadcast, shots, duration_ms, encoder)?;
     let bytes = fs::metadata(&video)
         .map_err(|err| format!("cannot inspect temporary MP4: {err}"))?
         .len();
@@ -161,7 +151,15 @@ pub(super) fn write_video(
             "FFmpeg produced an empty MP4 or exceeded the {MAX_MP4_BYTES} byte output limit",
         ));
     }
-    publish(video, options)
+    publish(video, options)?;
+    let (width, height) = broadcast.size();
+    eprintln!(
+        "Wrote {} ({width}×{height}, {} s, {:.1} MB)",
+        options.output.display(),
+        duration_ms.div_ceil(1000),
+        bytes as f64 / 1e6
+    );
+    Ok(())
 }
 
 fn publish(file: tempfile::TempPath, options: &Options) -> Result<(), String> {
@@ -179,55 +177,78 @@ fn publish(file: tempfile::TempPath, options: &Options) -> Result<(), String> {
     })
 }
 
-fn render_frames(render: Render<'_>, segments: &[Segment<'_>], dir: &Path) -> Result<(), String> {
-    let mut concat = String::from("ffconcat version 1.0\n");
-    let mut bytes = 0;
-    let mut index = 0;
-    let mut previous = None;
-    for segment in segments {
-        // Pop new board cards and lift the winning five without cross-fading
-        // between game states. Editorial holds don't replay an entrance.
-        let duration = segment.duration_ms;
-        let entrance = previous != Some(segment.frame.index)
-            && matches!(segment.frame.event, Event::Street | Event::Result)
-            && duration >= 4 * super::FRAME_MS;
-        previous = Some(segment.frame.index);
-        let phases = [
-            (72, if entrance { super::FRAME_MS } else { 0 }),
-            (90, if entrance { super::FRAME_MS } else { 0 }),
-            (
-                100,
-                duration - if entrance { 2 * super::FRAME_MS } else { 0 },
-            ),
-        ];
-        for (progress, hold) in phases.into_iter().filter(|(_, hold)| *hold > 0) {
-            let basename = format!("frame{index}.png");
-            let png = share_art::hand_png(
-                render.hand,
-                segment.frame,
-                render.lang,
-                segment.caption,
-                render.style.with_entrance(progress),
-                render.players,
-            )
-            .map_err(|err| format!("cannot render replay frame {index}: {err}"))?;
-            bytes += png.len();
-            if png.len() > MAX_PNG_BYTES || bytes > MAX_FRAME_BYTES {
-                return Err("rendered frames exceeded the temporary media limit".into());
+/// Draws every frame and hands it to the encoder.
+fn film(
+    broadcast: &mut Broadcast<'_>,
+    shots: &[Shot<'_>],
+    duration_ms: u32,
+    mut encoder: Child,
+) -> Result<(), String> {
+    let mut input = encoder.stdin.take().expect("piped stdin");
+    let mut errors = encoder.stderr.take().expect("piped stderr");
+    let errors = thread::spawn(move || {
+        let mut text = Vec::new();
+        let _ = io::Read::read_to_end(&mut errors, &mut text);
+        text
+    });
+    let progress = io::stderr().is_terminal();
+    let mut drawn = Ok(());
+    let mut pixels = Vec::new();
+    let mut next_frame = 0_u64;
+    let mut start = 0;
+    'film: for shot in shots {
+        let end = start + shot.duration_ms;
+        let mut settled = false;
+        loop {
+            let now = (next_frame * 1000 / u64::from(FPS)) as u32;
+            if now >= end {
+                break;
             }
-            fs::write(dir.join(&basename), png)
-                .map_err(|err| format!("cannot write replay frame {index}: {err}"))?;
-            // Only generated, portable basenames enter this script.
-            writeln!(concat, "file {basename}\nduration {}", seconds(hold))
-                .expect("writing to String");
-            index += 1;
+            let t = now - start;
+            if !settled {
+                match broadcast.frame(shot, t) {
+                    Ok(frame) => {
+                        pixels.clear();
+                        pixels.extend_from_slice(frame);
+                    }
+                    Err(err) => {
+                        drawn = Err(format!("cannot draw a video frame: {err}"));
+                        break 'film;
+                    }
+                }
+                settled = t >= shot.settled_ms();
+            }
+            if input.write_all(&pixels).is_err() {
+                // The encoder stopped; its own message explains why.
+                break 'film;
+            }
+            next_frame += 1;
+        }
+        start = end;
+        if progress {
+            eprint!(
+                "\rRendering {:3}%",
+                u64::from(end) * 100 / u64::from(duration_ms)
+            );
         }
     }
-    // A repeated last input supplies the timestamp at the end of the final
-    // hold. The output duration trims the duplicate itself.
-    writeln!(concat, "file frame{}.png", index - 1).expect("writing to String");
-    fs::write(dir.join("frames.ffconcat"), concat)
-        .map_err(|err| format!("cannot write temporary FFmpeg frame list: {err}"))
+    if progress {
+        eprintln!();
+    }
+    drop(input);
+    if drawn.is_err() {
+        let _ = encoder.kill();
+    }
+    let status = encoder.wait().map_err(ffmpeg_error)?;
+    let errors = errors.join().unwrap_or_default();
+    drawn?;
+    if !status.success() {
+        return Err(format!(
+            "FFmpeg could not encode the MP4 ({status}): {}; {FFMPEG_HINT}",
+            String::from_utf8_lossy(&errors).trim(),
+        ));
+    }
+    Ok(())
 }
 
 fn check_ffmpeg() -> Result<(), String> {
@@ -244,134 +265,49 @@ fn check_ffmpeg() -> Result<(), String> {
     Ok(())
 }
 
-fn ffmpeg_error(err: io::Error) -> String {
+pub(super) fn ffmpeg_error(err: io::Error) -> String {
     format!("cannot run FFmpeg: {err}; {FFMPEG_HINT}")
 }
 
-fn seconds(ms: u32) -> String {
-    format!("{}.{:03}", ms / 1000, ms % 1000)
-}
-
-fn encode(dir: &Path, basename: &OsStr, mute: bool, duration_ms: u32) -> Result<(), String> {
+/// An FFmpeg process that reads raw frames and writes `video`, tuned for what
+/// social networks accept without re-encoding badly.
+fn encoder(
+    dir: &Path,
+    video: &Path,
+    (width, height): (u32, u32),
+    mute: bool,
+) -> Result<Child, String> {
     let mut command = Command::new("ffmpeg");
     command
-        .current_dir(dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-nostdin",
-            "-xerror",
-            "-y",
-        ])
-        .args([
-            "-f",
-            "concat",
-            "-safe",
-            "1",
-            "-protocol_whitelist",
-            "file",
-            "-i",
-            "frames.ffconcat",
-        ]);
+        .args(["-hide_banner", "-loglevel", "error", "-xerror", "-y"])
+        .args(["-f", "rawvideo", "-pixel_format", "rgb0"])
+        .args(["-video_size", &format!("{width}x{height}")])
+        .args(["-framerate", &FPS.to_string(), "-i", "pipe:0"]);
     if !mute {
-        command.args(["-f", "wav", "-protocol_whitelist", "file", "-i", "cues.wav"]);
+        command
+            .args(["-f", "wav", "-protocol_whitelist", "file", "-i"])
+            .arg(dir.join("sound.wav"));
     }
     command.args(["-map", "0:v:0"]);
     if mute {
         command.arg("-an");
     } else {
-        command.args(["-map", "1:a:0", "-c:a", "aac", "-b:a", "64k"]);
+        command.args(["-map", "1:a:0", "-c:a", "aac", "-b:a", "128k", "-ac", "2"]);
     }
-    let output = command
+    command
         .args([
-            "-filter_threads",
-            "1",
             "-vf",
-            "fps=25",
-            "-c:v",
-            "libx264",
-            "-threads",
-            "2",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "22",
-            "-maxrate",
-            "2M",
-            "-bufsize",
-            "4M",
-            "-pix_fmt",
-            "yuv420p",
-            "-movflags",
-            "+faststart",
-            "-f",
-            "mp4",
-            "-t",
+            "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
         ])
-        .arg(seconds(duration_ms))
-        .arg(basename)
-        .output()
-        .map_err(ffmpeg_error)?;
-    if !output.status.success() {
-        let details = String::from_utf8_lossy(&output.stderr);
-        return Err(format!(
-            "FFmpeg could not encode the MP4 ({}): {}; {FFMPEG_HINT}",
-            output.status,
-            details.trim(),
-        ));
-    }
-    Ok(())
-}
-
-fn write_wav(path: &Path, segments: &[Segment<'_>], duration_ms: u32) -> io::Result<()> {
-    let pcm_bytes = duration_ms * SAMPLES_PER_MS * 2;
-    let mut wav = BufWriter::new(File::create(path)?);
-    wav.write_all(b"RIFF")?;
-    wav.write_all(&(36 + pcm_bytes).to_le_bytes())?;
-    wav.write_all(b"WAVEfmt ")?;
-    wav.write_all(&16_u32.to_le_bytes())?; // PCM header size
-    wav.write_all(&1_u16.to_le_bytes())?; // PCM encoding
-    wav.write_all(&1_u16.to_le_bytes())?; // mono
-    wav.write_all(&SAMPLE_RATE.to_le_bytes())?;
-    wav.write_all(&(SAMPLE_RATE * 2).to_le_bytes())?;
-    wav.write_all(&2_u16.to_le_bytes())?; // bytes per sample frame
-    wav.write_all(&16_u16.to_le_bytes())?;
-    wav.write_all(b"data")?;
-    wav.write_all(&pcm_bytes.to_le_bytes())?;
-
-    let mut buffer = Vec::new();
-    for segment in segments {
-        let samples = segment.duration_ms * SAMPLES_PER_MS;
-        buffer.clear();
-        buffer.resize((samples * 2) as usize, 0);
-        if let Some(kind) = segment.cue {
-            let hz = match kind {
-                LoggedKind::SmallBlind | LoggedKind::BigBlind | LoggedKind::Ante => 600,
-                LoggedKind::Fold | LoggedKind::Check => 420,
-                LoggedKind::Call => 680,
-                LoggedKind::Bet | LoggedKind::Raise => 820,
-                LoggedKind::AllIn => 940,
-            };
-            let (sample_bytes, _) = buffer.as_chunks_mut::<2>();
-            for (i, bytes) in (0..CUE_SAMPLES).zip(sample_bytes) {
-                *bytes = cue_sample(i, hz).to_le_bytes();
-            }
-        }
-        wav.write_all(&buffer)?;
-    }
-    wav.flush()
-}
-
-fn cue_sample(i: u32, hz: u32) -> i16 {
-    // A short, softened triangle pulse. Integer arithmetic keeps the cue
-    // repeatable, and the envelope prevents an abrupt pop on either edge.
-    let phase = i * hz % SAMPLE_RATE;
-    let triangle = i64::from(4 * phase.min(SAMPLE_RATE - phase)) - i64::from(SAMPLE_RATE);
-    let decay = i64::from(CUE_SAMPLES - i);
-    let attack = i64::from(i.min(CUE_ATTACK));
-    let scale = i64::from(SAMPLE_RATE) * i64::from(CUE_ATTACK) * i64::from(CUE_SAMPLES).pow(2);
-    (triangle * 7000 * attack * decay.pow(2) / scale) as i16
+        .args(["-colorspace", "bt709", "-color_primaries", "bt709"])
+        .args(["-color_trc", "bt709", "-color_range", "tv"])
+        .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"])
+        .args(["-maxrate", "8M", "-bufsize", "16M", "-g", "60"])
+        .args(["-movflags", "+faststart", "-f", "mp4"])
+        .arg(video)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(ffmpeg_error)
 }

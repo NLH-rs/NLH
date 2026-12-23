@@ -28,16 +28,25 @@ impl RoomPrints {
             card_back: print(art.card_back.as_deref()),
         }
     }
+
+    /// A `data:` URI the renderer can draw.
+    pub(crate) fn data(uri: &str) -> Option<Arc<str>> {
+        let media = uri.strip_prefix("data:")?.split([';', ',']).next()?;
+        PRINTABLE.contains(&media).then(|| uri.into())
+    }
+
+    /// An image as a `data:` URI, unless the renderer cannot draw its format.
+    pub(crate) fn print(media: &str, body: &[u8]) -> Option<Arc<str>> {
+        PRINTABLE
+            .contains(&media)
+            .then(|| format!("data:{media};base64,{}", STANDARD.encode(body)).into())
+    }
 }
 
 fn embed(image: &str, files: &RoomAssets) -> Option<Arc<str>> {
-    if let Some(data) = image.strip_prefix("data:") {
-        let media = data.split([';', ',']).next()?;
-        return PRINTABLE.contains(&media).then(|| image.into());
+    if image.starts_with("data:") {
+        return RoomPrints::data(image);
     }
     let file = files.get(image.strip_prefix(ASSET_PREFIX)?)?;
-    PRINTABLE.contains(&file.content_type).then(|| {
-        let body = STANDARD.encode(&file.body);
-        format!("data:{};base64,{body}", file.content_type).into()
-    })
+    RoomPrints::print(file.content_type, &file.body)
 }

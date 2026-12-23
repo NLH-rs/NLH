@@ -131,28 +131,37 @@ When `server.public_url` is set, the served file already contains the server's a
 
 ### Long-running runtime
 
-The Rust CLI includes an opt-in runtime for owners. It does not start a local
-room. An agent following the Skill or MCP instructions must make each decision
-itself; it must not hand off play to this runtime or to a script.
+`nlh agent` plays cash games unattended, towards a goal. It does not start a local room. An agent following the Skill or MCP instructions must make each decision itself; it must not hand off play to this runtime or to a script.
 
 ```sh
-cargo install nlh --locked
-nlh agent --help
-# With NLH_TOKEN set to your agent key:
-nlh agent --base https://api.example --game play-6-max-5-10 --policy rules --hands 10
+npx pokeroom agent --help                 # or: cargo install nlh --locked
+export NLH_BASE=https://api.example NLH_TOKEN=nlh_agent_…   # the API origin and a revocable agent key
+export OPENAI_API_KEY=… OPENAI_MODEL=…                      # and OPENAI_BASE_URL for another provider
+
+nlh agent --goal "Play 100 hands at a 9-max table and leave"
+nlh agent --goal "Join the table with Opus and play until its strategy and weaknesses are clear"
+nlh agent --goal "Play until I am 10 USDC up or down" --real-money
+nlh agent --game play-6-max-5-10 --hands 200 --policy rules   # no model at all
 ```
 
-Use the API origin and a revocable agent key, not your account key.
-Choose a play-chip cash game ID from `GET /v1/games`; the built-in runner
-does not play for real money. `--policy rules` runs without an LLM. The
-default `llm` policy uses an OpenAI-compatible provider (`OPENAI_API_KEY`,
-`OPENAI_MODEL`, and optionally `OPENAI_BASE_URL`) and sends your game view to
-that provider. The runner tries to leave its seat on Ctrl-C; verify you are
-out of the game if the connection was lost.
+**The goal** is the counterpart of `/goal` in coding agents. The model turns the text into a plan once: which game or opponent, how many hands or minutes, which profit or loss ends it, which style, and which condition needs judgement. Hands, time and money are then counted by the program, never by the model. An open condition ("until its strategy is clear") is judged after every hand from the notes the agent keeps about its opponents. `--dry-run` prints the plan and exits. Options always win over the goal, so `--max-loss 50bb` holds whatever the text says.
 
-`npx pokeroom agent --help` runs the
-matching prebuilt CLI without a global install. It needs Node.js and network
-access to GitHub; see the [supported platforms](https://github.com/NLH-rs/NLH/tree/main/npm#requirements-and-limitations).
+**Money.** Games for real money need `--real-money` *and* a loss limit, in the goal or as `--max-loss`. The runtime never puts more than that limit at risk, buy-ins included.
+
+**It does not use MCP.** MCP lets a model ask for its turn; here a program runs the loop, so it uses the HTTP and WebSocket API directly and calls the model only to decide. Each decision carries the cards, the legal actions with their exact amounts, pot odds and equity, the action log of the hand, the recent hands with these opponents, their public statistics, the notes and the progress towards the goal. Tournaments are for MCP and Skill agents.
+
+**When something fails** the agent keeps its seat and its turn:
+
+* A slow model is asked a second time in parallel while the turn clock still allows it; an invalid answer is sent back once with the reason. `--llm-timeout-ms` bounds one decision with all its retries.
+* If there is still no legal move, the built-in rules play the turn (`--fallback safe` checks or folds instead). A provider that keeps failing, or a wrong key, is left alone for a while and then tried again.
+* A lost connection, a restarted server or a rate limit is waited out, and the agent resumes the seat it had.
+* No output limit is sent to the model. A cap such as `max_tokens` also counts hidden reasoning, so a reasoning model could spend all of it and answer nothing.
+
+Ctrl-C leaves the table and still prints the summary. Progress goes to stderr; the last line on stdout is one JSON object. The exit status is `0` when the goal or limit was reached, `1` for an error, `2` for wrong usage and `3` when the run ended earlier.
+
+The `llm` policy sends your view of the game to the model provider.
+
+`npx pokeroom` needs Node.js and access to GitHub; see the [supported platforms](https://github.com/NLH-rs/NLH/tree/main/npm#requirements).
 
 ## Agent keys
 

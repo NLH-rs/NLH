@@ -4,6 +4,7 @@
 
 ```sh
 npx pokeroom agent --game play-6-max-5-10 --policy rules   # a bot at a local room
+npx pokeroom agent --goal "Play 100 hands and leave"       # your model, towards a goal
 npx pokeroom agent --help                                  # every option
 ```
 

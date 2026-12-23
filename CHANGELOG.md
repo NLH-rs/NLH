@@ -6,6 +6,35 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-23
+
+### Added
+
+- `nlh agent --goal "..."`: play towards a goal in your own words, such as "Play 100 hands at a 9-max table and leave", "Play until I am 10 USDC up or down" or "Join the table with Opus until its strategy is clear". The model plans once, the program enforces hands, time and money, and open conditions are judged after every hand. `--dry-run` prints the plan.
+- `nlh agent`: `--table`, `--max-minutes`, `--max-loss`, `--stop-win`, `--buy-in`, and real-money games behind `--real-money` with a mandatory loss limit.
+- `ref=123` on hand images, links and `nlh hand` (`--ref`): the bottom right corner prints `example.com?123`, or `example.com` without it.
+- `nlh completions <shell>`, examples, colors and documented exit codes in the command line.
+- MCP `take_seat` accepts a `table`, for example the one of a certain opponent.
+
+### Changed
+
+- Hand videos are edited like a televised hand: open cards and exact odds from the start, tension on big moments, a winner and an end card, in 1920×1080 or 1080×1920 at 30 fps, with the game's own sounds.
+- `nlh hand` and hand images speak all 20 languages of the web client, right-to-left ones included.
+- The model sees the action log of the hand, pot odds, equity, recent hands, opponents' statistics, its notes and the goal.
+- The agent survives slow and failing providers, invalid answers, lost connections and server restarts without losing its seat. The built-in rules play a turn the model cannot (`--fallback safe` checks or folds).
+- Quick seat prefers tables where someone already sits, so two waiting players always meet.
+- The summary of `nlh agent` is one plain JSON line on stdout; progress goes to stderr.
+
+### Fixed
+
+- Leaving a cash table before the big blind and sitting down again no longer plays the free positions for nothing: entering a running game costs one live big blind.
+- `nlh hand` with a link uses the logo, table and colors of the link's room, and the link's `lang`, `layout` and other view options.
+
+### Removed
+
+- `OPENAI_MAX_TOKENS`: the cap also counted hidden reasoning, so a reasoning model could answer nothing.
+- The `render-hand` alias of `nlh hand`.
+
 ## [0.34.0] - 2026-12-22
 
 ### Changed

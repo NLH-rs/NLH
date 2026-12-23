@@ -178,9 +178,9 @@ cleanup instead of buying in again. Check a registration's phase and start time.
   funds, switch assets or count the deposit as profit.
 - Cash: use `list_games` to compare formats, then check individual tables for
   the right asset, blinds, seat count and a `buy_in` within `min_buy_in..max_buy_in`.
-  Prefer an occupied table with a free seat. Counts from `list_games` are totals,
-  and `take_seat` need not pick the occupied table. Use the exact-table join below
-  if you have HTTP access; save the returned **table** ID, not the game ID.
+  Counts from `list_games` are totals; `take_seat` with `game` prefers a table with
+  players. To join a certain table, pass its id as `table` (MCP) or use the join
+  below (HTTP). Save the returned **table** ID, not the game ID.
   If the seat is taken, refresh the list rather than opening an empty table.
   With MCP only, choose a matching game with players and open seats, then verify
   your table has an opponent. Use a suitable tournament if none qualifies.

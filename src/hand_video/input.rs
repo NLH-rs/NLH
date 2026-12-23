@@ -13,16 +13,18 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    config::FELTS,
+    config::{FELTS, RoomConfig, RoomPrints},
     history::HandDetail,
     http,
     poker::MAX_SEATS,
-    share_art::{Layout, site_host, valid_accent},
+    share_art::{Layout, referral, site_host, valid_accent},
 };
 
 use super::Commentary;
 
 const MAX_HAND_BYTES: usize = 1024 * 1024;
+const MAX_ROOM_BYTES: usize = 2 * 1024 * 1024;
+const MAX_IMAGE_BYTES: usize = 1024 * 1024;
 const MAX_URL_BYTES: usize = 4096;
 const MAX_PRESENTATION_BYTES: usize = 16 * 1024;
 const MAX_DISPLAY_NAME_CHARS: usize = 48;
@@ -34,6 +36,8 @@ pub(super) struct Loaded {
     pub(super) hand: HandDetail,
     pub(super) embedded: Option<Commentary>,
     pub(super) view: LinkView,
+    /// How the hand's server presents itself, for a hand that was fetched.
+    pub(super) room: Option<RoomConfig>,
 }
 
 #[derive(Default)]
@@ -46,6 +50,7 @@ pub(super) struct LinkView {
     pub(super) accent: Option<String>,
     pub(super) step: Option<usize>,
     pub(super) layout: Option<Layout>,
+    pub(super) referral: Option<u64>,
 }
 
 impl LinkView {
@@ -63,6 +68,10 @@ impl LinkView {
                 "accent" if valid_accent(&value) => &mut view.accent,
                 "step" => {
                     view.step = view.step.or_else(|| value.parse().ok());
+                    continue;
+                }
+                "ref" => {
+                    view.referral = view.referral.or_else(|| referral(&value));
                     continue;
                 }
                 "layout" => {
@@ -112,7 +121,11 @@ pub(super) struct PlayerPresentation {
 
 pub(super) type Roster = [PlayerPresentation; MAX_SEATS];
 
-pub(super) fn load(input: &OsStr, load_embedded_commentary: bool) -> Result<Loaded, String> {
+pub(super) fn load(
+    input: &OsStr,
+    load_embedded_commentary: bool,
+    load_room: bool,
+) -> Result<Loaded, String> {
     if let Some(raw) = input.to_str()
         && let Some((scheme, _)) = raw.split_once("://")
     {
@@ -124,7 +137,10 @@ pub(super) fn load(input: &OsStr, load_embedded_commentary: bool) -> Result<Load
             .enable_all()
             .build()
             .map_err(|err| format!("cannot start HTTP client runtime: {err}"))?;
-        let bytes = runtime.block_on(fetch(url))?;
+        let client = http::build_client(Duration::from_secs(15)).map_err(|err| err.to_string())?;
+        let (_, bytes) = runtime
+            .block_on(fetch(&client, url.clone(), MAX_HAND_BYTES))
+            .map_err(|err| format!("public hand export: {err}"))?;
         let hand = parse_hand(&bytes)?;
         if hand.summary.id != hand_id {
             return Err(format!(
@@ -132,11 +148,17 @@ pub(super) fn load(input: &OsStr, load_embedded_commentary: bool) -> Result<Load
                 hand.summary.id,
             ));
         }
+        let room = load_room.then(|| runtime.block_on(fetch_room(&client, &url)));
+        let room = room.and_then(|room| {
+            room.inspect_err(|err| eprintln!("warning: using the built-in look: {err}"))
+                .ok()
+        });
         // A server cannot attach author commentary or choose a local file.
         return Ok(Loaded {
             hand,
             embedded: None,
             view,
+            room,
         });
     }
 
@@ -153,6 +175,7 @@ pub(super) fn load(input: &OsStr, load_embedded_commentary: bool) -> Result<Load
         hand,
         embedded,
         view: LinkView::default(),
+        room: None,
     })
 }
 
@@ -313,41 +336,94 @@ fn export_url(raw: &str) -> Result<(Url, Uuid, LinkView), String> {
     Ok((url, id, view))
 }
 
-async fn fetch(url: Url) -> Result<Vec<u8>, String> {
-    let client = http::build_client(Duration::from_secs(15)).map_err(|err| err.to_string())?;
-    let err_context = |err: reqwest::Error| format!("cannot fetch the public hand export: {err}");
-    let mut response = client
-        .get(url)
-        .header(header::ACCEPT, "application/json")
-        .send()
+/// The room's look as its server publishes it. Parts a different version
+/// describes in a way this one does not know are left out.
+async fn fetch_room(client: &reqwest::Client, hand: &Url) -> Result<RoomConfig, String> {
+    let resolve = |path: &str| hand.join(path).map_err(|err| err.to_string());
+    let (_, body) = fetch(client, resolve("/v1/room")?, MAX_ROOM_BYTES)
         .await
-        .map_err(err_context)?;
+        .map_err(|err| format!("room settings: {err}"))?;
+    let mut room = known_room(&body)?;
+    let image = async |path: Option<&str>| {
+        let path = path?;
+        if path.starts_with("data:") {
+            return RoomPrints::data(path);
+        }
+        // The image is drawn, never run; still, only the room's own origin counts.
+        let url = resolve(path)
+            .ok()
+            .filter(|url| url.origin() == hand.origin())?;
+        match fetch(client, url, MAX_IMAGE_BYTES).await {
+            Ok((media, body)) => RoomPrints::print(&media, &body),
+            Err(err) => {
+                eprintln!("warning: room image {path}: {err}");
+                None
+            }
+        }
+    };
+    room.prints = RoomPrints {
+        logo: image(room.logo.as_deref()).await,
+        table: image(room.art.table.as_deref()).await,
+        card_back: image(room.art.card_back.as_deref()).await,
+    };
+    Ok(room)
+}
+
+fn known_room(body: &[u8]) -> Result<RoomConfig, String> {
+    let mut document: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_slice(body).map_err(|err| format!("invalid room settings: {err}"))?;
+    let mut known = serde_json::Map::new();
+    for key in ["name", "logo", "art", "layout", "website", "theme"] {
+        let Some(value) = document.remove(key) else {
+            continue;
+        };
+        let single = serde_json::Map::from_iter([(key.to_owned(), value)]);
+        if serde_json::from_value::<RoomConfig>(single.clone().into()).is_ok() {
+            known.extend(single);
+        }
+    }
+    serde_json::from_value(known.into()).map_err(|err| err.to_string())
+}
+
+/// Media type and body of a public document.
+async fn fetch(
+    client: &reqwest::Client,
+    url: Url,
+    limit: usize,
+) -> Result<(String, Vec<u8>), String> {
+    let failed = |err: reqwest::Error| format!("cannot fetch: {err}");
+    let mut response = client.get(url).send().await.map_err(failed)?;
     let status = response.status();
     if status.is_redirection() {
         return Err(format!(
-            "public hand export returned HTTP {status}; redirects are disabled, use the final URL",
+            "HTTP {status}; redirects are disabled, use the final URL",
         ));
     }
     if status != StatusCode::OK {
         return Err(format!(
-            "public hand export returned HTTP {status}; check the hand URL and that public exports are enabled",
+            "HTTP {status}; check the hand URL and that public exports are enabled",
         ));
     }
-    let too_large = || format!("public hand export exceeds {MAX_HAND_BYTES} bytes");
-    if response
-        .content_length()
-        .is_some_and(|n| n > MAX_HAND_BYTES as u64)
-    {
+    let too_large = || format!("exceeds {limit} bytes");
+    if response.content_length().is_some_and(|n| n > limit as u64) {
         return Err(too_large());
     }
+    let media = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(err_context)? {
-        if chunk.len() > MAX_HAND_BYTES - bytes.len() {
+    while let Some(chunk) = response.chunk().await.map_err(failed)? {
+        if chunk.len() > limit - bytes.len() {
             return Err(too_large());
         }
         bytes.extend_from_slice(&chunk);
     }
-    Ok(bytes)
+    Ok((media, bytes))
 }
 
 pub(super) fn read_local(path: &Path, max_bytes: usize) -> Result<Vec<u8>, String> {
@@ -412,7 +488,7 @@ mod tests {
             format!("/hand/{id}.png"),
         ] {
             let (url, parsed, view) = export_url(&format!(
-                "https://room.example{path}?lang=es-419&step=1&theme=light&felt=burgundy&deck=four&accent=%2342cdff&layout=portrait&server=http://elsewhere#fragment",
+                "https://room.example{path}?lang=es-419&step=1&theme=light&felt=burgundy&deck=four&accent=%2342cdff&layout=portrait&ref=123&server=http://elsewhere#fragment",
             ))
             .unwrap();
             assert_eq!(url.as_str(), format!("https://room.example/hand/{id}.json"));
@@ -424,6 +500,7 @@ mod tests {
             assert_eq!(view.deck.as_deref(), Some("four"));
             assert_eq!(view.accent.as_deref(), Some("#42cdff"));
             assert!(matches!(view.layout, Some(Layout::Portrait)));
+            assert_eq!(view.referral, Some(123));
         }
         assert!(export_url(&format!("https://user:pass@room.example/hand/{id}")).is_err());
         assert!(export_url(&format!("https://room.example/not-hand/{id}")).is_err());

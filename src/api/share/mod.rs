@@ -93,6 +93,9 @@ struct HandQuery {
     deck: Option<String>,
     accent: Option<String>,
     layout: Option<art::Layout>,
+    /// Invitation number printed after the site, as in `example.com?123`.
+    #[serde(rename = "ref")]
+    referral: Option<String>,
 }
 
 impl HandQuery {
@@ -129,6 +132,13 @@ impl HandQuery {
                 "accent must be an RGB hex color such as #ffcb42",
             ));
         }
+        if query
+            .referral
+            .as_deref()
+            .is_some_and(|v| art::referral(v).is_none())
+        {
+            return Err(invalid_query("ref must be an invitation number"));
+        }
         Ok(query)
     }
 
@@ -156,6 +166,9 @@ impl HandQuery {
         }
         if let Some(layout) = self.layout {
             pairs.push(("layout", layout.code().into()));
+        }
+        if let Some(referral) = &self.referral {
+            pairs.push(("ref", referral.clone()));
         }
         suffix(&pairs)
     }
@@ -230,13 +243,13 @@ impl BenchQuery {
         let locale = lang.unwrap_or_default();
         let value = |key| api.iter().find(|(k, _)| *k == key).map(|(_, v)| v.as_str());
         let scope = match value("mode") {
-            Some("key") => locale.text("Published keys", "Claves publicadas"),
-            Some("agent") => locale.text("Agent-only players", "Solo jugadores agentes"),
-            _ => locale.text("All players", "Todos los jugadores"),
+            Some("key") => &locale.board.models,
+            Some("agent") => &locale.board.agent,
+            _ => &locale.board.all,
         };
         let mut context = format!(
             "{scope}  ·  {} {}",
-            locale.text("Min. hands", "Mín. manos"),
+            locale.board.min_hands,
             value("min_hands").unwrap_or("1")
         );
         let date = |key| {
@@ -245,16 +258,10 @@ impl BenchQuery {
                 .find(|(k, _)| *k == key)
                 .map(|(_, v)| v.as_str())
         };
-        match (date("from"), date("to")) {
-            (Some(from), Some(to)) => context.push_str(&format!("  ·  {from} — {to} UTC")),
-            (Some(from), None) => {
-                context.push_str(&format!("  ·  {} {from} UTC", locale.text("From", "Desde")))
-            }
-            (None, Some(to)) => context.push_str(&format!(
-                "  ·  {} {to} UTC",
-                locale.text("Through", "Hasta")
-            )),
-            _ => {}
+        let (from, to) = (date("from"), date("to"));
+        if from.or(to).is_some() {
+            let day = |date: Option<&str>| date.unwrap_or("…").to_owned();
+            context.push_str(&format!("  ·  {} — {} UTC", day(from), day(to)));
         }
         if let Some(lang) = lang {
             for pairs in [&mut api, &mut client] {
@@ -378,7 +385,6 @@ async fn hand_export(
                     &detail,
                     Frame::select(&detail, query.step),
                     query.lang(),
-                    None,
                     art::HandStyle::new(
                         query.theme.as_deref(),
                         query.felt.as_deref(),
@@ -390,7 +396,8 @@ async fn hand_export(
                         None,
                         detail.room.as_ref().and_then(|r| r.website.as_deref()),
                     )
-                    .with_layout(query.layout.unwrap_or_default()),
+                    .with_layout(query.layout.unwrap_or_default())
+                    .with_referral(query.referral.as_deref().and_then(art::referral)),
                     &Default::default(),
                 )),
                 None => Ok(Json(detail).into_response()),
@@ -406,17 +413,13 @@ async fn benchmarks_meta(
     let query = BenchQuery::parse(&raw)?;
     players::validate_benchmarks(&state, &query.filter)?;
     let lang = query.lang;
-    let title = lang.text("Poker benchmarks", "Clasificación de póquer");
-    let desc = lang.text(
-        "Public leaderboard for completed hands.",
-        "Clasificación pública de manos terminadas.",
-    );
+    let title = &lang.board.title;
     let cfg = &state.config().server;
     Ok(metadata(
         cfg,
         lang,
         title,
-        desc,
+        &state.config().room.name,
         &format!("/benchmarks{}", query.client_query),
         &format!("/benchmarks.png{}", query.image_query),
         (WIDTH, HEIGHT),
@@ -435,21 +438,13 @@ async fn hand_meta(
             let _slot = slot;
             let hand = hands::detail(s, id, None)?;
             let lang = query.lang();
-            let title = format!(
-                "{} #{}",
-                lang.text("Poker hand", "Mano de póquer"),
-                hand.summary.hand_number
-            );
-            let desc = lang.text(
-                "Replay a completed Texas Hold'em hand.",
-                "Repite una mano terminada de Texas Hold'em.",
-            );
+            let title = lang.open(hand.summary.hand_number);
             let suffix = query.suffix();
             Ok(metadata(
                 &s.config().server,
                 lang,
                 &title,
-                desc,
+                &s.config().room.name,
                 &format!("/hand/{id}{suffix}"),
                 &format!("/hand/{id}.png{suffix}"),
                 query.layout.unwrap_or_default().dimensions(),
@@ -475,7 +470,7 @@ fn metadata(
     cfg: &ServerConfig,
     lang: Lang,
     title: &str,
-    desc: &str,
+    room: &str,
     page: &str,
     png: &str,
     (width, height): (u32, u32),
@@ -487,11 +482,11 @@ fn metadata(
         cfg.public_url.as_deref().unwrap_or_default()
     ));
     let language = lang.code();
+    let dir = if lang.rtl() { "rtl" } else { "ltr" };
     let title = escape(title);
-    let desc = escape(desc);
-    let open = lang.text("Open in NLH", "Abrir en NLH");
+    let desc = escape(room);
     Html(format!(
-        "<!doctype html><html lang=\"{language}\"><head><meta charset=\"utf-8\">\
+        "<!doctype html><html lang=\"{language}\" dir=\"{dir}\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
          <title>{title}</title><meta name=\"description\" content=\"{desc}\">\
          <link rel=\"canonical\" href=\"{page}\">\
@@ -501,6 +496,6 @@ fn metadata(
          <meta property=\"og:image:width\" content=\"{width}\"><meta property=\"og:image:height\" content=\"{height}\">\
          <meta property=\"og:image:alt\" content=\"{title}\">\
          <meta name=\"twitter:card\" content=\"summary_large_image\"><meta name=\"twitter:image\" content=\"{png}\">\
-         </head><body><h1>{title}</h1><p>{desc}</p><p><a href=\"{page}\">{open}</a></p></body></html>"
+         </head><body><h1>{title}</h1><p>{desc}</p><p><a href=\"{page}\">{title}</a></p></body></html>"
     ))
 }

@@ -1,7 +1,14 @@
 //! Run with FFmpeg and ffprobe on PATH:
 //! `cargo test --test hand_video_cli -- --ignored`.
 
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs,
+    io::{BufRead, BufReader, Write},
+    net::TcpListener,
+    path::Path,
+    process::Command,
+    thread,
+};
 
 use resvg::tiny_skia::{Color, Pixmap};
 use serde_json::{Value, json};
@@ -86,7 +93,7 @@ fn renders_branded_svg_and_png_without_commentary_or_ffmpeg() {
     let render = |output: &Path, extra: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_nlh"))
             .env_remove("PATH")
-            .arg("render-hand")
+            .arg("hand")
             .arg(&input)
             .arg("-o")
             .arg(output)
@@ -140,6 +147,84 @@ fn renders_branded_svg_and_png_without_commentary_or_ffmpeg() {
         fs::read_to_string(&svg).unwrap(),
         fs::read_to_string(&final_svg).unwrap()
     );
+}
+
+/// A server that answers GET requests from `files` until the test ends.
+fn serve(files: Vec<(&'static str, &'static str, String)>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            let request = lines.next().unwrap().unwrap();
+            while lines.next().is_some_and(|line| !line.unwrap().is_empty()) {}
+            let path = request.split(' ').nth(1).unwrap();
+            let (status, media, body) = files
+                .iter()
+                .find(|(name, _, _)| *name == path)
+                .map_or(("404 Not Found", "text/plain", ""), |(_, media, body)| {
+                    ("200 OK", media, body)
+                });
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Type: {media}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        }
+    });
+    origin
+}
+
+#[test]
+fn a_linked_hand_wears_the_look_of_its_room_and_the_view_of_the_link() {
+    let room = json!({
+        "name":"River Club","website":"river.example","logo":"/v1/room/assets/logo.svg",
+        "layout":{"table":"octagon","cards":"classic"},
+        "art":{"card_back":"/v1/room/assets/gone.png","from_a_newer_server":1},
+        "theme":{"dark":{"felt_hi":"#123456"},"felt":"room"},
+        "voice":{"enabled":true}
+    });
+    let origin = serve(vec![
+        (
+            concat!("/hand/", "0573547a-45b3-4092-bda0-3639ad1faebc", ".json"),
+            "application/json",
+            fixture().to_string(),
+        ),
+        ("/v1/room", "application/json", room.to_string()),
+        (
+            "/v1/room/assets/logo.svg",
+            "image/svg+xml",
+            "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'/>".into(),
+        ),
+    ]);
+    let tmp = tempfile::tempdir().unwrap();
+    let output = tmp.path().join("linked.svg");
+    let result = Command::new(env!("CARGO_BIN_EXE_nlh"))
+        .arg("hand")
+        .arg(format!(
+            "{origin}/hand/{HAND}?step=2&theme=dark&layout=portrait&lang=es&ref=123"
+        ))
+        .arg("-o")
+        .arg(&output)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let svg = fs::read_to_string(output).unwrap();
+    assert!(
+        svg.contains("data:image/svg+xml;base64,"),
+        "the room's logo"
+    );
+    assert!(svg.contains("#123456"), "the room's felt");
+    assert!(svg.contains(">River Club</text>"));
+    assert!(svg.contains(">river.example?123</text>"));
+    assert!(svg.contains(r#"width="720" height="1280""#));
+    assert!(svg.contains("Bote"), "the linked language");
 }
 
 #[test]
@@ -314,12 +399,17 @@ fn renders_branded_mp4_with_and_without_commentary_and_audio() {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        stderr.contains("note: the cards of 2 of 2 players are still private"),
+        "{stderr}"
+    );
     let first = fs::read(&output).unwrap();
     let streams = probe(&output);
     assert_eq!(streams["streams"][0]["codec_name"], "h264");
     assert_eq!(streams["streams"][0]["pix_fmt"], "yuv420p");
-    assert_eq!(streams["streams"][0]["width"], 1200);
-    assert_eq!(streams["streams"][0]["height"], 630);
+    assert_eq!(streams["streams"][0]["width"], 1920);
+    assert_eq!(streams["streams"][0]["height"], 1080);
     assert_eq!(streams["streams"][1]["codec_name"], "aac");
 
     assert!(!render(true, &[]).status.success());
@@ -334,6 +424,6 @@ fn renders_branded_mp4_with_and_without_commentary_and_audio() {
     let muted = probe(&output);
     assert_eq!(muted["streams"].as_array().unwrap().len(), 1);
     assert_eq!(muted["streams"][0]["codec_name"], "h264");
-    assert_eq!(muted["streams"][0]["width"], 720);
-    assert_eq!(muted["streams"][0]["height"], 1280);
+    assert_eq!(muted["streams"][0]["width"], 1080);
+    assert_eq!(muted["streams"][0]["height"], 1920);
 }
