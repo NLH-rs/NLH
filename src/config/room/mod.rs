@@ -3,11 +3,13 @@
 //! as-is by `GET /v1/room`.
 //!
 //! The section is data, never code: images and fonts must be paths on this
-//! server or `data:` images, colours use a small CSS colour syntax, and layout
-//! and theme keys come from fixed lists. A client that holds the keys of
-//! several rooms can therefore apply any room's look safely.
+//! server or `data:` images, colours are served as hex, and layout and theme
+//! keys come from fixed lists. A client on any platform can therefore apply the
+//! whole look without a CSS engine, and one that holds the keys of several rooms
+//! can do so safely.
 
 mod assets;
+mod color;
 mod layout;
 mod prints;
 #[cfg(test)]
@@ -24,11 +26,12 @@ use serde::{Deserialize, Serialize};
 use super::Errs;
 
 pub use assets::{ASSET_PREFIX, RoomAsset, RoomAssets};
+pub use color::Color;
 pub use layout::{RoomLayout, Table};
 pub use prints::RoomPrints;
 pub use theme::{FELTS, RoomTheme};
 
-use theme::valid_font;
+use theme::valid_family;
 
 const MAX_NAME: usize = 24;
 const MAX_TAGLINE: usize = 48;
@@ -38,6 +41,7 @@ const MAX_LINK_LABEL: usize = 32;
 const MAX_URL: usize = 512;
 const MAX_IMAGE: usize = 64 * 1024;
 const MAX_FONTS: usize = 8;
+const FONT_FILES: &[&str] = &[".woff2", ".ttf", ".otf"];
 
 /// `[room]` section.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -79,9 +83,6 @@ pub struct RoomConfig {
     pub locales: BTreeMap<String, RoomLocale>,
     /// Colours, fonts and the default theme and felt.
     pub theme: RoomTheme,
-    /// A stylesheet on this server's origin (`/room.css`) loaded after the
-    /// built-in styles, for anything the theme keys do not cover.
-    pub stylesheet: Option<String>,
 }
 
 impl Default for RoomConfig {
@@ -102,7 +103,6 @@ impl Default for RoomConfig {
             links: Vec::new(),
             locales: BTreeMap::new(),
             theme: RoomTheme::default(),
-            stylesheet: None,
         }
     }
 }
@@ -151,7 +151,7 @@ impl RoomArt {
 pub struct RoomFont {
     /// Family name, as used in `room.theme.font` and its siblings.
     pub family: String,
-    /// Path of a `.woff2` file on this server.
+    /// Path of a `.woff2`, `.ttf` or `.otf` file on this server.
     pub src: String,
     /// A weight (`700`) or, for a variable font, a range (`200 800`).
     #[serde(default = "default_weight")]
@@ -218,13 +218,16 @@ impl RoomConfig {
         }
         for (i, font) in self.fonts.iter().enumerate() {
             let key = |field: &str| format!("room.fonts[{i}].{field}");
-            if !valid_font(&font.family) || font.family.contains([',', '\'', '"']) {
+            if !valid_family(&font.family) {
                 e.push(key("family"), "must be one unquoted family name");
             }
-            if !valid_path(&font.src) || !font.src.ends_with(".woff2") {
+            if !valid_path(&font.src) || !FONT_FILES.iter().any(|end| font.src.ends_with(end)) {
                 e.push(
                     key("src"),
-                    format!("must be the path of a .woff2 file such as {ASSET_PREFIX}body.woff2"),
+                    format!(
+                        "must be the path of a {} file such as {ASSET_PREFIX}body.woff2",
+                        FONT_FILES.join(", ")
+                    ),
                 );
             } else if !self.files.resolves(&font.src) {
                 e.push(key("src"), "names a file that is not in room.assets");
@@ -276,14 +279,6 @@ impl RoomConfig {
                     "must be an https:// URL or a path such as /rules.html",
                 );
             }
-        }
-        if let Some(sheet) = &self.stylesheet
-            && !valid_path(sheet)
-        {
-            e.push(
-                "room.stylesheet",
-                "must be a path on this server's origin such as /room.css",
-            );
         }
         if self.locales.len() > 40 {
             e.push("room.locales", "must have at most 40 entries");

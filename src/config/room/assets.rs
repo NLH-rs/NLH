@@ -47,7 +47,7 @@ impl RoomAssets {
             }
             let content_type = content_type(name).ok_or_else(|| {
                 format!(
-                    "{name}: must be a lowercase .svg, .png, .jpg, .webp, .avif or .woff2 name of at most {MAX_FILE_NAME} letters, digits, dots, hyphens and underscores"
+                    "{name}: must be a lowercase .svg, .png, .jpg, .webp, .avif, .woff2, .ttf or .otf name of at most {MAX_FILE_NAME} letters, digits, dots, hyphens and underscores"
                 )
             })?;
             if files.len() == MAX_FILES {
@@ -104,6 +104,8 @@ fn content_type(name: &str) -> Option<&'static str> {
         "webp" => Some("image/webp"),
         "avif" => Some("image/avif"),
         "woff2" => Some("font/woff2"),
+        "ttf" => Some("font/ttf"),
+        "otf" => Some("font/otf"),
         _ => None,
     }
 }

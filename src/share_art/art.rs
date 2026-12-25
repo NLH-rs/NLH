@@ -7,7 +7,10 @@ use resvg::{tiny_skia, usvg};
 use uuid::Uuid;
 
 use super::{HEIGHT, Language as Lang, WIDTH, avatar, valid_accent};
-use crate::{config::RoomConfig, store::benchmarks::Rankings};
+use crate::{
+    config::{Color, RoomConfig},
+    store::benchmarks::Rankings,
+};
 
 const BG: &str = "#0b141c";
 const ROW: &str = "#142632";
@@ -139,9 +142,9 @@ pub(crate) struct CardBrand<'a> {
 }
 
 impl<'a> CardBrand<'a> {
-    /// The room's name, logo and default palette. The rasterizer knows fewer
-    /// colour notations than CSS, so only plain hex counts, and a palette that
-    /// leaves out part of the page is not mixed with the built-in one.
+    /// The room's name, logo and default palette. A card is opaque, so a
+    /// translucent colour does not count, and a palette that leaves out part of
+    /// the page is not mixed with the built-in one.
     pub(crate) fn of(room: &'a RoomConfig) -> Self {
         let colors = if room.theme.default.as_deref() == Some("light") {
             &room.theme.light
@@ -151,7 +154,7 @@ impl<'a> CardBrand<'a> {
         let color = |key: &str| {
             colors
                 .get(key)
-                .map(String::as_str)
+                .map(Color::as_str)
                 .filter(|color| valid_accent(color))
         };
         let page = (|| {
@@ -166,7 +169,7 @@ impl<'a> CardBrand<'a> {
         Self {
             name: &room.name,
             logo: room.prints.logo.as_deref(),
-            accent: color("accent").or_else(|| color("spot")).unwrap_or(MINT),
+            accent: color("accent").unwrap_or(MINT),
             bg,
             row,
             text,
@@ -382,7 +385,9 @@ mod tests {
         };
         let plain = draw(&room);
         assert!(plain.contains(">A &amp; B</text>") && plain.contains(MINT));
-        room.theme.dark.insert("accent".into(), "#ff5a7a".into());
+        room.theme
+            .dark
+            .insert("accent".into(), "#ff5a7a".parse().unwrap());
         assert!(draw(&room).contains("#ff5a7a") && draw(&room).contains(BG));
         for (key, color) in [
             ("accent", "#d81e5b"),
@@ -391,7 +396,7 @@ mod tests {
             ("text", "#1d2352"),
             ("muted", "#5b638a"),
         ] {
-            room.theme.light.insert(key.into(), color.into());
+            room.theme.light.insert(key.into(), color.parse().unwrap());
         }
         room.theme.default = Some("light".into());
         room.prints.logo = Some("data:image/svg+xml;base64,PHN2Zy8+".into());
@@ -399,11 +404,13 @@ mod tests {
         assert!(own.contains("#edf0f5") && own.contains("PHN2Zy8+") && !own.contains(BG));
         assert!(!own.contains(BRAND));
         room.theme.default = None;
-        // The rasterizer's fonts and colours are narrower than CSS.
-        room.theme
-            .dark
-            .insert("accent".into(), "oklch(0.7 0.1 80)".into());
-        assert!(draw(&room).contains(MINT));
+        // Any CSS notation is drawn; a card has nothing for a translucent colour to show.
+        for (color, drawn) in [("hsl(0 100% 50%)", "#ff0000"), ("#ff000080", MINT)] {
+            room.theme
+                .dark
+                .insert("accent".into(), color.parse().unwrap());
+            assert!(draw(&room).contains(drawn), "{color}");
+        }
     }
 
     #[test]

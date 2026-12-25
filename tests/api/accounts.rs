@@ -207,14 +207,13 @@ name = "Royal Flush"
 tagline = "Poker on every chain"
 logo = "/royal.svg"
 website = "royal.example"
-stylesheet = "/royal.css"
 [[room.links]]
 label = "Rules"
 url = "https://royal.example/rules"
 [room.theme]
 default = "light"
 felt = "room"
-font = "\"Inter\", system-ui, sans-serif"
+font = ["Inter", "system-ui", "sans-serif"]
 [room.theme.dark]
 accent = "#c0392b"
 felt_hi = "#3a7bd5"
@@ -233,7 +232,12 @@ accent = "rgb(160 40 30)"
     assert_eq!(room["links"][0]["label"], "Rules");
     assert_eq!(room["theme"]["felt"], "room");
     assert_eq!(room["theme"]["dark"]["accent"], "#c0392b");
-    assert_eq!(room["theme"]["light"]["accent"], "rgb(160 40 30)");
+    assert_eq!(room["theme"]["light"]["accent"], "#a0281e");
+    assert_eq!(
+        room["theme"]["font"],
+        json!(["Inter", "system-ui", "sans-serif"])
+    );
+    assert_eq!(room["theme"]["font_mono"], json!([]));
 }
 
 #[tokio::test]

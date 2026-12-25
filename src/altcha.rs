@@ -6,13 +6,16 @@
 //!
 //! ```json
 //! {"algorithm":"SHA-256","challenge":"<hex sha256(salt + number)>",
-//!  "maxnumber":100000,"salt":"<random hex>?expires=<unix secs>",
+//!  "maxnumber":100000,"salt":"<random hex>?expires=<unix secs>&",
 //!  "signature":"<hex hmac_sha256(key, challenge)>"}
 //! ```
 //!
 //! The client searches the secret `number` in `0..=maxnumber` for which
 //! `sha256(salt + decimal number)` equals `challenge` (about `maxnumber / 2`
-//! hashes), then sends `Altcha: base64(JSON {algorithm, challenge, number,
+//! hashes). The `&` that ends the salt keeps it apart from the number: without
+//! it a client could move leading digits of the number into `expires`, which
+//! hashes the same, and spend one solution again after the replay set forgot it.
+//! The client then sends `Altcha: base64(JSON {algorithm, challenge, number,
 //! salt, signature})` with the protected request.
 //!
 //! # Verification ([`Altcha::verify`])
@@ -71,7 +74,7 @@ pub struct Challenge {
     pub challenge: String,
     /// Upper bound of the secret number.
     pub maxnumber: u32,
-    /// Random hex plus the `?expires=<unix secs>` parameter.
+    /// Random hex plus the `?expires=<unix secs>&` parameter.
     pub salt: String,
     /// Hex `hmac_sha256(key, challenge)`.
     pub signature: String,
@@ -128,12 +131,13 @@ fn digest(salt: &str, number: u64) -> [u8; 32] {
     hasher.finalize().into()
 }
 
-/// The `expires` parameter (Unix seconds) of a salt, if it is well-formed.
+/// The `expires` parameter (Unix seconds) of a salt this server made: the one
+/// parameter, ended by the delimiter that separates it from the number.
 fn expiry_of(salt: &str) -> Option<u64> {
     let (_, params) = salt.split_once('?')?;
     params
-        .split('&')
-        .find_map(|p| p.strip_prefix("expires="))?
+        .strip_prefix("expires=")?
+        .strip_suffix('&')?
         .parse()
         .ok()
 }
@@ -294,7 +298,7 @@ impl Altcha {
         let mut raw = [0u8; SALT_BYTES];
         getrandom::fill(&mut raw).map_err(|_| KeyError::NoEntropy)?;
         let salt = format!(
-            "{}?expires={}",
+            "{}?expires={}&",
             hex::encode(raw),
             now_secs.saturating_add(self.expires_secs)
         );
@@ -472,7 +476,7 @@ mod tests {
             f(&mut p);
             encode(&p)
         };
-        let forged_salt = format!("{}?expires={}", "ab".repeat(16), NOW + 60);
+        let forged_salt = format!("{}?expires={}&", "ab".repeat(16), NOW + 60);
         let own_challenge = hex::encode(digest(&forged_salt, 5));
         let cases = [
             ("wrong number", with(&|p| p.number = (n + 1) % 1_001)),
@@ -524,6 +528,33 @@ mod tests {
             Ok(()),
             "the untouched proof still works"
         );
+    }
+
+    #[test]
+    fn digits_of_the_number_cannot_extend_the_expiry() {
+        let altcha = service(1_000, 10);
+        let (c, number) = std::iter::repeat_with(|| altcha.challenge(NOW).unwrap())
+            .find_map(|c| c.solve().filter(|n| *n >= 100).map(|n| (c, n)))
+            .unwrap();
+        // The same bytes are hashed, split elsewhere between salt and number.
+        let digits = number.to_string();
+        let spliced = Challenge {
+            salt: format!("{}{}", c.salt, &digits[..1]),
+            ..c.clone()
+        };
+        let rest = digits[1..].parse::<u64>().unwrap();
+        for salt in [
+            spliced.salt.clone(),
+            c.salt.replace('&', &digits[..1]),
+            c.salt.trim_end_matches('&').to_owned(),
+        ] {
+            let forged = Challenge { salt, ..c.clone() };
+            assert_eq!(
+                altcha.verify(&forged.header_value(rest), NOW),
+                Err(VerifyError::Invalid)
+            );
+        }
+        assert_eq!(altcha.verify(&c.header_value(number), NOW), Ok(()));
     }
 
     #[test]

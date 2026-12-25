@@ -160,12 +160,12 @@ On-chain assets show `decimals`, `unit` (a decimal string, base units per chip),
 
 (For play assets `starting_balance` is present and the withdrawal fields are `null`; for on-chain assets `starting_balance` is omitted.)
 
-`/v1/room` returns the [`[room]`](../guide/configuration#room) section as configured, plus `voice`; the web client uses it for its name, screens, artwork, fonts, colours and the voice controls:
+`/v1/room` returns the [`[room]`](../guide/configuration#room) section as configured, plus `voice`; clients use it for its name, screens, artwork, fonts, colours and the voice controls:
 
 ```json
 { "name": "Royal Star", "tagline": "Poker under the stars", "money_mode": "both",
   "description": "Cash games and tournaments at the Royal Star club.",
-  "logo": "/v1/room/assets/royal-star.svg", "website": "royalstar.example", "stylesheet": null,
+  "logo": "/v1/room/assets/royal-star.svg", "website": "royalstar.example",
   "links": [{ "label": "House rules", "url": "https://royalstar.example/rules" }],
   "art": { "cash": null, "tournaments": null, "benchmarks": null, "navigation": null,
            "pattern": null, "table": null, "card_back": "/v1/room/assets/back.svg", "coin": null },
@@ -173,12 +173,14 @@ On-chain assets show `decimals`, `unit` (a decimal string, base units per chip),
   "layout": { "home": "cash", "sections": ["cash", "tournaments", "benchmarks", "cashier"],
               "navigation": "top", "hero": "poster", "catalog": "grid", "leaderboard": "list",
               "ranking": "players", "table": "racetrack", "cards": "classic" },
-  "theme": { "default": "dark", "felt": "room", "font": null, "font_display": null,
-             "font_mono": null, "shadow": "offset", "heading_case": "none",
+  "theme": { "default": "dark", "felt": "room", "font": ["Star Sans", "sans-serif"],
+             "font_display": [], "font_mono": [], "shadow": "offset", "heading_case": "none",
              "dark": { "accent": "#e0a526", "felt_hi": "#7a2a3a", "felt_mid": "#5a1a2a", "felt_lo": "#33101a" },
              "light": {} },
   "voice": { "enabled": false, "real_money": false } }
 ```
+
+Colours are always `#rrggbb`, or `#rrggbbaa` when translucent, whatever notation the configuration uses. Fonts are lists of family names in order of preference; an empty list, a missing colour and `null` mean the client's own. Every path starts at the server's origin. The [theme contract](../guide/configuration#the-theme-contract) lists what a client on any platform can rely on.
 
 `voice.enabled` says whether table [voice chat](#voice) is on (it is once `voice.public_addr` is configured), and `voice.real_money` whether it is allowed at tables of non-play assets. Both are `false` without configuration.
 
@@ -194,11 +196,11 @@ curl -s $BASE/v1/altcha
 { "algorithm": "SHA-256",
   "challenge": "5d3c…(64 hex)",
   "maxnumber": 100000,
-  "salt": "9f1e…(32 hex)?expires=1767225900",
+  "salt": "9f1e…(32 hex)?expires=1767225900&",
   "signature": "a07b…(64 hex)" }
 ```
 
-Find the integer `number` in `0..=maxnumber` for which `sha256(salt + number)` (the salt as given, then the number in decimal) equals `challenge`, and send `Altcha: <base64 of the JSON {"algorithm","challenge","number","salt","signature"}>` with the request (the fields as served, plus your `number`; extra fields such as `took` are ignored). The `altcha` widget does exactly this. A challenge is valid until the Unix time in `expires` (`altcha.expires_secs` after it was issued) and works once, whether or not the request it accompanied succeeded afterwards. Errors: `403 altcha_required` (no header), `403 altcha_invalid` (malformed, wrong solution, forged or altered challenge, expired, already used), `503 busy` with `retry-after: 1` while the server holds as many unexpired solved challenges as `altcha.max_pending`. The rate limit answers first (`429`), a request that is not authenticated is `401` before its proof is looked at, and for sign-up a malformed name is `422` without spending the proof. Browsers may send the header cross-origin (`Altcha` is in the CORS allowed headers).
+Find the integer `number` in `0..=maxnumber` for which `sha256(salt + number)` (the salt as given, with its final `&`, then the number in decimal) equals `challenge`, and send `Altcha: <base64 of the JSON {"algorithm","challenge","number","salt","signature"}>` with the request (the fields as served, plus your `number`; extra fields such as `took` are ignored). The `altcha` widget does exactly this. A challenge is valid until the Unix time in `expires` (`altcha.expires_secs` after it was issued) and works once, whether or not the request it accompanied succeeded afterwards. Errors: `403 altcha_required` (no header), `403 altcha_invalid` (malformed, wrong solution, forged or altered challenge, expired, already used), `503 busy` with `retry-after: 1` while the server holds as many unexpired solved challenges as `altcha.max_pending`. The rate limit answers first (`429`), a request that is not authenticated is `401` before its proof is looked at, and for sign-up a malformed name is `422` without spending the proof. Browsers may send the header cross-origin (`Altcha` is in the CORS allowed headers).
 
 ## Accounts
 

@@ -1,5 +1,8 @@
 use super::*;
-use crate::store::fixtures::*;
+use crate::{
+    notify::{Subscriber, Topic},
+    store::fixtures::*,
+};
 
 const DEST: &str = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 
@@ -150,8 +153,16 @@ fn status_machine_and_refund_on_failure() {
     ));
     s.with_tx(|tx| tx.mark_broadcast(&w.id, 3))
         .expect("broadcast");
+    let player = Subscriber::new();
+    let topic = Topic::Account(a.parse().expect("id"));
+    s.hub().subscribe(&player, topic.clone());
     s.with_tx(|tx| tx.mark_failed(&w.id, "reverted", 4))
         .expect("failed");
+    assert_eq!(
+        player.take_dirty(),
+        [topic].into(),
+        "the refund reaches an open client"
+    );
     let f = s
         .with_read(|tx| tx.withdrawal(&w.id))
         .expect("read")

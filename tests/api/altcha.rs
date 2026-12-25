@@ -47,7 +47,10 @@ async fn the_challenge_has_the_altcha_v1_shape_and_is_solvable() {
     let salt = c["salt"].as_str().expect("salt");
     let (random, params) = salt.split_once("?expires=").expect("expires parameter");
     assert!(random.len() >= 32 && random.bytes().all(|b| b.is_ascii_hexdigit()));
-    assert_eq!(params.parse::<u64>().unwrap(), START / 1000 + 300);
+    let expires = params
+        .strip_suffix('&')
+        .expect("a delimiter before the number");
+    assert_eq!(expires.parse::<u64>().unwrap(), START / 1000 + 300);
     let challenge = c["challenge"].as_str().expect("challenge");
     assert_eq!(challenge.len(), 64);
     assert_eq!(c["signature"].as_str().expect("signature").len(), 64);

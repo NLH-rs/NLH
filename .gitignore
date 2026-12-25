@@ -2,3 +2,4 @@
 /.env
 /nlh.toml
 /*.sqlite*
+.DS_Store

@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-25
+
+### Added
+
+- `[room.theme]` colours `tint_violet`, `tint_mint`, `tint_coral` and `tint_sky` for the badges of formats, podium places and bots.
+- Room fonts may be `.ttf` or `.otf` files as well as `.woff2`, for clients without a browser engine.
+- The documentation describes the theme contract every client can rely on.
+
+### Changed
+
+- **Breaking:** `GET /v1/room` serves every theme colour as `#rrggbb` or `#rrggbbaa`. The configuration still takes `rgb()`, `hsl()`, `oklch()` and `oklab()`, and shared pictures now draw those colours too instead of the built-in ones.
+- **Breaking:** `room.theme.font`, `font_display` and `font_mono` are lists of family names, such as `["Inter", "sans-serif"]`, instead of CSS strings.
+
+### Removed
+
+- **Breaking:** `room.stylesheet`. It only worked in a web client on the room's own origin; the theme keys work in every client.
+- **Breaking:** the theme colour `spot`. Set `accent`.
+
+### Fixed
+
+- A refunded withdrawal updates the player's balance at once instead of at the next reload.
+
+### Security
+
+- A solved Altcha challenge can no longer be spent a second time by moving digits of its number into the expiry. The salt now ends with `&`, as Altcha's own libraries do; clients that hash the salt as given need no change.
+
 ## [0.35.0] - 2026-12-23
 
 ### Added

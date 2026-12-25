@@ -4,17 +4,17 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::Errs;
+use super::{Color, Errs};
 
-const MAX_FONT: usize = 200;
-const MAX_COLOR: usize = 64;
+const MAX_FAMILY: usize = 64;
+const MAX_FAMILIES: usize = 8;
 
 /// Theme keys an operator may set, per theme (`[room.theme.dark]`,
-/// `[room.theme.light]`). The web client maps each to a CSS custom property.
+/// `[room.theme.light]`). They name roles, not places in one client: the web
+/// client maps each to a CSS custom property, another toolkit to its own.
 pub const THEME_COLORS: &[&str] = &[
     "ink",
     "paper",
-    "spot",
     "accent",
     "accent_hi",
     "accent_lo",
@@ -38,6 +38,10 @@ pub const THEME_COLORS: &[&str] = &[
     "nav",
     "on_nav",
     "win",
+    "tint_violet",
+    "tint_mint",
+    "tint_coral",
+    "tint_sky",
     "card_face",
     "card_back",
     "suit_black",
@@ -68,20 +72,20 @@ pub struct RoomTheme {
     pub default: Option<String>,
     /// Felt for visitors who never picked one; `room` uses `felt_*` below.
     pub felt: Option<String>,
-    /// Body font stack, e.g. `"Inter", system-ui, sans-serif`.
-    pub font: Option<String>,
-    /// Heading and number font stack.
-    pub font_display: Option<String>,
-    /// Font stack of labels, counters and other small figures.
-    pub font_mono: Option<String>,
+    /// Body font families in order of preference, e.g. `["Inter", "sans-serif"]`.
+    pub font: Vec<String>,
+    /// Families of headings and numbers.
+    pub font_display: Vec<String>,
+    /// Families of labels, counters and other small figures.
+    pub font_mono: Vec<String>,
     /// How raised surfaces cast their shadow.
     pub shadow: Shadow,
     /// Letter case of headings.
     pub heading_case: HeadingCase,
     /// Colours for the dark theme, keyed by [`THEME_COLORS`].
-    pub dark: BTreeMap<String, String>,
+    pub dark: BTreeMap<String, Color>,
     /// Colours for the light theme, keyed by [`THEME_COLORS`].
-    pub light: BTreeMap<String, String>,
+    pub light: BTreeMap<String, Color>,
     /// Overrides for shared radius, border, spacing and elevation roles.
     pub design: RoomDesign,
 }
@@ -173,32 +177,26 @@ impl RoomTheme {
         {
             e.push("room.theme.felt", "room needs felt_hi, felt_mid and felt_lo in [room.theme.dark] or [room.theme.light]");
         }
-        for (key, font) in [
+        for (key, families) in [
             ("room.theme.font", &self.font),
             ("room.theme.font_display", &self.font_display),
             ("room.theme.font_mono", &self.font_mono),
         ] {
-            if let Some(f) = font
-                && !valid_font(f)
-            {
+            if families.len() > MAX_FAMILIES || !families.iter().all(|f| valid_family(f)) {
                 e.push(
                     key,
-                    "must be a font list of letters, digits, spaces, quotes, commas and hyphens",
+                    format!(
+                        "must list at most {MAX_FAMILIES} family names of letters, digits, spaces and hyphens"
+                    ),
                 );
             }
         }
         for (name, colors) in [("dark", &self.dark), ("light", &self.light)] {
-            for (key, value) in colors {
-                let at = format!("room.theme.{name}.{key}");
+            for key in colors.keys() {
                 if !THEME_COLORS.contains(&key.as_str()) {
                     e.push(
-                        at,
+                        format!("room.theme.{name}.{key}"),
                         format!("unknown colour; use one of {}", THEME_COLORS.join(", ")),
-                    );
-                } else if !valid_color(value) {
-                    e.push(
-                        at,
-                        "must be a colour such as #d6b26a, rgb(214 178 106) or hsl(40 55% 63%)",
                     );
                 }
             }
@@ -206,31 +204,11 @@ impl RoomTheme {
     }
 }
 
-pub(super) fn valid_font(s: &str) -> bool {
-    !s.trim().is_empty()
-        && s.len() <= MAX_FONT
+/// One font family, unquoted: a `[[room.fonts]]` family, one the visitor has,
+/// or a generic name such as `system-ui`.
+pub(super) fn valid_family(s: &str) -> bool {
+    s.trim() == s
+        && (1..=MAX_FAMILY).contains(&s.len())
         && s.chars()
-            .all(|c| c.is_alphanumeric() || " ,'\"-".contains(c))
-}
-
-/// `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, or `rgb()`, `rgba()`, `hsl()`,
-/// `hsla()`, `oklch()`, `oklab()` with numbers, `%`, `.`, `,`, `/` and spaces.
-pub(super) fn valid_color(s: &str) -> bool {
-    if s.len() > MAX_COLOR {
-        return false;
-    }
-    if let Some(hex) = s.strip_prefix('#') {
-        return [3, 4, 6, 8].contains(&hex.len()) && hex.bytes().all(|b| b.is_ascii_hexdigit());
-    }
-    let Some((func, rest)) = s.split_once('(') else {
-        return false;
-    };
-    let Some(args) = rest.strip_suffix(')') else {
-        return false;
-    };
-    ["rgb", "rgba", "hsl", "hsla", "oklch", "oklab"].contains(&func)
-        && !args.trim().is_empty()
-        && args.bytes().all(|b| {
-            b.is_ascii_digit() || b" .,%/-".contains(&b) || b == b'e' || b == b'g' || b == b'd'
-        })
+            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-'))
 }

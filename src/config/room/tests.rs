@@ -2,10 +2,7 @@
 
 use std::fs;
 
-use super::{
-    theme::{valid_color, valid_font},
-    *,
-};
+use super::*;
 
 fn errors(room: &RoomConfig) -> Vec<String> {
     let mut e = Errs::default();
@@ -56,30 +53,41 @@ overlay = 0
 }
 
 #[test]
-fn colors() {
-    for ok in [
-        "#fff",
-        "#d6b26a",
-        "#d6b26a80",
-        "rgb(214 178 106)",
-        "rgba(0, 0, 0, .5)",
-        "hsl(40deg 55% 63%)",
-        "oklch(0.7 0.1 80)",
+fn colors_are_served_as_hex_whatever_the_notation() {
+    let parse = |text: &str| text.parse::<Color>().map(|c| c.as_str().to_owned());
+    for (text, hex) in [
+        ("#fff", "#ffffff"),
+        ("#D6B26A", "#d6b26a"),
+        ("#d6b26a80", "#d6b26a80"),
+        ("#d6b26aff", "#d6b26a"),
+        ("rgb(214 178 106)", "#d6b26a"),
+        ("rgba(0, 0, 0, .5)", "#00000080"),
+        ("hsl(0deg 100% 50%)", "#ff0000"),
+        ("oklch(1 0 0)", "#ffffff"),
+        ("oklab(0 0 0)", "#000000"),
     ] {
-        assert!(valid_color(ok), "{ok}");
+        assert_eq!(parse(text).as_deref(), Ok(hex), "{text}");
     }
     for bad in [
+        "",
         "red",
+        "d6b26a",
         "#ggg",
         "#12345",
         "url(x)",
+        "var(--x)",
+        "rgb(,,,)",
         "rgb(1 2 3); color: red",
         "expression(alert(1))",
         "rgb()",
         "hsl(1 2 3",
     ] {
-        assert!(!valid_color(bad), "{bad}");
+        assert!(parse(bad).is_err(), "{bad}");
     }
+    let theme: RoomTheme = toml::from_str("[dark]\naccent = \"hsl(0 100% 50%)\"").unwrap();
+    let public = serde_json::to_value(&theme).unwrap();
+    assert_eq!(public["dark"]["accent"], "#ff0000");
+    assert!(toml::from_str::<RoomTheme>("[dark]\naccent = \"url(x)\"").is_err());
 }
 
 #[test]
@@ -92,8 +100,8 @@ fn images_and_paths_stay_on_the_site() {
     assert!(!valid_image("javascript:alert(1)"));
     assert!(!valid_image("data:text/html;base64,PGgxPg=="));
     assert!(!valid_image("/a\"b.svg"));
-    assert!(valid_path("/room.css"));
-    assert!(!valid_path("/room.css onload=x"));
+    assert!(valid_path("/rules"));
+    assert!(!valid_path("/rules onload=x"));
     assert!(valid_https("https://example.com/rules"));
     assert!(!valid_https("http://example.com"));
 }
@@ -104,7 +112,6 @@ fn reports_each_bad_key() {
         name: String::new(),
         logo: Some("https://cdn.example/logo.png".into()),
         website: Some("bad host".into()),
-        stylesheet: Some("https://cdn.example/x.css".into()),
         links: vec![RoomLink {
             label: "Rules".into(),
             url: "javascript:alert(1)".into(),
@@ -113,22 +120,21 @@ fn reports_each_bad_key() {
     };
     room.theme.default = Some("blue".into());
     room.theme.felt = Some("room".into());
-    room.theme.font = Some("x; } body { display: none".into());
-    room.theme.dark.insert("accent".into(), "url(x)".into());
+    room.theme.font = vec!["x; } body { display: none".into()];
+    room.theme.font_mono = vec!["monospace".into(); 9];
     room.theme
         .dark
-        .insert("background-image".into(), "#fff".into());
+        .insert("background-image".into(), "#fff".parse().unwrap());
     let keys = errors(&room);
     for key in [
         "room.name",
         "room.logo",
         "room.website",
-        "room.stylesheet",
         "room.links[0].url",
         "room.theme.default",
         "room.theme.felt",
         "room.theme.font",
-        "room.theme.dark.accent",
+        "room.theme.font_mono",
         "room.theme.dark.background-image",
     ] {
         assert!(keys.iter().any(|k| k == key), "{key} missing from {keys:?}");
@@ -140,7 +146,7 @@ fn room_felt_with_colors_is_valid() {
     let mut room = RoomConfig::default();
     room.theme.felt = Some("room".into());
     for k in ["felt_hi", "felt_mid", "felt_lo"] {
-        room.theme.dark.insert(k.into(), "#224466".into());
+        room.theme.dark.insert(k.into(), "#224466".parse().unwrap());
     }
     assert!(errors(&room).is_empty());
 }
@@ -278,7 +284,9 @@ fn font_faces_take_one_family_and_a_weight_or_range() {
         });
         errors(&room)
     };
-    assert!(face("Body Face", "/f.woff2", "200 800").is_empty());
+    for file in ["/f.woff2", "/f.ttf", "/f.otf"] {
+        assert!(face("Body Face", file, "200 800").is_empty());
+    }
     assert_eq!(
         face("A, B", "https://cdn.example/f.woff2", "800 200"),
         [
@@ -287,5 +295,7 @@ fn font_faces_take_one_family_and_a_weight_or_range() {
             "room.fonts[0].weight"
         ]
     );
-    assert!(valid_font("\"Body Face\", sans-serif"));
+    for family in ["", " Body", "\"Body\"", "Body; x"] {
+        assert_eq!(face(family, "/f.ttf", "400"), ["room.fonts[0].family"]);
+    }
 }

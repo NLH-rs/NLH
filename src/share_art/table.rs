@@ -3,7 +3,7 @@
 use std::{f64::consts::TAU, fmt::Write};
 
 use crate::{
-    config::{RoomConfig, RoomPrints, Table},
+    config::{Color, RoomConfig, RoomPrints, Table},
     history::{DetailSeat, HandDetail},
     poker::{MAX_SEATS, engine::LoggedKind},
 };
@@ -115,12 +115,12 @@ impl<'a> HandStyle<'a> {
         let light = theme.or_else(|| config.and_then(|c| c.default.as_deref())) == Some("light");
         let selected = felt.or_else(|| config.and_then(|c| c.felt.as_deref()));
         let colors = config.map(|c| if light { &c.light } else { &c.dark });
-        let color = |key| colors.and_then(|map| map.get(key)).map(String::as_str);
+        let color = |key| colors.and_then(|map| map.get(key)).map(Color::as_str);
         let felt_color = |key| {
             color(key).or_else(|| {
                 config
                     .and_then(|c| c.light.get(key).or_else(|| c.dark.get(key)))
-                    .map(String::as_str)
+                    .map(Color::as_str)
             })
         };
         let emerald = ["#138c70", "#076c59", "#043f39"];
@@ -154,10 +154,7 @@ impl<'a> HandStyle<'a> {
             bg: color("bg").unwrap_or(if light { "#f5f3eb" } else { "#17171b" }),
             ink: color("ink").unwrap_or(INK),
             foreground: color("text").unwrap_or(if light { "#17171b" } else { PAPER }),
-            accent: accent
-                .or_else(|| color("accent"))
-                .or_else(|| color("spot"))
-                .unwrap_or(GOLD),
+            accent: accent.or_else(|| color("accent")).unwrap_or(GOLD),
             back: color("card_back").unwrap_or(if selected == Some("burgundy") {
                 "#2155be"
             } else {

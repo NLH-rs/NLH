@@ -424,7 +424,7 @@ Do not remove an asset from an existing database while it has stored games: the 
 
 ## `[room]`
 
-How the [web client](./deployment) presents the room: its name, files, screens and look. A room can keep the stock club or turn the client into another product, whichever site hosts the client. The section is data, never code: the client applies known layouts, tokens, images and fonts, so opening a room cannot run its scripts or styles next to the keys of your other rooms. Everything is optional and served by [`GET /v1/room`](../reference/api#service). The web client applies it on load and caches it, so returning visitors see the room's look before the first request.
+How [clients](./deployment) present the room: its name, files, screens and look. A room can keep the stock club or turn the client into another product, whichever site hosts the client. The section is data, never code: the client applies known layouts, tokens, images and fonts, so opening a room cannot run its scripts or styles next to the keys of your other rooms. Everything is optional and served by [`GET /v1/room`](../reference/api#service). The web client applies it on load and caches it, so returning visitors see the room's look before the first request.
 
 | Key | Default | Description |
 |---|---|---|
@@ -435,7 +435,6 @@ How the [web client](./deployment) presents the room: its name, files, screens a
 | `assets` | none | A directory, relative to the configuration file, whose files the server publishes at `/v1/room/assets/<name>`. See [room files](#room-files). |
 | `logo` | built-in mark | A path on this server (`/v1/room/assets/logo.svg`) or a `data:image/` URI (SVG, PNG, WebP, JPEG, GIF, AVIF; at most 64 KiB). Used in the navigation, on the felt, on card backs and as the favicon. |
 | `website` | the host | The site printed on the felt, for example `poker.example.com`. Unset, the felt shows the host serving the web client. |
-| `stylesheet` | none | A path (`/room.css`) loaded after the built-in styles, only when the client is served from the room's own origin. Prefer the keys below, which work with every client. |
 | `links` | `[]` | Up to 6 `[[room.links]]` with `label` (1 to 32 characters) and `url` (`https://` or a `/path`), listed on the profile page. |
 
 The felt always shows the room's mark, name and site, and credits the engine ("Powered by NLH") when the room has its own name, so screenshots of a table carry the room's brand. The brand is scaled to the free space between the seats at every screen size.
@@ -448,7 +447,7 @@ assets = "assets"                              # ./assets next to nlh.toml
 logo = "/v1/room/assets/logo.svg"
 ```
 
-The directory is read once at start-up: at most 32 files of 512 KiB each and 4 MiB in total, with lowercase names ending in `.svg`, `.png`, `.jpg`, `.webp`, `.avif` or `.woff2`. Hidden files are skipped; anything else, or a reference to a missing file, is a configuration error that `nlh check-config` reports. Files are sent with an entity tag and revalidated, so a restart with new artwork shows at once. Fonts and patterns are fetched with CORS, which the client's origin already needs in `server.cors_origins`.
+The directory is read once at start-up: at most 32 files of 512 KiB each and 4 MiB in total, with lowercase names ending in `.svg`, `.png`, `.jpg`, `.webp`, `.avif`, `.woff2`, `.ttf` or `.otf`. Hidden files are skipped; anything else, or a reference to a missing file, is a configuration error that `nlh check-config` reports. Files are sent with an entity tag and revalidated, so a restart with new artwork shows at once. Fonts and patterns are fetched with CORS, which the client's origin already needs in `server.cors_origins`.
 
 ### `[room.art]`
 
@@ -467,7 +466,7 @@ Shared pictures (`/hand/<id>.png`, `/benchmarks.png` and local hand videos) use 
 
 ### `[[room.fonts]]`
 
-Up to 8 font files for the stacks in `[room.theme]`: `family`, `src` (a `.woff2` path on this server) and `weight` (`700`, or a range such as `200 800` for a variable font; default `400`).
+Up to 8 font files for the families in `[room.theme]`: `family`, `src` (a `.woff2`, `.ttf` or `.otf` path on this server; WOFF2 is the smallest, TrueType and OpenType also load in toolkits without a browser) and `weight` (`700`, or a range such as `200 800` for a variable font; default `400`).
 
 ### `[room.layout]`
 
@@ -493,18 +492,19 @@ shades from them. A visitor's own light or dark choice still wins.
 |---|---|---|
 | `default` | the device's | Theme for visitors who never chose one: `system`, `dark` or `light`. |
 | `felt` | `emerald` | Felt for visitors who never chose one: `emerald`, `sapphire`, `burgundy`, `graphite`, or `room` (needs `felt_hi`, `felt_mid` and `felt_lo`). |
-| `font`, `font_display`, `font_mono` | system UI | Font stacks for text, for headings and numbers, and for labels (letters, digits, spaces, quotes, commas and hyphens). Name a family from `[[room.fonts]]` or one the visitor has. |
+| `font`, `font_display`, `font_mono` | the client's | Families in order of preference for text, for headings and numbers, and for labels, such as `["Star Sans", "sans-serif"]`: up to 8 names of letters, digits, spaces and hyphens. Name one from `[[room.fonts]]`, one the visitor has, or a generic family (`system-ui`, `sans-serif`, `serif`, `monospace`). |
 | `heading_case` | `none` | `none`, `upper` or `lower`. |
 | `shadow` | `offset` | How surfaces cast shadows: `offset` (hard), `soft`, `glow` (accent halo) or `none`. Sizes come from `[room.theme.design.elevation]`. |
 
-`[room.theme.dark]` and `[room.theme.light]` set colours per theme. Values are `#rgb`, `#rrggbb`, `#rrggbbaa`, or `rgb()`, `hsl()`, `oklch()`, `oklab()`; anything else is rejected at start-up.
+`[room.theme.dark]` and `[room.theme.light]` set colours per theme. Values are `#rgb`, `#rrggbb`, `#rrggbbaa`, or `rgb()`, `hsl()`, `oklch()`, `oklab()`; anything else is rejected at start-up. The server converts them to hex, so clients and shared pictures show the same colour; one outside sRGB is clipped.
 
 | Group | Keys |
 |---|---|
-| Accent | `accent` (or `spot`), `accent_hi`, `accent_lo`, `accent_text` (keep it readable on `bg`), `on_accent` |
+| Accent | `accent`, `accent_hi`, `accent_lo`, `accent_text` (keep it readable on `bg`), `on_accent` |
 | Page | `bg`, `surface`, `surface_2`, `surface_3`, `outline`, `line`, `text`, `text_2`, `muted`, `ink`, `paper` |
 | Navigation and headers | `nav`, `on_nav`, `hero`, `on_hero` |
 | State | `ok`, `warn`, `danger`, `info`, `win`, `fold`, `call` |
+| Badges | `tint_violet`, `tint_mint`, `tint_coral`, `tint_sky` (game formats, podium places and bots; `ink` is written on them) |
 | Cards | `card_face`, `card_back`, `suit_black`, `suit_red` |
 | Table | `felt_hi`, `felt_mid`, `felt_lo` (the `room` felt), `felt_line`, `rail`, `rail_hi`, `rail_edge`, `rail_lip`, `rail_stitch`, `chip` (bets), `chip_pot` |
 
@@ -533,4 +533,15 @@ felt_lo = "#33101a"
 ```
 
 Images and fonts are never loaded from a third party: the server refuses any other URL. If you host the client behind a Content Security Policy, allow the room's origin in `img-src`, `font-src` and `connect-src`.
+
+### The theme contract
+
+One `[room]` section styles the web, macOS, Windows, Linux, Android and iOS clients alike, because `GET /v1/room` holds only values that need no CSS engine:
+
+- colours are `#rrggbb` or `#rrggbbaa` in sRGB, named by role and given for `dark` and `light`;
+- sizes under `design` are whole logical pixels (points on Apple platforms, `dp` on Android);
+- fonts are lists of family names, and font files and images are paths on the room's server;
+- arrangements (`layout`, `shadow`, `heading_case`, `felt`) come from fixed lists.
+
+A client uses its own value for anything missing or unknown to it, and never runs code or styles from a room.
 

@@ -619,7 +619,7 @@ mod tests {
 
     #[test]
     fn solves_a_v1_challenge_and_builds_the_header() {
-        let salt = "00ff?expires=1767225900";
+        let salt = "00ff?expires=1767225900&";
         let mut hash = Sha256::new();
         hash.update(salt.as_bytes());
         hash.update(b"137");

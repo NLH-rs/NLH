@@ -430,16 +430,18 @@ impl Tx<'_> {
         tx_hash: &str,
         now: u64,
     ) -> Result<()> {
-        let n = self.conn().execute_cached(
-            "UPDATE withdrawals SET status = 'signed', nonce = ?2, raw_tx = ?3, tx_hash = ?4, updated_at = ?5
-             WHERE id = ?1 AND status = 'pending'",
-            params![id, to_i64(nonce)?, format!("0x{}", hex::encode(raw_tx)), tx_hash, to_i64(now)?],
-        )?;
-        if n == 0 {
-            Err(StoreError::Conflict("withdrawal is not pending".into()))
-        } else {
-            Ok(())
-        }
+        let account = self
+            .conn()
+            .query_row_cached(
+                "UPDATE withdrawals SET status = 'signed', nonce = ?2, raw_tx = ?3, tx_hash = ?4, updated_at = ?5
+                 WHERE id = ?1 AND status = 'pending' RETURNING account",
+                params![id, to_i64(nonce)?, format!("0x{}", hex::encode(raw_tx)), tx_hash, to_i64(now)?],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
+            .ok_or_else(|| StoreError::Conflict("withdrawal is not pending".into()))?;
+        self.touch(&account);
+        Ok(())
     }
 
     /// `signed -> broadcast`.
@@ -455,18 +457,19 @@ impl Tx<'_> {
 
     /// `pending|signed|broadcast -> failed` with `error`; the hold (chips + fee) is refunded.
     pub fn mark_failed(&self, id: &str, error: &str, now: u64) -> Result<()> {
-        let n = self.conn().execute_cached(
-            "UPDATE withdrawals SET status = 'failed', error = ?2, updated_at = ?3
-             WHERE id = ?1 AND status IN ('pending', 'signed', 'broadcast')",
-            params![id, error, to_i64(now)?],
-        )?;
-        if n == 0 {
-            Err(StoreError::Conflict(
-                "withdrawal is already final or missing".into(),
-            ))
-        } else {
-            Ok(())
-        }
+        let account = self
+            .conn()
+            .query_row_cached(
+                "UPDATE withdrawals SET status = 'failed', error = ?2, updated_at = ?3
+                 WHERE id = ?1 AND status IN ('pending', 'signed', 'broadcast') RETURNING account",
+                params![id, error, to_i64(now)?],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
+            .ok_or_else(|| StoreError::Conflict("withdrawal is already final or missing".into()))?;
+        // The refund changed the balance.
+        self.touch(&account);
+        Ok(())
     }
 
     fn set_status(
