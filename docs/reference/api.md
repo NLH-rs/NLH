@@ -169,11 +169,12 @@ On-chain assets show `decimals`, `unit` (a decimal string, base units per chip),
   "logo": "/v1/room/assets/royal-star.svg", "website": "royalstar.example",
   "links": [{ "label": "House rules", "url": "https://royalstar.example/rules" }],
   "art": { "cash": null, "tournaments": null, "benchmarks": null, "navigation": null,
-           "pattern": null, "table": null, "card_back": "/v1/room/assets/back.svg", "coin": null },
+           "pattern": null, "table": null, "card_face": null, "card_back": "/v1/room/assets/back.svg", "coin": null },
+  "avatars": null,
   "fonts": [{ "family": "Star Sans", "src": "/v1/room/assets/star.woff2", "weight": "200 800" }],
   "layout": { "home": "cash", "sections": ["cash", "tournaments", "benchmarks", "cashier"],
               "navigation": "top", "hero": "poster", "catalog": "grid", "leaderboard": "list",
-              "ranking": "players", "table": "racetrack", "cards": "classic" },
+              "ranking": "players", "table": "racetrack", "rail": "leather", "cards": "classic" },
   "theme": { "default": "dark", "felt": "room", "font": ["Star Sans", "sans-serif"],
              "font_display": [], "font_mono": [], "shadow": "offset", "heading_case": "none",
              "dark": { "accent": "#e0a526", "felt_hi": "#7a2a3a", "felt_mid": "#5a1a2a", "felt_lo": "#33101a" },
@@ -181,7 +182,9 @@ On-chain assets show `decimals`, `unit` (a decimal string, base units per chip),
   "voice": { "enabled": false, "real_money": false } }
 ```
 
-`look` is the id of the [ready-made look](../guide/themes#start-from-a-look) the room builds on; its values are already merged into `layout`, `art` and `theme`. `themed` is `true` when the room has a look of its own (a `look`, artwork, fonts, a theme or an arrangement) and `false` when a client may offer the player a choice.
+`look` is the id of the [ready-made look](../guide/themes#start-from-a-look) the room builds on; its values are already merged into `layout`, `art`, `avatars` and `theme`. `themed` is `true` when the room has a look of its own (a `look`, artwork, portraits, fonts, a theme or an arrangement) and `false` when a client may offer the player a choice.
+
+`avatars` holds the [parts of the players' portraits](../guide/configuration#room-avatars): `colors`, `player` and `agent`. `null` means the client's own.
 
 Colours are always `#rrggbb`, or `#rrggbbaa` when translucent, whatever notation the configuration uses. Fonts are lists of family names in order of preference; an empty list, a missing colour and `null` mean the client's own. Every path starts at the server's origin. The [theme contract](../guide/configuration#the-theme-contract) lists what a client on any platform can rely on.
 

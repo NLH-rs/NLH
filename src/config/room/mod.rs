@@ -9,6 +9,7 @@
 //! can do so safely.
 
 mod assets;
+mod avatars;
 mod color;
 mod layout;
 mod looks;
@@ -27,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use super::Errs;
 
 pub use assets::{ASSET_PREFIX, RoomAsset, RoomAssets};
+pub use avatars::{Paint, RoomAvatars};
 pub use color::Color;
 pub use layout::{RoomLayout, Table};
 pub use prints::RoomPrints;
@@ -74,6 +76,8 @@ pub struct RoomConfig {
     pub logo: Option<String>,
     /// Artwork that replaces the client's own.
     pub art: RoomArt,
+    /// The parts of the players' portraits. Unset: those of the built-in look.
+    pub avatars: Option<RoomAvatars>,
     /// Fonts the theme's font stacks may name.
     pub fonts: Vec<RoomFont>,
     /// Navigation, screens and the shape of the table.
@@ -102,6 +106,7 @@ impl Default for RoomConfig {
             prints: RoomPrints::default(),
             logo: None,
             art: RoomArt::default(),
+            avatars: None,
             fonts: Vec::new(),
             layout: RoomLayout::default(),
             website: None,
@@ -129,6 +134,8 @@ pub struct RoomArt {
     pub pattern: Option<String>,
     /// Printed on the felt, stretched over the table's outline.
     pub table: Option<String>,
+    /// Printed on the face of a card, under its rank and suit.
+    pub card_face: Option<String>,
     /// The whole back of a card.
     pub card_back: Option<String>,
     /// The whole coin of a play currency.
@@ -136,7 +143,7 @@ pub struct RoomArt {
 }
 
 impl RoomArt {
-    fn images(&self) -> [(&'static str, &Option<String>); 8] {
+    fn images(&self) -> [(&'static str, &Option<String>); 9] {
         [
             ("cash", &self.cash),
             ("tournaments", &self.tournaments),
@@ -144,6 +151,7 @@ impl RoomArt {
             ("navigation", &self.navigation),
             ("pattern", &self.pattern),
             ("table", &self.table),
+            ("card_face", &self.card_face),
             ("card_back", &self.card_back),
             ("coin", &self.coin),
         ]
@@ -199,13 +207,21 @@ impl RoomConfig {
         }
     }
 
-    /// Whether the room has a look of its own: a ready-made one, or any artwork, font,
-    /// colour or arrangement. Clients then show it as it is; without one the
+    /// The parts its portraits are drawn from.
+    pub fn portraits(&self) -> &RoomAvatars {
+        self.avatars
+            .as_ref()
+            .unwrap_or_else(|| RoomAvatars::stock())
+    }
+
+    /// Whether the room has a look of its own: a ready-made one, or any artwork,
+    /// portrait, font, colour or arrangement. Clients then show it as it is; without one the
     /// look is the visitor's choice. The name, the logo and what the screens
     /// lead with (`home`, `sections`, `ranking`) are no look.
     pub fn themed(&self) -> bool {
         self.look.is_some()
             || self.art != RoomArt::default()
+            || self.avatars.is_some()
             || !self.fonts.is_empty()
             || self.layout.styled()
             || self.theme != RoomTheme::default()
@@ -280,6 +296,9 @@ impl RoomConfig {
         self.image(e, "room.logo", &self.logo);
         for (key, image) in self.art.images() {
             self.image(e, &format!("room.art.{key}"), image);
+        }
+        if let Some(avatars) = &self.avatars {
+            avatars.validate(e);
         }
         self.validate_fonts(e);
         self.layout.validate(e);

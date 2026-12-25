@@ -1,6 +1,7 @@
 //! Offline media exporter for the public hand replay.
 
 mod audio;
+mod effects;
 mod input;
 mod media;
 

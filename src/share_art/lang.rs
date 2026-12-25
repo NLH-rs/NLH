@@ -156,6 +156,21 @@ impl Language {
         matches!(self.code, "fa" | "ur")
     }
 
+    /// A word and its figure in reading order. Pictures lay out every line from
+    /// left to right, so the figure comes first where words run to the left.
+    pub(crate) fn figure(self, word: &str, figure: &str) -> String {
+        self.pair(word, " ", figure)
+    }
+
+    /// Like [`Self::figure`], with something else than a space in between.
+    pub(crate) fn pair(self, word: &str, between: &str, figure: &str) -> String {
+        if self.rtl() {
+            format!("{figure}{between}{word}")
+        } else {
+            format!("{word}{between}{figure}")
+        }
+    }
+
     pub(crate) fn action(self, kind: LoggedKind) -> &'static str {
         let actions = &self.words.actions;
         match kind {

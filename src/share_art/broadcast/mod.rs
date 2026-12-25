@@ -1,12 +1,21 @@
 //! The hand as a short broadcast: hole cards face up from the first frame, the
-//! exact chance of every hand to win, and pauses that follow the drama.
+//! exact chance of every hand to win, and a camera that follows the drama.
 //!
-//! [`script`] turns the replay timeline into [`Shot`]s with their sounds, and
-//! [`Broadcast`] draws any moment of a shot.
+//! [`script`] turns the replay timeline into [`Shot`]s with their sounds,
+//! `direct` decides what the camera does in each of them, and [`Broadcast`]
+//! draws any moment of the film: the `set` in perspective, the `players` and
+//! `cloth` on it, and the `graphics` on top.
 
+mod camera;
 mod canvas;
+mod cloth;
+mod direct;
 mod draw;
+mod graphics;
+mod lettering;
 mod odds;
+mod players;
+mod set;
 
 pub(crate) use draw::Broadcast;
 
@@ -17,16 +26,33 @@ use crate::{
 
 use super::replay::{Event, Frame, frames};
 
-const INTRO_MS: u32 = 2600;
-const OUTRO_MS: u32 = 2600;
+const INTRO_MS: u32 = 3400;
+const DEAL_MS: u32 = 2300;
+const AWARD_SHOT_MS: u32 = 5600;
+const OUTRO_MS: u32 = 3000;
+/// The room's colors sweep over the picture this long, before and after a cut.
+const STINGER_MS: u32 = 320;
 /// Bets travel to the pot before the next street is dealt.
 const SWEEP_MS: u32 = 420;
+/// A community card is turned over this long after it leaves the deck.
+const TURN_MS: u32 = 420;
+/// The cards of a flop are turned over one by one.
+const FLOP_GAP_MS: u32 = 190;
+/// How long a card takes to turn over.
+const FLIP_MS: u32 = 320;
 /// The face-down river of an all-in is turned over this long after it lands.
-const SQUEEZE_MS: u32 = 1300;
+const SQUEEZE_MS: u32 = 2300;
 /// The winning hand is read before the pot moves.
-const AWARD_MS: u32 = 1000;
+const AWARD_MS: u32 = 1300;
 /// The browser starts queued sounds this far apart.
 const CUE_GAP_MS: u32 = 55;
+/// A decision this long is worth a close-up.
+const CLOSE_UP_MS: u32 = 700;
+/// A speaker is heard this long after the camera sets off.
+const SPEAK_MS: u32 = 420;
+const HEARTBEAT_MS: u32 = 800;
+/// The rising sound before a decisive card.
+pub(crate) const RISER_MS: u32 = 1200;
 /// Longer play is sped up towards this, but never to less than half.
 const COMFORTABLE_MS: u32 = 60_000;
 
@@ -51,7 +77,7 @@ pub(crate) enum Side {
     After,
 }
 
-/// A recording of the web client, by its cue name.
+/// A sound of the video, by its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Cue {
     pub(crate) at_ms: u32,
@@ -77,18 +103,60 @@ pub(crate) struct Shot<'a> {
     beat: Beat<'a>,
     before: Frame<'a>,
     frame: Frame<'a>,
+    pub(crate) start_ms: u32,
     pub(crate) duration_ms: u32,
     pub(crate) cues: Vec<Cue>,
 }
 
 impl Shot<'_> {
-    /// From this moment to the end of the shot nothing moves.
-    pub(crate) fn settled_ms(&self) -> u32 {
+    fn end_ms(&self) -> u32 {
+        self.start_ms + self.duration_ms
+    }
+
+    /// The river that decides an all-in stays face down for a while.
+    fn squeezed(&self) -> bool {
+        matches!(self.beat, Beat::Street(true)) && self.frame.street == Street::River
+    }
+
+    /// The time bets take to reach the pot before this street is dealt.
+    fn sweep_ms(&self) -> u32 {
+        if swept(&self.before) { SWEEP_MS } else { 0 }
+    }
+
+    /// When new community card `i`, counted within its street, starts to turn.
+    fn turn_ms(&self, i: usize) -> u32 {
+        let wait = if self.squeezed() {
+            SQUEEZE_MS
+        } else {
+            TURN_MS + i as u32 * FLOP_GAP_MS
+        };
+        self.sweep_ms() + wait
+    }
+
+    /// When the viewer has seen what changes the odds.
+    fn reveal_ms(&self) -> u32 {
         match self.beat {
-            Beat::Action(_) | Beat::Note(_) => 700.min(self.duration_ms),
-            _ => self.duration_ms,
+            Beat::Deal => 1300,
+            Beat::Street(_) => {
+                let new = self.frame.board.len() - self.before.board.len();
+                self.turn_ms(new.saturating_sub(1)) + FLIP_MS * 3 / 4
+            }
+            _ => 0,
         }
     }
+
+    /// A player has all their chips in with this action.
+    fn shove(&self) -> Option<usize> {
+        let Beat::Action(action) = self.beat else {
+            return None;
+        };
+        let all_in = |frame: &Frame<'_>| frame.seats[action.seat].is_some_and(|seat| seat.all_in);
+        (all_in(&self.frame) && !all_in(&self.before)).then_some(action.seat)
+    }
+}
+
+fn swept(before: &Frame<'_>) -> bool {
+    before.seats.iter().flatten().any(|seat| seat.bet > 0)
 }
 
 /// Plans the video. `notes` hands out the editorial lines of an action.
@@ -103,6 +171,7 @@ pub(crate) fn script<'a>(
         beat,
         before,
         frame,
+        start_ms: 0,
         duration_ms,
         cues,
     };
@@ -112,10 +181,11 @@ pub(crate) fn script<'a>(
             frame,
             frame,
             note.hold_ms,
-            Vec::new(),
+            vec![cue(SPEAK_MS.min(note.hold_ms / 4), "speak")],
         )
     };
-    let mut shots = vec![shot(Beat::Intro, first, first, INTRO_MS, Vec::new())];
+    let opening = vec![cue(0, "impact"), cue(INTRO_MS - STINGER_MS, "whoosh")];
+    let mut shots = vec![shot(Beat::Intro, first, first, INTRO_MS, opening)];
     let mut before = first;
     let mut at = None;
     for frame in frames {
@@ -123,7 +193,7 @@ pub(crate) fn script<'a>(
             Event::Deal => {
                 let known = hand.seats.iter().any(|seat| seat.cards.is_some());
                 let cues = in_turn(0, ["shuffle", if known { "hole" } else { "deal" }]);
-                shots.push(shot(Beat::Deal, frame, frame, 1700, cues));
+                shots.push(shot(Beat::Deal, frame, frame, DEAL_MS, cues));
             }
             Event::Action(action) => {
                 let index = frame.action_index.unwrap_or_default();
@@ -135,17 +205,16 @@ pub(crate) fn script<'a>(
                 let all_in = frame.seats[action.seat].is_some_and(|seat| seat.all_in);
                 let waited = action.at.saturating_sub(at.unwrap_or(action.at));
                 at = Some(action.at);
-                let think = thinking_ms(hand, &before, action, all_in, waited);
+                let think = thinking_ms(&before, action, all_in, waited);
                 if think > 0 {
-                    shots.push(shot(
-                        Beat::Think(action.seat),
-                        before,
-                        before,
-                        think,
-                        Vec::new(),
-                    ));
+                    let cues = heartbeat(0, think, facing_all_in(&before, action.seat));
+                    let beat = Beat::Think(action.seat);
+                    shots.push(shot(beat, before, before, think, cues));
                 }
-                let cues = in_turn(0, [action_sound(action, all_in)]);
+                let mut cues = in_turn(0, [action_sound(action, all_in)]);
+                if all_in {
+                    cues.push(cue(90, "impact"));
+                }
                 let hold = action_ms(action.kind, all_in);
                 shots.push(shot(Beat::Action(action), before, frame, hold, cues));
                 shots.extend(
@@ -155,28 +224,34 @@ pub(crate) fn script<'a>(
                 );
             }
             Event::Street => {
-                let swept = before.seats.iter().flatten().any(|seat| seat.bet > 0);
                 let runout = before.runout;
-                let river = frame.street == Street::River;
-                let deal = if swept { SWEEP_MS } else { 0 };
-                let mut cues = if swept {
-                    in_turn(0, ["pot-sweep"])
+                let mut street = shot(Beat::Street(runout), before, frame, 0, Vec::new());
+                let deal = street.sweep_ms();
+                if deal > 0 {
+                    street.cues.push(cue(0, "pot-sweep"));
+                }
+                if street.squeezed() {
+                    let turn = street.turn_ms(0);
+                    street.cues.push(cue(deal, "deal"));
+                    street.cues.extend(heartbeat(deal + 300, turn - 300, true));
+                    street.cues.push(cue(turn - RISER_MS, "riser"));
+                    street.cues.push(cue(turn, "river"));
+                    street.cues.push(cue(turn + FLIP_MS / 2, "impact"));
                 } else {
-                    Vec::new()
+                    street.cues.push(cue(deal, street_sound(frame.street)));
+                }
+                let read = match frame.street {
+                    _ if street.squeezed() => 1700,
+                    _ if runout => 1500,
+                    Street::Flop => 1200,
+                    _ => 900,
                 };
-                cues.extend(in_turn(deal, [street_sound(frame.street)]));
-                let hold = match frame.street {
-                    _ if runout && river => SQUEEZE_MS + 1500,
-                    Street::Flop if runout => 2000,
-                    _ if runout => 1700,
-                    Street::Flop => 1500,
-                    _ => 1150,
-                };
-                shots.push(shot(Beat::Street(runout), before, frame, deal + hold, cues));
+                street.duration_ms = street.reveal_ms() + read;
+                shots.push(street);
             }
             Event::Runout => {
-                let cues = in_turn(0, ["runout"]);
-                shots.push(shot(Beat::AllIn, before, frame, 1900, cues));
+                let cues = vec![cue(0, "runout"), cue(120, "impact")];
+                shots.push(shot(Beat::AllIn, before, frame, 2400, cues));
             }
             Event::Result => {
                 let mut cues = Vec::new();
@@ -184,24 +259,42 @@ pub(crate) fn script<'a>(
                     cues.extend(in_turn(0, ["showdown"]));
                 }
                 cues.extend(in_turn(AWARD_MS, award_sounds(hand)));
-                shots.push(shot(Beat::Award, before, frame, 4600, cues));
+                cues.push(cue(AWARD_SHOT_MS - STINGER_MS, "whoosh"));
+                shots.push(shot(Beat::Award, before, frame, AWARD_SHOT_MS, cues));
             }
         }
         before = frame;
     }
     pace(&mut shots);
     shots.push(shot(Beat::Outro, last, last, OUTRO_MS, Vec::new()));
+    let mut start = 0;
+    for shot in &mut shots {
+        shot.start_ms = start;
+        start += shot.duration_ms;
+    }
     shots
+}
+
+fn cue(at_ms: u32, sound: &'static str) -> Cue {
+    Cue { at_ms, sound }
+}
+
+/// A heart beats from `from` to `to` while `tense`.
+fn heartbeat(from: u32, to: u32, tense: bool) -> Vec<Cue> {
+    if !tense {
+        return Vec::new();
+    }
+    (from..to)
+        .step_by(HEARTBEAT_MS as usize)
+        .map(|at_ms| cue(at_ms, "heartbeat"))
+        .collect()
 }
 
 fn in_turn(at_ms: u32, sounds: impl IntoIterator<Item = &'static str>) -> Vec<Cue> {
     sounds
         .into_iter()
         .zip(0..)
-        .map(|(sound, i)| Cue {
-            at_ms: at_ms + i * CUE_GAP_MS,
-            sound,
-        })
+        .map(|(sound, i)| cue(at_ms + i * CUE_GAP_MS, sound))
         .collect()
 }
 
@@ -256,41 +349,34 @@ fn forced(kind: LoggedKind) -> bool {
     )
 }
 
+fn facing_all_in(before: &Frame<'_>, actor: usize) -> bool {
+    before.seats.iter().enumerate().any(|(seat, state)| {
+        seat != actor && state.is_some_and(|other| other.all_in && !other.folded && other.bet > 0)
+    })
+}
+
 /// How long the camera waits for a decision: a hint of the real pause, and
 /// longer when the stack is at stake.
-fn thinking_ms(
-    hand: &HandDetail,
-    before: &Frame<'_>,
-    action: &DetailAction,
-    all_in: bool,
-    waited_ms: u64,
-) -> u32 {
+fn thinking_ms(before: &Frame<'_>, action: &DetailAction, all_in: bool, waited_ms: u64) -> u32 {
     if forced(action.kind) {
         return 0;
     }
-    let shoved = |seat: usize| {
-        before.seats[seat].is_some_and(|other| other.all_in && !other.folded && other.bet > 0)
-    };
-    let facing_all_in = hand
-        .seats
-        .iter()
-        .any(|seat| seat.seat != action.seat && shoved(seat.seat));
     let waited = u32::try_from(waited_ms / 8).unwrap_or(u32::MAX);
     match action.kind {
-        _ if all_in || facing_all_in => waited.clamp(900, 1500),
-        LoggedKind::Fold | LoggedKind::Check => waited.clamp(120, 350),
-        _ => waited.clamp(300, 900),
+        _ if all_in || facing_all_in(before, action.seat) => waited.clamp(1500, 2400),
+        LoggedKind::Fold | LoggedKind::Check => waited.clamp(160, 400),
+        _ => waited.clamp(500, 1200),
     }
 }
 
 fn action_ms(kind: LoggedKind, all_in: bool) -> u32 {
     match kind {
-        LoggedKind::SmallBlind | LoggedKind::BigBlind | LoggedKind::Ante => 380,
-        _ if all_in => 1500,
-        LoggedKind::Fold => 420,
-        LoggedKind::Check => 480,
-        LoggedKind::Call => 760,
-        LoggedKind::Bet | LoggedKind::Raise | LoggedKind::AllIn => 920,
+        LoggedKind::SmallBlind | LoggedKind::BigBlind | LoggedKind::Ante => 420,
+        _ if all_in => 1900,
+        LoggedKind::Fold => 460,
+        LoggedKind::Check => 520,
+        LoggedKind::Call => 1000,
+        LoggedKind::Bet | LoggedKind::Raise | LoggedKind::AllIn => 1300,
     }
 }
 
@@ -309,5 +395,6 @@ fn pace(shots: &mut [Shot<'_>]) {
     let percent = (COMFORTABLE_MS * 100 / total).max(50);
     for shot in shots.iter_mut().filter(|shot| routine(shot)) {
         shot.duration_ms = shot.duration_ms * percent / 100;
+        shot.cues.retain(|cue| cue.at_ms < shot.duration_ms);
     }
 }

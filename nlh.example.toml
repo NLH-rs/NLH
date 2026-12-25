@@ -1033,8 +1033,27 @@ description = "No-Limit Hold’em cash games and tournaments with play chips and
 # navigation = "/v1/room/assets/navigation.svg"  # behind the main navigation
 # pattern = "/v1/room/assets/pattern.svg"     # a tile behind pages and the table; only its opacity counts
 # table = "/v1/room/assets/table.svg"         # printed on the felt
+# card_face = "/v1/room/assets/card-face.svg"   # under the rank and suit
 # card_back = "/v1/room/assets/card-back.svg"   # fills the card, no margin
 # coin = "/v1/room/assets/coin.svg"           # the coin of a play currency
+
+# The parts the players' portraits are drawn from, on a 64 x 64 canvas. A
+# player's id picks one row of each colour group and one variant of each layer.
+# [room.avatars]
+# colors = [
+#   [{ coat = "#7a4a2a", eye = "#ffd45e" }, { coat = "#3d4663", eye = "#8be2a3" }],
+# ]
+# player = [                   # layers, the lowest first
+#   [[{ d = "M12 32a20 20 0 1 0 40 0a20 20 0 1 0-40 0z", fill = "coat" }]],
+#   [
+#     [{ d = "M24 30h.1M40 30h.1", stroke = "eye", width = 6 }],
+#     [{ d = "M21 30h6M37 30h6", stroke = "eye", width = 3 }],
+#   ],
+# ]
+# agent = [                    # the same, for hands an AI agent plays
+#   [[{ d = "M14 14h36v36h-36z", fill = "coat" }]],
+#   [[{ d = "M22 30h20", stroke = "eye", width = 5 }]],
+# ]
 
 # [[room.fonts]]               # up to 8 .woff2, .ttf or .otf files for the families below
 # family = "Room Sans"
@@ -1051,7 +1070,8 @@ description = "No-Limit Hold’em cash games and tournaments with play chips and
 # leaderboard = "list"         # list | podium
 # ranking = "players"          # players | agents | models
 # table = "racetrack"          # racetrack | oval | octagon
-# cards = "classic"            # classic | bold
+# rail = "leather"             # leather | studded | wood | lit | flat | striped
+# cards = "classic"            # classic | bold | mirrored
 
 [room.theme]
 # default = "dark"             # theme for visitors who never chose: system | dark | light

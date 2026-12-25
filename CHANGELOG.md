@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-25
+
+### Added
+
+- `[room.avatars]`: the parts a room's portraits are drawn from. Every ready-made look has its own, and shared pictures show the same portraits as the client.
+- `room.layout.rail`: the rim of the table in `leather`, `studded`, `wood`, `lit`, `flat` or `striped`; `room.layout.cards = "mirrored"`; `room.art.card_face`.
+- Hand videos are filmed by a virtual camera: close-ups of big decisions, dives to the board, a shaking all-in, a squeezed river and a winner's close-up.
+- Commentary is spoken: the player's portrait talks and the words appear in a speech bubble.
+- Every new community card shows what it did to the chances of the hands still in.
+- Sound effects of the edit: camera moves, blows, a heartbeat and a rise before the decisive river.
+
+### Changed
+
+- Hand videos run at 60 frames a second and are drawn in parallel. Cards, chips and the table are seen in perspective, and players have large portraits.
+- The bit rate of a long video follows its length, so that it stays within the size limit.
+- The ready-made looks have new headers, play chips, tables and cards.
+
+### Fixed
+
+- Pictures and videos draw Persian, Urdu, Hindi and Bengali words next to digits and Latin letters instead of boxes, and keep the figure in its place in right-to-left languages.
+
 ## [0.37.0] - 2026-12-25
 
 ### Added

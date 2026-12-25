@@ -15,7 +15,7 @@ use toml::{Table, Value};
 #[derive(Debug, Deserialize)]
 struct Look {
     id: String,
-    /// The `layout`, `art` and `theme` of the look.
+    /// The `layout`, `art`, `avatars` and `theme` of the look.
     #[serde(flatten)]
     room: Table,
 }
@@ -36,6 +36,15 @@ static LOOKS: LazyLock<Vec<Look>> = LazyLock::new(|| {
     }
     looks
 });
+
+/// The built-in look, which rooms without a look of their own wear.
+pub(super) const STOCK: &str = "club";
+
+/// The `[room.avatars]` section of the look `id`.
+pub(super) fn avatars(id: &str) -> Option<Value> {
+    let look = LOOKS.iter().find(|look| look.id == id)?;
+    look.room.get("avatars").cloned()
+}
 
 /// The ids `room.look` takes, in the order clients show them.
 pub(super) fn ids() -> impl Iterator<Item = &'static str> {

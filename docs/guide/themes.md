@@ -11,9 +11,9 @@ Six looks come with the server. Pick the one closest to your room:
 | `look` | Character | Table | Navigation |
 |---|---|---|---|
 | `club` | Bold outlines, posters and hard shadows: the client's own look. | racetrack | top |
-| `royal` | A classic casino: serif headings, gold, fine lines. | oval | top |
+| `royal` | A classic casino: serif headings, gold, fine lines, a cat with a crown. | oval | top |
 | `neon` | A night arcade: glow, dark blue, wide capitals. | octagon | side |
-| `minimal` | Quiet and flat: plain headers, lists, no artwork. | racetrack | top |
+| `minimal` | Quiet and flat: lists, one blue, simple shapes. | racetrack | top |
 | `saloon` | The Old West: wood, paper, slab letters. | octagon | top |
 | `candy` | Round, bright and playful, for casual rooms. | oval | side |
 
@@ -139,6 +139,7 @@ Put the pictures into the same directory and name them in `[room.art]`. SVG stay
 |---|---|---|
 | `cash`, `tournaments`, `benchmarks` | 1200 × 400 for a `banner`, about 2:1 for a `poster` | The title stands on the left: keep the subject on the right, and expect the edges to be cropped. |
 | `table` | 400 × 200 | Stretched to the table and cut to its outline. Draw faintly: cards and chips lie on it. |
+| `card_face` | 100 × 140 | Printed under the rank and suit: a frame or a faint texture. |
 | `card_back` | 100 × 140 | Fill it to the edge. |
 | `pattern` | a small tile, 50 to 80 pixels | Only its opacity counts; the colour is the theme's. |
 | `coin` | a square | The whole coin of a play currency. |
@@ -158,9 +159,42 @@ card_back = "/v1/room/assets/back.svg"
 
 An SVG works as a picture only: scripts, external files and web fonts inside it are not loaded. Turn lettering into paths.
 
-### 5. Arrangement
+### 5. Portraits
 
-`[room.layout]` changes where things are: the start screen, the entries of the navigation and their order, a top bar or a side rail, the kind of headers, lists or grids, the outline of the table and the card faces.
+Every player has a portrait drawn from their id. `[room.avatars]` holds the parts, so your room can seat robots, pirates or your club's mascots. Draw on a 64 × 64 canvas, one path per shape, from the background up:
+
+```toml
+[room.avatars]
+colors = [
+  [{ sky = "#1d3557", ring = "#a8dadc" }, { sky = "#5a1a2a", ring = "#f4c96b" }],
+  [{ skin = "#ffdbba" }, { skin = "#ce966f" }, { skin = "#754831" }],
+]
+player = [
+  # The background and the head: one variant, so everybody has them.
+  [[
+    { d = "M2 32a30 30 0 1 0 60 0a30 30 0 1 0-60 0z", fill = "sky", stroke = "ring" },
+    { d = "M18 28a14 14 0 0 1 28 0v6a14 14 0 0 1-28 0z", fill = "skin" },
+  ]],
+  # Eyes: open, or one under a patch.
+  [
+    [{ d = "M26 30h.1M38 30h.1", stroke = "#221d24", width = 4 }],
+    [{ d = "M26 30h.1", stroke = "#221d24", width = 4 }, { d = "M33 26h10v7h-10z", fill = "#221d24" }],
+  ],
+]
+agent = [
+  [[
+    { d = "M4 4h56v56h-56z", fill = "sky", stroke = "ring" },
+    { d = "M16 18h32v28h-32z", fill = "ring" },
+    { d = "M24 30h16", stroke = "sky", width = 5 },
+  ]],
+]
+```
+
+The number of portraits is the product of all the lists: four colour rows, five hats and three beards already make 60. Portraits are as small as 24 pixels on a phone, so use few, large shapes and strong contrast, and give `agent` another outline than `player`. The limits are in the [configuration reference](./configuration#room-avatars).
+
+### 6. Arrangement
+
+`[room.layout]` changes where things are: the start screen, the entries of the navigation and their order, a top bar or a side rail, the kind of headers, lists or grids, the outline of the table, what its rim is made of and the card faces.
 
 ```toml
 [room.layout]
@@ -169,6 +203,7 @@ sections = ["tournaments", "cash", "cashier"]
 navigation = "side"
 hero = "banner"
 table = "octagon"
+rail = "studded"
 cards = "bold"
 ```
 
@@ -177,11 +212,11 @@ cards = "bold"
 1. `nlh check-config` names every wrong key, colour, size and missing file.
 2. Run the server on your computer (`NLH_CONFIG=./nlh.toml nlh`) and open `https://nlh-rs.github.io/?server=localhost:8080`, with your port. The room is read at start-up, so restart it after a change, then reload the page.
 3. Go through the lobby, a table with cards on it, the leaderboard, the profile and a dialog. See each of them dark and light, on a phone's width too, and once in a right-to-left language such as Persian.
-4. Open a shared picture of a hand (`/hand/<id>.png`). It uses the same palette, logo and card back.
+4. Open a shared picture of a hand (`/hand/<id>.png`). It uses the same palette, logo, portraits and card back.
 
 ## Which look a player sees
 
-1. A room with its own look always shows that. `GET /v1/room` says so with `themed: true`: the room set a `look`, artwork, fonts, a theme or an arrangement. The name, the logo, `home`, `sections` and `ranking` alone don't count.
+1. A room with its own look always shows that. `GET /v1/room` says so with `themed: true`: the room set a `look`, artwork, portraits, fonts, a theme or an arrangement. The name, the logo, `home`, `sections` and `ranking` alone don't count.
 2. In other rooms the client wears the look the player chose where they entered the room server, or on their profile.
 3. Without a choice it is the client's default, `club`. Whoever builds a client sets another with `NLH_LOOK=neon`, for example together with `NLH_SERVER_URL`, which locks the client to one room.
 
@@ -202,13 +237,14 @@ A theme is not a folder of HTML and CSS at an address such as `/default/`. A cli
 | `theme.font…` and `fonts` | The first family that is installed or can be loaded from `fonts`; `system-ui`, `ui-rounded`, `serif` and `monospace` are the platform's own. |
 | `theme.shadow`, `theme.heading_case`, `layout` | Fixed names. Ignore one you don't know. |
 | `art`, `logo` | Paths on the room's server or `data:image/` URIs, mostly SVG. |
+| `avatars` | [Parts of the portraits](./configuration#room-avatars): path data and hex colours. `null` is the client's own. |
 | `look`, `themed` | `themed: false` leaves the choice of a look to the player. |
 
 The looks themselves are one JSON file in this same shape, [`src/config/room/looks.json`](https://github.com/NLH-rs/NLH/blob/main/src/config/room/looks.json). Bundle it to offer them without a server; in that file `art` holds the SVG markup itself. The [theme contract](./configuration#the-theme-contract) says what a client can rely on.
 
 ## Add a look for everyone
 
-A look is an entry of `looks.json` with an `id`, a display `name` and any of `layout`, `art` and `theme`. Two rules on top of the ones above: use fonts that systems have, not files, and leave `theme.default` out so the player's device decides.
+A look is an entry of `looks.json` with an `id`, a display `name` and any of `layout`, `art`, `avatars` and `theme`. Two rules on top of the ones above: use fonts that systems have, not files, and leave `theme.default` out so the player's device decides.
 
 1. Add the entry and run `cargo test --lib config::`. It validates each look and checks that its text is readable in both themes.
 2. In the [client](https://github.com/NLH-rs/NLH-rs.github.io) run `node web/tools/looks.mjs sync`, add `look.<id>` to `web/locales/en.js` and run `node web/tools/i18n.mjs sync`.

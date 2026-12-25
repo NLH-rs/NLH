@@ -3,14 +3,14 @@
 use std::{f64::consts::TAU, fmt::Write};
 
 use crate::{
-    config::{Color, RoomConfig, RoomPrints, Table},
+    config::{Color, RoomAvatars, RoomConfig, RoomPrints, Table},
     history::{DetailSeat, HandDetail},
     poker::{MAX_SEATS, engine::LoggedKind},
 };
 
 use super::{
     Language as Lang, Layout, Presentation,
-    art::{BRAND, escape, readable_on, short},
+    art::{BRAND, escape, readable_on, short, words},
     avatar,
     replay::{Event, Frame},
 };
@@ -53,18 +53,29 @@ impl Stage {
     pub(super) fn broadcast(layout: Layout, table: Table) -> Self {
         let still = Self::new(layout, table);
         match layout {
+            // Rounder than the still table: the camera sees it at an angle.
             Layout::Landscape => Self {
                 size: (1200, 675),
-                cy: 332,
+                radii: (477.0, 245.0),
                 board_card: 70,
                 ..still
             },
             Layout::Portrait => Self {
-                cy: 606,
+                radii: (263.0, 480.0),
                 board_card: 60,
                 ..still
             },
         }
+    }
+
+    /// Half the size of the table with its rail and shadow.
+    pub(super) fn reach(self) -> (f32, f32) {
+        (self.radii.0 as f32 + 60.0, self.radii.1 as f32 + 60.0)
+    }
+
+    /// Half the size of the cloth.
+    pub(super) fn cloth(self) -> (f32, f32) {
+        (self.radii.0 as f32, self.radii.1 as f32)
     }
 
     pub(super) fn portrait(self) -> bool {
@@ -84,12 +95,13 @@ pub(crate) struct HandStyle<'a> {
     face: &'a str,
     suits: [&'a str; 2],
     pub(super) chip: &'a str,
-    bg: &'a str,
+    pub(super) bg: &'a str,
     ink: &'a str,
     pub(super) foreground: &'a str,
     pub(super) accent: &'a str,
     back: &'a str,
     prints: [Option<&'a str>; 3],
+    pub(super) avatars: &'a RoomAvatars,
     pub(super) table: Table,
     pub(super) room: &'a str,
     site: Option<&'a str>,
@@ -168,6 +180,7 @@ impl<'a> HandStyle<'a> {
                 } = &r.prints;
                 [logo.as_deref(), table.as_deref(), card_back.as_deref()]
             }),
+            avatars: room.map_or_else(|| RoomAvatars::stock(), RoomConfig::portraits),
             table: room.map(|r| r.layout.table).unwrap_or_default(),
             room: room.map_or("NLH", |r| &r.name),
             site: room.and_then(|r| r.website.as_deref()),
@@ -219,7 +232,7 @@ pub(super) fn text(
     align: &str,
     value: &str,
 ) {
-    let value = escape(value);
+    let value = words(value);
     let color = escape(color);
     let _ = write!(
         svg,
@@ -352,7 +365,32 @@ pub(super) fn defs(style: HandStyle<'_>) -> String {
     )
 }
 
-pub(super) fn background(svg: &mut String, style: HandStyle<'_>, stage: Stage) {
+fn background(svg: &mut String, style: HandStyle<'_>, stage: Stage) {
+    let bg = escape(style.bg);
+    let (width, height) = stage.size;
+    let _ = write!(
+        svg,
+        r#"<defs>{}</defs><rect width="{width}" height="{height}" fill="{bg}"/><rect width="{width}" height="{height}" fill="url(#paper)"/>"#,
+        paper(style)
+    );
+    furniture(svg, style, stage);
+}
+
+/// The pattern of the floor.
+pub(super) fn paper(style: HandStyle<'_>) -> String {
+    let foreground = escape(style.foreground);
+    format!(
+        r##"<path id="waves" d="M-32 0a32 32 0 0 1 64 0M-26 0a26 26 0 0 1 52 0M-20 0a20 20 0 0 1 40 0M-14 0a14 14 0 0 1 28 0M-8 0a8 8 0 0 1 16 0"/>
+      <pattern id="paper" width="64" height="32" patternUnits="userSpaceOnUse">
+        <g fill="none" stroke="{foreground}" stroke-width="1.5" opacity=".065">
+          <use href="#waves" xlink:href="#waves" x="32" y="32"/><use href="#waves" xlink:href="#waves" y="16"/><use href="#waves" xlink:href="#waves" x="64" y="16"/>
+        </g>
+      </pattern>"##
+    )
+}
+
+/// The table itself, with nothing around it.
+pub(super) fn furniture(svg: &mut String, style: HandStyle<'_>, stage: Stage) {
     let (rx, ry) = stage.radii;
     let path = |rx, ry| stage.outline.path(rx, ry);
     let outer = path(rx + 18.0, ry + 11.0);
@@ -377,19 +415,10 @@ pub(super) fn background(svg: &mut String, style: HandStyle<'_>, stage: Stage) {
             escape(style.line)
         ),
     };
-    let bg = escape(style.bg);
-    let foreground = escape(style.foreground);
-    let (width, height) = stage.size;
     let (cx, cy) = (stage.cx, stage.cy);
     let _ = write!(
         svg,
         r##"<defs>
-      <path id="waves" d="M-32 0a32 32 0 0 1 64 0M-26 0a26 26 0 0 1 52 0M-20 0a20 20 0 0 1 40 0M-14 0a14 14 0 0 1 28 0M-8 0a8 8 0 0 1 16 0"/>
-      <pattern id="paper" width="64" height="32" patternUnits="userSpaceOnUse">
-        <g fill="none" stroke="{foreground}" stroke-width="1.5" opacity=".065">
-          <use href="#waves" xlink:href="#waves" x="32" y="32"/><use href="#waves" xlink:href="#waves" y="16"/><use href="#waves" xlink:href="#waves" x="64" y="16"/>
-        </g>
-      </pattern>
       <pattern id="nap" width="9" height="8" patternUnits="userSpaceOnUse">
         <path fill="#000" opacity=".22" d="M0 2h1v1H0zm4 3h1v1H4zm4 3h1v1H8z"/>
         <path fill="#fff" opacity=".19" d="M2 0h1v1H2zm4 2h1v1H6zm-4 5h1v1H2z"/>
@@ -399,7 +428,6 @@ pub(super) fn background(svg: &mut String, style: HandStyle<'_>, stage: Stage) {
       <linearGradient id="bevel" x2="0" y2="1"><stop stop-color="#fff2d9" stop-opacity=".64"/><stop offset="1" stop-color="#0b0d15"/></linearGradient>
       {shared}
     </defs>
-    <rect width="{width}" height="{height}" fill="{bg}"/><rect width="{width}" height="{height}" fill="url(#paper)"/>
     <g transform="translate({cx} {cy})">
       <path d="{outer}" fill="#10101b" stroke="#10101b" stroke-width="46" opacity=".43" transform="translate(0 8)"/>
       <path d="{outer}" fill="url(#rail)" stroke="#100f15" stroke-width="43"/>
@@ -553,7 +581,7 @@ impl Print {
         let x = cx + spacing / 2.0;
         // The bundled bold is lighter than the browser's headline face.
         let stroke = if self.heavy { size * 0.055 } else { 0.0 };
-        let text = escape(&self.text);
+        let text = words(&self.text);
         let _ = write!(
             svg,
             r##"<text x="{x:.1}" y="{y:.1}" fill="#fff" stroke="#fff" stroke-width="{stroke:.2}" stroke-linejoin="round" font-size="{size:.1}" font-weight="700" letter-spacing="{spacing:.2}" text-anchor="middle">{text}</text>"##
@@ -713,7 +741,12 @@ impl Scene<'_> {
             );
         } else {
             svg.push_str(r#"<g transform="translate(-79 14) scale(.594)">"#);
-            avatar::draw(svg, &seat.player.to_string(), seat.agent_only);
+            avatar::draw(
+                svg,
+                &seat.player.to_string(),
+                seat.agent_only,
+                self.style.avatars,
+            );
             svg.push_str("</g>");
         }
         let label = short(display, 18);
@@ -831,7 +864,7 @@ pub(crate) fn hand(
         20,
         style.foreground,
         "end",
-        &format!("{label} · #{}", summary.hand_number),
+        &lang.pair(label, " · ", &format!("#{}", summary.hand_number)),
     );
 
     let best: Vec<_> = if matches!(frame.event, Event::Result) {
@@ -875,7 +908,7 @@ pub(crate) fn hand(
             18,
             readable_on(style.accent),
             "middle",
-            &format!("{} {}", lang.pot, amount(pot)),
+            &lang.figure(&lang.pot, &amount(pot)),
         );
     }
     let gap = card_w / 8;

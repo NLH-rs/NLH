@@ -27,6 +27,8 @@ pub struct RoomLayout {
     pub ranking: Ranking,
     /// Outline of the poker table.
     pub table: Table,
+    /// What the rim of the table is made of; its colours are the theme's.
+    pub rail: Rail,
     /// Faces of the cards.
     pub cards: Cards,
 }
@@ -47,6 +49,7 @@ impl Default for RoomLayout {
             leaderboard: Leaderboard::default(),
             ranking: Ranking::default(),
             table: Table::default(),
+            rail: Rail::default(),
             cards: Cards::default(),
         }
     }
@@ -166,6 +169,25 @@ pub enum Table {
     Octagon,
 }
 
+/// `room.layout.rail`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Rail {
+    /// A padded cushion with a seam.
+    #[default]
+    Leather,
+    /// Leather held by a row of nails.
+    Studded,
+    /// Polished wood with inlaid lines.
+    Wood,
+    /// A dark frame between two lines of light.
+    Lit,
+    /// One plain band.
+    Flat,
+    /// Bands of two colours, across the rim.
+    Striped,
+}
+
 /// `room.layout.cards`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -175,4 +197,6 @@ pub enum Cards {
     Classic,
     /// One large rank over its suit.
     Bold,
+    /// Indices in two opposite corners and the suit in the middle.
+    Mirrored,
 }

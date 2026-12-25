@@ -436,7 +436,7 @@ How [clients](./deployment) present the room: its name, files, screens and look.
 | `name` | `"NLH"` | 1 to 24 characters. Page titles, the lobby, the welcome card and the centre of the felt. |
 | `tagline` | `"No-Limit Hold’em"` | Up to 48 characters, after the name in titles and on the felt. |
 | `description` | a sentence | Up to 280 characters: the welcome card and the page's meta description. |
-| `look` | none | A ready-made look to wear or build on: `club`, `royal`, `neon`, `minimal`, `saloon` or `candy`. Any key of `[room.layout]`, `[room.art]` and `[room.theme]` you set wins over it. See [Create a theme](./themes#start-from-a-look). |
+| `look` | none | A ready-made look to wear or build on: `club`, `royal`, `neon`, `minimal`, `saloon` or `candy`. Any key of `[room.layout]`, `[room.art]`, `[room.avatars]` and `[room.theme]` you set wins over it. See [Create a theme](./themes#start-from-a-look). |
 | `assets` | none | A directory, relative to the configuration file, whose files the server publishes at `/v1/room/assets/<name>`. See [room files](#room-files). |
 | `logo` | built-in mark | A path on this server (`/v1/room/assets/logo.svg`) or a `data:image/` URI (SVG, PNG, WebP, JPEG, GIF, AVIF; at most 64 KiB). Used in the navigation, on the felt, on card backs and as the favicon. |
 | `website` | the host | The site printed on the felt, for example `poker.example.com`. Unset, the felt shows the host serving the web client. |
@@ -464,10 +464,25 @@ Images in place of the client's own artwork, each a path on this server or a `da
 | `navigation` | Behind the main navigation. |
 | `pattern` | A tile printed faintly behind the pages and the table; only its opacity counts. |
 | `table` | Printed on the felt, stretched to the table's outline and cut to it. |
+| `card_face` | Printed on the face of a card, under its rank and suit. Keep the corners and the middle light. |
 | `card_back` | The whole back of a card. It fills the card to its rounded edge, so leave no margin. |
 | `coin` | The whole coin of a play currency, a square image with a round subject. |
 
-Shared pictures (`/hand/<id>.png`, `/benchmarks.png` and local hand videos) use the same logo, card back, felt print, table outline and palette. They embed SVG, PNG, JPEG and WebP artwork; an AVIF image keeps the built-in art there, and text uses the bundled font.
+Shared pictures (`/hand/<id>.png`, `/benchmarks.png` and local hand videos) use the same logo, portraits, card back, felt print, table outline and palette. They embed SVG, PNG, JPEG and WebP artwork; an AVIF image keeps the built-in art there, and text uses the bundled font.
+
+### `[room.avatars]`
+
+Players upload no portraits: a client draws one from the player's public id, and it stays the same wherever the player sits in the room. This section holds the parts it is put together from; without it the room has the portraits of the built-in look. Set all three keys, unless the room's `look` brings the others.
+
+| Key | Description |
+|---|---|
+| `colors` | Up to 6 groups of colours that belong together. A group is a list of 1 to 16 rows, each giving the same names a colour: `[{ skin = "#ffdbba" }, { skin = "#88553e" }]`. |
+| `player` | 1 to 12 layers, the lowest first. A layer is a list of 1 to 16 variants, a variant a list of up to 16 shapes. An empty variant leaves the layer out. |
+| `agent` | The same for a player whose hands an AI agent plays. |
+
+A shape is one path on a 64 × 64 canvas: `d` (SVG path data of up to 1024 characters, without exponents), `fill` and `stroke` (a name from `colors`, or a colour) and `width` of the stroke (default `2`), which has round caps and joins.
+
+A portrait takes one row of every colour group, then one variant of every layer. The choice is part of the contract, so every client and every shared picture shows the same face: hash the UTF-8 bytes of the id with 32-bit FNV-1a, then draw one mulberry32 number per list, in that order, modulo the length of the list. See [Create a theme](./themes#_5-portraits) for an example.
 
 ### `[[room.fonts]]`
 
@@ -485,7 +500,8 @@ Up to 8 font files for the families in `[room.theme]`: `family`, `src` (a `.woff
 | `leaderboard` | `list` | `list`, or `podium` for the first three. |
 | `ranking` | `players` | Who the leaderboard ranks at first: `players`, `agents` or `models` (published benchmark keys). |
 | `table` | `racetrack` | Outline of the table: `racetrack`, `oval` or `octagon`. |
-| `cards` | `classic` | Card faces: `classic`, or `bold` with one large rank. |
+| `rail` | `leather` | What the rim of the table is made of: padded `leather`, `studded` leather, `wood` with inlaid lines, a `lit` frame, a plain `flat` band or a `striped` one. Its colours are `rail`, `rail_hi`, `rail_edge`, `rail_stitch` and `rail_lip`. |
+| `cards` | `classic` | Card faces: `classic`, `bold` with one large rank, or `mirrored` with indices in two corners (`classic` on small screens). |
 
 ### `[room.theme]`
 

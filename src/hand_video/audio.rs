@@ -1,5 +1,5 @@
-//! The soundtrack: the web client's own recordings (`art/sounds` there) at the
-//! moments the script asks for them.
+//! The soundtrack: the web client's own recordings (`art/sounds` there) and the
+//! synthesized [`effects`] of the edit, at the moments the script asks for them.
 
 use std::{
     collections::BTreeMap,
@@ -11,9 +11,9 @@ use std::{
 
 use crate::share_art::broadcast::Shot;
 
-use super::media::ffmpeg_error;
+use super::{effects, media::ffmpeg_error};
 
-const SAMPLE_RATE: u32 = 48_000;
+pub(super) const SAMPLE_RATE: u32 = 48_000;
 /// Level of the loudest moment; leaves room for the lossy encoder.
 const PEAK: f32 = 0.84;
 
@@ -60,20 +60,25 @@ pub(super) fn write(path: &Path, shots: &[Shot<'_>], duration_ms: u32) -> Result
     let samples = |ms: u32| (u64::from(ms) * u64::from(SAMPLE_RATE) / 1000) as usize;
     let mut decoded = BTreeMap::new();
     let mut mix = vec![0.0_f32; samples(duration_ms)];
-    let mut start = 0;
     for shot in shots {
         for cue in &shot.cues {
             let sound = match decoded.entry(cue.sound) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::btree_map::Entry::Vacant(entry) => {
-                    entry.insert(decode(cue.sound, path)?)
+                    entry.insert(match effects::named(cue.sound) {
+                        Some(effect) => effect,
+                        None => decode(cue.sound, path)?,
+                    })
                 }
             };
-            for (out, sample) in mix.iter_mut().skip(samples(start + cue.at_ms)).zip(&*sound) {
+            for (out, sample) in mix
+                .iter_mut()
+                .skip(samples(shot.start_ms + cue.at_ms))
+                .zip(&*sound)
+            {
                 *out += sample;
             }
         }
-        start += shot.duration_ms;
     }
     let loudest = mix
         .iter()

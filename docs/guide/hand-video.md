@@ -24,19 +24,30 @@ the public export of that room; local inputs need no network.
 
 ## What the video shows
 
-The video is edited like a televised hand:
+The video is filmed and edited like a televised hand. A virtual camera moves
+through the table in perspective and never stands still:
 
-* it opens on the players and their stacks, and asks who wins;
+* it opens on the hands that will decide the pot, face to face, and asks who wins;
+* it dives to the table for the deal, leans towards whoever acts, and closes in on
+  big decisions while the clock runs out around the player's portrait;
+* it follows the chips of every bet, and shakes when a stack goes in;
+* it drops to the board for each street. The cards turn over one by one, next to
+  the hands still in and what the new card did to their chances;
+* the river of an all-in is squeezed: peeled up, let go, and only then turned over;
+* a player with something to say is brought to the front, with the words in a
+  speech bubble. See [Add commentary](#add-commentary);
 * the hole cards the room has made public are face up from the start, with each player's exact chance to
   win, updated on every action and card. Cards that are still private stay face down and no odds are
   shown for them. A room publishes folded cards some time after the hand (a day by default), and the
   command says when;
 * big bets, all-ins and a tense river get more time, quiet folds less;
-* it ends on the winner, the winning hand and the link to the room.
+* it ends on the winning cards, the winner's close-up and the link to the room.
 
-Sounds are the recordings the game itself plays. Use `--mute` for no audio
-track. Videos are H.264 with AAC at 30 frames a second, 1920×1080 or, with `--layout portrait`,
-1080×1920. Pictures are 1200×630 or 720×1280.
+Sounds are the recordings the game itself plays, with a heartbeat, a rise and
+other effects of the edit. Use `--mute` for no audio track. Videos are H.264 with
+AAC at 60 frames a second, 1920×1080 or, with `--layout portrait`, 1080×1920.
+Every frame is drawn anew on up to six processor cores: count on a few minutes for a
+long hand. The same input always gives the same picture. Pictures are 1200×630 or 720×1280.
 
 ## Look and language
 
@@ -126,15 +137,16 @@ including blind posts. `at` is `before` or `after`. The name comes from the
 hand unless overridden by `--presentation`; an optional `seat` asserts that
 the action belongs to the expected seat.
 `hold_ms` optionally controls how long the commentary stays visible (400–5000
-milliseconds, default 1600). Notes are limited to 180 characters. For longer
-holds and multiword notes, the first words appear just before the full text.
+milliseconds, default 1600). Notes are limited to 180 characters.
 
 ```sh
 npx pokeroom hand ./hand.json --presentation ./players.json \
   --commentary ./commentary.json -o replay.mp4
 ```
 
-The renderer highlights the acting seat while the note is on screen. To edit a
+The camera moves to the acting player, whose portrait talks while the words
+appear in a speech bubble at reading speed. Give a long note a longer `hold_ms`, so
+that viewers can finish it: 3000 to 4500 suits a full sentence. To edit a
 single offline file instead, put the same commentary object under the top-level
 `commentary` field in a copy of the hand JSON. Use the embedded field or the
 sidecar, not both. Commentary supplied by a remote server is not imported.

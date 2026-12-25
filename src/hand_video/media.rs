@@ -3,6 +3,7 @@ use std::{
     io::{self, IsTerminal, Write},
     path::Path,
     process::{Child, Command, Stdio},
+    sync::mpsc::sync_channel,
     thread,
 };
 
@@ -19,7 +20,13 @@ use crate::{
 use super::{Options, audio};
 
 const MAX_MP4_BYTES: u64 = 96 * 1024 * 1024;
-const FPS: u32 = 30;
+/// Camera moves need every one of them.
+const FPS: u32 = 60;
+/// Frames are drawn in parallel, each thread with its own buffers.
+const MAX_PAINTERS: usize = 6;
+const AUDIO_BITS: u64 = 160_000;
+/// What social networks keep; a long video gets less, to stay under the limit.
+const MAX_VIDEO_BITS: u64 = 12_000_000;
 const FFMPEG_HINT: &str = "install FFmpeg with libx264 and AAC encoders and put ffmpeg on PATH";
 
 #[derive(Clone, Copy)]
@@ -140,9 +147,16 @@ pub(super) fn write_video(
         .tempfile_in(dir)
         .map_err(|err| format!("cannot create temporary MP4: {err}"))?
         .into_temp_path();
-    let mut broadcast = Broadcast::new(render.hand, render.lang, render.style, render.players)?;
-    let encoder = encoder(dir, &video, broadcast.size(), options.mute)?;
-    film(&mut broadcast, shots, duration_ms, encoder)?;
+    let Render {
+        hand,
+        lang,
+        style,
+        players,
+    } = render;
+    let broadcast = Broadcast::new(hand, lang, style, players, shots)?;
+    let bits = video_bits(duration_ms);
+    let encoder = encoder(dir, &video, broadcast.size(), bits, options.mute)?;
+    film(&broadcast, duration_ms, encoder)?;
     let bytes = fs::metadata(&video)
         .map_err(|err| format!("cannot inspect temporary MP4: {err}"))?
         .len();
@@ -177,13 +191,16 @@ fn publish(file: tempfile::TempPath, options: &Options) -> Result<(), String> {
     })
 }
 
-/// Draws every frame and hands it to the encoder.
-fn film(
-    broadcast: &mut Broadcast<'_>,
-    shots: &[Shot<'_>],
-    duration_ms: u32,
-    mut encoder: Child,
-) -> Result<(), String> {
+/// The highest bit rate that keeps the whole video well within the limit.
+fn video_bits(duration_ms: u32) -> u64 {
+    let whole = MAX_MP4_BYTES * 8 * 1000 / u64::from(duration_ms.max(1));
+    (whole * 9 / 10)
+        .saturating_sub(AUDIO_BITS)
+        .min(MAX_VIDEO_BITS)
+}
+
+/// Draws every frame and hands them to the encoder in order.
+fn film(broadcast: &Broadcast<'_>, duration_ms: u32, mut encoder: Child) -> Result<(), String> {
     let mut input = encoder.stdin.take().expect("piped stdin");
     let mut errors = encoder.stderr.take().expect("piped stderr");
     let errors = thread::spawn(move || {
@@ -192,48 +209,52 @@ fn film(
         text
     });
     let progress = io::stderr().is_terminal();
-    let mut drawn = Ok(());
-    let mut pixels = Vec::new();
-    let mut next_frame = 0_u64;
-    let mut start = 0;
-    'film: for shot in shots {
-        let end = start + shot.duration_ms;
-        let mut settled = false;
-        loop {
-            let now = (next_frame * 1000 / u64::from(FPS)) as u32;
-            if now >= end {
-                break;
-            }
-            let t = now - start;
-            if !settled {
-                match broadcast.frame(shot, t) {
-                    Ok(frame) => {
-                        pixels.clear();
-                        pixels.extend_from_slice(frame);
+    let total = (u64::from(duration_ms) * u64::from(FPS)).div_ceil(1000) as usize;
+    let painters = thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(MAX_PAINTERS);
+    let drawn: Result<(), String> = thread::scope(|scope| {
+        let lanes: Vec<_> = (0..painters)
+            .map(|lane| {
+                let (frames, lane_frames) = sync_channel(1);
+                scope.spawn(move || {
+                    let mut painter = match broadcast.painter() {
+                        Ok(painter) => painter,
+                        Err(err) => {
+                            let _ = frames.send(Err(err));
+                            return;
+                        }
+                    };
+                    for frame in (lane..total).step_by(painters) {
+                        let now = (frame as u64 * 1000 / u64::from(FPS)) as u32;
+                        let drawn = painter.frame(now).map(<[u8]>::to_vec);
+                        let failed = drawn.is_err();
+                        // Nobody listens any more once the encoder has stopped.
+                        if frames.send(drawn).is_err() || failed {
+                            return;
+                        }
                     }
-                    Err(err) => {
-                        drawn = Err(format!("cannot draw a video frame: {err}"));
-                        break 'film;
-                    }
-                }
-                settled = t >= shot.settled_ms();
-            }
+                });
+                lane_frames
+            })
+            .collect();
+        for frame in 0..total {
+            let pixels = lanes[frame % painters]
+                .recv()
+                .unwrap_or_else(|_| Err("a painter stopped".into()))
+                .map_err(|err| format!("cannot draw a video frame: {err}"))?;
             if input.write_all(&pixels).is_err() {
                 // The encoder stopped; its own message explains why.
-                break 'film;
+                break;
             }
-            next_frame += 1;
+            if progress && frame % FPS as usize == 0 {
+                eprint!("\rRendering {:3}%", frame * 100 / total);
+            }
         }
-        start = end;
-        if progress {
-            eprint!(
-                "\rRendering {:3}%",
-                u64::from(end) * 100 / u64::from(duration_ms)
-            );
-        }
-    }
+        Ok(())
+    });
     if progress {
-        eprintln!();
+        eprintln!("\rRendering 100%");
     }
     drop(input);
     if drawn.is_err() {
@@ -275,6 +296,7 @@ fn encoder(
     dir: &Path,
     video: &Path,
     (width, height): (u32, u32),
+    bits: u64,
     mute: bool,
 ) -> Result<Child, String> {
     let mut command = Command::new("ffmpeg");
@@ -292,7 +314,9 @@ fn encoder(
     if mute {
         command.arg("-an");
     } else {
-        command.args(["-map", "1:a:0", "-c:a", "aac", "-b:a", "128k", "-ac", "2"]);
+        command
+            .args(["-map", "1:a:0", "-c:a", "aac", "-ac", "2"])
+            .args(["-b:a", &AUDIO_BITS.to_string()]);
     }
     command
         .args([
@@ -301,8 +325,10 @@ fn encoder(
         ])
         .args(["-colorspace", "bt709", "-color_primaries", "bt709"])
         .args(["-color_trc", "bt709", "-color_range", "tv"])
-        .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"])
-        .args(["-maxrate", "8M", "-bufsize", "16M", "-g", "60"])
+        .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "21"])
+        .args(["-maxrate", &bits.to_string()])
+        .args(["-bufsize", &(bits * 2).to_string()])
+        .args(["-g", &(FPS * 2).to_string()])
         .args(["-movflags", "+faststart", "-f", "mp4"])
         .arg(video)
         .stdin(Stdio::piped())
@@ -310,4 +336,19 @@ fn encoder(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(ffmpeg_error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_video_of_any_length_fits_the_size_limit() {
+        for seconds in [10, 60, 300] {
+            let bits = video_bits(seconds * 1000) + AUDIO_BITS;
+            assert!(bits * u64::from(seconds) / 8 < MAX_MP4_BYTES);
+        }
+        assert_eq!(video_bits(30_000), MAX_VIDEO_BITS);
+        assert!(video_bits(300_000) > 2_000_000);
+    }
 }

@@ -251,6 +251,8 @@ hero = "banner"
 leaderboard = "podium"
 ranking = "models"
 table = "octagon"
+rail = "wood"
+cards = "mirrored"
 "#,
     )
     .unwrap();
@@ -258,6 +260,8 @@ table = "octagon"
     let public = serde_json::to_value(&room).unwrap();
     assert_eq!(public["layout"]["sections"][1], "cash");
     assert_eq!(public["layout"]["catalog"], "grid");
+    assert_eq!(public["layout"]["rail"], "wood");
+    assert_eq!(public["layout"]["cards"], "mirrored");
     assert!(toml::from_str::<RoomConfig>("[layout]\ntable = \"triangle\"").is_err());
     for (layout, key) in [
         (
@@ -298,6 +302,77 @@ fn font_faces_take_one_family_and_a_weight_or_range() {
     for family in ["", " Body", "\"Body\"", "Body; x"] {
         assert_eq!(face(family, "/f.ttf", "400"), ["room.fonts[0].family"]);
     }
+}
+
+#[test]
+fn portraits_are_put_together_from_the_rooms_parts() {
+    let kit = |colors: &str, shape: &str| {
+        toml::from_str::<RoomConfig>(&format!(
+            "[avatars]\ncolors = {colors}\nplayer = [[[{shape}]]]\nagent = [[[]]]"
+        ))
+    };
+    const COLORS: &str = r##"[[{ skin = "rgb(255 0 0)" }, { skin = "#00ff00" }]]"##;
+    let room = kit(
+        COLORS,
+        r##"{ d = "M8 8h4z", fill = "skin", stroke = "#ABC", width = 2.5 }"##,
+    )
+    .unwrap();
+    assert!(errors(&room).is_empty());
+    let public = serde_json::to_value(&room).unwrap();
+    assert_eq!(public["avatars"]["colors"][0][0]["skin"], "#ff0000");
+    assert_eq!(
+        public["avatars"]["player"][0][0][0],
+        serde_json::json!({ "d": "M8 8h4z", "fill": "skin", "stroke": "#aabbcc", "width": 2.5 })
+    );
+    for (colors, shape, key) in [
+        (
+            COLORS,
+            r#"{ d = "M0 0", fill = "hair" }"#,
+            "room.avatars.player[0][0][0].fill",
+        ),
+        (
+            COLORS,
+            r#"{ d = "url(#x)" }"#,
+            "room.avatars.player[0][0][0].d",
+        ),
+        (COLORS, r#"{ d = "" }"#, "room.avatars.player[0][0][0].d"),
+        ("[[]]", "", "room.avatars.colors[0]"),
+        (
+            r##"[[{ a = "#000000" }, { b = "#000000" }]]"##,
+            "",
+            "room.avatars.colors[0]",
+        ),
+        (
+            r##"[[{ Skin = "#000000" }]]"##,
+            "",
+            "room.avatars.colors[0]",
+        ),
+        (
+            r##"[[{ a = "#000000" }], [{ a = "#000000" }]]"##,
+            "",
+            "room.avatars.colors",
+        ),
+    ] {
+        assert_eq!(
+            errors(&kit(colors, shape).unwrap()),
+            [key],
+            "{colors} {shape}"
+        );
+    }
+    for shape in [
+        r#"{ d = "M0 0", width = 0 }"#,
+        r#"{ d = "M0 0", width = nan }"#,
+        r#"{ d = "M0 0", fill = "url(#x)" }"#,
+        r#"{ d = "M0 0", href = "/x.svg" }"#,
+    ] {
+        assert!(kit(COLORS, shape).is_err(), "{shape}");
+    }
+    let empty: RoomConfig =
+        toml::from_str("[avatars]\ncolors = []\nplayer = []\nagent = [[]]").unwrap();
+    assert_eq!(
+        errors(&empty),
+        ["room.avatars.player", "room.avatars.agent[0]"]
+    );
 }
 
 fn wearing(id: &str, rest: &str) -> RoomConfig {
@@ -353,9 +428,14 @@ fn every_look_is_valid_and_reads_in_both_themes() {
         room.load_assets(Path::new("")).unwrap();
         assert_eq!(errors(&room), [""; 0], "{id}");
         assert!(room.themed(), "{id}");
+        assert!(
+            room.avatars.is_some(),
+            "{id}: every look has its own portraits"
+        );
         assert_eq!(room.name, "NLH", "{id}: a look does not name the room");
         if id == "club" {
             assert_eq!(room.theme, RoomTheme::default());
+            assert_eq!(room.portraits(), RoomConfig::default().portraits());
             continue;
         }
         assert_eq!(
@@ -450,6 +530,7 @@ fn only_a_look_makes_a_room_themed() {
         "[theme]\nshadow = \"soft\"",
         "[theme.light]\naccent = \"#123456\"",
         "[art]\ncoin = \"/coin.svg\"",
+        "[avatars]\ncolors = []\nplayer = [[[]]]\nagent = [[[]]]",
     ] {
         assert!(themed(own), "{own}");
     }

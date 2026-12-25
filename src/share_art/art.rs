@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::{HEIGHT, Language as Lang, WIDTH, avatar, valid_accent};
 use crate::{
-    config::{Color, RoomConfig},
+    config::{Color, RoomAvatars, RoomConfig},
     store::benchmarks::Rankings,
 };
 
@@ -58,6 +58,57 @@ pub(crate) fn escape(value: &str) -> String {
             c if !c.is_control() && !matches!(c, '\u{fffe}' | '\u{ffff}') => out.push(c),
             _ => {}
         }
+    }
+    out
+}
+
+/// The font of a script whose letters join, for its letters only.
+fn joined_font(c: char) -> Option<&'static str> {
+    match c {
+        '\u{0600}'..='\u{06ff}' => Some("Noto Sans Arabic"),
+        '\u{0900}'..='\u{097f}' => Some("Noto Sans Devanagari"),
+        '\u{0980}'..='\u{09ff}' => Some("Noto Sans Bengali"),
+        _ => None,
+    }
+}
+
+/// Text ready for an SVG `<text>`. Runs of a joined script name their font: as a
+/// mere fallback next to digits or Latin they would be drawn as boxes, because
+/// their glyphs do not match their characters one by one.
+pub(super) fn words(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    // The font of the first run lays out the whole line, so when a line starts
+    // with something else, an unseen character of the letters' font goes first.
+    if value.chars().next().and_then(joined_font).is_none()
+        && let Some((letter, font)) = value.chars().find_map(|c| Some((c, joined_font(c)?)))
+    {
+        // An Arabic letter would turn the line around; its comma does not.
+        let unseen = if font.ends_with("Arabic") {
+            '\u{060c}'
+        } else {
+            letter
+        };
+        let _ = write!(
+            out,
+            r#"<tspan font-family="{font}" font-size=".01" fill-opacity="0">{unseen}</tspan>"#
+        );
+    }
+    let mut rest = value;
+    while let Some(first) = rest.chars().next() {
+        let font = joined_font(first);
+        let end = rest
+            .char_indices()
+            // Joiners belong to the letters around them.
+            .find(|&(_, c)| !matches!(c, '\u{200c}' | '\u{200d}') && joined_font(c) != font)
+            .map_or(rest.len(), |(i, _)| i);
+        let run = escape(&rest[..end]);
+        match font {
+            Some(font) => {
+                let _ = write!(out, r#"<tspan font-family="{font}">{run}</tspan>"#);
+            }
+            None => out.push_str(&run),
+        }
+        rest = &rest[end..];
     }
     out
 }
@@ -134,6 +185,7 @@ pub(crate) fn png(svg: &str) -> Result<Vec<u8>, String> {
 pub(crate) struct CardBrand<'a> {
     pub(crate) name: &'a str,
     logo: Option<&'a str>,
+    avatars: &'a RoomAvatars,
     accent: &'a str,
     bg: &'a str,
     row: &'a str,
@@ -169,6 +221,7 @@ impl<'a> CardBrand<'a> {
         Self {
             name: &room.name,
             logo: room.prints.logo.as_deref(),
+            avatars: room.portraits(),
             accent: color("accent").unwrap_or(MINT),
             bg,
             row,
@@ -217,7 +270,7 @@ impl Card {
     }
     fn text(&mut self, x: u32, y: u32, size: u32, fill: &str, bold: bool, text: &str) {
         let weight = if bold { 700 } else { 400 };
-        let text = escape(text);
+        let text = words(text);
         let _ = write!(
             self.svg,
             "<text x=\"{x}\" y=\"{y}\" font-size=\"{size}\" font-weight=\"{weight}\" fill=\"{fill}\">{text}</text>"
@@ -297,7 +350,7 @@ pub(crate) fn benchmarks(
             r#"<g transform="translate(177 {}) scale(.53)">"#,
             y + 2
         );
-        avatar::draw(&mut card.svg, &row.id, by_key);
+        avatar::draw(&mut card.svg, &row.id, by_key, brand.avatars);
         card.svg.push_str("</g>");
         // The benchmark id is not a player id for a published key.
         let link = if by_key {
@@ -418,6 +471,32 @@ mod tests {
         assert_eq!(readable_on("#d81e5b"), "#ffffff");
         assert_eq!(readable_on("#ffcb42"), "#151619");
         assert_eq!(readable_on("oklch(0.7 0.1 80)"), "#151619");
+    }
+
+    #[test]
+    fn joined_scripts_name_their_font_between_digits_and_latin() {
+        assert_eq!(words("Pot <4K>"), "Pot &lt;4K&gt;");
+        assert_eq!(
+            words("پات 4K"),
+            r#"<tspan font-family="Noto Sans Arabic">پات</tspan> 4K"#
+        );
+        assert_eq!(words("पॉट").matches("Devanagari").count(), 1);
+        // A word with a joiner stays one run.
+        assert_eq!(words("می\u{200c}شود").matches("<tspan").count(), 1);
+        // Before the word, digits need the word's font to lay out the line.
+        assert!(words("4K पॉट").starts_with(r#"<tspan font-family="Noto Sans Devanagari""#));
+        // With its digits unseen, a line shows exactly the word.
+        let ink = |text: &str| {
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40"><text x="4" y="28" font-family="Manrope" font-size="20" font-weight="700">{text}</text></svg>"#
+            );
+            rasterize(&svg, 1.0).unwrap().data().to_vec()
+        };
+        for word in ["पॉट", "পট"] {
+            let line = words(&format!("{word} 4"));
+            let unseen = line.replace(" 4", r#"<tspan fill-opacity="0"> 4</tspan>"#);
+            assert_eq!(ink(&unseen), ink(&words(word)), "{word}");
+        }
     }
 
     #[test]
