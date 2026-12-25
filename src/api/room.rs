@@ -21,6 +21,8 @@ use crate::config::{AssetKind, Config, RoomConfig};
 pub struct RoomInfo {
     #[serde(flatten)]
     room: RoomConfig,
+    /// The room has a look of its own; without one the visitor picks one.
+    themed: bool,
     money_mode: MoneyMode,
     voice: VoiceInfo,
     web_url: Option<String>,
@@ -51,7 +53,7 @@ struct VoiceInfo {
 }
 
 /// `GET /v1/room`: the room's name, layout and look for the web client (the
-/// `[room]` section as configured) and whether table voice chat is on
+/// `[room]` section laid over the look it names) and whether table voice chat is on
 /// (`voice`). Public.
 pub async fn show(State(state): State<AppState>) -> Response {
     json(state.documents().room.clone())
@@ -68,6 +70,7 @@ pub(super) fn document(cfg: &Config, voice: bool) -> Bytes {
         (_, false) => MoneyMode::Play, // Valid configurations have at least one asset.
     };
     serialize(&RoomInfo {
+        themed: cfg.room.themed(),
         room: cfg.room.clone(),
         money_mode,
         web_url: cfg.server.web_url.clone(),

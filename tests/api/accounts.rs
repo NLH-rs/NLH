@@ -198,6 +198,7 @@ async fn room_defaults_and_configured_branding() {
     );
     assert!(room["logo"].is_null());
     assert_eq!(room["theme"]["dark"], json!({}));
+    assert_eq!(room["themed"], false);
 
     let app = App::play(
         r##"
@@ -226,6 +227,7 @@ accent = "rgb(160 40 30)"
     let (status, room) = app.get("/v1/room", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(room["name"], "Royal Flush");
+    assert_eq!(room["themed"], true);
     assert_eq!(room["play_money_default"], true);
     assert_eq!(room["logo"], "/royal.svg");
     assert_eq!(room["website"], "royal.example");

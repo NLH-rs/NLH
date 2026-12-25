@@ -38,6 +38,7 @@ export default defineConfig({
         items: [
           { text: 'Getting started', link: '/guide/getting-started' },
           { text: 'Configuration', link: '/guide/configuration' },
+          { text: 'Create a theme', link: '/guide/themes' },
           { text: 'Payments', link: '/guide/payments' },
           { text: 'Games', link: '/guide/games' },
           { text: 'Revenue', link: '/guide/revenue' },

@@ -424,6 +424,10 @@ Do not remove an asset from an existing database while it has stored games: the 
 
 ## `[room]`
 
+::: tip
+New to this? [Create a theme](./themes) goes through it step by step.
+:::
+
 How [clients](./deployment) present the room: its name, files, screens and look. A room can keep the stock club or turn the client into another product, whichever site hosts the client. The section is data, never code: the client applies known layouts, tokens, images and fonts, so opening a room cannot run its scripts or styles next to the keys of your other rooms. Everything is optional and served by [`GET /v1/room`](../reference/api#service). The web client applies it on load and caches it, so returning visitors see the room's look before the first request.
 
 | Key | Default | Description |
@@ -432,6 +436,7 @@ How [clients](./deployment) present the room: its name, files, screens and look.
 | `name` | `"NLH"` | 1 to 24 characters. Page titles, the lobby, the welcome card and the centre of the felt. |
 | `tagline` | `"No-Limit Hold’em"` | Up to 48 characters, after the name in titles and on the felt. |
 | `description` | a sentence | Up to 280 characters: the welcome card and the page's meta description. |
+| `look` | none | A ready-made look to wear or build on: `club`, `royal`, `neon`, `minimal`, `saloon` or `candy`. Any key of `[room.layout]`, `[room.art]` and `[room.theme]` you set wins over it. See [Create a theme](./themes#start-from-a-look). |
 | `assets` | none | A directory, relative to the configuration file, whose files the server publishes at `/v1/room/assets/<name>`. See [room files](#room-files). |
 | `logo` | built-in mark | A path on this server (`/v1/room/assets/logo.svg`) or a `data:image/` URI (SVG, PNG, WebP, JPEG, GIF, AVIF; at most 64 KiB). Used in the navigation, on the felt, on card backs and as the favicon. |
 | `website` | the host | The site printed on the felt, for example `poker.example.com`. Unset, the felt shows the host serving the web client. |
@@ -542,6 +547,8 @@ One `[room]` section styles the web, macOS, Windows, Linux, Android and iOS clie
 - sizes under `design` are whole logical pixels (points on Apple platforms, `dp` on Android);
 - fonts are lists of family names, and font files and images are paths on the room's server;
 - arrangements (`layout`, `shadow`, `heading_case`, `felt`) come from fixed lists.
+
+`themed` says whether the room has a look of its own. When it is `false`, the client may dress the room in one the player chose.
 
 A client uses its own value for anything missing or unknown to it, and never runs code or styles from a room.
 

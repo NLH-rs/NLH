@@ -164,6 +164,7 @@ On-chain assets show `decimals`, `unit` (a decimal string, base units per chip),
 
 ```json
 { "name": "Royal Star", "tagline": "Poker under the stars", "money_mode": "both",
+  "look": null, "themed": true,
   "description": "Cash games and tournaments at the Royal Star club.",
   "logo": "/v1/room/assets/royal-star.svg", "website": "royalstar.example",
   "links": [{ "label": "House rules", "url": "https://royalstar.example/rules" }],
@@ -179,6 +180,8 @@ On-chain assets show `decimals`, `unit` (a decimal string, base units per chip),
              "light": {} },
   "voice": { "enabled": false, "real_money": false } }
 ```
+
+`look` is the id of the [ready-made look](../guide/themes#start-from-a-look) the room builds on; its values are already merged into `layout`, `art` and `theme`. `themed` is `true` when the room has a look of its own (a `look`, artwork, fonts, a theme or an arrangement) and `false` when a client may offer the player a choice.
 
 Colours are always `#rrggbb`, or `#rrggbbaa` when translucent, whatever notation the configuration uses. Fonts are lists of family names in order of preference; an empty list, a missing colour and `null` mean the client's own. Every path starts at the server's origin. The [theme contract](../guide/configuration#the-theme-contract) lists what a client on any platform can rely on.
 

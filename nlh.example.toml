@@ -1003,6 +1003,8 @@ play_money_default = false     # default selection when both play and on-chain a
 name = "NLH"                   # 1..=24 characters: titles, lobby, the centre of the felt
 tagline = "No-Limit Hold’em"   # up to 48 characters
 description = "No-Limit Hold’em cash games and tournaments with play chips and crypto on many networks."
+# look = "royal"               # a ready-made look, whose keys the sections below override:
+                               # club | royal | neon | minimal | saloon | candy
 # assets = "assets"            # images and fonts next to this file, served at /v1/room/assets/<name>
 # logo = "/v1/room/assets/logo.svg"  # or "data:image/svg+xml;base64,..." (at most 64 KiB); also the favicon and card backs
 # website = "poker.example.com"  # printed on the felt; default: the host serving the web client

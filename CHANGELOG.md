@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-25
+
+### Added
+
+- `room.look`: dress a room in a ready-made look (`club`, `royal`, `neon`, `minimal`, `saloon` or `candy`), each with a dark and a light theme. Keys in `[room.layout]`, `[room.art]` and `[room.theme]` override it one by one.
+- `GET /v1/room` returns `look`, and `themed`: whether the room has a look of its own. Clients let players choose a look for the rooms that have none.
+- The guide [Create a theme](https://nlh-rs.github.io/NLH/guide/themes): from a ready-made look to your own colours, fonts, artwork and arrangement, how to test it, and how native clients read it.
+
 ## [0.36.0] - 2026-12-25
 
 ### Added

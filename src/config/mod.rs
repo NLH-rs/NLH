@@ -178,9 +178,15 @@ impl Config {
     /// fresh server has a table to sit at; any `[lobby]` (even empty) opts out.
     pub fn from_toml_str(text: &str) -> Result<Self, LoadError> {
         let parse = |e: toml::de::Error| LoadError::Parse(e.to_string());
-        let table: toml::Table = toml::from_str(text).map_err(parse)?;
+        let mut table: toml::Table = toml::from_str(text).map_err(parse)?;
         let has_lobby = table.contains_key("lobby");
         let mut cfg: Self = toml::from_str(text).map_err(parse)?;
+        // Parsed once more over its look; the first pass places errors in the text.
+        if cfg.room.look.is_some()
+            && let Some(toml::Value::Table(room)) = table.remove("room")
+        {
+            cfg.room = RoomConfig::from_table(room).map_err(parse)?;
+        }
         if !has_lobby {
             cfg.lobby = LobbyConfig::starter(&cfg.assets);
         }

@@ -11,6 +11,7 @@
 mod assets;
 mod color;
 mod layout;
+mod looks;
 mod prints;
 #[cfg(test)]
 mod tests;
@@ -49,6 +50,9 @@ const FONT_FILES: &[&str] = &[".woff2", ".ttf", ".otf"];
 pub struct RoomConfig {
     /// Initial lobby selection when both modes are available and no choice is saved.
     pub play_money_default: bool,
+    /// The look the room starts from, one of `looks.json`; its other keys
+    /// are laid over it. Unset: the built-in one.
+    pub look: Option<String>,
     /// The room's name: page titles, the lobby, the centre of the felt.
     pub name: String,
     /// One short line under the name.
@@ -89,6 +93,7 @@ impl Default for RoomConfig {
     fn default() -> Self {
         Self {
             play_money_default: false,
+            look: None,
             name: "NLH".into(),
             tagline: "No-Limit Hold'em".into(),
             description: "No-Limit Hold'em cash games and tournaments with play chips and crypto on many networks.".into(),
@@ -185,6 +190,27 @@ pub struct RoomLocale {
 }
 
 impl RoomConfig {
+    /// Reads the `[room]` section, laid over the look it names.
+    pub(super) fn from_table(room: toml::Table) -> Result<Self, toml::de::Error> {
+        let look = room.get("look").and_then(toml::Value::as_str);
+        match look.map(str::to_owned) {
+            Some(id) => looks::dress(room, &id).try_into(),
+            None => room.try_into(),
+        }
+    }
+
+    /// Whether the room has a look of its own: a ready-made one, or any artwork, font,
+    /// colour or arrangement. Clients then show it as it is; without one the
+    /// look is the visitor's choice. The name, the logo and what the screens
+    /// lead with (`home`, `sections`, `ranking`) are no look.
+    pub fn themed(&self) -> bool {
+        self.look.is_some()
+            || self.art != RoomArt::default()
+            || !self.fonts.is_empty()
+            || self.layout.styled()
+            || self.theme != RoomTheme::default()
+    }
+
     /// Reads the files of `room.assets` and embeds what exported pictures use;
     /// `base` is the directory of the configuration file.
     pub(super) fn load_assets(&mut self, base: &Path) -> Result<(), String> {
@@ -242,6 +268,12 @@ impl RoomConfig {
     }
 
     pub(super) fn validate(&self, e: &mut Errs) {
+        if let Some(look) = &self.look
+            && !looks::ids().any(|id| id == look)
+        {
+            let known: Vec<_> = looks::ids().collect();
+            e.push("room.look", format!("must be one of {}", known.join(", ")));
+        }
         text(e, "room.name", &self.name, 1, MAX_NAME);
         text(e, "room.tagline", &self.tagline, 0, MAX_TAGLINE);
         text(e, "room.description", &self.description, 0, MAX_DESCRIPTION);

@@ -53,6 +53,23 @@ impl Default for RoomLayout {
 }
 
 impl RoomLayout {
+    /// Whether any arrangement of the look differs from the built-in one.
+    pub(super) fn styled(&self) -> bool {
+        let Self {
+            home,
+            sections,
+            ranking,
+            ..
+        } = self;
+        *self
+            != Self {
+                home: *home,
+                sections: sections.clone(),
+                ranking: *ranking,
+                ..Self::default()
+            }
+    }
+
     pub(super) fn validate(&self, e: &mut Errs) {
         if self
             .sections

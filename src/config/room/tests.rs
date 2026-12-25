@@ -299,3 +299,158 @@ fn font_faces_take_one_family_and_a_weight_or_range() {
         assert_eq!(face(family, "/f.ttf", "400"), ["room.fonts[0].family"]);
     }
 }
+
+fn wearing(id: &str, rest: &str) -> RoomConfig {
+    let room = toml::from_str(&format!("look = \"{id}\"\n{rest}")).unwrap();
+    RoomConfig::from_table(room).unwrap()
+}
+
+#[test]
+fn every_look_is_valid_and_reads_in_both_themes() {
+    let ids: Vec<_> = looks::ids().collect();
+    assert_eq!(
+        ids,
+        ["club", "royal", "neon", "minimal", "saloon", "candy"],
+        "the order clients show; the built-in look first"
+    );
+    let contrast = |a: &Color, b: &Color| {
+        let luminance = |color: &Color| {
+            let [r, g, b, _] = csscolorparser::parse(color.as_str())
+                .unwrap()
+                .to_linear_rgba()
+                .map(f64::from);
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        };
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    };
+    const READABLE: &[(&str, &[&str])] = &[
+        ("text", &["bg", "surface", "surface_2"]),
+        ("text_2", &["bg", "surface", "surface_2"]),
+        ("muted", &["bg", "surface", "surface_2"]),
+        ("ok", &["surface"]),
+        ("warn", &["surface"]),
+        ("danger", &["surface"]),
+        ("info", &["surface"]),
+        ("on_nav", &["nav"]),
+        ("on_hero", &["hero"]),
+        ("suit_black", &["card_face"]),
+        ("suit_red", &["card_face"]),
+        (
+            "ink",
+            &[
+                "tint_violet",
+                "tint_mint",
+                "tint_coral",
+                "tint_sky",
+                "fold",
+                "call",
+            ],
+        ),
+    ];
+    for id in ids {
+        let mut room = wearing(id, "");
+        room.load_assets(Path::new("")).unwrap();
+        assert_eq!(errors(&room), [""; 0], "{id}");
+        assert!(room.themed(), "{id}");
+        assert_eq!(room.name, "NLH", "{id}: a look does not name the room");
+        if id == "club" {
+            assert_eq!(room.theme, RoomTheme::default());
+            continue;
+        }
+        assert_eq!(
+            room.theme.default, None,
+            "{id}: the visitor's device decides"
+        );
+        let art = room.art.images();
+        for (key, image) in art
+            .iter()
+            .filter_map(|(key, image)| Some((key, image.as_ref()?)))
+        {
+            assert!(
+                image.starts_with("data:image/svg+xml;base64,"),
+                "{id} {key}"
+            );
+        }
+        assert_eq!(
+            room.prints.card_back,
+            room.art.card_back.as_deref().map(Into::into)
+        );
+        for (mode, colors) in [("dark", &room.theme.dark), ("light", &room.theme.light)] {
+            for (text, surfaces) in READABLE {
+                for surface in *surfaces {
+                    let (Some(text_color), Some(surface_color)) =
+                        (colors.get(*text), colors.get(*surface))
+                    else {
+                        assert!(
+                            *text == "on_hero",
+                            "{id} {mode}: {text} or {surface} is unset"
+                        );
+                        continue;
+                    };
+                    let ratio = contrast(text_color, surface_color);
+                    assert!(
+                        ratio >= 4.5,
+                        "{id} {mode}: {text} on {surface} is {ratio:.2}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_room_builds_on_a_look() {
+    let plain = wearing("royal", "");
+    let room = wearing(
+        "royal",
+        r##"
+name = "Royal Star"
+[layout]
+navigation = "side"
+[theme]
+font = ["Star Sans"]
+[theme.dark]
+accent = "#ff0000"
+[theme.design.shape]
+surface = 20
+"##,
+    );
+    assert!(errors(&room).is_empty());
+    assert_eq!(room.name, "Royal Star");
+    assert_eq!(room.theme.dark["accent"].as_str(), "#ff0000");
+    assert_eq!(room.theme.dark["bg"], plain.theme.dark["bg"]);
+    assert_eq!(room.theme.light, plain.theme.light);
+    assert_eq!(room.theme.font, ["Star Sans"]);
+    assert_eq!(room.theme.font_display, plain.theme.font_display);
+    assert_eq!(room.theme.design.shape["surface"], 20);
+    assert_eq!(
+        room.theme.design.shape["modal"],
+        plain.theme.design.shape["modal"]
+    );
+    assert_ne!(room.layout.navigation, plain.layout.navigation);
+    assert_eq!(room.layout.table, plain.layout.table);
+    assert_eq!(errors(&wearing("casino", "")), ["room.look"]);
+}
+
+#[test]
+fn only_a_look_makes_a_room_themed() {
+    let themed = |text: &str| toml::from_str::<RoomConfig>(text).unwrap().themed();
+    for plain in [
+        "",
+        "name = \"Plain\"\nlogo = \"/logo.svg\"\nplay_money_default = true",
+        "[layout]\nhome = \"benchmarks\"\nsections = [\"benchmarks\"]\nranking = \"models\"",
+        "[theme]\n[theme.dark]\n[theme.design.shape]",
+    ] {
+        assert!(!themed(plain), "{plain}");
+    }
+    for own in [
+        "look = \"club\"",
+        "[layout]\ntable = \"oval\"",
+        "[theme]\nshadow = \"soft\"",
+        "[theme.light]\naccent = \"#123456\"",
+        "[art]\ncoin = \"/coin.svg\"",
+    ] {
+        assert!(themed(own), "{own}");
+    }
+}
