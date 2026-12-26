@@ -151,8 +151,6 @@ impl ChainConfig {
 pub struct PayroofConfig {
     /// API origin, no trailing slash; required.
     pub origin: String,
-    /// Payroof project name.
-    pub project: String,
     /// HTTP timeout.
     pub timeout_secs: u64,
     /// Allowed clock skew for webhook timestamps.
@@ -163,7 +161,6 @@ impl Default for PayroofConfig {
     fn default() -> Self {
         Self {
             origin: String::new(),
-            project: "my-poker".into(),
             timeout_secs: 10,
             webhook_tolerance_secs: 300,
         }
@@ -253,17 +250,6 @@ impl PayroofConfig {
             e.push(
                 "payroof.origin",
                 "must be an http(s) URL without trailing slash",
-            );
-        }
-        let ok = !self.project.is_empty()
-            && self
-                .project
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b));
-        if !ok || self.project == "." || self.project == ".." {
-            e.push(
-                "payroof.project",
-                "must be non-empty and contain only [A-Za-z0-9._~-]",
             );
         }
         e.positive("payroof.timeout_secs", self.timeout_secs);

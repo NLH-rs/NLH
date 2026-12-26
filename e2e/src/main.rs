@@ -117,8 +117,8 @@ async fn main() -> Result<()> {
             )
             .await??;
             let text = format!(
-                "NLH_PAYROOF_PROJECT={}\nNLH_PAYROOF_TOKEN={}\nNLH_PAYROOF_WEBHOOK_SECRET={}\nPAYROOF_WEBHOOK_ID={}\nPAYROOF_TEST_MNEMONIC=\"{}\"\nPAYROOF_RECOVERY_SECRET={}\n",
-                b.project,
+                "PAYROOF_PROJECT_ID={}\nNLH_PAYROOF_TOKEN={}\nNLH_PAYROOF_WEBHOOK_SECRET={}\nPAYROOF_WEBHOOK_ID={}\nPAYROOF_TEST_MNEMONIC=\"{}\"\nPAYROOF_RECOVERY_SECRET={}\n",
+                b.project_id,
                 b.token,
                 b.webhook_secret,
                 b.webhook_id,
@@ -126,7 +126,7 @@ async fn main() -> Result<()> {
                 b.recovery_secret_hex
             );
             std::fs::write(&out, text)?;
-            eprintln!("bootstrapped project {} -> {}", b.project, out.display());
+            eprintln!("bootstrapped project {} -> {}", b.project_id, out.display());
         }
     }
     Ok(())

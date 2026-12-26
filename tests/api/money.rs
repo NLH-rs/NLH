@@ -116,7 +116,6 @@ async fn webhook_credits_once_and_rejects_everything_else() {
     let variants = [
         good.replace("\"confirmed\"", "\"seen\""),
         good.replace("slip44:60", "slip44:61"),
-        good.replace("my-poker", "other-project"),
         good.replace("eip155:31337\"", "eip155:1\""),
         good.replace(reference, "acct-00000000-0000-4000-8000-000000000000"),
         good.replace(address, "0x0000000000000000000000000000000000000001"),

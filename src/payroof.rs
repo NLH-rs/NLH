@@ -1,8 +1,8 @@
 //! Payroof integration: deposit address allocation and webhook handling.
 //!
 //! * [`PayroofClient::allocate`] gets the address of a reference on every configured
-//!   chain via `PUT {origin}/v1/projects/{project}/references/{reference}`. Repeating
-//!   the call extends the time Payroof watches an address that was never paid.
+//!   chain via `PUT {origin}/v1/references/{reference}`. The token selects the
+//!   Payroof project. Repeating the call extends the time Payroof watches an address that was never paid.
 //! * [`WebhookVerifier`] checks `payroof-signature: v1=<hex>` =
 //!   HMAC-SHA256(key, `timestamp + "." + raw_body`) in constant time, within a
 //!   timestamp tolerance, and [`WebhookEvent`] maps deliveries to configured assets.
@@ -13,7 +13,7 @@ use alloy_primitives::Address;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use hmac::{Hmac, KeyInit, Mac};
 use reqwest::header::AUTHORIZATION;
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 use sha2::Sha256;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
@@ -79,7 +79,6 @@ pub fn valid_reference(s: &str) -> bool {
 pub struct PayroofClient {
     http: reqwest::Client,
     origin: String,
-    project: String,
     /// EIP-155 and CAIP-2 ids of the configured chains.
     chains: Vec<(u64, String)>,
     auth: reqwest::header::HeaderValue,
@@ -99,7 +98,6 @@ pub struct Allocation {
 
 #[derive(Deserialize)]
 struct Reply {
-    project: String,
     reference: String,
     index: u32,
     watch_until: Option<String>,
@@ -131,7 +129,6 @@ impl PayroofClient {
         Ok(Self {
             http: build_client(Duration::from_secs(cfg.timeout_secs))?,
             origin: cfg.origin.trim_end_matches('/').to_string(),
-            project: cfg.project.clone(),
             chains: chains.iter().map(|c| (c.id, c.caip2())).collect(),
             auth,
         })
@@ -143,10 +140,7 @@ impl PayroofClient {
         if !valid_reference(reference) {
             return Err(PayroofError::BadReference);
         }
-        let url = format!(
-            "{}/v1/projects/{}/references/{}",
-            self.origin, self.project, reference
-        );
+        let url = format!("{}/v1/references/{reference}", self.origin);
         let mut resp = self
             .http
             .put(url)
@@ -175,10 +169,8 @@ impl PayroofClient {
     }
 
     fn check(&self, reply: Reply, reference: &str) -> Result<Allocation, PayroofError> {
-        if reply.project != self.project || reply.reference != reference {
-            return Err(PayroofError::Response(
-                "project or reference mismatch".into(),
-            ));
+        if reply.reference != reference {
+            return Err(PayroofError::Response("reference mismatch".into()));
         }
         let watch_until = reply.watch_until.as_deref().map(unix_ms).transpose()?;
         let mut addresses = Vec::with_capacity(self.chains.len());
@@ -390,25 +382,11 @@ fn canonical_u64(s: &str) -> Option<u64> {
     ok.then(|| s.parse().ok()).flatten()
 }
 
-fn string_or_number<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum V {
-        S(String),
-        N(u64),
-    }
-    Ok(match V::deserialize(d)? {
-        V::S(s) => s,
-        V::N(n) => n.to_string(),
-    })
-}
-
 /// Block info of an event.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct EventBlock {
-    /// Block height (decimal string or number).
-    #[serde(deserialize_with = "string_or_number")]
-    pub height: String,
+    /// Block height.
+    pub height: u64,
     /// Block hash.
     pub hash: String,
 }
@@ -422,8 +400,6 @@ pub struct WebhookEvent {
     pub event: String,
     /// Transfer id; the idempotency key of a credit.
     pub transfer: String,
-    /// Project name.
-    pub project: String,
     /// Reference (`acct-<uuid>`).
     pub reference: String,
     /// CAIP-2 chain, `eip155:<id>`.
@@ -475,9 +451,6 @@ pub struct ResolvedDeposit {
 /// Why an event cannot be credited (log and acknowledge, never retry forever).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ResolveError {
-    /// Event is for another project.
-    #[error("event for unknown project")]
-    UnknownProject,
     /// Event is for another chain.
     #[error("event for unknown chain {0}")]
     UnknownChain(String),
@@ -512,13 +485,9 @@ impl WebhookEvent {
     /// Maps to a configured asset and validates fields.
     pub fn resolve(
         &self,
-        payroof: &PayroofConfig,
         chains: &[ChainConfig],
         assets: &[AssetConfig],
     ) -> Result<ResolvedDeposit, ResolveError> {
-        if self.project != payroof.project {
-            return Err(ResolveError::UnknownProject);
-        }
         let chain = chains
             .iter()
             .find(|c| c.caip2() == self.chain)
@@ -546,8 +515,6 @@ impl WebhookEvent {
             .then(|| self.amount.parse::<u128>().ok())
             .flatten()
             .ok_or(ResolveError::Invalid("amount"))?;
-        let block_height =
-            canonical_u64(&self.block.height).ok_or(ResolveError::Invalid("block.height"))?;
         Ok(ResolvedDeposit {
             transfer: self.transfer.clone(),
             reference: self.reference.clone(),
@@ -555,7 +522,7 @@ impl WebhookEvent {
             amount,
             address,
             transaction: self.transaction.to_ascii_lowercase(),
-            block_height,
+            block_height: self.block.height,
             block_hash: self.block.hash.to_ascii_lowercase(),
         })
     }
@@ -583,10 +550,10 @@ mod tests {
 
     fn event_json(event: &str, asset: &str) -> String {
         serde_json::json!({
-            "id": "evt_1", "event": event, "transfer": "trf_1", "project": "my-poker",
+            "id": "evt_1", "event": event, "transfer": "trf_1", "project_id": "prj_1",
             "reference": "acct-1", "chain": "eip155:31337", "asset": asset, "address": ADDR,
             "transaction": format!("0x{}", "ab".repeat(32)), "amount": "2500000000000",
-            "block": {"height": "12", "hash": format!("0x{}", "cd".repeat(32))}
+            "block": {"height": 12, "hash": format!("0x{}", "cd".repeat(32))}
         })
         .to_string()
     }
@@ -740,11 +707,11 @@ mod tests {
     #[test]
     fn resolves_native_and_erc20_assets() {
         let c = cfg();
-        let (chain, pr) = (c.chains.as_slice(), c.payroof.as_ref().expect("payroof"));
+        let chain = c.chains.as_slice();
         let e = WebhookEvent::parse(event_json("confirmed", "eip155:31337/slip44:60").as_bytes())
             .expect("event");
         assert_eq!(e.kind(), EventKind::Confirmed);
-        let r = e.resolve(pr, chain, &c.assets).expect("resolve");
+        let r = e.resolve(chain, &c.assets).expect("resolve");
         assert_eq!(
             (r.asset_id.as_str(), r.amount, r.block_height),
             ("eth", 2_500_000_000_000, 12)
@@ -754,10 +721,7 @@ mod tests {
             event_json("confirmed", &usdt.to_uppercase().replace("0X", "0x")).as_bytes(),
         )
         .expect("event");
-        assert_eq!(
-            e.resolve(pr, chain, &c.assets).expect("usdt").asset_id,
-            "usdt"
-        );
+        assert_eq!(e.resolve(chain, &c.assets).expect("usdt").asset_id, "usdt");
         let e = WebhookEvent::parse(
             event_json(
                 "seen",
@@ -768,7 +732,7 @@ mod tests {
         .expect("event");
         assert_eq!(e.kind(), EventKind::Seen);
         assert!(matches!(
-            e.resolve(pr, chain, &c.assets),
+            e.resolve(chain, &c.assets),
             Err(ResolveError::UnknownAsset(_))
         ));
     }
@@ -788,21 +752,21 @@ mod tests {
             ..c.asset("eth").expect("eth").clone()
         };
         c.assets = vec![pol];
-        let (chain, pr) = (c.chains.as_slice(), c.payroof.as_ref().expect("payroof"));
+        let chain = c.chains.as_slice();
         let event = |asset: &str| {
             let json = event_json("confirmed", asset).replace("eip155:31337\"", "eip155:137\"");
             WebhookEvent::parse(json.as_bytes()).expect("event")
         };
         assert_eq!(
             event("eip155:137/slip44:966")
-                .resolve(pr, chain, &c.assets)
+                .resolve(chain, &c.assets)
                 .expect("pol")
                 .asset_id,
             "pol"
         );
         // ETH's coin type is not POL's.
         assert!(matches!(
-            event("eip155:137/slip44:60").resolve(pr, chain, &c.assets),
+            event("eip155:137/slip44:60").resolve(chain, &c.assets),
             Err(ResolveError::UnknownAsset(_))
         ));
     }
@@ -810,20 +774,14 @@ mod tests {
     #[test]
     fn resolve_rejects_foreign_and_malformed() {
         let c = cfg();
-        let (chain, pr) = (c.chains.as_slice(), c.payroof.as_ref().expect("payroof"));
+        let chain = c.chains.as_slice();
         let base =
             WebhookEvent::parse(event_json("confirmed", "eip155:31337/slip44:60").as_bytes())
                 .expect("event");
         let mut e = base.clone();
-        e.project = "other".into();
-        assert_eq!(
-            e.resolve(pr, chain, &c.assets),
-            Err(ResolveError::UnknownProject)
-        );
-        let mut e = base.clone();
         e.chain = "eip155:1".into();
         assert!(matches!(
-            e.resolve(pr, chain, &c.assets),
+            e.resolve(chain, &c.assets),
             Err(ResolveError::UnknownChain(_))
         ));
         for (field, mutate) in [
@@ -835,27 +793,23 @@ mod tests {
             ("address", |e| e.address = "0x12".into()),
             ("transaction", |e| e.transaction = "0x12".into()),
             ("reference", |e| e.reference = "a/b".into()),
-            ("block.height", |e| e.block.height = "01".into()),
+            ("block.hash", |e| e.block.hash = "0x12".into()),
         ] {
             let mut e = base.clone();
             mutate(&mut e);
             assert_eq!(
-                e.resolve(pr, chain, &c.assets),
+                e.resolve(chain, &c.assets),
                 Err(ResolveError::Invalid(field))
             );
         }
-        assert!(matches!(
-            WebhookEvent::parse(b"{}"),
-            Err(WebhookError::Malformed(_))
-        ));
-        let numeric = event_json("confirmed", "x").replace("\"12\"", "12");
-        assert_eq!(
-            WebhookEvent::parse(numeric.as_bytes())
-                .expect("numeric height")
-                .block
-                .height,
-            "12"
-        );
+        let text_height =
+            event_json("confirmed", "x").replace(r#""height":12"#, r#""height":"12""#);
+        for body in ["{}", &text_height] {
+            assert!(matches!(
+                WebhookEvent::parse(body.as_bytes()),
+                Err(WebhookError::Malformed(_))
+            ));
+        }
     }
 
     fn client(origin: String, c: &Config) -> PayroofClient {
@@ -866,8 +820,8 @@ mod tests {
 
     fn reply(destinations: serde_json::Value) -> serde_json::Value {
         serde_json::json!({
-            "project": "my-poker", "reference": "acct-abc", "index": 7,
-            "watch_until": "2027-01-02T12:00:00Z", "destinations": destinations
+            "reference": "acct-abc", "index": 7, "watch_until": "2027-01-02T12:00:00Z",
+            "destinations": destinations
         })
     }
 
@@ -892,7 +846,7 @@ mod tests {
         let req = log.lock().expect("log")[0].clone();
         assert_eq!(
             (req.method.as_str(), req.path.as_str()),
-            ("PUT", "/v1/projects/my-poker/references/acct-abc")
+            ("PUT", "/v1/references/acct-abc")
         );
         assert_eq!(req.header("authorization"), Some("Bearer tok"));
         assert!(matches!(
@@ -915,7 +869,6 @@ mod tests {
             "not json".to_string(),
             with("destinations", serde_json::json!([])),
             with("destinations", twice),
-            with("project", "other".into()),
             with("reference", "acct-zzz".into()),
             with("watch_until", "tomorrow".into()),
             with("index", serde_json::json!(-1)),

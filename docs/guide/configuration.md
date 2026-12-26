@@ -292,7 +292,6 @@ Required when any `native` or `erc20` asset is configured.
 | Key | Default | Description |
 |---|---|---|
 | `origin` | none, required | Origin of your Payroof server, `http(s)://`, **no trailing slash**. |
-| `project` | `"my-poker"` | Payroof project name; non-empty, only `[A-Za-z0-9._~-]`. Webhooks of other projects are ignored. |
 | `timeout_secs` | `10` | Timeout of Payroof calls. Must be greater than 0. |
 | `webhook_tolerance_secs` | `300` | Allowed difference in seconds between now and the `payroof-timestamp` header. Must be greater than 0. |
 

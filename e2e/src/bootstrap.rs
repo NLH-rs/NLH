@@ -1,8 +1,8 @@
-//! `bootstrap-payroof`: create a Payroof project (ALTCHA, recovery key, address mode) and a webhook.
+//! `bootstrap-payroof`: create a Payroof project (ALTCHA, recovery key, address source) and a webhook.
 use crate::keys;
 use anyhow::{Context, Result, anyhow, bail};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
-use bip32::{DerivationPath, XPrv};
+use bip32::{DerivationPath, Prefix, XPrv};
 use rand::Rng;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -17,7 +17,7 @@ pub enum Mode {
 }
 
 pub struct Bootstrapped {
-    pub project: String,
+    pub project_id: String,
     pub token: String,
     pub webhook_secret: String,
     pub webhook_id: String,
@@ -70,7 +70,7 @@ pub async fn bootstrap(
         .build()?;
     wait_ready(&http, base, Duration::from_secs(90)).await?;
 
-    // Per-run random test mnemonic: the watch root is m/44'/60'/0'/1, the merchant of deposit
+    // Per-run random test mnemonic: the extended public key is m/44'/60'/0'/1, the merchant of deposit
     // contracts m/44'/60'/0'/0/0.
     let mut entropy = [0u8; 16];
     rand::rng().fill_bytes(&mut entropy);
@@ -86,38 +86,29 @@ pub async fn bootstrap(
     let recovery = ed25519_dalek::SigningKey::from_bytes(&rk);
 
     let altcha = solve_altcha(&http, base, "project").await?;
-    let mut body = json!({
-        "project": project,
-        "recovery_key": {"algorithm": "ed25519", "public_key": B64.encode(recovery.verifying_key().to_bytes())},
-        "altcha": altcha,
-    });
-    match mode {
+    let address_source = match mode {
         Mode::Create2 => {
             let mut namespace = [0u8; 32];
             rand::rng().fill_bytes(&mut namespace);
-            body["mode"] = json!("create2");
-            body["create2"] = json!({
+            json!({
+                "type": "create2",
                 "namespace": format!("0x{}", hex::encode(namespace)),
                 "merchant": keys::address_of(&derive("m/44'/60'/0'/0/0")?),
-            });
+            })
         }
         Mode::Bip32 => {
-            let root = derive("m/44'/60'/0'/1")?.public_key();
-            body["mode"] = json!("bip32");
-            body["watch_root"] = json!({
-                "family": "eip155",
-                "path": "m/44'/60'/0'/1",
-                "key": {
-                    "algorithm": "bip32-secp256k1",
-                    "public_key": B64.encode(root.to_bytes()),
-                    "chain_code": B64.encode(root.attrs().chain_code),
-                },
-            });
+            let xpub = derive("m/44'/60'/0'/1")?.public_key();
+            json!({"type": "bip32", "xpub": xpub.to_string(Prefix::XPUB)})
         }
-    }
+    };
     let resp = http
         .post(format!("{base}/v1/projects"))
-        .json(&body)
+        .json(&json!({
+            "name": project,
+            "recovery_public_key": B64.encode(recovery.verifying_key().to_bytes()),
+            "address_source": address_source,
+            "altcha": altcha,
+        }))
         .send()
         .await?;
     let status = resp.status();
@@ -125,13 +116,13 @@ pub async fn bootstrap(
     if status.as_u16() != 201 {
         bail!("create project: {status} {created}");
     }
-    let token = created["token"]
+    let token = created["access"]["token"]
         .as_str()
         .context("project token")?
         .to_string();
 
     let resp = http
-        .post(format!("{base}/v1/projects/{project}/webhooks"))
+        .post(format!("{base}/v1/webhooks"))
         .bearer_auth(&token)
         .json(&json!({"url": webhook_url, "events": ["seen", "confirmed"]}))
         .send()
@@ -142,7 +133,10 @@ pub async fn bootstrap(
         bail!("create webhook: {status} {wh}");
     }
     Ok(Bootstrapped {
-        project: project.to_string(),
+        project_id: created["project"]["id"]
+            .as_str()
+            .context("project id")?
+            .to_string(),
         token,
         webhook_secret: wh["secret"].as_str().context("webhook secret")?.to_string(),
         webhook_id: wh["id"].as_str().unwrap_or_default().to_string(),

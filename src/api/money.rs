@@ -332,7 +332,7 @@ pub async fn cancel_withdrawal(
 /// The signature (`payroof-signature: v1=<hex>` over `timestamp.body`) and the
 /// timestamp tolerance are checked on the raw body (401 on failure, 400 for a
 /// malformed event). Only `confirmed` events credit, once per `transfer`.
-/// Events for unknown projects, chains, assets, references or addresses are
+/// Events for unknown chains, assets, references or addresses are
 /// logged and answered with 204 so Payroof does not retry them forever;
 /// database trouble answers 503 so it does. A deposit that cannot be credited
 /// (it would overflow the account's balance) is recorded as a `rejected`
@@ -342,7 +342,7 @@ pub async fn webhook(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<StatusCode, ApiError> {
-    let (Some(verifier), Some(payroof)) = (state.webhook(), state.config().payroof.as_ref()) else {
+    let Some(verifier) = state.webhook() else {
         return Err(ApiError::not_found(
             "webhooks are not enabled on this server",
         ));
@@ -369,7 +369,7 @@ pub async fn webhook(
         tracing::debug!(event = %event.event, transfer = %event.transfer, "payroof event ignored");
         return Ok(StatusCode::NO_CONTENT);
     }
-    let resolved = match event.resolve(payroof, &state.config().chains, &state.config().assets) {
+    let resolved = match event.resolve(&state.config().chains, &state.config().assets) {
         Ok(r) => r,
         Err(e) => {
             tracing::warn!(transfer = %event.transfer, error = %e, "payroof deposit ignored");

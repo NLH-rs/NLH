@@ -284,7 +284,6 @@ fn example_documents_every_key() {
         "explorer_url",
         "slip44",
         "origin",
-        "project",
         "timeout_secs",
         "webhook_tolerance_secs",
         "enabled",

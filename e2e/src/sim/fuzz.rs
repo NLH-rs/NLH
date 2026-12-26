@@ -879,7 +879,7 @@ type WebhookVariant<'a> = (&'a str, Vec<(&'a str, String)>, Vec<u8>);
 /// The Payroof webhook endpoint must reject anything it cannot authenticate.
 async fn webhook(ctx: &Ctx, rng: &mut ChaCha8Rng) {
     let a = &ctx.api;
-    let body = br#"{"id":"evt_x","event":"confirmed","transfer":"t","project":"nlh-e2e","reference":"acct-00000000-0000-0000-0000-000000000000","chain":"eip155:31337","asset":"eip155:31337/slip44:60","address":"0x0000000000000000000000000000000000000001","transaction":"0x00","amount":"1000000000000000000","block":{"height":"1","hash":"0x00"}}"#.to_vec();
+    let body = br#"{"id":"evt_x","event":"confirmed","transfer":"t","project_id":"prj_x","reference":"acct-00000000-0000-0000-0000-000000000000","chain":"eip155:31337","asset":"eip155:31337/slip44:60","address":"0x0000000000000000000000000000000000000001","transaction":"0x00","amount":"1000000000000000000","block":{"height":1,"hash":"0x00"}}"#.to_vec();
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());

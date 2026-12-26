@@ -121,7 +121,6 @@ confirmations = 1
 rpc_timeout_secs = 2
 [payroof]
 origin = "{payroof_origin}"
-project = "my-poker"
 timeout_secs = 5
 webhook_tolerance_secs = 300
 [[assets]]
@@ -515,14 +514,14 @@ async fn spawn(router: Router) -> String {
     format!("http://{addr}")
 }
 
-/// Payroof mock: `PUT /v1/projects/{project}/references/{reference}`.
+/// Payroof mock: `PUT /v1/references/{reference}`.
 pub async fn payroof_mock(delay: Duration) -> PayroofMock {
     let calls = Arc::new(AtomicUsize::new(0));
     let index = Arc::new(AtomicU32::new(0));
     let paid = Arc::new(AtomicBool::new(false));
     let allocate = {
         let (calls, index, paid) = (calls.clone(), index.clone(), paid.clone());
-        move |Path((project, reference)): Path<(String, String)>, headers: HeaderMap| async move {
+        move |Path(reference): Path<String>, headers: HeaderMap| async move {
             calls.fetch_add(1, Ordering::SeqCst);
             tokio::time::sleep(delay).await;
             let ok = headers
@@ -540,7 +539,6 @@ pub async fn payroof_mock(delay: Duration) -> PayroofMock {
             (
                 StatusCode::OK,
                 axum::Json(json!({
-                    "project": project,
                     "reference": reference,
                     "index": index,
                     "watch_until": watch_until,
@@ -552,10 +550,7 @@ pub async fn payroof_mock(delay: Duration) -> PayroofMock {
             )
         }
     };
-    let router = Router::new().route(
-        "/v1/projects/{project}/references/{reference}",
-        put(allocate),
-    );
+    let router = Router::new().route("/v1/references/{reference}", put(allocate));
     PayroofMock {
         url: spawn(router).await,
         calls,
@@ -646,10 +641,10 @@ pub fn deposit_event(
     amount: &str,
 ) -> String {
     json!({
-        "id": id, "event": "confirmed", "transfer": transfer, "project": "my-poker",
+        "id": id, "event": "confirmed", "transfer": transfer, "project_id": "prj_1",
         "reference": reference, "chain": "eip155:31337", "asset": "eip155:31337/slip44:60",
         "address": address, "transaction": format!("0x{}", "ab".repeat(32)), "amount": amount,
-        "block": {"height": "12", "hash": format!("0x{}", "cd".repeat(32))},
+        "block": {"height": 12, "hash": format!("0x{}", "cd".repeat(32))},
     })
     .to_string()
 }

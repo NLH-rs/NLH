@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-27
+
+For Payroof 0.10 and later. A database of 0.39 keeps working, but its accounts have deposit
+addresses of the old Payroof project: start with a new database.
+
+### Changed
+
+- **Breaking:** nlh speaks the Payroof 0.10 API, in which the token selects the project. Remove `project` from `[payroof]`: a configuration that still has it is refused.
+- **Breaking:** webhooks must have the body of Payroof 0.10, with `block.height` as a number.
+- The end-to-end simulation runs on Payroof 0.10.0.
+
 ## [0.39.0] - 2026-12-26
 
 For Payroof 0.7 and later. The database schema changed: start with a new database.

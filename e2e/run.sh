@@ -99,12 +99,12 @@ PAYROOF_URL=http://127.0.0.1:$(host_port payroof 8080)
 dc up -d webhook-placeholder > "$LOGS/up-placeholder.log" 2>&1 || die "webhook placeholder failed to start"
 "$BIN" bootstrap-payroof --payroof-url "$PAYROOF_URL" --project "$PROJECT" --mode "$MODE" --out "$RUN/bootstrap.env" \
   || die "payroof bootstrap failed"
-grep '^NLH_PAYROOF_' "$RUN/bootstrap.env" | grep -v '^NLH_PAYROOF_PROJECT=' >> "$RUN/stack.env"
+grep '^NLH_PAYROOF_' "$RUN/bootstrap.env" >> "$RUN/stack.env"
 if [ "$UNTIL" = bootstrap ]; then STATUS=0; say "stopped after bootstrap (E2E_UNTIL)"; exit 0; fi
 
 # --- phase 3: nlh ------------------------------------------------------------------------
 say "phase 3: nlh"
-sed -e "s/@TOKEN@/$TOKEN/g" -e "s/@PROJECT@/$PROJECT/g" "$E2E_DIR/nlh.e2e.toml" > "$RUN/nlh.toml"
+sed -e "s/@TOKEN@/$TOKEN/g" "$E2E_DIR/nlh.e2e.toml" > "$RUN/nlh.toml"
 dc rm -sf webhook-placeholder > /dev/null 2>&1 || true
 dc up -d --wait nlh > "$LOGS/up-nlh.log" 2>&1 || { tail -20 "$LOGS/up-nlh.log" >&2; die "nlh failed to start"; }
 NLH_URL=http://127.0.0.1:$(host_port nlh 8080)

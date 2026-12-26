@@ -1,4 +1,4 @@
-# Template: run.sh substitutes @TOKEN@ (lowercase ERC-20 address) and @PROJECT@ and writes
+# Template: run.sh substitutes @TOKEN@ (lowercase ERC-20 address) and writes
 # target/run/nlh.toml. Secrets (payroof token, webhook secret, payout key, admin token) come from env.
 [server]
 bind = "0.0.0.0:8080"
@@ -62,7 +62,6 @@ confirmations = 2
 
 [payroof]
 origin = "http://payroof:8080"
-project = "@PROJECT@"
 timeout_secs = 10
 webhook_tolerance_secs = 300
 

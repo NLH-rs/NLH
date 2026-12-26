@@ -213,7 +213,6 @@ priority_fee_gwei = 0.05
 
 [payroof]
 origin = "https://payroof.example.com"   # your Payroof server; no trailing slash
-project = "my-poker"
 timeout_secs = 10
 webhook_tolerance_secs = 300   # allowed |now - payroof-timestamp|
 

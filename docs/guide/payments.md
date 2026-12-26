@@ -18,12 +18,12 @@ With `unit = "1000000000000"` for ETH (1 chip = 0.000001 ETH), a deposit of 1.5 
 
 ## Setup
 
-1. Create a Payroof project of the kind `create2` (**Deposit contracts** in Payroof Wallet) and an API credential with the `references` permission. Every player then pays into a deposit contract of their own, and you collect the money of many players into your address in one transaction, without sending gas to each address first. The Payroof server needs a `create2_factory` on every chain you use. A `bip32` project (**Regular addresses**) works too: nlh treats both alike. Put the credential in `NLH_PAYROOF_TOKEN`. Set `[payroof] project` to the project name.
+1. Create a Payroof project of the kind `create2` (**Deposit contracts** in Payroof Wallet) and an API credential with the `references` permission. Every player then pays into a deposit contract of their own, and you collect the money of many players into your address in one transaction, without sending gas to each address first. The Payroof server needs a `create2_factory` on every chain you use. A `bip32` project (**Regular addresses**) works too: nlh treats both alike. Put the credential in `NLH_PAYROOF_TOKEN`: it also selects the project.
 2. Configure `[[chains]]`, `[payroof]` and the assets in `nlh.toml` (see [Configuration](./configuration)). Every chain id must be watched by the Payroof deployment, and every asset names its `chain`.
 3. Register a webhook in Payroof that points at nlh and subscribes to `confirmed` (`seen` may be subscribed too; nlh acknowledges it and ignores it):
 
    ```sh
-   curl -s -X POST https://payroof.example.com/v1/projects/my-poker/webhooks \
+   curl -s -X POST https://payroof.example.com/v1/webhooks \
      -H "authorization: Bearer $PAYROOF_TOKEN" -H 'content-type: application/json' \
      -d '{"url":"https://poker.example.com/v1/payroof/webhook","events":["seen","confirmed"]}'
    # {"id":"wh_…","secret":"whsec_…", …}
@@ -41,12 +41,12 @@ curl -s localhost:8080/v1/deposit-address -H "authorization: Bearer $TOKEN"
 #  "chains":[{"chain":"eip155:8453","chain_id":8453,"name":"Base","address":"0x…","assets":["eth-base","usdc-base"]},…]}
 ```
 
-* On the first call nlh asks Payroof to allocate the reference `acct-<account uuid>` (`PUT /v1/projects/{project}/references/{reference}`). The call is idempotent and concurrent first calls converge on one address.
+* On the first call nlh asks Payroof to allocate the reference `acct-<account uuid>` (`PUT /v1/references/{reference}`). The call is idempotent and concurrent first calls converge on one address.
 * Payroof watches an address that was never paid for a limited time (7 days by default). nlh repeats the call when a player asks for the address and Payroof's last answer is older than an hour, which starts that time anew. `watch_until` tells when it ends. If the address has expired, the player gets a new one; nlh keeps the former one on record. The first confirmed deposit of at least the asset's `retain_minimum` in Payroof makes the address permanent (`watch_until` is `null`). A payment to an expired address is not credited; Payroof Wallet still finds the money with its full check.
 * The address is normally the same on every chain. Deposit contracts can differ when chains have different factories or fee terms, so each chain lists its own `address`. A chain Payroof cannot offer yet is left out. A deposit is credited to the asset of the chain it arrived on, so `USDC` on Base and on Arbitrum are separate balances.
 * When a transfer is confirmed, Payroof POSTs a signed webhook to `/v1/payroof/webhook`. nlh verifies `payroof-signature: v1=<hex>` (an HMAC-SHA256 over `timestamp + "." + raw body`, keyed by the decoded `whsec_` secret, compared in constant time), rejects timestamps further than `webhook_tolerance_secs` from now, and requires `payroof-id` to equal the event id.
 * Only `confirmed` events credit chips, exactly once per Payroof `transfer`, so redeliveries are safe. Other events (`seen`, ...) are acknowledged with `204` and ignored.
-* Events for another project, another chain, an unconfigured asset, an unknown reference or an address that does not belong to the referenced account are logged and acknowledged with `204`, so Payroof does not retry them forever. Database trouble answers `503`, so they are retried.
+* Events for another chain, an unconfigured asset, an unknown reference or an address that does not belong to the referenced account are logged and acknowledged with `204`, so Payroof does not retry them forever. Database trouble answers `503`, so they are retried.
 
 `GET /v1/deposits` lists the account's receipts (`transfer`, `asset`, `amount`, `chips`, `dust`, `tx`, `block`, `status`, `reason`, ...).
 

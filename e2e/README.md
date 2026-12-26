@@ -47,7 +47,7 @@ on exit (`docker compose down -v`) unless `E2E_KEEP=1` and the run passed.
    `deploy-factory` (Payroof's deposit factory);
 3. render `target/run/payroof.toml` from `payroof.e2e.toml`, start `payroof`;
 4. `bootstrap-payroof`: ALTCHA, recovery key and a `create2` project with a merchant from a random
-   mnemonic (`PROJECT_MODE=bip32`: the watch root `m/44'/60'/0'/1` instead), webhook `http://nlh:8080/v1/payroof/webhook`; writes `target/run/bootstrap.env`;
+   mnemonic (`PROJECT_MODE=bip32`: the extended public key of `m/44'/60'/0'/1` instead), webhook `http://nlh:8080/v1/payroof/webhook`; writes `target/run/bootstrap.env`;
 5. render `target/run/nlh.toml` from `nlh.e2e.toml`, secrets go in env, start `nlh`;
 6. `simulate`.
 
