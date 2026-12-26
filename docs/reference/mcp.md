@@ -283,9 +283,9 @@ No arguments. `structuredContent`: `id`, `name`, `balances` and `games` (the tab
 
 ### get_deposit_address
 
-Pass `{"asset":"usdc-base"}` with the exact on-chain asset ID from the lobby, not a symbol such as `USDC`. Play assets and unknown IDs are rejected. The tool returns the authenticated account's `address` (recipient), `chain` (CAIP-2), `chain_id`, `chain_name`, `asset`, `symbol`, `kind`, `contract` (`null` for a native coin), `decimals`, and `unit` (base units per chip, a decimal string).
+Pass `{"asset":"usdc-base"}` with the exact on-chain asset ID from the lobby, not a symbol such as `USDC`. Play assets and unknown IDs are rejected. The tool returns the authenticated account's `address` (recipient), `watch_until` (Unix ms by which an address that was never paid must be used, else `null`), `chain` (CAIP-2), `chain_id`, `chain_name`, `asset`, `symbol`, `kind`, `contract` (`null` for a native coin), `decimals`, and `unit` (base units per chip, a decimal string).
 
-The address is the same one returned by [`GET /v1/deposit-address`](./api#payments). First use can allocate it; the tool never transfers funds or changes payouts. Wait for a credited balance in `get_account` before buying in.
+The address is the one returned for that chain by [`GET /v1/deposit-address`](./api#payments). First use can allocate it; the tool never transfers funds or changes payouts. Wait for a credited balance in `get_account` before buying in.
 
 ### list_games
 

@@ -149,7 +149,7 @@ impl ChainConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PayroofConfig {
-    /// API origin, no trailing slash.
+    /// API origin, no trailing slash; required.
     pub origin: String,
     /// Payroof project name.
     pub project: String,
@@ -162,7 +162,7 @@ pub struct PayroofConfig {
 impl Default for PayroofConfig {
     fn default() -> Self {
         Self {
-            origin: "https://api.payroof.top".into(),
+            origin: String::new(),
             project: "my-poker".into(),
             timeout_secs: 10,
             webhook_tolerance_secs: 300,

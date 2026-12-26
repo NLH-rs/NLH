@@ -17,10 +17,17 @@ use crate::{
     chain::address::to_lower_hex,
     payroof::{EventKind, WebhookHeaders},
     store::{
-        DepositAddress, DepositInput, DepositOutcome, DepositReceipt, Withdrawal,
+        DepositAddresses, DepositInput, DepositOutcome, DepositReceipt, Withdrawal,
         reference_for_account,
     },
 };
+
+/// How long an answer of Payroof is used without asking again (ms). Payroof watches an
+/// unpaid address for at least a day after it was last asked for, so an address is always
+/// shown with most of that time left.
+const ADDRESS_REFRESH_MS: u64 = 60 * 60 * 1000;
+/// The same while Payroof offers no address on some configured chain.
+const PARTIAL_REFRESH_MS: u64 = 60 * 1000;
 
 /// Items returned by list endpoints when `limit` is absent.
 pub const DEFAULT_LIST_LIMIT: u32 = 50;
@@ -53,6 +60,8 @@ pub struct DepositChain {
     pub chain_id: u64,
     /// Display name.
     pub name: String,
+    /// Your deposit address on this chain (lowercase).
+    pub address: String,
     /// Assets credited when sent to the address on this chain.
     pub assets: Vec<String>,
 }
@@ -60,57 +69,72 @@ pub struct DepositChain {
 /// Response of `GET /v1/deposit-address`.
 #[derive(Debug, Serialize)]
 pub struct DepositAddressInfo {
-    /// Your deposit address (lowercase), the same on every listed chain.
-    pub address: String,
+    /// Your deposit address (lowercase) when it is the same on every listed chain, else
+    /// `null`: use the address of the chain.
+    pub address: Option<String>,
     /// Payroof reference of the account.
     pub reference: String,
-    /// Every on-chain asset id credited when sent to this address.
+    /// Send before this time (Unix ms), or ask for the address again; `null` once a
+    /// deposit has made the address permanent.
+    pub watch_until: Option<u64>,
+    /// Every on-chain asset id credited on the listed chains.
     pub assets: Vec<String>,
-    /// The chains and their assets.
+    /// The chains, their addresses and assets.
     pub chains: Vec<DepositChain>,
 }
 
-/// `GET /v1/deposit-address`: allocates the account's address on first use
-/// (idempotent; concurrent first requests converge on one address).
+/// `GET /v1/deposit-address`: the account's address on every chain (idempotent;
+/// concurrent first requests converge on one allocation).
 pub async fn deposit_address(
     State(state): State<AppState>,
     auth: Authed,
 ) -> Result<Json<DepositAddressInfo>, ApiError> {
-    let stored = account_deposit_address(&state, &auth.account.id).await?;
+    let stored = account_deposit_addresses(&state, &auth.account.id).await?;
     let cfg = state.config();
-    let onchain = || cfg.assets.iter().filter(|a| a.is_onchain());
-    let assets: Vec<String> = onchain().map(|a| a.id.clone()).collect();
     let chains: Vec<DepositChain> = cfg
         .chains
         .iter()
-        .map(|c| DepositChain {
-            chain: c.caip2(),
-            chain_id: c.id,
-            name: c.display_name(),
-            assets: onchain()
-                .filter(|a| a.chain == Some(c.id))
-                .map(|a| a.id.clone())
-                .collect(),
+        .filter_map(|c| {
+            Some(DepositChain {
+                chain: c.caip2(),
+                chain_id: c.id,
+                name: c.display_name(),
+                address: stored.addresses.get(&c.id)?.clone(),
+                assets: cfg
+                    .assets
+                    .iter()
+                    .filter(|a| a.is_onchain() && a.chain == Some(c.id))
+                    .map(|a| a.id.clone())
+                    .collect(),
+            })
         })
         .collect();
+    let address = chains
+        .first()
+        .map(|c| &c.address)
+        .filter(|first| chains.iter().all(|c| c.address == **first))
+        .cloned();
     Ok(Json(DepositAddressInfo {
-        address: stored.address,
+        address,
         reference: stored.reference,
-        assets,
+        watch_until: stored.watch_until,
+        assets: chains.iter().flat_map(|c| c.assets.clone()).collect(),
         chains,
     }))
 }
 
-/// Looks up or allocates the authenticated account's address for HTTP and MCP.
-pub(super) async fn account_deposit_address(
+/// The authenticated account's addresses for HTTP and MCP. Payroof forgets addresses that
+/// were never paid, so they are asked for again (which extends the time they are watched)
+/// unless its last answer is recent or it keeps them for good.
+pub(super) async fn account_deposit_addresses(
     state: &AppState,
     account: &str,
-) -> Result<DepositAddress, ApiError> {
+) -> Result<DepositAddresses, ApiError> {
     let permit = state.admit_new_activity().await?;
     let payroof = state
         .payroof()
         .ok_or_else(|| ApiError::not_found("deposits are not enabled on this server"))?;
-    if let Some(existing) = stored_address(state, account).await? {
+    if let Some(existing) = usable_addresses(state, account).await? {
         return Ok(existing);
     }
     let gate = state.allocation_lock(account);
@@ -123,16 +147,29 @@ pub(super) async fn account_deposit_address(
     result
 }
 
-async fn stored_address(
+/// The stored addresses, when they can be shown without asking Payroof.
+async fn usable_addresses(
     state: &AppState,
     account: &str,
-) -> Result<Option<DepositAddress>, ApiError> {
+) -> Result<Option<DepositAddresses>, ApiError> {
     let id = account.to_owned();
     state
         .blocking(move |s| {
-            s.store()
-                .with_read(|tx| tx.deposit_address(&id))
-                .map_err(ApiError::from)
+            let stored = s
+                .store()
+                .with_read(|tx| tx.deposit_addresses(&id))
+                .map_err(ApiError::from)?;
+            let now = s.clock().now();
+            Ok(stored.filter(|d| {
+                let chains = &s.config().chains;
+                let complete = chains.iter().all(|c| d.addresses.contains_key(&c.id));
+                let keep_ms = match (complete, d.watch_until) {
+                    (false, _) => PARTIAL_REFRESH_MS,
+                    (true, Some(_)) => ADDRESS_REFRESH_MS,
+                    (true, None) => return true,
+                };
+                now.saturating_sub(d.refreshed_at) < keep_ms
+            }))
         })
         .await
 }
@@ -142,26 +179,31 @@ async fn allocate(
     payroof: &crate::payroof::PayroofClient,
     account: &str,
     permit: tokio::sync::OwnedRwLockReadGuard<bool>,
-) -> Result<DepositAddress, ApiError> {
+) -> Result<DepositAddresses, ApiError> {
     // Another request may have finished while this one waited for its turn.
-    if let Some(existing) = stored_address(state, account).await? {
+    if let Some(existing) = usable_addresses(state, account).await? {
         return Ok(existing);
     }
     let reference = reference_for_account(account);
-    let address = payroof.allocate_address(&reference).await?;
-    let id = account.to_owned();
+    let allocation = payroof.allocate(&reference).await?;
+    let account = account.to_owned();
     state
         .blocking(move |s| {
             let _permit = permit;
+            let addresses = DepositAddresses {
+                account,
+                reference,
+                index: allocation.index,
+                watch_until: allocation.watch_until,
+                refreshed_at: s.clock().now(),
+                addresses: allocation
+                    .addresses
+                    .iter()
+                    .map(|(chain, address)| (*chain, to_lower_hex(address)))
+                    .collect(),
+            };
             s.store()
-                .with_tx(|tx| {
-                    tx.insert_deposit_address(
-                        &id,
-                        &to_lower_hex(&address),
-                        &reference,
-                        s.clock().now(),
-                    )
-                })
+                .with_tx(|tx| tx.save_deposit_addresses(&addresses))
                 .map_err(ApiError::from)
         })
         .await
@@ -344,7 +386,7 @@ pub async fn webhook(
                         return Ok(None);
                     };
                     let address = to_lower_hex(&resolved.address);
-                    if tx.account_by_deposit_address(&address)?.as_deref() != Some(&account) {
+                    if !tx.owns_deposit_address(&account, &address)? {
                         tracing::warn!(transfer = %resolved.transfer, "payroof deposit address does not match the reference; ignored");
                         return Ok(None);
                     }

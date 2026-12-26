@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-26
+
+For Payroof 0.7 and later. The database schema changed: start with a new database.
+
+### Added
+
+- `watch_until` in `GET /v1/deposit-address` and the MCP tool `get_deposit_address`: until when an address that was never paid is watched.
+- `address` for every chain in `GET /v1/deposit-address`. A chain Payroof cannot offer yet is left out instead of failing the request.
+
+### Changed
+
+- **Breaking:** the top-level `address` of `GET /v1/deposit-address` is `null` when the chains have different addresses.
+- **Breaking:** `payroof.origin` has no default and is required.
+- The guide recommends a `create2` Payroof project (deposit contracts), and the end-to-end simulation uses one. `bip32` projects work the same.
+- A full or rate-limited Payroof answers `503 upstream_unavailable` with `Retry-After` instead of `502`.
+- The example configuration uses a Polygon endpoint that does not refuse requests with `403`.
+
+### Fixed
+
+- Deposit addresses are asked for again before Payroof stops watching them. An address was kept for good before, while Payroof forgets one that was not paid within its watch time, so a later deposit was not credited.
+
 ## [0.38.0] - 2026-12-25
 
 ### Added

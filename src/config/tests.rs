@@ -157,7 +157,7 @@ fn slip44_is_only_for_native_assets() {
     assert!(has(&cfg, "assets[0].slip44: not allowed for kind \"play\""));
 
     let cfg = Config::from_toml_str(
-        "payroof={}\n[[chains]]\nid=137\nrpc_url=\"http://node\"\n\
+        "payroof={origin=\"http://payroof\"}\n[[chains]]\nid=137\nrpc_url=\"http://node\"\n\
          [[assets]]\nid=\"pol\"\nkind=\"native\"\nchain=137\nsymbol=\"POL\"\ndecimals=18\nunit=1\nslip44=966\n",
     )
     .expect("parse");
@@ -167,7 +167,7 @@ fn slip44_is_only_for_native_assets() {
         Some("eip155:137/slip44:966")
     );
     let eth = Config::from_toml_str(
-        "payroof={}\n[[chains]]\nid=1\nrpc_url=\"http://node\"\n\
+        "payroof={origin=\"http://payroof\"}\n[[chains]]\nid=1\nrpc_url=\"http://node\"\n\
          [[assets]]\nid=\"eth\"\nkind=\"native\"\nchain=1\nsymbol=\"ETH\"\ndecimals=18\nunit=1\n",
     )
     .expect("parse");
@@ -541,7 +541,7 @@ fn errors_name_the_key() {
 #[test]
 fn unit_accepts_int_and_big_string() {
     let cfg = Config::from_toml_str(
-        "payroof={}\n[[chains]]\nid=1\nrpc_url=\"http://node\"\n\
+        "payroof={origin=\"http://payroof\"}\n[[chains]]\nid=1\nrpc_url=\"http://node\"\n\
          [[assets]]\nid=\"eth\"\nkind=\"native\"\nchain=1\nsymbol=\"ETH\"\ndecimals=18\nunit=\"1000000000000\"\n\
          [[assets]]\nid=\"b\"\nkind=\"native\"\nchain=1\nsymbol=\"B\"\ndecimals=0\nunit=5\n",
     )

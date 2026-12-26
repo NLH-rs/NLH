@@ -1,4 +1,5 @@
 //! `deploy-token`: compile TestToken.sol with solc (fallback: committed .bin) and deploy it.
+//! `deploy-factory`: deploy Payroof's deposit factory, which `create2` projects need.
 use crate::{
     keys,
     rpc::{self, Rpc},
@@ -73,4 +74,40 @@ pub async fn deploy(
         rpc.wait_ok(&h, Duration::from_secs(60)).await?;
     }
     Ok(Deployed { address })
+}
+
+/// The deterministic deployment proxy every Anvil chain starts with
+/// (<https://github.com/Arachnid/deterministic-deployment-proxy>).
+const DEPLOY_PROXY: &str = "0x4e59b44847b379578588920ca78fbf26c0b4956c";
+/// The salt of Payroof's factory (`contracts/script/Deploy.s.sol` in its repository).
+const FACTORY_SALT: &[u8] = b"payroof.factory.v1";
+
+/// Deploys the factory as Payroof does on every chain and returns its address.
+/// `contracts/PayroofFactory.hex` is a copy of Payroof's `contracts/factory.creation.hex`.
+pub async fn deploy_factory(rpc: &Rpc, contracts: &Path) -> Result<String> {
+    rpc.wait_ready(Duration::from_secs(60)).await?;
+    let code = std::fs::read_to_string(contracts.join("PayroofFactory.hex"))
+        .context("PayroofFactory.hex")?;
+    let code = hex::decode(code.trim().trim_start_matches("0x"))?;
+    let salt = rpc::keccak(FACTORY_SALT);
+    let proxy = hex::decode(&DEPLOY_PROXY[2..])?;
+    let hash = rpc::keccak(&[&[0xff][..], &proxy, &salt, &rpc::keccak(&code)].concat());
+    let address = format!("0x{}", hex::encode(&hash[12..]));
+    let deployer = keys::anvil_account(0)?.address;
+    let tx = rpc
+        .send(
+            &deployer,
+            Some(DEPLOY_PROXY),
+            0,
+            &[&salt[..], &code].concat(),
+        )
+        .await?;
+    rpc.wait_ok(&tx, Duration::from_secs(60)).await?;
+    let deployed = rpc
+        .call("eth_getCode", serde_json::json!([address, "latest"]))
+        .await?;
+    if deployed.as_str().is_none_or(|c| c.len() <= 2) {
+        bail!("the factory did not appear at {address}");
+    }
+    Ok(address)
 }

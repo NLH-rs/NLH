@@ -243,6 +243,12 @@ impl From<PayroofError> for ApiError {
                 "the deposit provider is unreachable",
             )
             .retry_after(1),
+            PayroofError::Capacity { .. } => Self::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "upstream_unavailable",
+                "the deposit provider takes no new addresses right now",
+            )
+            .retry_after(60),
             _ => Self::new(
                 StatusCode::BAD_GATEWAY,
                 "upstream_error",

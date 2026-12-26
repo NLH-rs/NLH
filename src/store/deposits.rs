@@ -1,5 +1,7 @@
 //! Deposit addresses and idempotent deposit crediting.
 
+use std::collections::BTreeMap;
+
 use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 
@@ -23,15 +25,21 @@ pub(crate) fn ser_u128<S: serde::Serializer>(
     s.collect_str(v)
 }
 
-/// The account's deposit address.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct DepositAddress {
+/// The account's deposit addresses, one per chain Payroof offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DepositAddresses {
     /// Account id.
     pub account: String,
-    /// Lowercase `0x` address.
-    pub address: String,
     /// Payroof reference.
     pub reference: String,
+    /// Payroof's address index.
+    pub index: u32,
+    /// Until when unpaid addresses are watched (Unix ms); `None` for good.
+    pub watch_until: Option<u64>,
+    /// When Payroof last confirmed them (Unix ms).
+    pub refreshed_at: u64,
+    /// EIP-155 chain id to lowercase `0x` address.
+    pub addresses: BTreeMap<u64, String>,
 }
 
 /// Input of [`Tx::credit_deposit`], from a confirmed webhook event.
@@ -143,70 +151,121 @@ fn parse_u128(s: &str) -> Result<u128> {
 }
 
 impl Tx<'_> {
-    /// The account's deposit address, if allocated.
-    pub fn deposit_address(&self, account: &str) -> Result<Option<DepositAddress>> {
-        Ok(self
+    /// The account's current deposit addresses, if allocated.
+    pub fn deposit_addresses(&self, account: &str) -> Result<Option<DepositAddresses>> {
+        let Some((reference, index, watch_until, refreshed_at)) = self
             .conn()
             .query_row_cached(
-                "SELECT account, address, reference FROM deposit_addresses WHERE account = ?1",
+                "SELECT reference, address_index, watch_until, refreshed_at
+                 FROM deposit_references WHERE account = ?1",
                 [account],
                 |r| {
-                    Ok(DepositAddress {
-                        account: r.get(0)?,
-                        address: r.get(1)?,
-                        reference: r.get(2)?,
-                    })
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, u32>(1)?,
+                        r.get::<_, Option<i64>>(2)?,
+                        r.get::<_, i64>(3)?,
+                    ))
                 },
             )
-            .optional()?)
-    }
-
-    /// Stores the allocated address. Idempotent and convergent: if the account
-    /// already has one, that one is returned unchanged.
-    pub fn insert_deposit_address(
-        &self,
-        account: &str,
-        address: &str,
-        reference: &str,
-        now: u64,
-    ) -> Result<DepositAddress> {
-        if let Some(existing) = self.deposit_address(account)? {
-            return Ok(existing);
-        }
-        let address = normalize_address(address).map_err(|e| StoreError::Invalid(e.to_string()))?;
-        if self.account(account)?.is_none() {
-            return Err(StoreError::NotFound);
-        }
-        let n = self.conn().execute_cached(
-            "INSERT INTO deposit_addresses (account, address, reference, created_at) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT DO NOTHING",
-            params![account, address, reference, to_i64(now)?],
-        )?;
-        if n == 0 {
-            return Err(StoreError::Conflict(
-                "deposit address or reference already assigned to another account".into(),
-            ));
-        }
-        Ok(DepositAddress {
-            account: account.into(),
-            address,
-            reference: reference.into(),
-        })
-    }
-
-    /// Account owning a deposit address (any case/checksum form).
-    pub fn account_by_deposit_address(&self, address: &str) -> Result<Option<String>> {
-        let Ok(norm) = normalize_address(address) else {
+            .optional()?
+        else {
             return Ok(None);
         };
-        Ok(self
-            .conn()
-            .query_row_cached(
-                "SELECT account FROM deposit_addresses WHERE address = ?1",
-                [norm],
-                |r| r.get(0),
+        let mut stmt = self.conn().prepare_cached(
+            "SELECT chain, address FROM deposit_addresses WHERE account = ?1 AND address_index = ?2",
+        )?;
+        let rows = stmt.query_map(params![account, index], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })?;
+        let mut addresses = BTreeMap::new();
+        for row in rows {
+            let (chain, address) = row?;
+            addresses.insert(to_u64(chain)?, address);
+        }
+        Ok(Some(DepositAddresses {
+            account: account.into(),
+            reference,
+            index,
+            watch_until: watch_until.map(to_u64).transpose()?,
+            refreshed_at: to_u64(refreshed_at)?,
+            addresses,
+        }))
+    }
+
+    /// Stores what Payroof answered for the account's reference and returns the current
+    /// addresses. An index below the stored one is an outdated answer and changes
+    /// nothing; addresses of former indexes stay known to [`Tx::owns_deposit_address`].
+    pub fn save_deposit_addresses(&self, new: &DepositAddresses) -> Result<DepositAddresses> {
+        if self.account(&new.account)?.is_none() {
+            return Err(StoreError::NotFound);
+        }
+        let conflict = || {
+            StoreError::Conflict(
+                "deposit address or reference already assigned to another account".into(),
             )
-            .optional()?)
+        };
+        if let Some(stored) = self.deposit_addresses(&new.account)? {
+            if stored.reference != new.reference {
+                return Err(conflict());
+            }
+            if stored.index > new.index {
+                return Ok(stored);
+            }
+        }
+        let now = to_i64(new.refreshed_at)?;
+        let saved = self.conn().execute_cached(
+            "INSERT INTO deposit_references (account, reference, address_index, watch_until, refreshed_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (account) DO UPDATE SET address_index = excluded.address_index,
+                 watch_until = excluded.watch_until, refreshed_at = excluded.refreshed_at
+             ON CONFLICT DO NOTHING",
+            params![
+                new.account,
+                new.reference,
+                new.index,
+                new.watch_until.map(to_i64).transpose()?,
+                now
+            ],
+        )?;
+        if saved == 0 {
+            return Err(conflict());
+        }
+        for (chain, address) in &new.addresses {
+            let address =
+                normalize_address(address).map_err(|e| StoreError::Invalid(e.to_string()))?;
+            let chain = to_i64(*chain)?;
+            self.conn().execute_cached(
+                "INSERT INTO deposit_addresses (account, address_index, chain, address, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO NOTHING",
+                params![new.account, new.index, chain, address, now],
+            )?;
+            let known: bool = self.conn().query_row_cached(
+                "SELECT EXISTS (SELECT 1 FROM deposit_addresses
+                 WHERE account = ?1 AND address_index = ?2 AND chain = ?3 AND address = ?4)",
+                params![new.account, new.index, chain, address],
+                |r| r.get(0),
+            )?;
+            if !known {
+                return Err(conflict());
+            }
+        }
+        self.deposit_addresses(&new.account)?
+            .ok_or_else(|| StoreError::Invariant("deposit reference vanished".into()))
+    }
+
+    /// Whether the account has or had this deposit address (any case/checksum form). The
+    /// chain does not matter: on a chain added later the same address belongs to the
+    /// same account.
+    pub fn owns_deposit_address(&self, account: &str, address: &str) -> Result<bool> {
+        let Ok(norm) = normalize_address(address) else {
+            return Ok(false);
+        };
+        Ok(self.conn().query_row_cached(
+            "SELECT EXISTS (SELECT 1 FROM deposit_addresses WHERE address = ?1 AND account = ?2)",
+            [norm.as_str(), account],
+            |r| r.get(0),
+        )?)
     }
 
     /// Account owning a Payroof reference.
@@ -214,7 +273,7 @@ impl Tx<'_> {
         Ok(self
             .conn()
             .query_row_cached(
-                "SELECT account FROM deposit_addresses WHERE reference = ?1",
+                "SELECT account FROM deposit_references WHERE reference = ?1",
                 [reference],
                 |r| r.get(0),
             )
@@ -405,58 +464,81 @@ mod tests {
         assert_eq!(account_id_from_reference("x-1"), None);
     }
 
+    fn allocation(account: &str, index: u32, addresses: &[(u64, &str)]) -> DepositAddresses {
+        DepositAddresses {
+            account: account.into(),
+            reference: reference_for_account(account),
+            index,
+            watch_until: Some(100),
+            refreshed_at: 1,
+            addresses: addresses
+                .iter()
+                .map(|(chain, address)| (*chain, (*address).to_owned()))
+                .collect(),
+        }
+    }
+
     #[test]
-    fn address_allocation_converges() {
+    fn addresses_follow_the_newest_index() {
+        const SECOND: &str = "0x0000000000000000000000000000000000000002";
+        const THIRD: &str = "0x0000000000000000000000000000000000000003";
         let s = store();
         let a = account(&s, "alice");
-        let b = account(&s, "bob");
-        assert!(
-            s.with_read(|tx| tx.deposit_address(&a.id))
-                .expect("none")
-                .is_none()
-        );
-        let r = reference_for_account(&a.id);
-        let d1 = s
-            .with_tx(|tx| tx.insert_deposit_address(&a.id, ADDR, &r, 1))
-            .expect("insert");
-        assert_eq!(d1.address, ADDR.to_lowercase());
-        // concurrent allocator loses the race but converges on the stored row
-        let d2 = s
-            .with_tx(|tx| {
-                tx.insert_deposit_address(
-                    &a.id,
-                    "0x0000000000000000000000000000000000000001",
-                    &r,
-                    2,
-                )
-            })
-            .expect("again");
-        assert_eq!(d2, d1);
         assert_eq!(
-            s.with_read(|tx| tx.account_by_deposit_address(ADDR))
-                .expect("by addr")
-                .as_deref(),
-            Some(a.id.as_str())
+            s.with_read(|tx| tx.deposit_addresses(&a.id)).expect("none"),
+            None
         );
+        let save = |new: &DepositAddresses| s.with_tx(|tx| tx.save_deposit_addresses(new));
+        let first = save(&allocation(&a.id, 4, &[(1, ADDR)])).expect("insert");
+        assert_eq!(first.addresses[&1], ADDR.to_lowercase());
+        assert_eq!((first.watch_until, first.refreshed_at), (Some(100), 1));
+
+        // The same index: a later answer moves the times and may add a chain.
+        let mut paid = allocation(&a.id, 4, &[(1, ADDR), (8453, SECOND)]);
+        (paid.watch_until, paid.refreshed_at) = (None, 9);
+        let paid = save(&paid).expect("again");
+        assert_eq!((paid.watch_until, paid.refreshed_at), (None, 9));
+        assert_eq!(paid.addresses.len(), 2);
+        // An index never gets another address.
+        assert!(matches!(
+            save(&allocation(&a.id, 4, &[(1, THIRD)])),
+            Err(StoreError::Conflict(_))
+        ));
+
+        // A new index replaces the addresses; the former ones still belong to the account.
+        let next = save(&allocation(&a.id, 6, &[(1, THIRD)])).expect("next");
+        assert_eq!(next.addresses, [(1, THIRD.to_owned())].into());
+        assert_eq!(save(&paid).expect("outdated"), next);
+        let owns = |account: &str, address: &str| {
+            s.with_read(|tx| tx.owns_deposit_address(account, address))
+                .expect("owns")
+        };
+        assert!(owns(&a.id, ADDR) && owns(&a.id, SECOND) && owns(&a.id, THIRD));
+        assert!(!owns(&a.id, "garbage"));
         assert_eq!(
-            s.with_read(|tx| tx.account_by_reference(&r))
+            s.with_read(|tx| tx.account_by_reference(&next.reference))
                 .expect("by ref")
                 .as_deref(),
             Some(a.id.as_str())
         );
-        assert!(
-            s.with_read(|tx| tx.account_by_deposit_address("garbage"))
-                .expect("bad")
-                .is_none()
-        );
-        // the same address cannot belong to two accounts
-        let r2 = reference_for_account(&b.id);
+
+        // No address or reference belongs to two accounts.
+        let b = account(&s, "bob");
+        assert!(!owns(&b.id, ADDR));
         assert!(matches!(
-            s.with_tx(|tx| tx.insert_deposit_address(&b.id, ADDR, &r2, 3)),
+            save(&allocation(&b.id, 7, &[(1, ADDR)])),
             Err(StoreError::Conflict(_))
         ));
+        let mut stolen = allocation(&b.id, 7, &[(1, SECOND)]);
+        stolen.reference = next.reference;
+        assert!(matches!(save(&stolen), Err(StoreError::Conflict(_))));
+        assert_eq!(
+            s.with_read(|tx| tx.deposit_addresses(&b.id)).expect("none"),
+            None,
+            "a refused allocation leaves nothing behind"
+        );
         assert!(matches!(
-            s.with_tx(|tx| tx.insert_deposit_address("ghost", ADDR, "acct-ghost", 3)),
+            save(&allocation("ghost", 8, &[(1, SECOND)])),
             Err(StoreError::NotFound)
         ));
     }

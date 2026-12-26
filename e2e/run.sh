@@ -3,7 +3,7 @@
 #   e2e/run.sh [simulate args...]        e.g.  e2e/run.sh --players 20 --duration-secs 120 --seed 7
 # Env: E2E_KEEP=1 keep the stack up afterwards; E2E_UNTIL=bootstrap|nlh stop after that phase
 #      (no simulation); PAYROOF_IMAGE (default payroof:local); NLH_IMAGE (prebuilt image, skips
-#      the build); E2E_BIN (prebuilt harness, absolute path); SOLC (optional solc binary).
+#      the build); PROJECT_MODE=create2|bip32 (default create2); E2E_BIN (prebuilt harness, absolute path); SOLC (optional solc binary).
 set -euo pipefail
 cd "$(dirname "$0")"
 E2E_DIR=$PWD
@@ -14,6 +14,7 @@ export CARGO_TARGET_DIR=$E2E_DIR/target
 export PATH="$HOME/.cargo/bin:$PATH"
 export PAYROOF_IMAGE=${PAYROOF_IMAGE:-payroof:local}
 PROJECT=nlh-e2e
+MODE=${PROJECT_MODE:-create2}
 UNTIL=${E2E_UNTIL:-sim}
 STATUS=1
 
@@ -81,20 +82,22 @@ elif [ "$UNTIL" = sim ] || [ "$UNTIL" = nlh ]; then
 fi
 
 # --- phase 1: anvil + token --------------------------------------------------------------
-say "phase 1: anvil + TestToken"
+say "phase 1: anvil + TestToken + deposit factory"
 dc up -d --wait anvil > "$LOGS/up-anvil.log" 2>&1 || die "anvil failed to start"
 ANVIL_URL=http://127.0.0.1:$(host_port anvil 8545)
 TOKEN=$("$BIN" deploy-token --anvil-url "$ANVIL_URL" --contracts "$E2E_DIR/contracts")
 case $TOKEN in 0x????????????????????????????????????????) ;; *) die "bad token address: $TOKEN" ;; esac
-echo "   anvil $ANVIL_URL  token $TOKEN"
+FACTORY=$("$BIN" deploy-factory --anvil-url "$ANVIL_URL" --contracts "$E2E_DIR/contracts")
+case $FACTORY in 0x????????????????????????????????????????) ;; *) die "bad factory address: $FACTORY" ;; esac
+echo "   anvil $ANVIL_URL  token $TOKEN  factory $FACTORY"
 
 # --- phase 2: payroof --------------------------------------------------------------------
 say "phase 2: payroof"
-sed "s/@TOKEN@/$TOKEN/g" "$E2E_DIR/payroof.e2e.toml" > "$RUN/payroof.toml"
+sed -e "s/@TOKEN@/$TOKEN/g" -e "s/@FACTORY@/$FACTORY/g" "$E2E_DIR/payroof.e2e.toml" > "$RUN/payroof.toml"
 dc up -d --wait payroof > "$LOGS/up-payroof.log" 2>&1 || die "payroof failed to start"
 PAYROOF_URL=http://127.0.0.1:$(host_port payroof 8080)
 dc up -d webhook-placeholder > "$LOGS/up-placeholder.log" 2>&1 || die "webhook placeholder failed to start"
-"$BIN" bootstrap-payroof --payroof-url "$PAYROOF_URL" --project "$PROJECT" --out "$RUN/bootstrap.env" \
+"$BIN" bootstrap-payroof --payroof-url "$PAYROOF_URL" --project "$PROJECT" --mode "$MODE" --out "$RUN/bootstrap.env" \
   || die "payroof bootstrap failed"
 grep '^NLH_PAYROOF_' "$RUN/bootstrap.env" | grep -v '^NLH_PAYROOF_PROJECT=' >> "$RUN/stack.env"
 if [ "$UNTIL" = bootstrap ]; then STATUS=0; say "stopped after bootstrap (E2E_UNTIL)"; exit 0; fi

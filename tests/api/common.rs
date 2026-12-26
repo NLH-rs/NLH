@@ -6,7 +6,7 @@ use std::{
     net::SocketAddr,
     sync::{
         Arc,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -15,7 +15,7 @@ use axum::{
     Router,
     body::Body,
     extract::{ConnectInfo, Path, State},
-    http::{Method, Request, StatusCode, header},
+    http::{HeaderMap, Method, Request, StatusCode, header},
     routing::{post, put},
 };
 use base64::{
@@ -475,10 +475,28 @@ pub fn random_action(rng: &mut Rng, legal: &Value) -> Value {
 
 /// Deterministic address handed out by the Payroof mock for a reference.
 pub fn mock_address(reference: &str) -> String {
-    format!(
-        "0x{}",
-        hex::encode(&Sha256::digest(reference.as_bytes())[..20])
-    )
+    mock_address_at(reference, 0)
+}
+
+/// The mock's address of `reference` at an address index.
+pub fn mock_address_at(reference: &str, index: u32) -> String {
+    let digest = Sha256::digest(format!("{reference}/{index}"));
+    format!("0x{}", hex::encode(&digest[..20]))
+}
+
+/// Until when the mock watches an address that was never paid.
+pub const MOCK_WATCH_UNTIL: &str = "2100-01-01T00:00:00Z";
+/// [`MOCK_WATCH_UNTIL`] in Unix ms.
+pub const MOCK_WATCH_UNTIL_MS: u64 = 4_102_444_800_000;
+
+/// A mock Payroof whose addresses can change like the real ones.
+pub struct PayroofMock {
+    pub url: String,
+    pub calls: Arc<AtomicUsize>,
+    /// The address index it answers with; raise it to forget the former addresses.
+    pub index: Arc<AtomicU32>,
+    /// Whether the addresses were paid and are kept for good.
+    pub paid: Arc<AtomicBool>,
 }
 
 pub struct Mock {
@@ -498,43 +516,51 @@ async fn spawn(router: Router) -> String {
 }
 
 /// Payroof mock: `PUT /v1/projects/{project}/references/{reference}`.
-pub async fn payroof_mock(delay: Duration) -> Mock {
+pub async fn payroof_mock(delay: Duration) -> PayroofMock {
     let calls = Arc::new(AtomicUsize::new(0));
-    let state = (calls.clone(), delay);
-    let router = Router::new()
-        .route(
-            "/v1/projects/{project}/references/{reference}",
-            put(
-                |State((calls, delay)): State<(Arc<AtomicUsize>, Duration)>,
-                 Path((project, reference)): Path<(String, String)>,
-                 headers: axum::http::HeaderMap| async move {
-                    calls.fetch_add(1, Ordering::SeqCst);
-                    tokio::time::sleep(delay).await;
-                    let ok = headers
-                        .get(header::AUTHORIZATION)
-                        .and_then(|v| v.to_str().ok())
-                        == Some(&format!("Bearer {PAYROOF_TOKEN}"));
-                    if !ok {
-                        return (StatusCode::UNAUTHORIZED, axum::Json(json!({})));
-                    }
-                    (
-                        StatusCode::OK,
-                        axum::Json(json!({
-                            "project": project,
-                            "reference": reference,
-                            "destinations": [{
-                                "chain": "eip155:31337",
-                                "address": mock_address(&reference),
-                            }],
-                        })),
-                    )
-                },
-            ),
-        )
-        .with_state(state);
-    Mock {
+    let index = Arc::new(AtomicU32::new(0));
+    let paid = Arc::new(AtomicBool::new(false));
+    let allocate = {
+        let (calls, index, paid) = (calls.clone(), index.clone(), paid.clone());
+        move |Path((project, reference)): Path<(String, String)>, headers: HeaderMap| async move {
+            calls.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(delay).await;
+            let ok = headers
+                .get(header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                == Some(&format!("Bearer {PAYROOF_TOKEN}"));
+            if !ok {
+                return (
+                    StatusCode::UNAUTHORIZED,
+                    axum::Json(json!({"error": "unauthorized"})),
+                );
+            }
+            let index = index.load(Ordering::SeqCst);
+            let watch_until = (!paid.load(Ordering::SeqCst)).then_some(MOCK_WATCH_UNTIL);
+            (
+                StatusCode::OK,
+                axum::Json(json!({
+                    "project": project,
+                    "reference": reference,
+                    "index": index,
+                    "watch_until": watch_until,
+                    "destinations": [{
+                        "chain": "eip155:31337",
+                        "address": mock_address_at(&reference, index),
+                    }],
+                })),
+            )
+        }
+    };
+    let router = Router::new().route(
+        "/v1/projects/{project}/references/{reference}",
+        put(allocate),
+    );
+    PayroofMock {
         url: spawn(router).await,
         calls,
+        index,
+        paid,
     }
 }
 
@@ -574,7 +600,7 @@ pub async fn rpc_mock() -> Mock {
 /// The app wired to mock servers.
 pub struct MoneyApp {
     pub app: App,
-    pub payroof: Mock,
+    pub payroof: PayroofMock,
     pub rpc: Mock,
 }
 

@@ -1,4 +1,4 @@
-# Template: run.sh substitutes @TOKEN@ (lowercase ERC-20 address) and writes target/run/payroof.toml.
+# Template: run.sh substitutes @TOKEN@ (lowercase ERC-20 address) and @FACTORY@ (deposit factory) and writes target/run/payroof.toml.
 bind = "0.0.0.0:8080"
 origin = "http://payroof:8080"
 database = "sqlite:///data/payroof.sqlite"
@@ -13,18 +13,21 @@ rpc = "http://anvil:8545"
 confirmations = 2
 start_height = 0
 poll_interval_ms = 500
+create2_factory = "@FACTORY@"
 
 [[chains.assets]]
 id = "eip155:31337/slip44:60"
 kind = "native"
 symbol = "ETH"
 decimals = 18
+retain_minimum = "500000000000000"
 
 [[chains.assets]]
 id = "eip155:31337/erc20:@TOKEN@"
 kind = "erc20"
 symbol = "TUSD"
 decimals = 6
+retain_minimum = 1000000
 
 # The simulator allocates many deposit addresses and sends many requests from one peer.
 [limits]
@@ -36,4 +39,5 @@ public_per_day = 1000
 reads_per_minute = 1000000
 mutations_per_minute = 1000000
 allocations_per_minute = 1000000
-paths_per_minute = 1000000
+server_allocations_per_minute = 1000000
+address_reads_per_minute = 1000000

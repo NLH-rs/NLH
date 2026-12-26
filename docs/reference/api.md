@@ -407,14 +407,17 @@ curl -s $BASE/v1/deposit-address -H "authorization: Bearer $TOKEN"
 ```json
 { "address": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
   "reference": "acct-6f1c0f0e-5d0e-4b43-9d6a-2c1d5a4b7e10",
+  "watch_until": 1767830400000,
   "assets": ["eth-base", "usdc-base", "eth-arb", "usdc-arb"],
   "chains": [
-    { "chain": "eip155:8453", "chain_id": 8453, "name": "Base", "assets": ["eth-base", "usdc-base"] },
-    { "chain": "eip155:42161", "chain_id": 42161, "name": "Arbitrum One", "assets": ["eth-arb", "usdc-arb"] }
+    { "chain": "eip155:8453", "chain_id": 8453, "name": "Base",
+      "address": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc", "assets": ["eth-base", "usdc-base"] },
+    { "chain": "eip155:42161", "chain_id": 42161, "name": "Arbitrum One",
+      "address": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc", "assets": ["eth-arb", "usdc-arb"] }
   ] }
 ```
 
-The address is the same on every listed chain; send each asset only on its own chain. Idempotent; the address is allocated at Payroof on the first call. `404 not_found` when no on-chain asset is configured. `502 upstream_error` or `503 upstream_unavailable` when Payroof fails.
+Send each asset only on its own chain, to that chain's `address`. The top-level `address` is set when it is the same on every listed chain (the usual case), else `null`. `watch_until` (Unix ms) is the time by which an address that was never paid must be used: ask again right before paying, which extends it. It is `null` once a deposit made the address permanent. An expired address is replaced by a new one. Chains that cannot take deposits yet are not listed. `404 not_found` when no on-chain asset is configured. `502 upstream_error` or `503 upstream_unavailable` when Payroof fails or takes no new addresses.
 
 ```sh
 curl -s "$BASE/v1/deposits?limit=20" -H "authorization: Bearer $TOKEN"

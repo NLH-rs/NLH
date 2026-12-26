@@ -43,10 +43,11 @@ on exit (`docker compose down -v`) unless `E2E_KEEP=1` and the run passed.
 ## Phases (run.sh)
 
 1. build the harness and the nlh image (`build: ..`, root Dockerfile), reset any old stack;
-2. `anvil` up, `deploy-token` (TestToken "TUSD", 6 decimals) and fund the payers and the hot wallet;
+2. `anvil` up, `deploy-token` (TestToken "TUSD", 6 decimals), fund the payers and the hot wallet, and
+   `deploy-factory` (Payroof's deposit factory);
 3. render `target/run/payroof.toml` from `payroof.e2e.toml`, start `payroof`;
-4. `bootstrap-payroof`: ALTCHA, project, recovery key, watch root `m/44'/60'/0'/1` from a random
-   mnemonic, webhook `http://nlh:8080/v1/payroof/webhook`; writes `target/run/bootstrap.env`;
+4. `bootstrap-payroof`: ALTCHA, recovery key and a `create2` project with a merchant from a random
+   mnemonic (`PROJECT_MODE=bip32`: the watch root `m/44'/60'/0'/1` instead), webhook `http://nlh:8080/v1/payroof/webhook`; writes `target/run/bootstrap.env`;
 5. render `target/run/nlh.toml` from `nlh.e2e.toml`, secrets go in env, start `nlh`;
 6. `simulate`.
 
@@ -151,8 +152,10 @@ than one table.
 
 ## Payroof notes
 
+* `contracts/PayroofFactory.hex` is a copy of `contracts/factory.creation.hex` of the Payroof release in
+  `.github/workflows/ci.yml`. Update both together: Payroof offers `create2` only with its exact factory.
 * ALTCHA: `GET /v1/altcha?purpose=project`, solved with the `altcha` crate pinned to Payroof's
-  version (`=1.0.0`); challenges are single-use and expire in 120 s.
+  version (`=1.1.0`); challenges are single-use and expire in 120 s.
 * Rate limits (`project_per_minute` = 3 etc.) are raised in `payroof.e2e.toml`.
 * Payroof resolves the webhook hostname when the webhook is created, but nlh needs the webhook
   secret to start. `webhook-placeholder` owns the DNS alias `nlh` during the bootstrap and is

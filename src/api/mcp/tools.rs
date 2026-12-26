@@ -8,6 +8,7 @@
 
 use std::{collections::BTreeSet, fmt::Write, net::IpAddr};
 
+use axum::http::StatusCode;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -21,7 +22,7 @@ use crate::{
         error::ApiError,
         guard::Admission,
         hands::{parse_cursor, recent_details},
-        money::account_deposit_address,
+        money::account_deposit_addresses,
         players::{list_notes, store_note},
         state::AppState,
         tables::GameListQuery,
@@ -316,7 +317,20 @@ async fn get_deposit_address(c: &Caller<'_>, arguments: Value) -> Result<Outcome
     let decimals = asset
         .decimals
         .ok_or_else(|| ApiError::internal("deposit asset has no token decimals"))?;
-    let stored = account_deposit_address(c.state, &c.auth.account.id).await?;
+    let stored = account_deposit_addresses(c.state, &c.auth.account.id).await?;
+    let address = stored.addresses.get(&chain.id).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "upstream_unavailable",
+            "deposits on this network are not available right now",
+        )
+        .retry_after(60)
+    })?;
+    let deadline = if stored.watch_until.is_some() {
+        "Call this tool again right before sending: an address that was never paid expires. "
+    } else {
+        ""
+    };
     let chain_name = chain.display_name();
     let contract = asset.contract_address().as_ref().map(to_lower_hex);
     let token = contract.as_deref().map_or_else(
@@ -326,15 +340,16 @@ async fn get_deposit_address(c: &Caller<'_>, arguments: Value) -> Result<Outcome
     let unit = asset.unit_value().to_string();
     let text = format!(
         "Deposit {} ({}) on {} (chain ID {}) to {}. {token} \
-         One chip = {unit} base units ({decimals} token decimals). \
+         One chip = {unit} base units ({decimals} token decimals). {deadline}\
          The owner must verify the recipient, network and token and send from their own wallet. \
          Wait for the credited balance in get_account before playing.",
-        asset.symbol, asset.id, chain_name, chain.id, stored.address,
+        asset.symbol, asset.id, chain_name, chain.id, address,
     );
     outcome(
         text,
         &json!({
-            "address": stored.address,
+            "address": address,
+            "watch_until": stored.watch_until,
             "asset": asset.id,
             "symbol": asset.symbol,
             "kind": asset.kind.as_str(),

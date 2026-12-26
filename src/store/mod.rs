@@ -56,7 +56,7 @@ pub use accounts::{
 };
 pub use agent_keys::{AGENT_TOKEN_PREFIX, AgentApp, AgentKey, AgentLogin, agent_token_well_formed};
 pub use deposits::{
-    DepositAddress, DepositInput, DepositOutcome, DepositReceipt, ReceiptStatus,
+    DepositAddresses, DepositInput, DepositOutcome, DepositReceipt, ReceiptStatus,
     account_id_from_reference, reference_for_account,
 };
 pub use hands::{BenchmarkKeyProfile, HandFilter, HandPlayer, HandRow, PlayerStats, StatsContext};
@@ -676,7 +676,7 @@ mod tests {
             for (kind, expected) in [
                 (
                     "table",
-                    "accounts agent_keys balances benchmark_key_stats deposit_addresses escrow game_snapshots
+                    "accounts agent_keys balances benchmark_key_stats deposit_addresses deposit_references escrow game_snapshots
                      hand_players hands journal oauth_clients oauth_tokens payout_addresses
                      payout_nonces player_notes player_stats playthrough receipts revenue
                      tournament_results withdrawals",

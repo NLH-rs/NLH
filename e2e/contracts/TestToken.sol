@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
+pragma solidity >=0.8.20 <0.10.0;
 
 // Minimal standard ERC-20 for the nlh end-to-end stack. Worthless; local Anvil only.
 // Anyone can mint (the harness mints to the players and to the nlh hot wallet).

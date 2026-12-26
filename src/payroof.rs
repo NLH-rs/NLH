@@ -1,7 +1,8 @@
 //! Payroof integration: deposit address allocation and webhook handling.
 //!
-//! * [`PayroofClient::allocate_address`] allocates (idempotently) the EVM address
-//!   for a reference via `PUT {origin}/v1/projects/{project}/references/{reference}`.
+//! * [`PayroofClient::allocate`] gets the address of a reference on every configured
+//!   chain via `PUT {origin}/v1/projects/{project}/references/{reference}`. Repeating
+//!   the call extends the time Payroof watches an address that was never paid.
 //! * [`WebhookVerifier`] checks `payroof-signature: v1=<hex>` =
 //!   HMAC-SHA256(key, `timestamp + "." + raw_body`) in constant time, within a
 //!   timestamp tolerance, and [`WebhookEvent`] maps deliveries to configured assets.
@@ -14,6 +15,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use reqwest::header::AUTHORIZATION;
 use serde::{Deserialize, Deserializer};
 use sha2::Sha256;
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::{
     chain::address::{AddressError, parse_address},
@@ -43,9 +45,22 @@ pub enum PayroofError {
     /// Network failure or timeout.
     #[error("payroof request failed: {0}")]
     Transport(String),
+    /// Payroof takes no new addresses for now: a rate limit, a quota or its disk space.
+    #[error("payroof has no capacity: http status {status} {code}")]
+    Capacity {
+        /// HTTP status.
+        status: u16,
+        /// Payroof's error code.
+        code: String,
+    },
     /// Unexpected HTTP status.
-    #[error("payroof returned http status {0}")]
-    Status(u16),
+    #[error("payroof returned http status {status} {code}")]
+    Status {
+        /// HTTP status.
+        status: u16,
+        /// Payroof's error code, empty when the body had none.
+        code: String,
+    },
     /// Response was malformed or did not match the request.
     #[error("payroof response invalid: {0}")]
     Response(String),
@@ -65,17 +80,35 @@ pub struct PayroofClient {
     http: reqwest::Client,
     origin: String,
     project: String,
-    /// CAIP-2 ids of the configured chains; the account's address must be the
-    /// same on all of them (one EVM watch root).
-    chains: Vec<String>,
+    /// EIP-155 and CAIP-2 ids of the configured chains.
+    chains: Vec<(u64, String)>,
     auth: reqwest::header::HeaderValue,
 }
 
+/// The addresses of a reference.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Allocation {
+    /// Payroof's address index. A reference gets a new one, with new addresses, once
+    /// its unpaid addresses are no longer watched.
+    pub index: u32,
+    /// Until when Payroof watches the addresses (Unix ms); `None` for good.
+    pub watch_until: Option<u64>,
+    /// `(EIP-155 chain id, address)` for the configured chains Payroof offers now.
+    pub addresses: Vec<(u64, Address)>,
+}
+
 #[derive(Deserialize)]
-struct Allocation {
+struct Reply {
     project: String,
     reference: String,
+    index: u32,
+    watch_until: Option<String>,
     destinations: Vec<Destination>,
+}
+
+#[derive(Deserialize)]
+struct Refusal {
+    error: String,
 }
 
 #[derive(Deserialize)]
@@ -99,14 +132,14 @@ impl PayroofClient {
             http: build_client(Duration::from_secs(cfg.timeout_secs))?,
             origin: cfg.origin.trim_end_matches('/').to_string(),
             project: cfg.project.clone(),
-            chains: chains.iter().map(ChainConfig::caip2).collect(),
+            chains: chains.iter().map(|c| (c.id, c.caip2())).collect(),
             auth,
         })
     }
 
-    /// Allocates (or fetches the existing) deposit address of `reference`; it
-    /// is the same address on every configured chain.
-    pub async fn allocate_address(&self, reference: &str) -> Result<Address, PayroofError> {
+    /// Allocates the addresses of `reference`, or fetches the ones it has and extends
+    /// the time they are watched. Addresses may differ between chains.
+    pub async fn allocate(&self, reference: &str) -> Result<Allocation, PayroofError> {
         if !valid_reference(reference) {
             return Err(PayroofError::BadReference);
         }
@@ -122,9 +155,6 @@ impl PayroofClient {
             .await
             .map_err(|e| PayroofError::Transport(e.without_url().to_string()))?;
         let status = resp.status();
-        if !status.is_success() {
-            return Err(PayroofError::Status(status.as_u16()));
-        }
         let mut body = Vec::new();
         while let Some(chunk) = resp
             .chunk()
@@ -136,27 +166,29 @@ impl PayroofClient {
             }
             body.extend_from_slice(&chunk);
         }
-        let reply: Allocation =
+        if !status.is_success() {
+            return Err(refusal(status.as_u16(), &body));
+        }
+        let reply: Reply =
             serde_json::from_slice(&body).map_err(|e| PayroofError::Response(e.to_string()))?;
-        self.pick_destination(reply, reference)
+        self.check(reply, reference)
     }
 
-    fn pick_destination(
-        &self,
-        reply: Allocation,
-        reference: &str,
-    ) -> Result<Address, PayroofError> {
+    fn check(&self, reply: Reply, reference: &str) -> Result<Allocation, PayroofError> {
         if reply.project != self.project || reply.reference != reference {
             return Err(PayroofError::Response(
                 "project or reference mismatch".into(),
             ));
         }
-        let mut found: Option<Address> = None;
-        for caip2 in &self.chains {
+        let watch_until = reply.watch_until.as_deref().map(unix_ms).transpose()?;
+        let mut addresses = Vec::with_capacity(self.chains.len());
+        for (id, caip2) in &self.chains {
             let mut it = reply.destinations.iter().filter(|d| &d.chain == caip2);
-            let dest = it
-                .next()
-                .ok_or_else(|| PayroofError::Response(format!("no destination for {caip2}")))?;
+            // Payroof leaves out a chain it cannot offer yet; the others still work.
+            let Some(dest) = it.next() else {
+                tracing::warn!(chain = %caip2, "payroof offers no address on this chain");
+                continue;
+            };
             if it.next().is_some() {
                 return Err(PayroofError::Response(format!(
                     "several destinations for {caip2}"
@@ -164,15 +196,42 @@ impl PayroofClient {
             }
             let address = parse_address(&dest.address)
                 .map_err(|e: AddressError| PayroofError::Response(e.to_string()))?;
-            if found.is_some_and(|f| f != address) {
-                return Err(PayroofError::Response(format!(
-                    "the destination on {caip2} differs from the other chains"
-                )));
-            }
-            found = Some(address);
+            addresses.push((*id, address));
         }
-        found.ok_or_else(|| PayroofError::Response("no chain is configured".into()))
+        if addresses.is_empty() {
+            return Err(PayroofError::Response(
+                "no destination on a configured chain".into(),
+            ));
+        }
+        Ok(Allocation {
+            index: reply.index,
+            watch_until,
+            addresses,
+        })
     }
+}
+
+/// Classifies a refused allocation by Payroof's status and error code.
+fn refusal(status: u16, body: &[u8]) -> PayroofError {
+    // Only a plain code is kept: the text ends up in the log.
+    let code = serde_json::from_slice::<Refusal>(body)
+        .map(|r| r.error)
+        .ok()
+        .filter(|c| c.len() <= 64 && c.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
+        .unwrap_or_default();
+    match status {
+        429 | 503 | 507 => PayroofError::Capacity { status, code },
+        409 if code == "address_quota_exceeded" => PayroofError::Capacity { status, code },
+        _ => PayroofError::Status { status, code },
+    }
+}
+
+/// Unix milliseconds of an RFC 3339 time.
+fn unix_ms(s: &str) -> Result<u64, PayroofError> {
+    OffsetDateTime::parse(s, &Rfc3339)
+        .ok()
+        .and_then(|t| u64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok())
+        .ok_or_else(|| PayroofError::Response("invalid watch_until".into()))
 }
 
 /// Webhook failures; map `Missing*`, `BadTimestamp`, `Stale`, `BadSignature`
@@ -799,31 +858,37 @@ mod tests {
         );
     }
 
+    fn client(origin: String, c: &Config) -> PayroofClient {
+        let mut pr = c.payroof.clone().expect("payroof");
+        pr.origin = origin;
+        PayroofClient::new(&pr, &c.chains, &Secret::new("tok")).expect("client")
+    }
+
+    fn reply(destinations: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "project": "my-poker", "reference": "acct-abc", "index": 7,
+            "watch_until": "2027-01-02T12:00:00Z", "destinations": destinations
+        })
+    }
+
     #[tokio::test]
-    async fn allocates_address() {
-        let (url, log) = serve(|req| {
-            let reference = req.path.rsplit('/').next().unwrap_or("").to_string();
-            let body = serde_json::json!({
-                "project": "my-poker", "reference": reference,
-                "destinations": [
-                    {"chain": "eip155:1", "address": "0x0000000000000000000000000000000000000001"},
-                    {"chain": "eip155:31337", "address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"}
-                ]
-            });
-            (200, body.to_string())
+    async fn allocates_addresses() {
+        let (url, log) = serve(|_| {
+            let body = reply(serde_json::json!([
+                {"chain": "eip155:1", "address": "0x0000000000000000000000000000000000000001"},
+                {"chain": "eip155:31337", "address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"}
+            ]));
+            (201, body.to_string())
         })
         .await;
-        let mut c = cfg();
-        let pr = c.payroof.as_mut().expect("payroof");
-        pr.origin = url;
-        let client = PayroofClient::new(
-            c.payroof.as_ref().expect("p"),
-            &c.chains,
-            &Secret::new("tok"),
-        )
-        .expect("client");
-        let a = client.allocate_address("acct-abc").await.expect("allocate");
-        assert_eq!(crate::chain::address::to_lower_hex(&a), ADDR);
+        let client = client(url, &cfg());
+        let a = client.allocate("acct-abc").await.expect("allocate");
+        assert_eq!(a.index, 7);
+        assert_eq!(a.watch_until, Some(1_798_891_200_000));
+        assert_eq!(
+            a.addresses,
+            [(31337, parse_address(ADDR).expect("address"))]
+        );
         let req = log.lock().expect("log")[0].clone();
         assert_eq!(
             (req.method.as_str(), req.path.as_str()),
@@ -831,48 +896,87 @@ mod tests {
         );
         assert_eq!(req.header("authorization"), Some("Bearer tok"));
         assert!(matches!(
-            client.allocate_address("a/b").await,
+            client.allocate("a/b").await,
             Err(PayroofError::BadReference)
         ));
     }
 
     #[tokio::test]
     async fn allocation_failures() {
-        let c = cfg();
-        for (status, body) in [
-            (500, "x".to_string()),
-            (200, "not json".to_string()),
-            (200, r#"{"project":"my-poker","reference":"acct-abc","destinations":[]}"#.into()),
-            (200, r#"{"project":"other","reference":"acct-abc","destinations":[{"chain":"eip155:31337","address":"0x70997970c51812dc3a010c7d01b50e0d17dc79c8"}]}"#.into()),
-            (200, r#"{"project":"my-poker","reference":"acct-zzz","destinations":[{"chain":"eip155:31337","address":"0x70997970c51812dc3a010c7d01b50e0d17dc79c8"}]}"#.into()),
+        let here = serde_json::json!([{"chain": "eip155:31337", "address": ADDR}]);
+        let good = reply(here.clone());
+        let with = |key: &str, value: serde_json::Value| {
+            let mut v = good.clone();
+            v[key] = value;
+            v.to_string()
+        };
+        let twice = serde_json::json!([here[0], here[0]]);
+        for body in [
+            "not json".to_string(),
+            with("destinations", serde_json::json!([])),
+            with("destinations", twice),
+            with("project", "other".into()),
+            with("reference", "acct-zzz".into()),
+            with("watch_until", "tomorrow".into()),
+            with("index", serde_json::json!(-1)),
         ] {
-            let (url, _) = serve(move |_| (status, body.clone())).await;
-            let mut pr = c.payroof.clone().expect("p");
-            pr.origin = url;
-            let client = PayroofClient::new(&pr, &c.chains, &Secret::new("tok")).expect("client");
-            assert!(client.allocate_address("acct-abc").await.is_err());
+            let (url, _) = serve({
+                let body = body.clone();
+                move |_| (200, body.clone())
+            })
+            .await;
+            assert!(
+                matches!(
+                    client(url, &cfg()).allocate("acct-abc").await,
+                    Err(PayroofError::Response(_))
+                ),
+                "{body}"
+            );
         }
     }
 
     #[tokio::test]
-    async fn one_address_on_every_configured_chain() {
+    async fn refusals_tell_a_full_server_from_a_broken_setup() {
+        for (status, body, capacity) in [
+            (429, r#"{"error":"rate_limited"}"#, true),
+            (503, r#"{"error":"address_capacity"}"#, true),
+            (507, r#"{"error":"storage_low"}"#, true),
+            (409, r#"{"error":"address_quota_exceeded"}"#, true),
+            (409, r#"{"error":"derivation_exhausted"}"#, false),
+            (401, r#"{"error":"unauthorized"}"#, false),
+            (500, "x", false),
+        ] {
+            let (url, _) = serve(move |_| (status, body.to_owned())).await;
+            let e = client(url, &cfg())
+                .allocate("acct-abc")
+                .await
+                .expect_err("refused");
+            assert_eq!(matches!(e, PayroofError::Capacity { .. }), capacity, "{e}");
+        }
+    }
+
+    #[tokio::test]
+    async fn addresses_may_differ_and_chains_may_be_missing() {
         let mut c = cfg();
         let mut second = c.chains[0].clone();
         second.id = 8453;
         c.chains.push(second);
-        let same = r#"{"project":"my-poker","reference":"acct-abc","destinations":[{"chain":"eip155:31337","address":"0x70997970c51812dc3a010c7d01b50e0d17dc79c8"},{"chain":"eip155:8453","address":"0x70997970c51812dc3a010c7d01b50e0d17dc79c8"}]}"#;
-        let differs = same.replace("dc79c8\"}]", "dc79c9\"}]");
-        let missing = r#"{"project":"my-poker","reference":"acct-abc","destinations":[{"chain":"eip155:31337","address":"0x70997970c51812dc3a010c7d01b50e0d17dc79c8"}]}"#;
-        for (body, ok) in [
-            (same.to_string(), true),
-            (differs, false),
-            (missing.to_string(), false),
-        ] {
-            let (url, _) = serve(move |_| (200, body.clone())).await;
-            let mut pr = c.payroof.clone().expect("p");
-            pr.origin = url;
-            let client = PayroofClient::new(&pr, &c.chains, &Secret::new("tok")).expect("client");
-            assert_eq!(client.allocate_address("acct-abc").await.is_ok(), ok);
+        const OTHER: &str = "0x70997970c51812dc3a010c7d01b50e0d17dc79c9";
+        let both = serde_json::json!([
+            {"chain": "eip155:31337", "address": ADDR}, {"chain": "eip155:8453", "address": OTHER}
+        ]);
+        let one = serde_json::json!([{"chain": "eip155:8453", "address": OTHER}]);
+        for (destinations, chains) in [(both, vec![31337, 8453]), (one, vec![8453])] {
+            let mut body = reply(destinations);
+            body["watch_until"] = serde_json::Value::Null;
+            let (url, _) = serve(move |_| (200, body.to_string())).await;
+            let a = client(url, &c)
+                .allocate("acct-abc")
+                .await
+                .expect("allocate");
+            assert_eq!(a.watch_until, None, "paid addresses are kept for good");
+            let got: Vec<u64> = a.addresses.iter().map(|(id, _)| *id).collect();
+            assert_eq!(got, chains);
         }
     }
 }

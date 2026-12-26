@@ -39,6 +39,13 @@ enum Cmd {
         #[arg(long)]
         mint_to: Vec<String>,
     },
+    /// Deploy Payroof's deposit factory; prints its lowercase address on stdout.
+    DeployFactory {
+        #[arg(long, env = "ANVIL_URL", default_value = "http://127.0.0.1:8545")]
+        anvil_url: String,
+        #[arg(long, default_value = "contracts")]
+        contracts: PathBuf,
+    },
     /// Randomized end-to-end simulation against a running stack.
     Simulate(sim::SimArgs),
     /// Create the Payroof project and webhook; writes KEY=VALUE lines to --out.
@@ -47,6 +54,9 @@ enum Cmd {
         payroof_url: String,
         #[arg(long, default_value = "nlh-e2e")]
         project: String,
+        /// How the project makes addresses.
+        #[arg(long, value_enum, default_value_t = bootstrap::Mode::Create2)]
+        mode: bootstrap::Mode,
         #[arg(long, default_value = "http://nlh:8080/v1/payroof/webhook")]
         webhook_url: String,
         #[arg(long)]
@@ -82,6 +92,13 @@ async fn main() -> Result<()> {
             let d = deploy::deploy(&rpc, contracts, solc.as_deref(), &mint).await?;
             println!("{}", d.address);
         }
+        Cmd::DeployFactory {
+            anvil_url,
+            contracts,
+        } => {
+            let rpc = rpc::Rpc::new(&anvil_url);
+            println!("{}", deploy::deploy_factory(&rpc, &contracts).await?);
+        }
         Cmd::Simulate(args) => {
             if !sim::run(args).await? {
                 std::process::exit(1);
@@ -90,12 +107,13 @@ async fn main() -> Result<()> {
         Cmd::BootstrapPayroof {
             payroof_url,
             project,
+            mode,
             webhook_url,
             out,
         } => {
             let b = tokio::time::timeout(
                 Duration::from_secs(180),
-                bootstrap::bootstrap(&payroof_url, &project, &webhook_url),
+                bootstrap::bootstrap(&payroof_url, &project, mode, &webhook_url),
             )
             .await??;
             let text = format!(

@@ -156,8 +156,8 @@ reveal_after_secs = 86400      # at least 60; a tournament's hands count from th
 reveal_hole_cards = true       # false: folded and mucked cards stay private for good (own and tabled cards are always shown)
 
 # At least one [[chains]] entry and [payroof] are REQUIRED when any native/erc20
-# asset is configured. Every chain is an EVM network; one Payroof deposit address
-# per account receives on all of them, and the hot wallet pays out on each with
+# asset is configured. Every chain is an EVM network; an account gets a
+# Payroof deposit address on each of them, and the hot wallet pays out on each with
 # its own nonce sequence. Fee settings are per chain because the networks differ by
 # orders of magnitude: a payout waits while base fee + priority fee exceeds
 # max_fee_per_gas_gwei, and pays at most min(2 * base fee + priority fee, max_fee_per_gas_gwei).
@@ -187,7 +187,7 @@ priority_fee_gwei = 0.001
 [[chains]]
 id = 137
 name = "Polygon"
-rpc_url = "https://polygon-bor-rpc.publicnode.com"
+rpc_url = "https://polygon.drpc.org"
 explorer_url = "https://polygonscan.com"
 confirmations = 64             # ~2 s blocks and occasional deep reorgs
 max_fee_per_gas_gwei = 500     # Polygon's validators require a priority fee of at least ~25-30 gwei,
@@ -212,7 +212,7 @@ max_fee_per_gas_gwei = 3       # gas is cheap: the minimum gas price is 0.05 gwe
 priority_fee_gwei = 0.05
 
 [payroof]
-origin = "https://api.payroof.top"   # no trailing slash
+origin = "https://payroof.example.com"   # your Payroof server; no trailing slash
 project = "my-poker"
 timeout_secs = 10
 webhook_tolerance_secs = 300   # allowed |now - payroof-timestamp|

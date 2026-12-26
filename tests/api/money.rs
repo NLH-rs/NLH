@@ -6,7 +6,7 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::common::*;
 
@@ -153,8 +153,10 @@ async fn deposit_address_is_allocated_once_even_under_concurrency() {
         assert_eq!(v["assets"], json!(["eth"]));
         assert_eq!(
             v["chains"],
-            json!([{"chain": "eip155:31337", "chain_id": 31337, "name": "Anvil", "assets": ["eth"]}])
+            json!([{"chain": "eip155:31337", "chain_id": 31337, "name": "Anvil",
+                    "address": v["address"], "assets": ["eth"]}])
         );
+        assert_eq!(v["watch_until"], MOCK_WATCH_UNTIL_MS);
         addresses.insert(v["address"].as_str().expect("address").to_owned());
     }
     assert_eq!(addresses.len(), 1, "concurrent requests converge");
@@ -176,6 +178,57 @@ async fn deposit_address_is_allocated_once_even_under_concurrency() {
     let z = play.signup("z").await;
     let (s, v) = play.get("/v1/deposit-address", Some(&z.token)).await;
     assert_error(s, &v, StatusCode::NOT_FOUND, "not_found");
+}
+
+/// Payroof stops watching an address that was never paid. The server asks again before
+/// that, and follows when the account got new addresses.
+#[tokio::test]
+async fn deposit_addresses_are_refreshed_until_they_are_paid() {
+    const HOUR_MS: u64 = 60 * 60 * 1000;
+    let m = money_app().await;
+    let app = &m.app;
+    let p = app.signup("p").await;
+    let calls = || m.payroof.calls.load(Ordering::SeqCst);
+    let show = || async {
+        let (s, v) = app.get("/v1/deposit-address", Some(&p.token)).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        v
+    };
+    let first = show().await;
+    let reference = first["reference"].as_str().expect("reference").to_owned();
+    let old = first["address"].as_str().expect("address").to_owned();
+    app.clock.advance(HOUR_MS - 1);
+    assert_eq!(show().await, first);
+    assert_eq!(calls(), 1, "a recent answer is reused");
+    app.clock.advance(1);
+    assert_eq!(show().await, first);
+    assert_eq!(calls(), 2, "asking again keeps the address watched");
+
+    // Payroof forgot the address: the reference has a new one.
+    m.payroof.index.store(5, Ordering::SeqCst);
+    app.clock.advance(HOUR_MS);
+    let second = show().await;
+    assert_eq!(second["address"], mock_address_at(&reference, 5));
+    assert_eq!(second["chains"][0]["address"], second["address"]);
+    assert_eq!(calls(), 3);
+
+    // Events of the former address still credit the account.
+    let event = deposit_event("evt-old", "trf-old", &reference, &old, FIVE_THOUSAND_CHIPS);
+    let (s, _, v) = app
+        .send(webhook_request(&event, app.now_secs(), "evt-old", true))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{v}");
+    assert_eq!(app.balance(&p, "eth").await, 5_000);
+
+    // A paid address is permanent: Payroof is asked once more, then never again.
+    m.payroof.paid.store(true, Ordering::SeqCst);
+    app.clock.advance(HOUR_MS);
+    let paid = show().await;
+    assert_eq!(paid["address"], second["address"]);
+    assert_eq!(paid["watch_until"], Value::Null);
+    app.clock.advance(100 * HOUR_MS);
+    assert_eq!(show().await, paid);
+    assert_eq!(calls(), 4);
 }
 
 #[tokio::test]

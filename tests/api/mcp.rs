@@ -553,7 +553,7 @@ unit = "10000"
     assert_eq!(
         native["structuredContent"],
         json!({
-            "address": address, "asset": "eth", "symbol": "ETH", "kind": "native",
+            "address": address, "watch_until": MOCK_WATCH_UNTIL_MS, "asset": "eth", "symbol": "ETH", "kind": "native",
             "chain": "eip155:31337", "chain_id": 31337, "chain_name": "Anvil",
             "contract": null, "decimals": 18, "unit": "1000000000000"
         })
@@ -567,7 +567,7 @@ unit = "10000"
     assert_eq!(
         token["structuredContent"],
         json!({
-            "address": address, "asset": "usdc-anvil", "symbol": "USDC", "kind": "erc20",
+            "address": address, "watch_until": MOCK_WATCH_UNTIL_MS, "asset": "usdc-anvil", "symbol": "USDC", "kind": "erc20",
             "chain": "eip155:31337", "chain_id": 31337, "chain_name": "Anvil",
             "contract": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", "decimals": 6, "unit": "10000"
         })

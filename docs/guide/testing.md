@@ -32,7 +32,7 @@ anvil (chain 31337, 1s blocks) <-- payroof (watches deposits, signs webhooks) --
         +------------------------ nlh hot wallet pays withdrawals ----------------+
 ```
 
-Prerequisites: `docker` with the compose plugin, a Rust toolchain, `openssl`, and a Payroof image (CI uses `ghcr.io/payroof/payroof:0.3.2`; locally, build one and tag it `payroof:local`, or set `PAYROOF_IMAGE`). The Foundry image used for Anvil is pulled if missing. Works on macOS and Linux.
+Prerequisites: `docker` with the compose plugin, a Rust toolchain, `openssl`, and a Payroof image (CI uses `ghcr.io/payroof/payroof:0.9.1`; locally, build one and tag it `payroof:local`, or set `PAYROOF_IMAGE`). The Foundry image used for Anvil is pulled if missing. Works on macOS and Linux.
 
 ```sh
 e2e/run.sh                                           # everything, default simulation
@@ -49,7 +49,7 @@ Arguments are passed to `nlh-e2e simulate` (`--help` lists them: `--seed`, `--pl
 1. build the harness and the nlh image (the root `Dockerfile`) and reset any old stack;
 2. start `anvil`, deploy a test ERC-20 (`TUSD`, 6 decimals) and fund the payers and the hot wallet;
 3. render the Payroof config and start `payroof`;
-4. `bootstrap-payroof`: create a project with a watch root from a random mnemonic and a webhook pointing at `http://nlh:8080/v1/payroof/webhook`;
+4. `bootstrap-payroof`: create a `create2` project (`PROJECT_MODE=bip32` for the other kind) with keys from a random mnemonic, and a webhook pointing at `http://nlh:8080/v1/payroof/webhook`;
 5. render `nlh.toml` from `e2e/nlh.e2e.toml` (secrets go in the environment) and start `nlh`;
 6. `simulate`.
 

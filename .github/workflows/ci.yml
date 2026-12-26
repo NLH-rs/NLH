@@ -107,7 +107,7 @@ jobs:
       - name: End-to-end simulation on Anvil
         env:
           NLH_IMAGE: nlh:ci
-          PAYROOF_IMAGE: ghcr.io/payroof/payroof:0.3.2
+          PAYROOF_IMAGE: ghcr.io/payroof/payroof:0.9.1
         run: |
           docker pull "$PAYROOF_IMAGE"
           e2e/run.sh --players 40 --duration-secs 240

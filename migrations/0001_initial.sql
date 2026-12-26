@@ -243,13 +243,27 @@ CREATE TABLE player_notes (
 
 -- Payments: deposits and withdrawals.
 
--- One Payroof deposit address per account and the idempotent deposit receipts.
+-- Payroof deposit addresses and the idempotent deposit receipts. An account has one
+-- reference; its addresses, one per chain, are those with the reference's address_index.
+-- Payroof stops watching addresses that were never paid at watch_until (NULL: never), and
+-- the reference then gets a new index. Former addresses stay, so late events still match.
+
+CREATE TABLE deposit_references (
+    account       TEXT PRIMARY KEY NOT NULL REFERENCES accounts(id),
+    reference     TEXT NOT NULL UNIQUE,
+    address_index INTEGER NOT NULL CHECK (address_index >= 0),
+    watch_until   INTEGER,             -- Unix ms
+    refreshed_at  INTEGER NOT NULL     -- when Payroof last confirmed the addresses, Unix ms
+) STRICT;
 
 CREATE TABLE deposit_addresses (
-    account    TEXT PRIMARY KEY NOT NULL REFERENCES accounts(id),
-    address    TEXT NOT NULL UNIQUE,
-    reference  TEXT NOT NULL UNIQUE,
-    created_at INTEGER NOT NULL
+    account       TEXT NOT NULL REFERENCES deposit_references(account),
+    address_index INTEGER NOT NULL,
+    chain         INTEGER NOT NULL,    -- EIP-155 chain id
+    address       TEXT NOT NULL,       -- lowercase 0x
+    created_at    INTEGER NOT NULL,
+    PRIMARY KEY (account, address_index, chain),
+    UNIQUE (address, chain)
 ) STRICT;
 
 CREATE TABLE receipts (

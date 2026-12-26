@@ -1,10 +1,20 @@
-//! `bootstrap-payroof`: create a Payroof project (ALTCHA, recovery key, watch root) and a webhook.
+//! `bootstrap-payroof`: create a Payroof project (ALTCHA, recovery key, address mode) and a webhook.
+use crate::keys;
 use anyhow::{Context, Result, anyhow, bail};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use bip32::{DerivationPath, XPrv};
 use rand::Rng;
 use serde_json::{Value, json};
 use std::time::Duration;
+
+/// How a project makes its deposit addresses.
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub enum Mode {
+    /// Deposit contracts, swept by the merchant through Payroof's factory.
+    Create2,
+    /// Children of a BIP-32 public key.
+    Bip32,
+}
 
 pub struct Bootstrapped {
     pub project: String,
@@ -48,39 +58,63 @@ pub async fn wait_ready(http: &reqwest::Client, base: &str, timeout: Duration) -
     }
 }
 
-pub async fn bootstrap(base: &str, project: &str, webhook_url: &str) -> Result<Bootstrapped> {
+pub async fn bootstrap(
+    base: &str,
+    project: &str,
+    mode: Mode,
+    webhook_url: &str,
+) -> Result<Bootstrapped> {
     let base = base.trim_end_matches('/');
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .build()?;
     wait_ready(&http, base, Duration::from_secs(90)).await?;
 
-    // Per-run random test mnemonic; the watch root is its account-level branch m/44'/60'/0'/1.
+    // Per-run random test mnemonic: the watch root is m/44'/60'/0'/1, the merchant of deposit
+    // contracts m/44'/60'/0'/0/0.
     let mut entropy = [0u8; 16];
     rand::rng().fill_bytes(&mut entropy);
     let mnemonic = bip39::Mnemonic::from_entropy(&entropy)?;
     let seed = mnemonic.to_seed("");
-    let path: DerivationPath = "m/44'/60'/0'/1".parse().map_err(|e| anyhow!("{e}"))?;
-    let xprv = XPrv::derive_from_path(&seed, &path).map_err(|e| anyhow!("{e}"))?;
-    let xpub = xprv.public_key();
-    let pubkey = xpub.to_bytes();
-    let chain_code = xpub.attrs().chain_code;
+    let derive = |path: &str| -> Result<XPrv> {
+        let path: DerivationPath = path.parse().map_err(|e| anyhow!("{e}"))?;
+        XPrv::derive_from_path(&seed, &path).map_err(|e| anyhow!("{e}"))
+    };
 
     let mut rk = [0u8; 32];
     rand::rng().fill_bytes(&mut rk);
     let recovery = ed25519_dalek::SigningKey::from_bytes(&rk);
 
     let altcha = solve_altcha(&http, base, "project").await?;
-    let body = json!({
+    let mut body = json!({
         "project": project,
         "recovery_key": {"algorithm": "ed25519", "public_key": B64.encode(recovery.verifying_key().to_bytes())},
-        "watch_roots": [{
-            "family": "eip155",
-            "path": "m/44'/60'/0'/1",
-            "key": {"algorithm": "bip32-secp256k1", "public_key": B64.encode(pubkey), "chain_code": B64.encode(chain_code)}
-        }],
         "altcha": altcha,
     });
+    match mode {
+        Mode::Create2 => {
+            let mut namespace = [0u8; 32];
+            rand::rng().fill_bytes(&mut namespace);
+            body["mode"] = json!("create2");
+            body["create2"] = json!({
+                "namespace": format!("0x{}", hex::encode(namespace)),
+                "merchant": keys::address_of(&derive("m/44'/60'/0'/0/0")?),
+            });
+        }
+        Mode::Bip32 => {
+            let root = derive("m/44'/60'/0'/1")?.public_key();
+            body["mode"] = json!("bip32");
+            body["watch_root"] = json!({
+                "family": "eip155",
+                "path": "m/44'/60'/0'/1",
+                "key": {
+                    "algorithm": "bip32-secp256k1",
+                    "public_key": B64.encode(root.to_bytes()),
+                    "chain_code": B64.encode(root.attrs().chain_code),
+                },
+            });
+        }
+    }
     let resp = http
         .post(format!("{base}/v1/projects"))
         .json(&body)

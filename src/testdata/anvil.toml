@@ -130,8 +130,8 @@ reveal_after_secs = 86400      # at least 60; a tournament's hands count from th
 reveal_hole_cards = true       # false: folded and mucked cards stay private for good (own and tabled cards are always shown)
 
 # At least one [[chains]] entry and [payroof] are REQUIRED when any native/erc20
-# asset is configured. Every chain is an EVM network; one Payroof deposit address
-# per account receives on all of them, and the hot wallet pays out on each with
+# asset is configured. Every chain is an EVM network; an account gets a
+# Payroof deposit address on each of them, and the hot wallet pays out on each with
 # its own nonce sequence.
 [[chains]]
 id = 31337                     # EIP-155 chain id, unique
@@ -152,7 +152,7 @@ rpc_timeout_secs = 10
 # priority_fee_gwei = 0.001
 
 [payroof]
-origin = "https://api.payroof.top"   # no trailing slash
+origin = "https://payroof.example.com"   # your Payroof server; no trailing slash
 project = "my-poker"
 timeout_secs = 10
 webhook_tolerance_secs = 300   # allowed |now - payroof-timestamp|
