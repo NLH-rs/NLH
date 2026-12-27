@@ -23,7 +23,7 @@ name = "Royal Star"
 look = "royal"
 ```
 
-Restart the server and open your room. All six are shown, dark and light, where a client asks for a room server: open the [web client](https://nlh-rs.github.io/) without choosing one.
+Restart the server and open your room. To see all six, dark and light, open **Settings** in the client on a room without a look of its own.
 
 ## Make it yours
 
@@ -212,13 +212,13 @@ avatars = "rounded"
 
 1. `nlh check-config` names every wrong key, colour, size and missing file.
 2. Run the server on your computer (`NLH_CONFIG=./nlh.toml nlh`) and open `https://nlh-rs.github.io/?server=localhost:8080`, with your port. The room is read at start-up, so restart it after a change, then reload the page.
-3. Go through the lobby, a table with cards on it, the leaderboard, the profile and a dialog. See each of them dark and light, on a phone's width too, and once in a right-to-left language such as Persian.
+3. Go through the lobby, a table with cards on it, the leaderboard, the profile, Settings and a dialog. See each of them dark and light, on a phone's width too, and once in a right-to-left language such as Persian.
 4. Open a shared picture of a hand (`/hand/<id>.png`). It uses the same palette, logo, portraits and card back.
 
 ## Which look a player sees
 
 1. A room with its own look always shows that. `GET /v1/room` says so with `themed: true`: the room set a `look`, artwork, portraits, fonts, a theme or an arrangement. The name, the logo, `home`, `sections` and `ranking` alone don't count.
-2. In other rooms the client wears the look the player chose where they entered the room server, or on their profile.
+2. In other rooms the client wears the look the player chose in **Settings**.
 3. Without a choice it is the client's default, `club`. Whoever builds a client sets another with `NLH_LOOK=neon`, for example together with `NLH_SERVER_URL`, which locks the client to one room.
 
 `look = "club"` therefore means "the stock look, on purpose": players can't put another look on that room. The switch between dark and light, the felt and the accent colour stay the player's in every room.

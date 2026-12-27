@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.42.1] - 2026-12-27
+
+### Changed
+
+- The guide to looks follows client 0.42.0: a player chooses a look in **Settings**, and nowhere else.
+
 ## [0.42.0] - 2026-12-27
 
 ### Changed
