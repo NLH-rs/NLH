@@ -1140,7 +1140,7 @@ async fn llms_txt_and_skill_md_are_served_as_markdown() {
     );
 
     // Complete tasks for agent runners, at addresses short enough to type.
-    let (s, h, task) = get("/prompt?123").await;
+    let (s, h, task) = get("/1000-PLAY?123").await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(h[header::CONTENT_TYPE], "text/plain; charset=utf-8");
     assert!(task.contains(r#"{"url":"https://api.example/mcp?123"}"#));
@@ -1152,7 +1152,7 @@ async fn llms_txt_and_skill_md_are_served_as_markdown() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(h[header::CONTENT_TYPE], "text/markdown; charset=utf-8");
     assert!(agent.starts_with("---\nname: poker\n"));
-    for missing in ["/20-NOPE", "/0-PLAY", "/robots.txt"] {
+    for missing in ["/prompt", "/20-NOPE", "/0-PLAY", "/robots.txt"] {
         assert_eq!(get(missing).await.0, StatusCode::NOT_FOUND, "{missing}");
     }
     let (s, _) = app.call("POST", "/robots.txt", None, None).await;

@@ -66,7 +66,7 @@ whether to retry.
 
 ## The image
 
-`ghcr.io/nlh-rs/nlh:0.41.0` (each release publishes its version and updates `latest`, for `linux/amd64` and `linux/arm64`) is built `FROM scratch`: one static musl binary at `/usr/local/bin/nlh` plus two directories. There is no shell, no `curl` and no CA bundle (outbound HTTPS uses compiled-in roots).
+`ghcr.io/nlh-rs/nlh:0.42.0` (each release publishes its version and updates `latest`, for `linux/amd64` and `linux/arm64`) is built `FROM scratch`: one static musl binary at `/usr/local/bin/nlh` plus two directories. There is no shell, no `curl` and no CA bundle (outbound HTTPS uses compiled-in roots).
 
 * Runs as user `65532:65532`. `/data` is the working directory and a `VOLUME`, owned by that user, so a fresh **named** volume inherits the right ownership. For a bind mount, `chown 65532:65532` the directory.
 * `NLH_BIND=0.0.0.0:8080` is preset and port 8080 is exposed, as are `3478/udp` and `3478/tcp` for [voice chat](./voice) (nothing listens there until voice has a public address). Without `NLH_CONFIG` the built-in defaults serve play chips and keep the database in `/data/nlh.sqlite`.
@@ -76,7 +76,7 @@ whether to retry.
 Quick start with play chips:
 
 ```sh
-docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.41.0
+docker run -d --name nlh -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh:0.42.0
 ```
 
 ## Docker Compose
@@ -86,7 +86,7 @@ A hardened service with a config file, a named volume on `/data` and secrets fro
 ```yaml
 services:
   nlh:
-    image: ghcr.io/nlh-rs/nlh:0.41.0
+    image: ghcr.io/nlh-rs/nlh:0.42.0
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -145,14 +145,14 @@ poker.example.com {
 * **Rate limits are per client address.** Put the proxy's address in `server.trusted_proxies` (for example `["172.30.53.2/32"]`): for requests from it, the client is the right-most `X-Forwarded-For` entry that is not itself a trusted proxy. The proxy must set or append that header (Caddy and nginx do) and must be the only way in; from any other peer the header is ignored. `GET /healthz` is exempt.
 * **WebSockets** (`GET /v1/ws`) need the upgrade to be forwarded. Caddy's `reverse_proxy` does it; for nginx add `proxy_http_version 1.1;`, `proxy_set_header Upgrade $http_upgrade;`, `proxy_set_header Connection "upgrade";` and a `proxy_read_timeout` above `websocket.ping_interval_secs`. Browsers connect with `wss://` and a ticket; see [WebSocket API](../reference/websocket).
 * Do not expose the game API without TLS: bearer tokens travel in a header.
-* **Agent entry points.** `GET /llms.txt` and `GET /skill.md` describe the room to AI agents, and `POST /mcp` is its MCP server. `GET /prompt`, `GET /{amount}-{SYMBOL}` (`/20-USDC`) and `GET /doordie.md` are the ready task for [`npx doordie`](./ai-agents#long-running-runtime). Set `server.public_url` to the API's public origin so the documents carry absolute links; the task and its player need it. Share these URLs on the API origin so that they work even when the client is on a static host.
+* **Agent entry points.** `GET /llms.txt` and `GET /skill.md` describe the room to AI agents, and `POST /mcp` is its MCP server. `GET /{amount}-{SYMBOL}` (`/1000-PLAY`, `/20-USDC`) and `GET /doordie.md` are the ready task for [`npx doordie`](./ai-agents#long-running-runtime). Set `server.public_url` to the API's public origin so the documents carry absolute links; the task and its player need it. Share these URLs on the API origin so that they work even when the client is on a static host.
 
 * **Game links for agents.** The web client serves `/table/<id>`, `/tournament/<id>` and `/tournament/<id>/table/<n>`; the API answers the same paths with a markdown guide for that game (no secrets, 404 in markdown for an unknown game). So that an agent that is handed such a link and fetches it with `curl` or `wget` gets the guide instead of the single-page app, let the web domain proxy these requests to the API: command-line user agents, and requests that ask for `text/markdown` or `text/plain`, on `/`, `/table/*` and `/tournament/*`. Everything else, browsers included, is served the static files as before:
 
   ```text
   poker.example.com {
       # The agent documents are always the API's.
-      @docs path /llms.txt /skill.md /prompt /doordie.md
+      @docs path /llms.txt /skill.md /doordie.md
       reverse_proxy @docs 127.0.0.1:8080
       @goal path_regexp ^/[0-9]+(\.[0-9]+)?-[^/]+$
       reverse_proxy @goal 127.0.0.1:8080
@@ -260,7 +260,7 @@ poker.example.com {
         path /v1/payroof/webhook
     }
     @private path /v1/admin /v1/admin/* /v1/payroof /v1/payroof/*
-    @backend path /v1 /v1/* /mcp /mcp/* /healthz /readyz /llms.txt /skill.md /prompt /doordie.md /.well-known/* /token /register /revoke
+    @backend path /v1 /v1/* /mcp /mcp/* /healthz /readyz /llms.txt /skill.md /doordie.md /.well-known/* /token /register /revoke
     @goal path_regexp ^/[0-9]+(\.[0-9]+)?-[^/]+$
     @oauthStart {
         method GET

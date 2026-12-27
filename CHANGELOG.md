@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-27
+
+### Changed
+
+- The looks have one plain line on the felt instead of a print each, in the client, in shared pictures and in hand videos.
+- The header artwork of `[room.art]` fills the whole height of the header: a `poster` shows the middle of its picture, a `banner` keeps three quarters of the width in view.
+
+### Removed
+
+- **Breaking:** `GET /prompt`. Use an amount as the goal: `npx doordie poker.example.com/1000-PLAY`.
+- **Breaking:** `room.art.table`, the picture on the felt. Delete the key from the configuration.
+
 ## [0.41.0] - 2026-12-27
 
 The database schema starts anew: a database of an earlier version is refused. Start with a new one.

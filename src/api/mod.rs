@@ -22,7 +22,7 @@
 //! | `GET /.well-known/oauth-protected-resource[/mcp]`, `GET /.well-known/oauth-authorization-server`, `GET /authorize`, `POST /token`, `POST /register`, `POST /revoke` | none | OAuth 2.1 for MCP clients, when `[oauth]` is on (see [`oauth`]) |
 //! | `GET /v1/oauth/requests/{id}`, `POST .../approve` (owner only), `POST .../deny` | none (approve: owner) | the web client's consent page |
 //! | `GET /` (same as `GET /llms.txt`), `GET /skill.md` | none | agent discovery documents |
-//! | `GET /prompt`, `GET /{amount}-{SYMBOL}`, `GET /doordie.md` | none | complete tasks for autonomous agent runners |
+//! | `GET /{amount}-{SYMBOL}`, `GET /doordie.md` | none | complete tasks for autonomous agent runners |
 //! | `GET /table/{id}`, `GET /tournament/{id}`, `GET /tournament/{id}/table/{n}` | none | markdown guide for one game, at the web client's own paths |
 //! | `GET /v1/me/notes`, `PUT/DELETE /v1/me/notes/{player}` | player | private player notes |
 //! | `GET /v1/hands`, `GET /v1/hands/{id}` | none (own cards with a token) | hand history |
@@ -129,7 +129,6 @@ pub fn router(state: AppState) -> Router {
         .route("/", get(discovery::llms))
         .route("/llms.txt", get(discovery::llms))
         .route("/skill.md", get(discovery::skill))
-        .route("/prompt", get(discovery::task::prompt))
         .route("/doordie.md", get(discovery::task::agent))
         .route(
             "/{goal}",

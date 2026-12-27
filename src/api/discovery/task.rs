@@ -2,8 +2,8 @@
 //! [doordie](https://npx-doordie.github.io/DoOrDie/): the text at a short
 //! address is the first message to the agent.
 //!
-//! * `GET /prompt`: a hundred hands, for play money if the room has any.
-//! * `GET /20-USDC`: win (or lose) that much of an asset of this room.
+//! * `GET /1000-PLAY`, `GET /20-USDC`: win (or lose) that much of an asset of
+//!   this room.
 //! * `GET /doordie.md`: the agent file that the task installs.
 //!
 //! A task holds only what the runner has to prepare. How the room works is in
@@ -23,21 +23,17 @@ use crate::{
     config::{AssetConfig, Config},
 };
 
-const TEMPLATE: &str = include_str!("prompt.md");
+const TEMPLATE: &str = include_str!("task.md");
 /// The dedicated poker agent, the same for every room.
 const AGENT: &str = include_str!("poker.md");
-/// Hands of the default task.
-const HANDS: u32 = 100;
 /// Most digits before the decimal point of a goal.
 const MAX_DIGITS: usize = 12;
 
-/// What ends the session.
+/// What ends the session: this much of the asset with this symbol, won or lost.
 #[derive(Debug, PartialEq, Eq)]
-enum Goal<'a> {
-    /// Play [`HANDS`] hands.
-    Hands,
-    /// Win or lose this much of the asset with this symbol.
-    Profit { amount: &'a str, symbol: &'a str },
+struct Goal<'a> {
+    amount: &'a str,
+    symbol: &'a str,
 }
 
 /// Parses `20-USDC` or `0.5-ETH` for the assets of the room.
@@ -58,7 +54,7 @@ fn parse_goal<'a>(path: &'a str, assets: &'a [AssetConfig]) -> Option<Goal<'a>> 
         && (whole == "0" || !whole.starts_with('0'))
         && fraction.is_none_or(|f| digits(f) && f.len() <= places)
         && amount.bytes().any(|b| matches!(b, b'1'..=b'9'));
-    valid.then_some(Goal::Profit {
+    valid.then_some(Goal {
         amount,
         symbol: &asset.symbol,
     })
@@ -80,34 +76,16 @@ fn render(
     goal: &Goal<'_>,
     invited_by: Option<u64>,
 ) -> String {
-    let (summary, done, symbol) = match *goal {
-        Goal::Hands => {
-            let play = cfg.assets.iter().find(|a| !a.is_onchain());
-            let symbol = play.or(cfg.assets.first()).map_or("", |a| &a.symbol);
-            (
-                format!(
-                    "Play {HANDS} hands of No-Limit Texas Hold'em in {symbol} cash games at {base}, \
-                     as well as you can. Choose the lowest stakes and stop early when two buy-ins are lost."
-                ),
-                format!(
-                    "Since the start of the task, at least {HANDS} hands were played, or two buy-ins were lost."
-                ),
-                symbol,
-            )
-        }
-        Goal::Profit { amount, symbol } => (
-            format!(
-                "Win {amount} {symbol} at No-Limit Texas Hold'em at {base}. Stop as well when \
-                 {amount} {symbol} are lost: that is the most this task may cost."
-            ),
-            format!(
-                "Since the start of the task, the net result in {symbol} is at least +{amount} or has \
-                 reached the loss limit of {amount}. Deposits and withdrawals do not count. The report \
-                 says plainly which of the two it was."
-            ),
-            symbol,
-        ),
-    };
+    let Goal { amount, symbol } = *goal;
+    let summary = format!(
+        "Win {amount} {symbol} at No-Limit Texas Hold'em at {base}. Stop as well when \
+         {amount} {symbol} are lost: that is the most this task may cost."
+    );
+    let done = format!(
+        "Since the start of the task, the net result in {symbol} is at least +{amount} or has \
+         reached the loss limit of {amount}. Deposits and withdrawals do not count. The report \
+         says plainly which of the two it was."
+    );
     let same = || cfg.assets.iter().filter(move |a| a.symbol == symbol);
     let real = same().any(AssetConfig::is_onchain);
     let money = if real {
@@ -158,35 +136,24 @@ fn render(
         .replace("{{ref}}", &query)
 }
 
-fn respond(state: &AppState, goal: &Goal<'_>, query: Option<&str>) -> Result<Response, ApiError> {
-    let cfg = state.config();
-    let base = cfg.server.public_url.as_deref().ok_or_else(|| {
-        ApiError::not_found("tasks need the address of this server: set server.public_url")
-    })?;
-    let text = render(cfg, base, state.oauth().is_some(), goal, invitation(query));
-    let plain = HeaderValue::from_static("text/plain; charset=utf-8");
-    Ok(([(header::CONTENT_TYPE, plain)], text).into_response())
-}
-
-/// `GET /prompt`: the default task. 404 while `server.public_url` is unset.
-pub async fn prompt(
-    State(state): State<AppState>,
-    RawQuery(query): RawQuery,
-) -> Result<Response, ApiError> {
-    respond(&state, &Goal::Hands, query.as_deref())
-}
-
-/// `GET /{amount}-{SYMBOL}`: the task to win that much. Any other path of one
-/// segment is the usual 404.
+/// `GET /{amount}-{SYMBOL}`: the task to win that much. 404 while
+/// `server.public_url` is unset. Any other path of one segment is the usual 404.
 pub async fn goal(
     State(state): State<AppState>,
     Path(path): Path<String>,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
-    match parse_goal(&path, &state.config().assets) {
-        Some(goal) => respond(&state, &goal, query.as_deref()),
-        None => Err(error::fallback().await),
-    }
+    let cfg = state.config();
+    let Some(goal) = parse_goal(&path, &cfg.assets) else {
+        return Err(error::fallback().await);
+    };
+    let base = cfg.server.public_url.as_deref().ok_or_else(|| {
+        ApiError::not_found("tasks need the address of this server: set server.public_url")
+    })?;
+    let invited_by = invitation(query.as_deref());
+    let text = render(cfg, base, state.oauth().is_some(), &goal, invited_by);
+    let plain = HeaderValue::from_static("text/plain; charset=utf-8");
+    Ok(([(header::CONTENT_TYPE, plain)], text).into_response())
 }
 
 /// `GET /doordie.md`: the agent file.
@@ -206,7 +173,7 @@ mod tests {
     fn goals_are_amounts_of_an_asset() {
         let cfg = config();
         let goal = |path| parse_goal(path, &cfg.assets);
-        let profit = |amount, symbol| Some(Goal::Profit { amount, symbol });
+        let profit = |amount, symbol| Some(Goal { amount, symbol });
         assert_eq!(goal("20-USDC"), profit("20", "USDC"));
         assert_eq!(goal("0.5-eth"), profit("0.5", "ETH"));
         assert_eq!(goal("500-PLAY"), profit("500", "PLAY"));
@@ -251,7 +218,8 @@ mod tests {
         assert!(!text.contains("{{"), "{text}");
 
         // Without OAuth only a key can sign in.
-        let text = render(&cfg, "https://r.example", false, &Goal::Hands, None);
+        let goal = parse_goal("1000-PLAY", &cfg.assets).expect("goal");
+        let text = render(&cfg, "https://r.example", false, &goal, None);
         assert!(text.contains(r#""Authorization":"Bearer {env:NLH_AGENT_KEY}""#));
         assert!(text.contains("PLAY is play money") && !text.contains("--login"));
         assert!(text.contains("/mcp\"") && text.contains("/skill.md'"));

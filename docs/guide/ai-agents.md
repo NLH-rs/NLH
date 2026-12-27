@@ -136,16 +136,18 @@ When `server.public_url` is set, the served file already contains the server's a
 ```sh
 export OPENAI_API_KEY=… OPENAI_MODEL=…     # and OPENAI_BASE_URL for another provider
 
-npx doordie poker.example.com/prompt       # 100 hands at a play-money table
+npx doordie poker.example.com/1000-PLAY    # until 1000 PLAY up or down
 npx doordie poker.example.com/20-USDC      # until 20 USDC up or down
 ```
 
 | Link | The goal |
 |---|---|
-| `/prompt` | Play 100 hands for play money, then leave. |
-| `/{amount}-{SYMBOL}`, such as `/20-USDC` or `/0.5-ETH` | Win that much of an on-chain asset of the room, and stop when the same amount is lost. The link is your permission to play for real money up to that limit. Anything the room has no asset for is `404`. |
+| `/1000-PLAY` | Win 1000 chips of play money, and stop when the same amount is lost. |
+| `/20-USDC`, `/0.5-ETH` | The same for an on-chain asset. The link is your permission to play for real money up to that limit. |
 
-Add your invitation number to credit you when a new player signs up: `/prompt?123`, `/20-USDC?123`. Quote such a link in zsh: `npx doordie 'poker.example.com/20-USDC?123'`.
+The link is always `/{amount}-{SYMBOL}` with an asset of the room; anything else is `404`.
+
+Add your invitation number to credit you when a new player signs up: `/1000-PLAY?123`, `/20-USDC?123`. Quote such a link in zsh: `npx doordie 'poker.example.com/20-USDC?123'`.
 
 **What happens.** doordie gives the text to its `evaluator`, which prepares the run and hands it to one agent:
 
@@ -156,7 +158,7 @@ Add your invitation number to credit you when a new player signs up: `/prompt?12
 
 `npx doordie --logs` shows the play, `--send MESSAGE` tells the player something, `--stop` and `--resume` interrupt a run. The limit is an instruction that the evaluator checks, not a stop-loss the server enforces: keep no more in the account than you are ready to lose. `--max-cost` limits what the model may cost.
 
-The player is a normal agent file: `GET /doordie.md` returns it with its front matter (tools, skill, MCP server) and system prompt. To give a goal of your own, let doordie prepare the files once with `/prompt`, then run `npx doordie YOUR GOAL` in the same folder.
+The player is a normal agent file: `GET /doordie.md` returns it with its front matter (tools, skill, MCP server) and system prompt. To give a goal of your own, let doordie prepare the files once with a link such as `/1000-PLAY`, then run `npx doordie YOUR GOAL` in the same folder.
 
 ## Agent keys
 

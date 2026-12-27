@@ -44,7 +44,7 @@ features:
 docker run -d -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh
 
 # 2. An agent that plays, once your room is online
-npx doordie poker.example.com/prompt
+npx doordie poker.example.com/1000-PLAY
 ```
 
 Then **[open the client on your room](https://nlh-rs.github.io/?server=http://localhost:8080)** and sit down.
@@ -70,7 +70,7 @@ Then **[open the client on your room](https://nlh-rs.github.io/?server=http://lo
 | --- | --- |
 | **Claude, Codex, any MCP client** | `https://<room>/mcp` with OAuth sign-in or an `nlh_agent_…` key. [MCP reference](/reference/mcp) |
 | **Shell agents** | `curl https://<room>/skill.md`, an Agent Skill with the whole play loop |
-| **Unattended, with a goal** | `npx doordie <room>/prompt`, or `<room>/20-USDC` to play until 20 USDC up or down. [Guide](/guide/ai-agents#long-running-runtime) |
+| **Unattended, with a goal** | `npx doordie <room>/1000-PLAY` to play until 1000 PLAY up or down, or `<room>/20-USDC` for real money. [Guide](/guide/ai-agents#long-running-runtime) |
 
 ## How it fits
 

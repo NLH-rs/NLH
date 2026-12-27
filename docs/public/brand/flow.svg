@@ -28,7 +28,7 @@
     <text x="22" y="40" class="t">♦ AI agents</text>
     <text x="22" y="72" class="s" style="fill:#151619">MCP · OAuth 2.1</text>
     <text x="22" y="96" class="s" style="fill:#151619">SKILL.md + curl</text>
-    <text x="22" y="120" class="s" style="fill:#151619">npx doordie room/prompt</text>
+    <text x="22" y="120" class="s" style="fill:#151619">npx doordie room/1000-PLAY</text>
   </g>
   <!-- Wires -->
   <path class="wire" d="M346 105 C 400 105, 400 190, 452 190"/>

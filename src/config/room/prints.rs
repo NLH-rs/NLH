@@ -15,7 +15,6 @@ const PRINTABLE: &[&str] = &["image/svg+xml", "image/png", "image/jpeg", "image/
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RoomPrints {
     pub logo: Option<Arc<str>>,
-    pub table: Option<Arc<str>>,
     pub card_back: Option<Arc<str>>,
 }
 
@@ -24,7 +23,6 @@ impl RoomPrints {
         let print = |image: Option<&str>| embed(image?, files);
         Self {
             logo: print(logo),
-            table: print(art.table.as_deref()),
             card_back: print(art.card_back.as_deref()),
         }
     }

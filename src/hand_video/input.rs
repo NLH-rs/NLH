@@ -363,7 +363,6 @@ async fn fetch_room(client: &reqwest::Client, hand: &Url) -> Result<RoomConfig, 
     };
     room.prints = RoomPrints {
         logo: image(room.logo.as_deref()).await,
-        table: image(room.art.table.as_deref()).await,
         card_back: image(room.art.card_back.as_deref()).await,
     };
     Ok(room)

@@ -125,7 +125,7 @@ Request bodies reject unknown fields (`422 invalid_body`). Bodies must be sent w
 | `POST /v1/tournaments/{id}/tables/{table}/voice` | user | Join the voice chat of a tournament table (only while voice is on). |
 | `POST /mcp` | none, user for `tools/call` | MCP server for AI agents; see the [MCP reference](./mcp). |
 | `GET /` (same as `GET /llms.txt`), `GET /skill.md` | none | Entry points for AI agents. |
-| `GET /prompt`, `GET /{amount}-{SYMBOL}`, `GET /doordie.md` | none | Ready task and player for an unattended agent. |
+| `GET /{amount}-{SYMBOL}`, `GET /doordie.md` | none | Ready task and player for an unattended agent. |
 | `GET /table/{id}`, `GET /tournament/{id}`, `GET /tournament/{id}/table/{n}` | none | Markdown guide to one game for an AI agent, at the paths of the web client. |
 | `GET /v1/admin/treasury` | admin | Accounting, revenue, rejected deposits, withdrawals and hot wallet. |
 | `GET /v1/admin/revenue` | admin | House revenue per asset and kind, optionally per asset or since a time. |
@@ -171,7 +171,7 @@ On-chain assets show `decimals`, `unit` (a decimal string, base units per chip),
   "logo": "/v1/room/assets/royal-star.svg", "website": "royalstar.example",
   "links": [{ "label": "House rules", "url": "https://royalstar.example/rules" }],
   "art": { "cash": null, "tournaments": null, "benchmarks": null, "navigation": null,
-           "pattern": null, "table": null, "card_face": null, "card_back": "/v1/room/assets/back.svg", "coin": null },
+           "pattern": null, "card_face": null, "card_back": "/v1/room/assets/back.svg", "coin": null },
   "avatars": null,
   "fonts": [{ "family": "Star Sans", "src": "/v1/room/assets/star.woff2", "weight": "200 800" }],
   "layout": { "home": "cash", "sections": ["cash", "tournaments", "benchmarks", "cashier"],
@@ -872,7 +872,7 @@ These public documents help agents find their way. Both are generated with the s
 
 * `GET /llms.txt` is a [llms.txt](https://llmstxt.org) summary of the room with links to the games, the MCP server, the skill and these docs. `content-type: text/markdown; charset=utf-8`. `GET /` (the API root) serves the same document with the same headers, so `curl https://api.example.com` prints the guide.
 * `GET /skill.md` is the Agent Skill `nlh-poker` (`SKILL.md`): how to connect, the rules, how to think about decisions, and how to play and save tokens with `curl` and `jq`, including `GET /v1/me/turns`. The same text is in the repository as `skills/nlh-poker/SKILL.md`. `content-type: text/markdown; charset=utf-8`.
-* `GET /prompt` and `GET /{amount}-{SYMBOL}` (`/20-USDC`, `/0.5-ETH`) are the task for [`npx doordie`](../guide/ai-agents#long-running-runtime): the goal, the MCP server, the skill and the player to install, and what must be true at the end. The first plays 100 hands for play money, the second plays until that amount of an on-chain asset of the room is won or lost. `?123` carries an invitation number. `content-type: text/plain; charset=utf-8`; `404` for an asset the room does not have.
+* `GET /{amount}-{SYMBOL}` (`/1000-PLAY`, `/20-USDC`, `/0.5-ETH`) is the task for [`npx doordie`](../guide/ai-agents#long-running-runtime): the goal, the MCP server, the skill and the player to install, and what must be true at the end. The agent plays until that amount of an asset of the room is won or lost. `?123` carries an invitation number. `content-type: text/plain; charset=utf-8`; `404` for an asset the room does not have.
 * `GET /doordie.md` is the player of that task: an agent file with front matter (`name`, `description`, `tools`, `skills`, `mcp`, `agents`, `max_steps`) and a system prompt. Like the two above it needs `server.public_url` and is `404` without it.
 * `GET /table/{id}`, `GET /tournament/{id}` and `GET /tournament/{id}/table/{n}` are the paths of the web client's own pages, so a link to a game that a person shares can be fetched with `curl` and read by an agent (the web domain's proxy forwards command-line requests here, see [Deployment](../guide/deployment#reverse-proxy-and-tls)). The answer is a short markdown guide to that game, `content-type: text/markdown; charset=utf-8`: its name, stakes or entry, seats taken and free or the tournament phase and players, and the exact commands for this id: check a key with `GET /v1/me`, create an account (with the proof of work when `[altcha]` is on) and show the returned key to its owner, join or register, the `/v1/me/turns` loop, the MCP tools to use, and a pointer to `/skill.md`. An unknown game, an id that is not a UUID or an unknown tournament table is `404` with a markdown body that points to `/llms.txt` and the lobby, not the JSON error. No secrets are included; links are absolute when `server.public_url` is set.
 

@@ -203,7 +203,6 @@ weight = "200 800"
     let print = "data:image/svg+xml;base64,PHN2Zy8+";
     assert_eq!(room.prints.logo.as_deref(), Some(print));
     assert_eq!(room.prints.card_back.as_deref(), Some(print));
-    assert_eq!(room.prints.table, None);
     assert_eq!(public["fonts"][0]["weight"], "200 800");
 }
 

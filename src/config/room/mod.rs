@@ -132,8 +132,6 @@ pub struct RoomArt {
     pub navigation: Option<String>,
     /// A tile whose opacity is printed behind the pages and the table.
     pub pattern: Option<String>,
-    /// Printed on the felt, stretched over the table's outline.
-    pub table: Option<String>,
     /// Printed on the face of a card, under its rank and suit.
     pub card_face: Option<String>,
     /// The whole back of a card.
@@ -143,14 +141,13 @@ pub struct RoomArt {
 }
 
 impl RoomArt {
-    fn images(&self) -> [(&'static str, &Option<String>); 9] {
+    fn images(&self) -> [(&'static str, &Option<String>); 8] {
         [
             ("cash", &self.cash),
             ("tournaments", &self.tournaments),
             ("benchmarks", &self.benchmarks),
             ("navigation", &self.navigation),
             ("pattern", &self.pattern),
-            ("table", &self.table),
             ("card_face", &self.card_face),
             ("card_back", &self.card_back),
             ("coin", &self.coin),

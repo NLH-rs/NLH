@@ -137,8 +137,7 @@ Put the pictures into the same directory and name them in `[room.art]`. SVG stay
 
 | Key | Draw it as | Mind |
 |---|---|---|
-| `cash`, `tournaments`, `benchmarks` | 1200 × 400 for a `banner`, about 2:1 for a `poster` | The title stands on the left: keep the subject on the right, and expect the edges to be cropped. |
-| `table` | 400 × 200 | Stretched to the table and cut to its outline. Draw faintly: cards and chips lie on it. |
+| `cash`, `tournaments`, `benchmarks` | 1200 × 400 for a `banner`, about 2:1 for a `poster` | It fills the whole height of the header at every width, behind the title. Fill the canvas from top to bottom. On a `banner` put the subject at three quarters of the width, on a `poster` in the middle; the edges may be cropped. |
 | `card_face` | 100 × 140 | Printed under the rank and suit: a frame or a faint texture. |
 | `card_back` | 100 × 140 | Fill it to the edge. |
 | `pattern` | a small tile, 50 to 80 pixels | Only its opacity counts; the colour is the theme's. |

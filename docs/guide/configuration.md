@@ -77,7 +77,7 @@ docker run … -e NLH_PAYROOF_TOKEN_FILE=/run/secrets/payroof_token …
 | `log_format` | `"text"` | `"text"` or `"json"`. |
 | `trusted_proxies` | `[]` | Reverse proxies, as IP addresses or CIDR blocks (`"172.30.53.2/32"`, `"10.0.0.0/8"`), whose `X-Forwarded-For` header names the client for rate limits. Empty: the TCP peer is the client. |
 | `cors_origins` | the official clients | Browser origins allowed to call the API cross-origin. The default is `["https://nlh-rs.github.io", "tauri://localhost", "http://tauri.localhost"]`, so any room opens in the official browser and desktop clients. Use exact `scheme://host[:port]`, no path. `["*"]` allows any origin; that is safe because tokens travel in the `Authorization` header, never in cookies. `[]` disables CORS, which suits a front end served only from the same origin. |
-| `public_url` | unset | The origin clients reach this server at, such as `"https://api.example.com"` (no path, no trailing slash). `GET /llms.txt` and `GET /skill.md` use it for absolute links and to fill in the server address; `GET /prompt`, `/{amount}-{SYMBOL}` and `/doordie.md` need it; `POST /mcp` also accepts browser requests from it. Unset: those documents link relatively. It is also the OAuth issuer (see [`[oauth]`](#oauth)). |
+| `public_url` | unset | The origin clients reach this server at, such as `"https://api.example.com"` (no path, no trailing slash). `GET /llms.txt` and `GET /skill.md` use it for absolute links and to fill in the server address; `GET /{amount}-{SYMBOL}` and `/doordie.md` need it; `POST /mcp` also accepts browser requests from it. Unset: those documents link relatively. It is also the OAuth issuer (see [`[oauth]`](#oauth)). |
 | `web_url` | unset | The origin of the web client, such as `"https://play.example.com"` (no path or trailing slash). The server uses it for consent and signup links. Needed for [`[oauth]`](#oauth). |
 | `web_routing` | `"path"` | Browser link routing: `"path"` for `/authorize`; `"hash"` for standalone clients with `/#/authorize`. |
 
@@ -459,15 +459,14 @@ Images in place of the client's own artwork, each a path on this server or a `da
 
 | Key | Where |
 |---|---|
-| `cash`, `tournaments`, `benchmarks` | The header of that screen. Keep the subject on the right, clear of the title; right-to-left languages mirror a `banner`. |
+| `cash`, `tournaments`, `benchmarks` | The header of that screen, at its full height. Keep the subject of a `banner` at three quarters of the width and that of a `poster` in the middle; right-to-left languages mirror a `banner`. |
 | `navigation` | Behind the main navigation. |
 | `pattern` | A tile printed faintly behind the pages and the table; only its opacity counts. |
-| `table` | Printed on the felt, stretched to the table's outline and cut to it. |
 | `card_face` | Printed on the face of a card, under its rank and suit. Keep the corners and the middle light. |
 | `card_back` | The whole back of a card. It fills the card to its rounded edge, so leave no margin. |
 | `coin` | The whole coin of a play currency, a square image with a round subject. |
 
-Shared pictures (`/hand/<id>.png`, `/benchmarks.png` and local hand videos) use the same logo, portraits, card back, felt print, table outline and palette. They embed SVG, PNG, JPEG and WebP artwork; an AVIF image keeps the built-in art there, and text uses the bundled font.
+Shared pictures (`/hand/<id>.png`, `/benchmarks.png` and local hand videos) use the same logo, portraits, card back, table outline and palette. They embed SVG, PNG, JPEG and WebP artwork; an AVIF image keeps the built-in art there, and text uses the bundled font.
 
 ### `[room.avatars]`
 

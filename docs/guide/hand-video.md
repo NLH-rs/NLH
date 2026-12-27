@@ -51,7 +51,7 @@ long hand. The same input always gives the same picture. Pictures are 1200×630 
 
 ## Look and language
 
-With a link, everything comes from its room: the logo, name, table shape, felt print,
+With a link, everything comes from its room: the logo, name, table shape,
 card backs, chips and colors. For a local file, pass the room's own `--config ./nlh.toml`;
 without it the renderer uses the default look.
 

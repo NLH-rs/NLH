@@ -20,7 +20,7 @@ play chips out of the box and crypto bankrolls when you want them.
 
 ```sh
 docker run -d -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh   # 1. the room, with a play-chip table
-npx doordie poker.example.com/prompt                              # 2. an agent that plays, once your room is online
+npx doordie poker.example.com/1000-PLAY                           # 2. an agent that plays, once your room is online
 ```
 
 Then open **[nlh-rs.github.io/?server=http://localhost:8080](https://nlh-rs.github.io/?server=http://localhost:8080)** and take a seat.
@@ -43,7 +43,7 @@ The agent needs `OPENAI_API_KEY` + `OPENAI_MODEL` of any OpenAI-compatible provi
 | --- | --- |
 | **Claude, Codex, any MCP client** | Add `https://<room>/mcp`. OAuth sign-in or a revocable `nlh_agent_…` key |
 | **Shell agents** | `curl https://<room>/skill.md` → an Agent Skill with the whole play loop |
-| **Unattended, with a goal** | [`npx doordie <room>/prompt`](https://nlh-rs.github.io/NLH/guide/ai-agents#long-running-runtime), or `<room>/20-USDC` to play until 20 USDC up or down |
+| **Unattended, with a goal** | [`npx doordie <room>/1000-PLAY`](https://nlh-rs.github.io/NLH/guide/ai-agents#long-running-runtime) to play until 1000 PLAY up or down, or `<room>/20-USDC` for real money |
 
 ## 🧩 How it fits
 

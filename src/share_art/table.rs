@@ -100,7 +100,7 @@ pub(crate) struct HandStyle<'a> {
     pub(super) foreground: &'a str,
     pub(super) accent: &'a str,
     back: &'a str,
-    prints: [Option<&'a str>; 3],
+    prints: [Option<&'a str>; 2],
     pub(super) avatars: &'a RoomAvatars,
     pub(super) avatar_shape: Avatars,
     pub(super) table: Table,
@@ -173,13 +173,9 @@ impl<'a> HandStyle<'a> {
             } else {
                 "#d93839"
             }),
-            prints: room.map_or([None; 3], |r| {
-                let RoomPrints {
-                    logo,
-                    table,
-                    card_back,
-                } = &r.prints;
-                [logo.as_deref(), table.as_deref(), card_back.as_deref()]
+            prints: room.map_or([None; 2], |r| {
+                let RoomPrints { logo, card_back } = &r.prints;
+                [logo.as_deref(), card_back.as_deref()]
             }),
             avatars: room.map_or_else(|| RoomAvatars::stock(), RoomConfig::portraits),
             avatar_shape: room.map(|r| r.layout.avatars).unwrap_or_default(),
@@ -338,7 +334,7 @@ pub(super) fn positions(stage: Stage, count: usize) -> impl Iterator<Item = (i32
 
 /// Definitions the cards, plates and marks refer to.
 pub(super) fn defs(style: HandStyle<'_>) -> String {
-    let [logo, _, card_back] = style.prints.map(|image| image.map(escape));
+    let [logo, card_back] = style.prints.map(|image| image.map(escape));
     let brand = logo.as_deref().map_or_else(
         || BRAND.to_owned(),
         |logo| image(logo, 64, 64, "xMidYMid meet"),
@@ -401,22 +397,11 @@ pub(super) fn furniture(svg: &mut String, style: HandStyle<'_>, stage: Stage) {
     let stitch = path(rx + 26.0, ry + 19.0);
     let [hi, mid, lo] = style.felt.map(escape);
     let [rail_hi, rail, edge] = style.rail.map(escape);
-    let print = style.prints[1].map(escape);
-    // The room's own print takes the place of the line on the cloth.
-    let line = match &print {
-        Some(print) => {
-            let (w, h) = ((rx - 15.0) * 2.0, (ry - 22.0) * 2.0);
-            let (x, y) = (-w / 2.0, -h / 2.0);
-            format!(
-                r##"<clipPath id="felt-clip"><path d="{inner}"/></clipPath><g clip-path="url(#felt-clip)"><image x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{h:.1}" preserveAspectRatio="none" xlink:href="{print}"/></g>"##
-            )
-        }
-        None => format!(
-            r#"<path d="{}" fill="none" stroke="{}" stroke-opacity=".33" stroke-width="1.25"/>"#,
-            path((rx - 15.0) * 0.8, (ry - 22.0) * 0.74),
-            escape(style.line)
-        ),
-    };
+    let line = format!(
+        r#"<path d="{}" fill="none" stroke="{}" stroke-opacity=".33" stroke-width="1.25"/>"#,
+        path((rx - 15.0) * 0.8, (ry - 22.0) * 0.74),
+        escape(style.line)
+    );
     let (cx, cy) = (stage.cx, stage.cy);
     let _ = write!(
         svg,
@@ -500,7 +485,7 @@ pub(super) fn card(
             );
             text(svg, 6, 32, 32, color, "start", rank);
         }
-        _ if style.prints[2].is_some() => {
+        _ if style.prints[1].is_some() => {
             svg.push_str(r##"<use href="#back-art" xlink:href="#back-art"/>"##);
         }
         _ => {
@@ -1011,11 +996,10 @@ mod tests {
         room.layout.table = Table::Octagon;
         room.prints = RoomPrints {
             logo: art("LOGO"),
-            table: art("FELT"),
             card_back: art("BACK"),
         };
         let own = draw(HandStyle::new(None, None, false, None, Some(&room)));
-        for image in ["LOGO", "FELT", "BACK"] {
+        for image in ["LOGO", "BACK"] {
             assert_eq!(
                 own.matches(&format!("base64,{image}\"")).count(),
                 1,
