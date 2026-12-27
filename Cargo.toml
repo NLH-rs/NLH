@@ -1,6 +1,6 @@
 [package]
 name = "nlh"
-version = "0.40.0"
+version = "0.41.0"
 edition = "2024"
 rust-version = "1.95"
 description = "A compact no-limit Texas Hold'em server with crypto bankrolls: cash tables, multi-table tournaments, native-coin and ERC-20 deposits and payouts on EVM chains (Ethereum, Base, Polygon, Arbitrum, BNB Smart Chain)"
@@ -43,7 +43,6 @@ tempfile = "3.27.0"
 thiserror = "2.0.21"
 time = { version = "0.3.55", features = ["parsing"] }
 tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "signal", "sync", "time"] }
-tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 tower-http = { version = "0.7.1", default-features = false, features = ["cors"] }
 tracing = "0.1.44"
@@ -53,6 +52,7 @@ webpki-roots = "1"
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["macros", "rt", "rt-multi-thread", "sync", "time", "net", "io-util"] }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 
 [lints.rust]

@@ -57,10 +57,7 @@ impl Clock {
 }
 
 /// The system wall clock as Unix milliseconds (0 before the epoch).
-///
-/// Server code reads time through [`Clock`]; this is for clients such as
-/// `nlh agent` that compare against server deadlines.
-pub fn unix_millis() -> u64 {
+fn unix_millis() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))

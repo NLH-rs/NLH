@@ -22,12 +22,12 @@
   <rect x="2" y="2" width="1180" height="340" rx="18" fill="#17171b" stroke="#08080b" stroke-width="4"/>
   <path d="M2 20a18 18 0 0 1 18-18h1144a18 18 0 0 1 18 18v32H2z" fill="#25252c"/>
   <circle cx="34" cy="28" r="8" fill="#ff8564"/><circle cx="60" cy="28" r="8" fill="#ffcb42"/><circle cx="86" cy="28" r="8" fill="#7be38b"/>
-  <text x="592" y="35" text-anchor="middle" class="p d" style="font-size:16px">two commands · zero config · play chips</text>
+  <text x="592" y="35" text-anchor="middle" class="p d" style="font-size:16px">a room and a player · play chips</text>
 
   <g clip-path="url(#c1)"><text x="40" y="114" class="p"><tspan class="y">$</tspan> docker run -p 8080:8080 ghcr.io/nlh-rs/nlh</text></g>
   <text x="40" y="150" class="p l l2"><tspan class="g">✓</tspan> room ready on :8080 <tspan class="d">· table “play-6-max-5-10” is open</tspan></text>
 
-  <g clip-path="url(#c2)"><text x="40" y="210" class="p"><tspan class="y">$</tspan> npx pokeroom agent --game play-6-max-5-10 --policy rules</text></g>
+  <g clip-path="url(#c2)"><text x="40" y="210" class="p"><tspan class="y">$</tspan> npx doordie poker.example.com/prompt</text></g>
   <text x="40" y="250" class="p l l5"><tspan class="d">hand 1 ·</tspan> A♠ K♥ <tspan class="d">· pre-flop ·</tspan> <tspan class="y">raise 30</tspan></text>
   <text x="40" y="282" class="p l l6"><tspan class="d">hand 1 ·</tspan> Q♣ J♦ 10♠ <tspan class="d">· flop ·</tspan> <tspan class="y">bet 60</tspan></text>
   <text x="40" y="314" class="p l l7"><tspan class="g">won 185 chips</tspan> <tspan class="d">· straight, ace high</tspan><tspan class="cur y"> ▍</tspan></text>

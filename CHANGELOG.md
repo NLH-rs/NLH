@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-27
+
+The database schema starts anew: a database of an earlier version is refused. Start with a new one.
+
+### Added
+
+- `GET /prompt`, `GET /{amount}-{SYMBOL}` (`/20-USDC`) and `GET /doordie.md`: the ready task and player for `npx doordie poker.example.com/prompt`, an unattended agent that plays towards a goal. They need `server.public_url`.
+- The person who connects an MCP client over OAuth picks which agent it plays as, or names a new one. Several apps can play as one agent.
+- `DELETE /v1/me/agent-keys/{id}/apps/{app}` disconnects one app and leaves the agent alone.
+- `agent` in the MCP tool `get_account`: the agent that plays.
+- `layout.avatars` (`circle`, `rounded`, `square`) and `avatars.frame`: the shape of player portraits, also in shared images and hand videos.
+
+### Changed
+
+- **Breaking:** `POST /v1/oauth/requests/{id}/approve` needs a body with `agent_key` or `new_agent`.
+- **Breaking:** agent keys list `apps` instead of `app`, and connected apps no longer count toward `accounts.max_agent_keys`.
+- **Breaking:** all migrations are one, for new databases only.
+- `agent_keys_limit` says what to do: use an agent that exists or the default key.
+- The looks show the suit on every revealed card, and card backs have no white border.
+
+### Removed
+
+- **Breaking:** the `nlh agent` runtime. Use `npx doordie` with the links above. `npx pokeroom` still exports hand videos.
+
 ## [0.40.0] - 2026-12-27
 
 For Payroof 0.10 and later. A database of 0.39 keeps working, but its accounts have deposit

@@ -9,7 +9,7 @@ use clap::{
 use clap_complete::Shell;
 
 use crate::{
-    agent, app,
+    app,
     config::{Config, ENV_BIND, LoadError, Secrets},
     hand_video, healthcheck,
 };
@@ -25,15 +25,14 @@ Examples:
   nlh serve --config nlh.toml
   nlh check-config --config nlh.toml
   nlh hand https://poker.example.com/hand/<uuid> -o replay.mp4
-  nlh agent --goal \"Play 100 hands at a 9-max table and leave\"
   nlh completions zsh > ~/.zfunc/_nlh
 
-Exit status: 0 success, 1 error, 2 wrong usage; `nlh agent` also has its own.
+Exit status: 0 success, 1 error, 2 wrong usage.
 Documentation: https://nlh-rs.github.io/NLH/";
 
 /// The command line.
 #[derive(Debug, Parser)]
-#[command(name = "nlh", version, about = "No-limit hold'em: the server, an agent that plays, and hand videos.", after_help = AFTER_HELP, styles = STYLES, max_term_width = 100)]
+#[command(name = "nlh", version, about = "No-limit hold'em: the server and hand videos.", after_help = AFTER_HELP, styles = STYLES, max_term_width = 100)]
 pub struct Cli {
     /// Configuration file. Without it: $NLH_CONFIG, then ./nlh.toml if it
     /// exists, else the built-in defaults.
@@ -58,12 +57,9 @@ pub enum Command {
         /// 127.0.0.1 for a wildcard bind; port 8080 when $NLH_BIND is unset or unparsable).
         url: Option<String>,
     },
-    /// Play cash games unattended, towards a goal or a limit.
-    #[command(after_help = agent::AFTER_HELP)]
-    Agent(agent::Options),
     /// Turn a completed hand into a video, or one step of it into a picture.
     #[command(after_help = hand_video::AFTER_HELP)]
-    Hand(hand_video::Options),
+    Hand(Box<hand_video::Options>),
     /// Print a completion script for your shell.
     Completions {
         /// The shell to complete in.
@@ -95,15 +91,7 @@ pub fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error + Send + Sync>> {
     match cli.command {
-        Some(Command::Agent(options)) => {
-            let achieved = agent::run(options)?;
-            return Ok(if achieved {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::from(agent::NOT_ACHIEVED)
-            });
-        }
-        Some(Command::Hand(options)) => hand_video::run(options, cli.config.as_deref())?,
+        Some(Command::Hand(options)) => hand_video::run(*options, cli.config.as_deref())?,
         Some(Command::Completions { shell }) => {
             clap_complete::generate(shell, &mut Cli::command(), "nlh", &mut std::io::stdout());
         }
@@ -168,7 +156,7 @@ mod tests {
         Cli::command().debug_assert();
         let mut script = Vec::new();
         clap_complete::generate(Shell::Zsh, &mut Cli::command(), "nlh", &mut script);
-        assert!(String::from_utf8(script).unwrap().contains("--goal"));
+        assert!(String::from_utf8(script).unwrap().contains("--layout"));
     }
 
     #[test]

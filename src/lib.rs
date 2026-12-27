@@ -13,7 +13,6 @@
 //! * [`api`]: the HTTP and WebSocket API; [`app`] and [`cli`] assemble the process.
 //! * [`clock`]: the injectable wall clock.
 
-mod agent;
 pub mod altcha;
 pub mod api;
 pub mod app;

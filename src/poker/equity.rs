@@ -2,7 +2,7 @@
 
 use std::thread;
 
-use super::{evaluator::rank_cards, rng};
+use super::evaluator::rank_cards;
 
 const BOARD: usize = 5;
 
@@ -57,48 +57,6 @@ pub(crate) fn equities(hands: &[[u8; 2]], board: &[u8], dead: &[u8]) -> Vec<f64>
             .reduce(Tally::add)
     });
     total.map(Tally::shares).unwrap_or_default()
-}
-
-/// The share of the pot `hole` wins against `opponents` unknown hands on
-/// `board`, estimated from `samples` random deals.
-pub(crate) fn against_random(hole: [u8; 2], board: &[u8], opponents: usize, samples: u32) -> f64 {
-    let mut deck: Vec<u8> = (0..52)
-        .filter(|card| !hole.contains(card) && !board.contains(card))
-        .collect();
-    let missing = BOARD - board.len();
-    let needed = missing + 2 * opponents;
-    // SplitMix64: speed matters here and secrecy does not.
-    let mut state = rng::below(usize::MAX) as u64;
-    let mut below = |n: usize| {
-        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        ((z ^ (z >> 31)) % n as u64) as usize
-    };
-    let mut won = 0.0;
-    for _ in 0..samples {
-        for i in 0..needed {
-            let j = i + below(deck.len() - i);
-            deck.swap(i, j);
-        }
-        let mut cards = [0; 7];
-        cards[2..2 + board.len()].copy_from_slice(board);
-        cards[2 + board.len()..].copy_from_slice(&deck[..missing]);
-        cards[..2].copy_from_slice(&hole);
-        let own = rank_cards(&cards);
-        let (mut beaten, mut ties) = (false, 1.0);
-        for other in deck[missing..needed].as_chunks::<2>().0 {
-            cards[..2].copy_from_slice(other);
-            let score = rank_cards(&cards);
-            beaten |= score > own;
-            ties += f64::from(u8::from(score == own));
-        }
-        if !beaten {
-            won += 1.0 / ties;
-        }
-    }
-    won / f64::from(samples.max(1))
 }
 
 struct Tally<'a> {
@@ -190,18 +148,6 @@ mod tests {
         let dead = equities(&[aces, kings], &turn, &[card(11, 2)]);
         assert!((live[1] - 2.0 / 44.0).abs() < 1e-9, "{live:?}");
         assert!((dead[1] - 1.0 / 43.0).abs() < 1e-9, "{dead:?}");
-    }
-
-    #[test]
-    fn a_hand_against_random_ones_has_its_known_equity() {
-        let aces = [card(12, 0), card(12, 1)];
-        let share = against_random(aces, &[], 1, 20_000);
-        assert!((share - 0.85).abs() < 0.02, "{share}");
-        let royal = [card(8, 0), card(9, 0), card(10, 0)];
-        assert_eq!(
-            against_random([card(11, 0), card(12, 0)], &royal, 8, 50),
-            1.0
-        );
     }
 
     #[test]

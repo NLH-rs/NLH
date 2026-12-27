@@ -295,13 +295,16 @@ async fn get_account(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiErr
     parse::<Empty>(arguments)?;
     let me = load_me(c.state, c.auth.account.clone()).await?;
     // No payout settings or creation time: an agent never needs them.
-    let account = json!({
+    let mut account = json!({
         "id": me.id,
         "name": me.name,
         "balances": me.balances,
         "games": me.games,
     });
-    outcome(text::account(&me), &account)
+    if let Some(agent) = &c.auth.agent {
+        account["agent"] = json!(agent);
+    }
+    outcome(text::account(&me, c.auth.agent.as_deref()), &account)
 }
 
 async fn get_deposit_address(c: &Caller<'_>, arguments: Value) -> Result<Outcome, ApiError> {
@@ -778,7 +781,7 @@ pub fn definitions() -> Value {
         {
             "name": "get_account",
             "title": "Get account",
-            "description": "Your account: name, chip balances per asset and the cash tables and tournaments you are in.",
+            "description": "Your account: name, the agent (agent key) you play as, chip balances per asset and the cash tables and tournaments you are in.",
             "inputSchema": object(json!({}), &[]),
             "annotations": annotations(true, false, true)
         },

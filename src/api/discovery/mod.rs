@@ -1,7 +1,8 @@
 //! Machine-readable entry points for AI agents: `GET /llms.txt`, also served
 //! at the root `GET /` so that `curl <api>` prints the guide (the
 //! [llms.txt](https://llmstxt.org) summary of this room) and `GET /skill.md`
-//! (the Agent Skill for agents that run shell commands).
+//! (the Agent Skill for agents that run shell commands). [`task`] adds complete
+//! tasks for autonomous runners.
 //!
 //! Both are rendered from templates compiled into the binary. The skill's
 //! template is the repository's own `skills/nlh-poker/SKILL.md`, so there is
@@ -12,6 +13,7 @@
 //! the URL, or nothing (relative links) when it is unset.
 
 pub(super) mod spectators;
+pub(super) mod task;
 
 use axum::{
     body::Body,

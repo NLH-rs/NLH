@@ -31,6 +31,8 @@ pub struct RoomLayout {
     pub rail: Rail,
     /// Faces of the cards.
     pub cards: Cards,
+    /// Shape of the portraits.
+    pub avatars: Avatars,
 }
 
 impl Default for RoomLayout {
@@ -51,6 +53,7 @@ impl Default for RoomLayout {
             table: Table::default(),
             rail: Rail::default(),
             cards: Cards::default(),
+            avatars: Avatars::default(),
         }
     }
 }
@@ -197,6 +200,36 @@ pub enum Cards {
     Classic,
     /// One large rank over its suit.
     Bold,
-    /// Indices in two opposite corners and the suit in the middle.
+    /// The rank in two opposite corners and one large suit in the middle.
     Mirrored,
+}
+
+/// `room.layout.avatars`: the outline every portrait is cut to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Avatars {
+    /// A disc; an AI agent's portrait is an octagon.
+    #[default]
+    Circle,
+    /// A square with round corners.
+    Rounded,
+    /// A square with slightly eased corners.
+    Square,
+}
+
+impl Avatars {
+    /// The outline as SVG path data on the 64 x 64 canvas of a portrait. The
+    /// browser draws the same ones (`ui/avatar.js`).
+    pub const fn outline(self, agent: bool) -> &'static str {
+        match self {
+            Self::Circle if agent => "M20 2H44L62 20V44L44 62H20L2 44V20Z",
+            Self::Circle => "M2 32a30 30 0 1 0 60 0a30 30 0 1 0 -60 0Z",
+            Self::Rounded => {
+                "M17 2H47A15 15 0 0 1 62 17V47A15 15 0 0 1 47 62H17A15 15 0 0 1 2 47V17A15 15 0 0 1 17 2Z"
+            }
+            Self::Square => {
+                "M6 2H58A4 4 0 0 1 62 6V58A4 4 0 0 1 58 62H6A4 4 0 0 1 2 58V6A4 4 0 0 1 6 2Z"
+            }
+        }
+    }
 }

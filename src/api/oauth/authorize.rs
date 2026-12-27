@@ -7,11 +7,12 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use super::{MAX_PENDING, Oauth, Pending, SCOPE, clients, found, request_not_found};
 use crate::api::{
     auth::OwnerAuthed,
-    error::{ApiError, ApiPath},
+    error::{ApiError, ApiJson, ApiPath},
     state::AppState,
 };
 
@@ -172,17 +173,34 @@ pub(super) async fn request(
     })))
 }
 
-/// `POST /v1/oauth/requests/{id}/approve`: the owner allows the app. Creates
-/// (or replaces) the account's grant for the client and answers the address to
-/// return to, with the authorization code. Owner only (an agent key may not
-/// connect other apps). 409 `agent_keys_limit` when a new grant would exceed
-/// `accounts.max_agent_keys`; the request then stays open so the owner can make
-/// room and try again.
+/// Body of `POST /v1/oauth/requests/{id}/approve`: the agent the app plays as,
+/// either an agent key of the account or a new one.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Approve {
+    /// The id of an existing agent key.
+    agent_key: Option<Uuid>,
+    /// The name of an agent key to create.
+    new_agent: Option<String>,
+}
+
+/// `POST /v1/oauth/requests/{id}/approve`: the owner allows the app to play as
+/// the agent named in the body and gets the address to return to, with the
+/// authorization code. Owner only (an agent key may not connect other apps).
+/// 404 when the account has no such key, 409 `agent_keys_limit` when a new one
+/// would exceed `accounts.max_agent_keys`; the request then stays open so the
+/// owner can choose another agent.
 pub(super) async fn approve(
     State(state): State<AppState>,
     auth: OwnerAuthed,
     ApiPath(id): ApiPath<String>,
+    ApiJson(body): ApiJson<Approve>,
 ) -> Result<Json<Value>, ApiError> {
+    if body.agent_key.is_some() == body.new_agent.is_some() {
+        return Err(ApiError::invalid(
+            "give either agent_key (the id of an agent key) or new_agent (a name)",
+        ));
+    }
     let account = auth.account.id.clone();
     let redirect_to = state
         .blocking(move |s| {
@@ -190,15 +208,17 @@ pub(super) async fn approve(
             oauth(s)?.approve_request(id, now, |client| {
                 s.store()
                     .with_tx(|tx| {
-                        let key = tx.create_oauth_grant(
-                            &account,
-                            &client.id,
-                            &client.name,
-                            &s.config().accounts,
-                            now,
-                        )?;
+                        let key = match (&body.agent_key, &body.new_agent) {
+                            (Some(key), _) => key.to_string(),
+                            // Its secret is never shown: the app has tokens.
+                            (None, name) => {
+                                let name = name.as_deref().unwrap_or_default();
+                                let limits = &s.config().accounts;
+                                tx.create_agent_key(&account, name, limits, now)?.0.id
+                            }
+                        };
                         tx.touch_oauth_client(&client.id, now)?;
-                        Ok(key)
+                        tx.connect_oauth_client(&account, &key, &client.id, &client.name, now)
                     })
                     .map_err(ApiError::from)
             })

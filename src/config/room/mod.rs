@@ -30,7 +30,7 @@ use super::Errs;
 pub use assets::{ASSET_PREFIX, RoomAsset, RoomAssets};
 pub use avatars::{Paint, RoomAvatars};
 pub use color::Color;
-pub use layout::{RoomLayout, Table};
+pub use layout::{Avatars, RoomLayout, Table};
 pub use prints::RoomPrints;
 pub use theme::{FELTS, RoomTheme};
 

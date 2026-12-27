@@ -81,16 +81,16 @@ pub(super) async fn token(
                     "the authorization code is invalid, expired or already used",
                 )
             };
-            let key = match oauth.redeem_code(code, client_id, redirect_uri, verifier, now) {
-                Ok(key) => key,
+            let connection = match oauth.redeem_code(code, client_id, redirect_uri, verifier, now) {
+                Ok(connection) => connection,
                 Err(CodeError::Invalid) => return Err(invalid()),
-                Err(CodeError::Reuse(key)) => {
+                Err(CodeError::Reuse(connection)) => {
                     // A replayed code: whoever redeemed it first, one of the two
                     // is not the client. Take back what it produced.
                     state
                         .blocking(move |s| {
                             s.store()
-                                .with_tx(|tx| tx.delete_oauth_grant(&key))
+                                .with_tx(|tx| tx.end_oauth_connection(&connection))
                                 .map_err(ApiError::from)
                         })
                         .await?;
@@ -99,18 +99,17 @@ pub(super) async fn token(
             };
             let issued = state
                 .blocking(move |s| {
-                    match s
-                        .store()
-                        .with_tx(|tx| tx.issue_oauth_tokens(&key, now, access_secs, refresh_days))
-                    {
+                    match s.store().with_tx(|tx| {
+                        tx.issue_oauth_tokens(&connection, now, access_secs, refresh_days)
+                    }) {
                         Ok(tokens) => Ok(Some(tokens)),
-                        // The owner revoked the app between approving and now.
+                        // The owner disconnected the app between approving and now.
                         Err(StoreError::NotFound) => Ok(None),
                         Err(e) => Err(ApiError::from(e)),
                     }
                 })
                 .await?;
-            issued.ok_or_else(|| OauthError::bad("invalid_grant", "the grant was revoked"))?
+            issued.ok_or_else(|| OauthError::bad("invalid_grant", "the app was disconnected"))?
         }
         Some("refresh_token") => {
             let refresh = required(&p.refresh_token, "refresh_token")?.to_owned();
@@ -141,7 +140,7 @@ pub(super) async fn token(
                 Refresh::Reuse => {
                     return Err(OauthError::bad(
                         "invalid_grant",
-                        "the refresh token was already used; the grant is revoked, authorize again",
+                        "the refresh token was already used; the app is disconnected, authorize again",
                     ));
                 }
             }
@@ -175,7 +174,7 @@ pub(super) struct RevokeParams {
 
 /// `POST /revoke` (RFC 7009). Answers 200 for any token, known or not, so it
 /// cannot be used to test tokens. Revoking an access token ends it; revoking a
-/// refresh token ends the whole grant.
+/// refresh token ends the connection.
 pub(super) async fn revoke(
     State(state): State<AppState>,
     form: Result<Form<RevokeParams>, FormRejection>,

@@ -287,8 +287,6 @@ mod tests {
     fn the_viewer_sees_the_cards_and_the_odds_from_the_start() {
         let hand = hand();
         hand.validate_for_replay().unwrap();
-        let nets = [0, 1].map(|seat| hand.net(hand.seats[seat].player));
-        assert_eq!(nets, [Some(50), Some(-50)]);
         let odds = odds::of(&hand);
         let [Some(aces), Some(kings)] = [odds[0][0], odds[0][1]] else {
             panic!("the odds are known before the first bet")

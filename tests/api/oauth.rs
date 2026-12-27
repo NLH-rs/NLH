@@ -151,20 +151,43 @@ async fn authorize_redirects_to_a_standalone_client() {
     assert!(fragment.starts_with("/authorize?request="), "{fragment}");
 }
 
-/// Approves as `owner`; returns the code.
+/// Approves as `owner` with a new agent; returns the code.
 async fn approve(app: &App, request: &str, owner: &Player) -> String {
-    let (s, v) = app
-        .post_empty(
-            &format!("/v1/oauth/requests/{request}/approve"),
-            &owner.token,
-        )
-        .await;
+    approve_as(app, request, owner, json!({"new_agent": "Test Agent"})).await
+}
+
+/// Approves as `owner` with the agent in `body`; returns the code.
+async fn approve_as(app: &App, request: &str, owner: &Player, body: Value) -> String {
+    let (s, v) = answer(app, request, &owner.token, body).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     let to = Url::parse(v["redirect_to"].as_str().expect("redirect_to")).expect("url");
     assert_eq!(param(&to, "state").as_deref(), Some("xyz"));
     assert_eq!(param(&to, "iss").as_deref(), Some(PUBLIC));
     assert_eq!(to.host_str(), Some("client.example"));
     param(&to, "code").expect("code")
+}
+
+async fn answer(app: &App, request: &str, token: &str, body: Value) -> (StatusCode, Value) {
+    app.post(
+        &format!("/v1/oauth/requests/{request}/approve"),
+        token,
+        body,
+    )
+    .await
+}
+
+/// The account's keys that have apps connected.
+async fn connected(app: &App, owner: &Player) -> Vec<Value> {
+    let (s, v) = app.get("/v1/me/agent-keys", Some(&owner.token)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let keys = v["keys"].as_array().expect("keys").iter();
+    keys.filter(|k| !k["apps"].as_array().expect("apps").is_empty())
+        .cloned()
+        .collect()
+}
+
+async fn delete(app: &App, owner: &Player, path: &str) -> StatusCode {
+    app.call("DELETE", path, Some(&owner.token), None).await.0
 }
 
 async fn exchange(app: &App, client_id: &str, code: &str) -> (StatusCode, Value) {
@@ -399,12 +422,7 @@ async fn the_full_flow_from_registration_to_revocation() {
         (s, v["error"].as_str()),
         (StatusCode::NOT_FOUND, Some("oauth_request_not_found"))
     );
-    let (s, v) = app
-        .post_empty(
-            &format!("/v1/oauth/requests/{request}/approve"),
-            &alice.token,
-        )
-        .await;
+    let (s, v) = answer(&app, &request, &alice.token, json!({"new_agent": "x"})).await;
     assert_eq!(
         (s, v["error"].as_str()),
         (StatusCode::NOT_FOUND, Some("oauth_request_not_found"))
@@ -506,22 +524,14 @@ async fn the_full_flow_from_registration_to_revocation() {
         ],
     )
     .await;
-    assert_eq!(s, StatusCode::BAD_REQUEST, "the whole grant is gone");
+    assert_eq!(s, StatusCode::BAD_REQUEST, "the whole connection is gone");
     assert_eq!(
         mcp(&app, Some(&access2), "tools/list", json!({})).await.0,
         StatusCode::UNAUTHORIZED
     );
-    let (_, keys) = app.get("/v1/me/agent-keys", Some(&alice.token)).await;
-    assert!(
-        keys["keys"]
-            .as_array()
-            .expect("keys")
-            .iter()
-            .all(|k| k["app"].is_null()),
-        "{keys}"
-    );
+    assert!(connected(&app, &alice).await.is_empty());
 
-    // Revocation: an access token alone, a refresh token with its grant.
+    // Revocation: an access token alone, a refresh token with its connection.
     let (client, tokens) = connect(&app, &alice).await;
     let (access, refresh) = (
         str_of(&tokens, "access_token"),
@@ -724,7 +734,13 @@ async fn token_requests_are_checked() {
     let code_for = |request: String| {
         let app = &app;
         let alice = &alice;
-        async move { approve(app, &request, alice).await }
+        // One agent for all of them: an account has only so many keys.
+        async move {
+            let (_, key) = app
+                .get("/v1/me/agent-keys/default", Some(&alice.token))
+                .await;
+            approve_as(app, &request, alice, json!({"agent_key": key["id"]})).await
+        }
     };
 
     // A wrong verifier spends the code.
@@ -910,128 +926,110 @@ async fn only_the_owner_approves() {
     let client = register(&app).await;
     let request = start(&app, &client).await;
     let path = format!("/v1/oauth/requests/{request}/approve");
-    let (s, v) = app.post_empty(&path, &key).await;
+    let body = json!({"new_agent": "mine"});
+    let (s, v) = app.post(&path, &key, body.clone()).await;
     assert_eq!(
         (s, v["error"].as_str()),
         (StatusCode::FORBIDDEN, Some("agent_key_forbidden"))
     );
-    let (s, _) = app.call("POST", &path, None, None).await;
+    let (s, _) = app.call("POST", &path, None, Some(body.clone())).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
-    let (s, _) = app.post_empty(&path, "nlh_oat_nope").await;
+    let (s, _) = app.post(&path, "nlh_oat_nope", body.clone()).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
     // The refusals did not use the request up.
     let (s, _) = app
         .get(&format!("/v1/oauth/requests/{request}"), None)
         .await;
     assert_eq!(s, StatusCode::OK);
-    let (s, _) = app.post_empty(&path, &alice.token).await;
+    let (s, _) = app.post(&path, &alice.token, body).await;
     assert_eq!(s, StatusCode::OK);
 }
 
 #[tokio::test]
-async fn a_grant_is_an_agent_key_the_owner_can_revoke() {
+async fn the_owner_picks_the_agent_an_app_plays_as() {
     let app = app();
     let alice = app.signup("alice").await;
-    let (client, tokens) = connect(&app, &alice).await;
-    let access = str_of(&tokens, "access_token").to_owned();
+    let (key, secret) = agent_key(&app, &alice, "laptop").await;
+    let client = register(&app).await;
+    let pick = json!({"agent_key": key});
 
-    let (s, keys) = app.get("/v1/me/agent-keys", Some(&alice.token)).await;
-    assert_eq!(s, StatusCode::OK, "{keys}");
-    let list = keys["keys"].as_array().expect("keys");
-    let apps: Vec<&Value> = list.iter().filter(|k| !k["app"].is_null()).collect();
-    assert_eq!(apps.len(), 1, "{keys}");
-    assert_eq!(
-        apps[0]["app"],
-        json!({"client_id": client, "name": "Test Agent"})
-    );
-    assert_eq!(apps[0]["default"], false);
-    assert!(
-        list.iter().filter(|k| k["app"].is_null()).count() >= 1,
-        "ordinary keys have app: null"
-    );
-    let grant = str_of(apps[0], "id").to_owned();
+    // The same app signs in on two computers as the same agent.
+    let mut access = Vec::new();
+    for _ in 0..2 {
+        let request = start(&app, &client).await;
+        let code = approve_as(&app, &request, &alice, pick.clone()).await;
+        let (s, tokens) = exchange(&app, &client, &code).await;
+        assert_eq!(s, StatusCode::OK, "{tokens}");
+        access.push(str_of(&tokens, "access_token").to_owned());
+    }
+    let whoami = json!({"name": "get_account", "arguments": {}});
+    for token in access.iter().chain([&secret]) {
+        let (s, _, v) = mcp(&app, Some(token), "tools/call", whoami.clone()).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(v["result"]["structuredContent"]["agent"], "laptop", "{v}");
+    }
+    let keys = connected(&app, &alice).await;
+    assert_eq!(keys.len(), 1);
+    assert_eq!(keys[0]["id"], key.as_str());
+    let apps = keys[0]["apps"].as_array().expect("apps");
+    assert_eq!(apps.len(), 2);
+    assert_eq!(apps[0]["client_id"], client.as_str());
+    assert_eq!(apps[0]["name"], "Test Agent");
+    assert_eq!(apps[0]["created_at"], START);
 
-    // Approving the same client again replaces the grant.
-    let request = start(&app, &client).await;
-    let code = approve(&app, &request, &alice).await;
-    let (s, new_tokens) = exchange(&app, &client, &code).await;
-    assert_eq!(s, StatusCode::OK, "{new_tokens}");
-    assert_eq!(
-        mcp(&app, Some(&access), "tools/list", json!({})).await.0,
-        StatusCode::UNAUTHORIZED,
-        "the old tokens died"
-    );
-    let new_access = str_of(&new_tokens, "access_token").to_owned();
-    assert_eq!(
-        mcp(&app, Some(&new_access), "tools/list", json!({}))
-            .await
-            .0,
-        StatusCode::OK
-    );
-    let (_, keys) = app.get("/v1/me/agent-keys", Some(&alice.token)).await;
-    let apps: Vec<&Value> = keys["keys"]
-        .as_array()
-        .expect("keys")
-        .iter()
-        .filter(|k| !k["app"].is_null())
-        .collect();
-    assert_eq!(apps.len(), 1, "one grant per client");
-    assert_ne!(str_of(apps[0], "id"), grant);
-    let grant = str_of(apps[0], "id").to_owned();
-
-    // Deleting it in Profile disconnects the app, tokens and refresh included.
-    let (s, _) = app
-        .call(
-            "DELETE",
-            &format!("/v1/me/agent-keys/{grant}"),
-            Some(&alice.token),
-            None,
-        )
-        .await;
-    assert_eq!(s, StatusCode::NO_CONTENT);
-    assert_eq!(
-        mcp(&app, Some(&new_access), "tools/list", json!({}))
-            .await
-            .0,
-        StatusCode::UNAUTHORIZED
-    );
-    let (s, _, _) = form(
-        &app,
-        "/token",
-        &[
-            ("grant_type", "refresh_token"),
-            ("refresh_token", str_of(&new_tokens, "refresh_token")),
-        ],
-    )
-    .await;
-    assert_eq!(s, StatusCode::BAD_REQUEST);
-
-    // Someone else's grant is theirs alone.
+    // Disconnecting one leaves the other, and the key, alone.
     let bob = app.signup("bob").await;
-    let (_, tokens) = connect(&app, &bob).await;
-    let (_, keys) = app.get("/v1/me/agent-keys", Some(&alice.token)).await;
-    assert!(
-        keys["keys"]
-            .as_array()
-            .expect("keys")
-            .iter()
-            .all(|k| k["app"].is_null())
-    );
-    assert_eq!(
-        mcp(
-            &app,
-            Some(str_of(&tokens, "access_token")),
-            "tools/list",
-            json!({})
-        )
-        .await
-        .0,
-        StatusCode::OK
-    );
+    let path = format!("/v1/me/agent-keys/{key}/apps/{}", str_of(&apps[0], "id"));
+    assert_eq!(delete(&app, &bob, &path).await, StatusCode::NOT_FOUND);
+    assert_eq!(delete(&app, &alice, &path).await, StatusCode::NO_CONTENT);
+    assert_eq!(delete(&app, &alice, &path).await, StatusCode::NOT_FOUND);
+    let mut live = 0;
+    for token in &access {
+        let (s, ..) = mcp(&app, Some(token), "tools/list", json!({})).await;
+        live += usize::from(s == StatusCode::OK);
+    }
+    assert_eq!(live, 1);
+
+    // Revoking the key ends every connection, refresh included.
+    let path = format!("/v1/me/agent-keys/{key}");
+    assert_eq!(delete(&app, &alice, &path).await, StatusCode::NO_CONTENT);
+    for token in access.iter().chain([&secret]) {
+        let (s, ..) = mcp(&app, Some(token), "tools/list", json!({})).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+    }
 }
 
 #[tokio::test]
-async fn grants_count_toward_the_agent_key_limit() {
+async fn an_approval_names_one_agent_of_the_account() {
+    let app = app();
+    let (alice, bob) = (app.signup("alice").await, app.signup("bob").await);
+    let (bobs, _) = agent_key(&app, &bob, "bob's").await;
+    let (own, _) = agent_key(&app, &alice, "own").await;
+    let client = register(&app).await;
+    let request = start(&app, &client).await;
+    for (body, status) in [
+        (json!({}), StatusCode::UNPROCESSABLE_ENTITY),
+        (
+            json!({"agent_key": own, "new_agent": "both"}),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (json!({"new_agent": "  "}), StatusCode::UNPROCESSABLE_ENTITY),
+        (json!({"agent_key": bobs}), StatusCode::NOT_FOUND),
+    ] {
+        let (s, v) = answer(&app, &request, &alice.token, body).await;
+        assert_eq!(s, status, "{v}");
+    }
+    assert!(connected(&app, &alice).await.is_empty());
+    // The request is still open, and the default key can be picked too.
+    let (_, default) = app
+        .get("/v1/me/agent-keys/default", Some(&alice.token))
+        .await;
+    approve_as(&app, &request, &alice, json!({"agent_key": default["id"]})).await;
+    assert_eq!(connected(&app, &alice).await[0]["default"], true);
+}
+
+#[tokio::test]
+async fn only_new_agents_count_toward_the_limit() {
     let app = App::new(
         &play_config("[oauth]\n")
             .replace(
@@ -1042,54 +1040,21 @@ async fn grants_count_toward_the_agent_key_limit() {
         &secrets(false),
     );
     let alice = app.signup("alice").await;
-    let (first, _) = connect(&app, &alice).await;
-    let second = register(&app).await;
-    let request = start(&app, &second).await;
-    let (s, v) = app
-        .post_empty(
-            &format!("/v1/oauth/requests/{request}/approve"),
-            &alice.token,
-        )
-        .await;
+    connect(&app, &alice).await;
+    let client = register(&app).await;
+    let request = start(&app, &client).await;
+    let (s, v) = answer(&app, &request, &alice.token, json!({"new_agent": "two"})).await;
     assert_eq!(
         (s, v["error"].as_str()),
         (StatusCode::CONFLICT, Some("agent_keys_limit")),
         "{v}"
     );
-    // The request stays open so the owner can make room; the first app is untouched.
-    let (s, _) = app
-        .get(&format!("/v1/oauth/requests/{request}"), None)
-        .await;
-    assert_eq!(s, StatusCode::OK);
-    let (_, keys) = app.get("/v1/me/agent-keys", Some(&alice.token)).await;
-    let grant = keys["keys"]
-        .as_array()
-        .expect("keys")
-        .iter()
-        .find(|k| k["app"]["client_id"] == first.as_str())
-        .expect("grant");
-    let (s, _) = app
-        .call(
-            "DELETE",
-            &format!("/v1/me/agent-keys/{}", str_of(grant, "id")),
-            Some(&alice.token),
-            None,
-        )
-        .await;
-    assert_eq!(s, StatusCode::NO_CONTENT);
-    let (s, v) = app
-        .post_empty(
-            &format!("/v1/oauth/requests/{request}/approve"),
-            &alice.token,
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    // Re-approving an existing grant needs no room.
-    let third = start(&app, &second).await;
-    let (s, v) = app
-        .post_empty(&format!("/v1/oauth/requests/{third}/approve"), &alice.token)
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    // The request stays open, and an existing agent needs no room.
+    let key = connected(&app, &alice).await[0]["id"].clone();
+    approve_as(&app, &request, &alice, json!({"agent_key": key})).await;
+    let keys = connected(&app, &alice).await;
+    assert_eq!(keys.len(), 1);
+    assert_eq!(keys[0]["apps"].as_array().expect("apps").len(), 2);
 }
 
 #[tokio::test]
@@ -1178,12 +1143,7 @@ async fn loopback_clients_may_pick_their_port_at_run_time() {
         .get(&format!("/v1/oauth/requests/{request}"), None)
         .await;
     assert_eq!(v["redirect_host"], "127.0.0.1");
-    let (_, v) = app
-        .post_empty(
-            &format!("/v1/oauth/requests/{request}/approve"),
-            &alice.token,
-        )
-        .await;
+    let (_, v) = answer(&app, &request, &alice.token, json!({"new_agent": "Test"})).await;
     let to = Url::parse(str_of(&v, "redirect_to")).expect("url");
     assert_eq!(
         (to.host_str(), to.port(), to.path()),
@@ -1409,12 +1369,7 @@ async fn metadata_document_clients_need_no_registration() {
     assert_eq!(v["client"]["logo_uri"], "https://app.example.com/logo.png");
     assert_eq!(v["redirect_host"], "app.example.com");
 
-    let (s, v) = app
-        .post_empty(
-            &format!("/v1/oauth/requests/{request}/approve"),
-            &alice.token,
-        )
-        .await;
+    let (s, v) = answer(&app, &request, &alice.token, json!({"new_agent": "Test"})).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     let to = Url::parse(str_of(&v, "redirect_to")).expect("url");
     let code = param(&to, "code").expect("code");
@@ -1448,7 +1403,7 @@ async fn metadata_document_clients_need_no_registration() {
             .as_array()
             .expect("keys")
             .iter()
-            .any(|k| k["app"] == json!({"client_id": CIMD, "name": "Hosted Agent"})),
+            .any(|k| k["apps"][0]["client_id"] == CIMD && k["apps"][0]["name"] == "Hosted Agent"),
         "{keys}"
     );
 

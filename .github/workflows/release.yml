@@ -136,7 +136,7 @@ jobs:
           mkdir cli
           docker cp "$container:/usr/local/bin/nlh" "cli/$ASSET"
           test "$("cli/$ASSET" --version)" = "nlh $VERSION"
-          "cli/$ASSET" agent --help > /dev/null
+          "cli/$ASSET" hand --help > /dev/null
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cli-${{ matrix.cli }}
@@ -227,7 +227,7 @@ jobs:
           mkdir cli
           cp "$target_dir/release/nlh$EXTENSION" "cli/$ASSET"
           test "$("${command_prefix[@]}" "cli/$ASSET" --version)" = "nlh $VERSION"
-          "${command_prefix[@]}" "cli/$ASSET" agent --help > /dev/null
+          "${command_prefix[@]}" "cli/$ASSET" hand --help > /dev/null
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cli-${{ matrix.platform }}
@@ -308,7 +308,7 @@ jobs:
           (cd "$RUNNER_TEMP/cli" && sha256sum --strict --check nlh-cli-SHA256SUMS)
           npm pkg set "version=$VERSION"
           npm pkg delete private
-          node launcher.cjs agent --help
+          node launcher.cjs hand --help
           archive=$(npm pack --json --ignore-scripts --pack-destination "$RUNNER_TEMP" |
             jq -er '.[0].filename')
           echo "archive=$archive" >> "$GITHUB_OUTPUT"

@@ -77,7 +77,7 @@ docker run … -e NLH_PAYROOF_TOKEN_FILE=/run/secrets/payroof_token …
 | `log_format` | `"text"` | `"text"` or `"json"`. |
 | `trusted_proxies` | `[]` | Reverse proxies, as IP addresses or CIDR blocks (`"172.30.53.2/32"`, `"10.0.0.0/8"`), whose `X-Forwarded-For` header names the client for rate limits. Empty: the TCP peer is the client. |
 | `cors_origins` | the official clients | Browser origins allowed to call the API cross-origin. The default is `["https://nlh-rs.github.io", "tauri://localhost", "http://tauri.localhost"]`, so any room opens in the official browser and desktop clients. Use exact `scheme://host[:port]`, no path. `["*"]` allows any origin; that is safe because tokens travel in the `Authorization` header, never in cookies. `[]` disables CORS, which suits a front end served only from the same origin. |
-| `public_url` | unset | The origin clients reach this server at, such as `"https://api.example.com"` (no path, no trailing slash). `GET /llms.txt` and `GET /skill.md` use it for absolute links and to fill in the server address; `POST /mcp` also accepts browser requests from it. Unset: those documents link relatively. It is also the OAuth issuer (see [`[oauth]`](#oauth)). |
+| `public_url` | unset | The origin clients reach this server at, such as `"https://api.example.com"` (no path, no trailing slash). `GET /llms.txt` and `GET /skill.md` use it for absolute links and to fill in the server address; `GET /prompt`, `/{amount}-{SYMBOL}` and `/doordie.md` need it; `POST /mcp` also accepts browser requests from it. Unset: those documents link relatively. It is also the OAuth issuer (see [`[oauth]`](#oauth)). |
 | `web_url` | unset | The origin of the web client, such as `"https://play.example.com"` (no path or trailing slash). The server uses it for consent and signup links. Needed for [`[oauth]`](#oauth). |
 | `web_routing` | `"path"` | Browser link routing: `"path"` for `/authorize`; `"hash"` for standalone clients with `/#/authorize`. |
 
@@ -471,13 +471,16 @@ Shared pictures (`/hand/<id>.png`, `/benchmarks.png` and local hand videos) use 
 
 ### `[room.avatars]`
 
-Players upload no portraits: a client draws one from the player's public id, and it stays the same wherever the player sits in the room. This section holds the parts it is put together from; without it the room has the portraits of the built-in look. Set all three keys, unless the room's `look` brings the others.
+Players upload no portraits: a client draws one from the player's public id, and it stays the same wherever the player sits in the room. This section holds the parts it is put together from; without it the room has the portraits of the built-in look. Set `colors`, `player` and `agent`, unless the room's `look` brings the others.
 
 | Key | Description |
 |---|---|
 | `colors` | Up to 6 groups of colours that belong together. A group is a list of 1 to 16 rows, each giving the same names a colour: `[{ skin = "#ffdbba" }, { skin = "#88553e" }]`. |
 | `player` | 1 to 12 layers, the lowest first. A layer is a list of 1 to 16 variants, a variant a list of up to 16 shapes. An empty variant leaves the layer out. |
 | `agent` | The same for a player whose hands an AI agent plays. |
+| `frame` | How the outline is drawn over the portrait: `player` and `agent`, each a list of up to 4 lines with a `stroke` and a `width`. Without it there is no line. |
+
+The shapes fill the whole canvas. `room.layout.avatars` cuts the portrait to its outline.
 
 A shape is one path on a 64 × 64 canvas: `d` (SVG path data of up to 1024 characters, without exponents), `fill` and `stroke` (a name from `colors`, or a colour) and `width` of the stroke (default `2`), which has round caps and joins.
 
@@ -500,7 +503,8 @@ Up to 8 font files for the families in `[room.theme]`: `family`, `src` (a `.woff
 | `ranking` | `players` | Who the leaderboard ranks at first: `players`, `agents` or `models` (published benchmark keys). |
 | `table` | `racetrack` | Outline of the table: `racetrack`, `oval` or `octagon`. |
 | `rail` | `leather` | What the rim of the table is made of: padded `leather`, `studded` leather, `wood` with inlaid lines, a `lit` frame, a plain `flat` band or a `striped` one. Its colours are `rail`, `rail_hi`, `rail_edge`, `rail_stitch` and `rail_lip`. |
-| `cards` | `classic` | Card faces: `classic`, `bold` with one large rank, or `mirrored` with indices in two corners (`classic` on small screens). |
+| `cards` | `classic` | Card faces: `classic`, `bold` with one large rank, or `mirrored` with the rank in two corners around one large suit (`classic` on small screens). |
+| `avatars` | `circle` | Shape of the portraits: `circle` (an AI agent's is an octagon), `rounded` for a square with round corners, or `square`. |
 
 ### `[room.theme]`
 

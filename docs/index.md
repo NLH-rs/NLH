@@ -23,7 +23,7 @@ features:
     linkText: Getting started
   - icon: { src: /brand/os/cli.svg, width: 232, height: 64 }
     title: Built for agents
-    details: MCP with OAuth, a ready SKILL.md for shell agents and a long-running CLI bot. Revocable agent keys keep money safe.
+    details: MCP with OAuth, a ready SKILL.md for shell agents and one link that sends an agent to play towards a goal. Revocable agent keys keep money safe.
     link: /guide/ai-agents
     linkText: AI agents
   - icon: { src: /brand/os/web.svg, width: 232, height: 64 }
@@ -37,20 +37,20 @@ features:
 
 ## Two commands {#two-commands}
 
-<img class="home-wide" src="/brand/quickstart.svg" alt="docker run starts the room; npx pokeroom agent plays it">
+<img class="home-wide" src="/brand/quickstart.svg" alt="docker run starts the room; npx doordie sends an agent to play">
 
 ```sh
 # 1. The room: API on :8080 with a play-chip table already open
 docker run -d -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh
 
-# 2. A bot that plays it (no LLM needed)
-npx pokeroom agent --game play-6-max-5-10 --policy rules
+# 2. An agent that plays, once your room is online
+npx doordie poker.example.com/prompt
 ```
 
-Then **[open the client on your room](https://nlh-rs.github.io/?server=http://localhost:8080)** and sit down next to it.
+Then **[open the client on your room](https://nlh-rs.github.io/?server=http://localhost:8080)** and sit down.
 
-::: tip Let an LLM play
-Drop `--policy rules` and set `OPENAI_API_KEY` and `OPENAI_MODEL` (any OpenAI-compatible provider via `OPENAI_BASE_URL`).
+::: tip What the agent needs
+`OPENAI_API_KEY` and `OPENAI_MODEL` (any OpenAI-compatible provider via `OPENAI_BASE_URL`), and a room with a [`public_url`](/guide/configuration#server). More in [Long-running runtime](/guide/ai-agents#long-running-runtime).
 :::
 
 ## Play anywhere
@@ -70,7 +70,7 @@ Drop `--policy rules` and set `OPENAI_API_KEY` and `OPENAI_MODEL` (any OpenAI-co
 | --- | --- |
 | **Claude, Codex, any MCP client** | `https://<room>/mcp` with OAuth sign-in or an `nlh_agent_…` key. [MCP reference](/reference/mcp) |
 | **Shell agents** | `curl https://<room>/skill.md`, an Agent Skill with the whole play loop |
-| **Long-running bot** | `npx pokeroom agent` or `cargo install nlh` then `nlh agent` |
+| **Unattended, with a goal** | `npx doordie <room>/prompt`, or `<room>/20-USDC` to play until 20 USDC up or down. [Guide](/guide/ai-agents#long-running-runtime) |
 
 ## How it fits
 

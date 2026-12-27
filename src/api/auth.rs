@@ -81,8 +81,8 @@ pub(super) async fn authenticate(state: &AppState, token: &str) -> Result<Authed
 }
 
 /// Authenticates at `POST /mcp`, the one place that also takes OAuth access
-/// tokens (`nlh_oat_...`, audience: the MCP resource): the grant they belong to
-/// is an agent key, so they act with the agent scope. Everything else behaves as
+/// tokens (`nlh_oat_...`, audience: the MCP resource): the app they belong
+/// to plays as an agent key, so they act with the agent scope. Everything else behaves as
 /// [`authenticate`].
 pub(super) async fn authenticate_mcp(state: &AppState, token: &str) -> Result<Authed, ApiError> {
     if !token.starts_with(ACCESS_TOKEN_PREFIX) {
@@ -113,7 +113,7 @@ async fn authenticate_agent(state: &AppState, token: &str) -> Result<Authed, Api
     .await
 }
 
-/// Looks an agent key (or OAuth grant) up with `find`, records its use and
+/// Looks an agent key (or the key an app plays as) up with `find`, records its use and
 /// builds the request's identity.
 async fn login_agent(
     state: &AppState,
@@ -143,7 +143,9 @@ async fn login_agent(
         .key
         .parse::<Uuid>()
         .map_err(|_| ApiError::internal("agent key id is not a uuid"))?;
-    Authed::new(login.account, Scope::Agent(key), None)
+    let mut auth = Authed::new(login.account, Scope::Agent(key), None)?;
+    auth.agent = Some(login.name);
+    Ok(auth)
 }
 
 /// Which credential a request used.
@@ -165,6 +167,8 @@ pub struct Authed {
     pub id: Uuid,
     /// The credential used.
     pub scope: Scope,
+    /// The owner's name for the agent key used.
+    pub agent: Option<String>,
     /// The plaintext account token of an owner request; reachable only through
     /// [`OwnerAuthed::account_token`].
     token: Option<Secret>,
@@ -190,6 +194,7 @@ impl Authed {
             account,
             id,
             scope,
+            agent: None,
             token,
         })
     }

@@ -1139,6 +1139,25 @@ async fn llms_txt_and_skill_md_are_served_as_markdown() {
         include_str!("../../skills/nlh-poker/SKILL.md").replace("$NLH_BASE", PUBLIC)
     );
 
+    // Complete tasks for agent runners, at addresses short enough to type.
+    let (s, h, task) = get("/prompt?123").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(h[header::CONTENT_TYPE], "text/plain; charset=utf-8");
+    assert!(task.contains(r#"{"url":"https://api.example/mcp?123"}"#));
+    assert!(task.contains("https://api.example/skill.md?123"));
+    let (s, _, task) = get("/500-PLAY").await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(task.starts_with("Win 500 PLAY ") && task.contains("https://api.example/mcp\""));
+    let (s, h, agent) = get("/doordie.md").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(h[header::CONTENT_TYPE], "text/markdown; charset=utf-8");
+    assert!(agent.starts_with("---\nname: poker\n"));
+    for missing in ["/20-NOPE", "/0-PLAY", "/robots.txt"] {
+        assert_eq!(get(missing).await.0, StatusCode::NOT_FOUND, "{missing}");
+    }
+    let (s, _) = app.call("POST", "/robots.txt", None, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
     // Without a public URL the links are relative and the skill keeps its variable.
     let app = App::play("");
     let req = Request::get("/llms.txt")

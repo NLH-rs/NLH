@@ -74,24 +74,14 @@ pub use treasury::{AssetTreasury, TreasuryReport};
 pub use withdrawals::{Withdrawal, WithdrawalStatus};
 
 /// Embedded migrations, applied in order; `PRAGMA user_version` is the number applied.
-pub const MIGRATIONS: &[(&str, &str)] = &[
-    (
-        "0001_initial",
-        include_str!("../../migrations/0001_initial.sql"),
-    ),
-    (
-        "0002_benchmark_profile",
-        include_str!("../../migrations/0002_benchmark_profile.sql"),
-    ),
-    (
-        "0003_benchmark_key_stats",
-        include_str!("../../migrations/0003_benchmark_key_stats.sql"),
-    ),
-];
+pub const MIGRATIONS: &[(&str, &str)] = &[(
+    "0001_initial",
+    include_str!("../../migrations/0001_initial.sql"),
+)];
 
-/// SQLite header marker (`NLH\0`), distinguishing the new baseline from
-/// legacy databases that also used `user_version = 1`.
-const APPLICATION_ID: i32 = i32::from_be_bytes(*b"NLH\0");
+/// SQLite header marker, distinguishing this baseline from databases of earlier
+/// baselines (`NLH\0` up to 0.40, none before) that also used `user_version = 1`.
+const APPLICATION_ID: i32 = i32::from_be_bytes(*b"NLH1");
 
 /// Store failures. The API maps them onto HTTP statuses: `NotFound` 404,
 /// `UnknownPlayer` 404 `player_not_found`, `Invalid`, `InsufficientFunds` and
@@ -134,7 +124,10 @@ pub enum StoreError {
     #[error("the account already has {0} notes, the most it may keep")]
     NotesLimit(u64),
     /// The account already has as many agent keys as allowed.
-    #[error("the account already has {0} agent keys, the most it may have")]
+    #[error(
+        "the account already has {0} agent keys, the most it may have: use one of them, or the \
+         default key, which does not count"
+    )]
     AgentKeysLimit(u64),
     /// No account has this id or name.
     #[error("player not found")]
@@ -401,10 +394,6 @@ fn migrate(conn: &mut Connection) -> Result<()> {
     for (name, sql) in &MIGRATIONS[applied..] {
         tx.execute_batch(sql)
             .map_err(|e| StoreError::Setup(format!("migration {name}: {e}")))?;
-        if *name == "0003_benchmark_key_stats" {
-            hands::backfill_benchmark_key_stats(&tx)
-                .map_err(|e| StoreError::Setup(format!("migration {name}: {e}")))?;
-        }
         tracing::info!(migration = name, "applied database migration");
     }
     if applied == 0 {
@@ -560,36 +549,6 @@ mod tests {
     }
 
     #[test]
-    fn benchmark_profile_migration_does_not_link_existing_aliases() {
-        let mut conn = Connection::open_in_memory().expect("database");
-        conn.execute_batch(MIGRATIONS[0].1).expect("v1 schema");
-        conn.pragma_update(None, "user_version", 1).unwrap();
-        conn.pragma_update(None, "application_id", APPLICATION_ID)
-            .unwrap();
-        conn.execute_batch(
-            "INSERT INTO accounts (id, name, name_key, token_hash, created_at)
-                 VALUES ('owner', 'Owner', 'owner', zeroblob(32), 0);
-             INSERT INTO agent_keys (id, account, name, token_hash, created_at,
-                                    benchmark_id, benchmark_label, benchmark_name_key)
-                 VALUES ('private', 'owner', 'Private', zeroblob(32), 0,
-                         'public', 'Public', 'public');",
-        )
-        .expect("old published alias");
-        migrate(&mut conn).expect("upgrade");
-        let (id, label, profile): (String, String, bool) = conn
-            .query_row(
-                "SELECT benchmark_id, benchmark_label, benchmark_profile FROM agent_keys",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .expect("published key");
-        assert_eq!(
-            (id.as_str(), label.as_str(), profile),
-            ("public", "Public", false)
-        );
-    }
-
-    #[test]
     fn failed_migration_rolls_back_everything() {
         let mut conn = Connection::open_in_memory().expect("c");
         // Leave room for the first table but not all the schema objects.
@@ -677,18 +636,18 @@ mod tests {
                 (
                     "table",
                     "accounts agent_keys balances benchmark_key_stats deposit_addresses deposit_references escrow game_snapshots
-                     hand_players hands journal oauth_clients oauth_tokens payout_addresses
+                     hand_players hands journal oauth_clients oauth_connections oauth_tokens payout_addresses
                      payout_nonces player_notes player_stats playthrough receipts revenue
                      tournament_results withdrawals",
                 ),
                 (
                     "index",
                     "accounts_created accounts_invited_by accounts_name_key agent_keys_account
-                     agent_keys_benchmark_id agent_keys_benchmark_name agent_keys_default agent_keys_oauth game_snapshots_kind
+                     agent_keys_benchmark_id agent_keys_benchmark_name agent_keys_default game_snapshots_kind
                       hand_players_agent_time hand_players_hand hand_players_key_time hand_players_owner_key_time hand_players_time
                      hands_game hands_recent hands_tournament
-                     journal_account journal_buy_ins journal_once oauth_clients_age
-                     oauth_tokens_expiry oauth_tokens_key receipts_account receipts_status
+                     journal_account journal_buy_ins journal_once oauth_clients_age oauth_connections_key
+                     oauth_tokens_connection oauth_tokens_expiry receipts_account receipts_status
                      revenue_once revenue_report revenue_time withdrawals_account
                      withdrawals_chain_status withdrawals_confirmed withdrawals_nonce withdrawals_status",
                 ),

@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{CachedSql, Result, StoreError, Tx, to_i64, to_u64};
-use crate::history::StoredHand;
 use crate::poker::engine::{HandRecord, LoggedAction, LoggedKind, Street};
 
 /// One dealt-in player's public contribution to the lifetime counters.
@@ -334,7 +333,7 @@ impl StatsScope<'_> {
     }
 
     // The empty context is the lifetime rollup. Both updates run in the same
-    // transaction as the hand (or the migration for backfilled key stats).
+    // transaction as the hand.
     fn record(self, conn: &Connection, context: &str, player: &HandPlayer) -> Result<()> {
         for context in ["", context] {
             let mut stats = self.counters(conn, context)?;
@@ -418,51 +417,6 @@ fn record_players(conn: &Connection, hand: &HandRow) -> Result<()> {
                 .record(conn, &context, p)?;
             }
         }
-    }
-    Ok(())
-}
-
-/// Backfill only historically attributed seats, streaming in the schema
-/// transaction. Documents contain the public stat inputs but not the key:
-/// attribution always comes from the existing player index.
-pub(super) fn backfill_benchmark_key_stats(conn: &Connection) -> Result<()> {
-    let mut stmt = conn.prepare(
-        "SELECT p.player, p.agent_key, h.detail
-         FROM hand_players p JOIN hands h ON h.id = p.hand
-         WHERE p.agent_key IS NOT NULL",
-    )?;
-    let mut rows = stmt.query([])?;
-    while let Some(row) = rows.next()? {
-        let player: String = row.get(0)?;
-        let agent_key: String = row.get(1)?;
-        let detail: String = row.get(2)?;
-        let hand: StoredHand = serde_json::from_str(&detail)
-            .map_err(|e| StoreError::Invariant(format!("unreadable historical hand: {e}")))?;
-        let seat = hand
-            .players
-            .iter()
-            .find(|p| p.player.to_string() == player)
-            .ok_or_else(|| StoreError::Invariant("indexed player missing from hand".into()))?;
-        let facts = HandPlayer::from_record(player, seat.seat, &hand.record);
-        if facts.big_blind == 0 {
-            return Err(StoreError::Invariant("zero big blind".into()));
-        }
-        let context = serde_json::to_string(&StatsContext {
-            table_id: hand.table.map(|id| id.to_string()),
-            tournament_id: hand.tournament.map(|id| id.to_string()),
-            table_number: hand.table_number,
-            asset: hand.asset,
-            small_blind: facts.small_blind,
-            big_blind: facts.big_blind,
-            ante: facts.ante,
-            dealt: hand.players.len(),
-        })
-        .map_err(invalid_stats)?;
-        StatsScope {
-            player: &facts.player,
-            agent_key: Some(&agent_key),
-        }
-        .record(conn, &context, &facts)?;
     }
     Ok(())
 }
@@ -908,39 +862,43 @@ mod tests {
     }
 
     #[test]
-    fn benchmark_key_rollup_backfills_attribution_then_keeps_updating() {
+    fn benchmark_key_rollup_follows_every_hand_and_survives_a_restart() {
         use crate::{
             config::DatabaseConfig,
-            history::StoredPlayer,
-            store::{APPLICATION_ID, MIGRATIONS, Store},
+            history::{StoredHand, StoredPlayer},
+            store::Store,
         };
 
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("history.sqlite");
-        let conn = Connection::open(&path).unwrap();
-        for (_, sql) in &MIGRATIONS[..2] {
-            conn.execute_batch(sql).unwrap();
-        }
-        conn.pragma_update(None, "user_version", 2).unwrap();
-        conn.pragma_update(None, "application_id", APPLICATION_ID)
-            .unwrap();
+        let db_config = DatabaseConfig {
+            path: dir
+                .path()
+                .join("history.sqlite")
+                .to_string_lossy()
+                .into_owned(),
+            busy_timeout_ms: 1_000,
+        };
+        let store = Store::open(&db_config).unwrap();
 
         let owner = Uuid::from_u128(1);
         let key = Uuid::from_u128(2);
         let public_id = Uuid::from_u128(3);
-        conn.execute(
-            "INSERT INTO accounts (id, name, name_key, token_hash, created_at)
-             VALUES (?1, 'Owner', 'owner', zeroblob(32), 0)",
-            [owner.to_string()],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO agent_keys (id, account, name, token_hash, created_at, benchmark_id,
-                                     benchmark_label, benchmark_name_key, benchmark_profile)
-             VALUES (?1, ?2, 'Private', zeroblob(32), 0, ?3, 'Model', 'model', 1)",
-            params![key.to_string(), owner.to_string(), public_id.to_string()],
-        )
-        .unwrap();
+        store
+            .with_tx(|tx| {
+                tx.conn().execute(
+                    "INSERT INTO accounts (id, name, name_key, token_hash, created_at)
+                     VALUES (?1, 'Owner', 'owner', zeroblob(32), 0)",
+                    [owner.to_string()],
+                )?;
+                tx.conn().execute(
+                    "INSERT INTO agent_keys (id, account, name, token_hash, created_at, benchmark_id,
+                                             benchmark_label, benchmark_name_key, benchmark_profile)
+                     VALUES (?1, ?2, 'Private', zeroblob(32), 0, ?3, 'Model', 'model', 1)",
+                    params![key.to_string(), owner.to_string(), public_id.to_string()],
+                )?;
+                Ok(())
+            })
+            .unwrap();
         let mut stored = StoredHand {
             id: Uuid::from_u128(5),
             table: Some(Uuid::from_u128(4)),
@@ -981,24 +939,7 @@ mod tests {
             },
         };
         let hand = stored.to_row().unwrap();
-        conn.execute(
-            "INSERT INTO hands (id, game, hand_number, asset, started_at, ended_at, detail)
-             VALUES (?1, ?2, 1, 'play', 1, 2, ?3), ('other', ?2, 2, 'play', 1, 2, '{}')",
-            params![hand.id, hand.game, hand.detail],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO hand_players (hand, player, ended_at, asset, tournament, agent_only, net_bb, agent_key)
-             VALUES (?1, ?2, 2, 'play', 0, 1, -2.0, ?3), ('other', ?2, 2, 'play', 0, 0, 0.0, NULL)",
-            params![hand.id, owner.to_string(), key.to_string()],
-        )
-        .unwrap();
-        drop(conn);
-
-        let db_config = DatabaseConfig {
-            path: path.to_string_lossy().into_owned(),
-            busy_timeout_ms: 1_000,
-        };
+        store.with_tx(|tx| tx.insert_hand(&hand)).unwrap();
         let assert_rollup = |store: &Store, expected_hands| {
             let BenchmarkPlayerStats {
                 key,
@@ -1015,7 +956,6 @@ mod tests {
             assert_eq!(segments[0].0.table_id, hand.game);
             assert_eq!(segments[0].1, stats);
         };
-        let store = Store::open(&db_config).unwrap();
         assert_rollup(&store, 1);
         // Same end time: the key's hand pagination must break ties by ID.
         stored.id = Uuid::from_u128(6);

@@ -161,7 +161,7 @@ An SVG works as a picture only: scripts, external files and web fonts inside it 
 
 ### 5. Portraits
 
-Every player has a portrait drawn from their id. `[room.avatars]` holds the parts, so your room can seat robots, pirates or your club's mascots. Draw on a 64 × 64 canvas, one path per shape, from the background up:
+Every player has a portrait drawn from their id. `[room.avatars]` holds the parts, so your room can seat robots, pirates or your club's mascots. Draw on a 64 × 64 canvas, one path per shape, from the background up. Fill the whole canvas: [`layout.avatars`](#_6-arrangement) cuts the portraits to a circle, a rounded square or a square, and `frame` draws the line around them:
 
 ```toml
 [room.avatars]
@@ -172,7 +172,7 @@ colors = [
 player = [
   # The background and the head: one variant, so everybody has them.
   [[
-    { d = "M2 32a30 30 0 1 0 60 0a30 30 0 1 0-60 0z", fill = "sky", stroke = "ring" },
+    { d = "M0 0h64v64h-64z", fill = "sky" },
     { d = "M18 28a14 14 0 0 1 28 0v6a14 14 0 0 1-28 0z", fill = "skin" },
   ]],
   # Eyes: open, or one under a patch.
@@ -183,18 +183,19 @@ player = [
 ]
 agent = [
   [[
-    { d = "M4 4h56v56h-56z", fill = "sky", stroke = "ring" },
+    { d = "M0 0h64v64h-64z", fill = "sky" },
     { d = "M16 18h32v28h-32z", fill = "ring" },
     { d = "M24 30h16", stroke = "sky", width = 5 },
   ]],
 ]
+frame = { player = [{ stroke = "ring", width = 3 }], agent = [{ stroke = "ring", width = 3 }] }
 ```
 
-The number of portraits is the product of all the lists: four colour rows, five hats and three beards already make 60. Portraits are as small as 24 pixels on a phone, so use few, large shapes and strong contrast, and give `agent` another outline than `player`. The limits are in the [configuration reference](./configuration#room-avatars).
+The number of portraits is the product of all the lists: four colour rows, five hats and three beards already make 60. Portraits are as small as 24 pixels on a phone, so use few, large shapes and strong contrast, and make an `agent` look unlike a `player`: only the circle gives agents an outline of their own, an octagon. The limits are in the [configuration reference](./configuration#room-avatars).
 
 ### 6. Arrangement
 
-`[room.layout]` changes where things are: the start screen, the entries of the navigation and their order, a top bar or a side rail, the kind of headers, lists or grids, the outline of the table, what its rim is made of and the card faces.
+`[room.layout]` changes where things are: the start screen, the entries of the navigation and their order, a top bar or a side rail, the kind of headers, lists or grids, the outline of the table, what its rim is made of, the card faces and the shape of the portraits.
 
 ```toml
 [room.layout]
@@ -205,6 +206,7 @@ hero = "banner"
 table = "octagon"
 rail = "studded"
 cards = "bold"
+avatars = "rounded"
 ```
 
 ## Try it before your players do

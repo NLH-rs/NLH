@@ -7,9 +7,9 @@
 //! never collide and a leaked key is recognisable by secret scanners. Only the
 //! SHA-256 is stored.
 //!
-//! An OAuth grant is also a row of this table (with `oauth_client` set, see
-//! [`store::oauth`](super::oauth)): a key whose secret nobody holds, listed with
-//! its `app` and revoked like any key.
+//! A key is the identity of one agent. Its secret is one way to play as it;
+//! an app its owner connected with OAuth ([`store::oauth`](super::oauth)) is
+//! another. The key lists those `apps`, and revoking it cuts them all off.
 //!
 //! # The default key
 //!
@@ -99,18 +99,22 @@ pub struct AgentKey {
     pub last_used_at: Option<u64>,
     /// The account's default key: the owner can have it shown again.
     pub default: bool,
-    /// The OAuth app this key is the grant of, if it is one (see
-    /// [`store::oauth`](super::oauth)); `null` for ordinary keys.
-    pub app: Option<AgentApp>,
+    /// The apps that play as this key after an OAuth approval, oldest first
+    /// (see [`store::oauth`](super::oauth)).
+    pub apps: Vec<AgentApp>,
 }
 
-/// The app an OAuth grant belongs to.
+/// An app connected to an agent key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AgentApp {
+    /// The connection's id (UUID), used to disconnect the app.
+    pub id: String,
     /// The client id: a registered id or the URL of its metadata document.
     pub client_id: String,
     /// The app's name as it showed on the approval page.
     pub name: String,
+    /// When the owner approved it, Unix ms.
+    pub created_at: u64,
 }
 
 /// The result of authenticating with an agent key.
@@ -120,11 +124,14 @@ pub struct AgentLogin {
     pub account: Account,
     /// The key's id.
     pub key: String,
+    /// The owner's name for the key.
+    pub name: String,
     /// When the key was last recorded as used, Unix ms.
     pub last_used_at: Option<u64>,
 }
 
-const KEY_COLUMNS: &str = "id, name, created_at, last_used_at, is_default, oauth_client, oauth_client_name, benchmark_label, benchmark_profile";
+const KEY_COLUMNS: &str =
+    "id, name, created_at, last_used_at, is_default, benchmark_label, benchmark_profile";
 
 struct KeyRow {
     id: String,
@@ -132,8 +139,6 @@ struct KeyRow {
     created_at: i64,
     last_used_at: Option<i64>,
     default: bool,
-    client: Option<String>,
-    app_name: Option<String>,
     benchmark_label: Option<String>,
     benchmark_profile: bool,
 }
@@ -146,15 +151,14 @@ impl KeyRow {
             created_at: row.get(2)?,
             last_used_at: row.get(3)?,
             default: row.get(4)?,
-            client: row.get(5)?,
-            app_name: row.get(6)?,
-            benchmark_label: row.get(7)?,
-            benchmark_profile: row.get(8)?,
+            benchmark_label: row.get(5)?,
+            benchmark_profile: row.get(6)?,
         })
     }
 
-    fn into_key(self) -> Result<AgentKey> {
+    fn into_key(self, tx: &Tx<'_>) -> Result<AgentKey> {
         Ok(AgentKey {
+            apps: tx.oauth_apps(&self.id)?,
             id: self.id,
             name: self.name,
             benchmark_label: self.benchmark_label,
@@ -162,10 +166,6 @@ impl KeyRow {
             created_at: to_u64(self.created_at)?,
             last_used_at: self.last_used_at.map(to_u64).transpose()?,
             default: self.default,
-            app: self.client.map(|client_id| AgentApp {
-                name: self.app_name.unwrap_or_else(|| client_id.clone()),
-                client_id,
-            }),
         })
     }
 }
@@ -235,7 +235,7 @@ impl Tx<'_> {
             created_at: now,
             last_used_at: None,
             default: false,
-            app: None,
+            apps: Vec::new(),
         };
         Ok((key, token))
     }
@@ -259,7 +259,7 @@ impl Tx<'_> {
                      WHERE account = ?1 AND is_default = 1"
                 ),
                 [account],
-                |r| Ok((KeyRow::read(r)?, r.get::<_, Vec<u8>>(9)?)),
+                |r| Ok((KeyRow::read(r)?, r.get::<_, Vec<u8>>(7)?)),
             )
             .optional()?;
         if let Some((key, hash)) = existing {
@@ -271,7 +271,7 @@ impl Tx<'_> {
                     params![current.as_slice(), key.id],
                 )?;
             }
-            return Ok((key.into_key()?, token));
+            return Ok((key.into_key(self)?, token));
         }
         self.create_default_agent_key(account, account_token, now)
     }
@@ -304,7 +304,7 @@ impl Tx<'_> {
             created_at: now,
             last_used_at: None,
             default: true,
-            app: None,
+            apps: Vec::new(),
         };
         Ok((key, token))
     }
@@ -339,7 +339,7 @@ impl Tx<'_> {
              WHERE account = ?1 ORDER BY is_default DESC, created_at, id"
         ))?;
         stmt.query_map([account], KeyRow::read)?
-            .map(|row| row?.into_key())
+            .map(|row| row?.into_key(self))
             .collect()
     }
 
@@ -413,7 +413,7 @@ impl Tx<'_> {
             )
             .optional()?
             .ok_or(StoreError::NotFound)?
-            .into_key()?;
+            .into_key(self)?;
         if benchmark_label.is_some() || benchmark_profile.is_some() {
             let alias = key
                 .benchmark_label
@@ -432,8 +432,8 @@ impl Tx<'_> {
         }
     }
 
-    /// Revokes a key of `account`; it stops working at once (an OAuth grant
-    /// takes its access and refresh tokens along). Revoking the
+    /// Revokes a key of `account`; it stops working at once, for the
+    /// apps connected to it too. Revoking the
     /// default key resets it: the next [`Tx::ensure_default_agent_key`]
     /// provisions a new one.
     pub fn delete_agent_key(&self, account: &str, id: &str) -> Result<()> {
@@ -456,24 +456,26 @@ impl Tx<'_> {
         let row = self
             .conn()
             .query_row_cached(
-                "SELECT k.id, k.last_used_at, k.account FROM agent_keys k WHERE k.token_hash = ?1",
+                "SELECT k.id, k.last_used_at, k.account, k.name FROM agent_keys k WHERE k.token_hash = ?1",
                 [hash_token(token).as_slice()],
                 |r| {
                     Ok((
                         r.get::<_, String>(0)?,
                         r.get::<_, Option<i64>>(1)?,
                         r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
                     ))
                 },
             )
             .optional()?;
-        let Some((key, last_used_at, account)) = row else {
+        let Some((key, last_used_at, account, name)) = row else {
             return Ok(None);
         };
         let account = self.account(&account)?.ok_or(StoreError::NotFound)?;
         Ok(Some(AgentLogin {
             account,
             key,
+            name,
             last_used_at: last_used_at.map(to_u64).transpose()?,
         }))
     }

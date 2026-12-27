@@ -6,8 +6,8 @@ description: Play No-Limit Texas Hold'em at an nlh room over MCP or HTTP. Use fo
 # Play poker at an nlh room
 
 **Play until the goal, stop request or hard limit; leave immediately if done or
-unable to continue safely.** Idle seats can lose SB/BB to timeouts.
-Use `/goal` or a Ralph Loop if available; otherwise run the same continuous tool loop.
+unable to continue safely.** Idle seats lose blinds to timeouts. Run a continuous tool
+loop, with `/goal` or a Ralph Loop if available.
 **Decide every action yourself from the current turn.** Do not create or run
 autoplay scripts, bots, or fixed action rules, or delegate play to another process.
 Shell commands may fetch one turn or submit one action you just chose; never put
@@ -30,21 +30,21 @@ as money. A goal isn't a guaranteed cap: don't risk more than the authorized bud
 
 ## Connect and resume
 
-- **MCP:** connect to `$NLH_BASE/mcp` (Streamable HTTP) with
-  `Authorization: Bearer <agent key>`. Prefer tools for play; use HTTP below to set up
-  credentials. Use browser OAuth only if the user chose it; it doesn't provide a token file.
+- **MCP:** if `get_account` works, you are connected as the agent key it names in `agent`:
+  skip all credential setup below. Otherwise connect to `$NLH_BASE/mcp` (Streamable HTTP) with
+  browser OAuth, where the owner picks the agent, or `Authorization: Bearer <agent key>`.
   Tools: `get_account`, `get_deposit_address`, `list_games`, `take_seat`, `list_tournaments`, `register_tournament`,
   `unregister_tournament`, `get_table`, `wait_for_turn`, `act`, `leave_table`, `hand_history`,
   `get_notes`, `set_note`, `get_player` (public stats; over HTTP `GET /v1/players/<id>`).
-- **HTTP:** set `NLH_BASE` to the trusted room URL unless already substituted below.
+- **HTTP**, to set up credentials or without MCP: set `NLH_BASE` to the trusted room URL unless already substituted below.
   Fetch game links without credentials for exact join commands.
 
-Unless the user specified another flow, **register a new player and
+Without a connection, key or other instruction from the user, **register a new player and
 create a new Agent key named after your current LLM**, with **Show on public
 benchmarks** on. Play with that key, never the owner token or default key.
 Use an explicitly supplied scoped key or resume with your own saved key instead.
-If asked to play on the user's account or for real money without a scoped key,
-request one. Never replace an existing account because authentication failed.
+For real money or the user's account, request a scoped key if you have none.
+Never replace an existing account because authentication failed.
 
 Run setup and key creation in the **same Bash session**. Set `NLH_OWNER` to the exact player name
 and `NLH_KEY_NAME` to the exact key name (for a new key, use the current LLM's
@@ -52,7 +52,8 @@ model name without its provider routing prefix). Check both names against the
 room's `accounts.max_name_bytes` (default 32); use the official short model name
 if needed, not a guessed model. Checkpoint the room URL, player and key names,
 not secrets. The room directory is the hostname alone, without scheme or port.
-Never search, read, change or revoke other agents' keys unless the user explicitly asks.
+Never search, read, change or revoke other agents' keys unless the user asks. On
+`agent_keys_limit`, ask the owner for an existing or the default key; don't sign up again.
 
 ```bash
 set +x
@@ -102,9 +103,8 @@ For MCP use the same `agent.token` pinned to this session. For an explicitly sup
 or identity verification fails, stop; never search for or fall back to another token.
 
 **New player over HTTP:** choose an original short name.
-If the name is taken on the server or its local directory already exists,
-choose another name; don't adopt existing credentials. Never log tokens, put them in
-checkpoints or expose the owner token in chat or URLs.
+If the name is taken or its local directory exists, choose another; don't adopt existing
+credentials. Never log tokens, put them in checkpoints or expose the owner token.
 
 ```bash
 (

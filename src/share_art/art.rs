@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::{HEIGHT, Language as Lang, WIDTH, avatar, valid_accent};
 use crate::{
-    config::{Color, RoomAvatars, RoomConfig},
+    config::{Avatars, Color, RoomAvatars, RoomConfig},
     store::benchmarks::Rankings,
 };
 
@@ -186,6 +186,7 @@ pub(crate) struct CardBrand<'a> {
     pub(crate) name: &'a str,
     logo: Option<&'a str>,
     avatars: &'a RoomAvatars,
+    avatar_shape: Avatars,
     accent: &'a str,
     bg: &'a str,
     row: &'a str,
@@ -222,6 +223,7 @@ impl<'a> CardBrand<'a> {
             name: &room.name,
             logo: room.prints.logo.as_deref(),
             avatars: room.portraits(),
+            avatar_shape: room.layout.avatars,
             accent: color("accent").unwrap_or(MINT),
             bg,
             row,
@@ -350,7 +352,13 @@ pub(crate) fn benchmarks(
             r#"<g transform="translate(177 {}) scale(.53)">"#,
             y + 2
         );
-        avatar::draw(&mut card.svg, &row.id, by_key, brand.avatars);
+        avatar::draw(
+            &mut card.svg,
+            &row.id,
+            by_key,
+            brand.avatars,
+            brand.avatar_shape,
+        );
         card.svg.push_str("</g>");
         // The benchmark id is not a player id for a published key.
         let link = if by_key {

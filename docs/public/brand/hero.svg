@@ -47,9 +47,9 @@
     <circle class="glow" cx="226" cy="27" r="7" fill="#7be38b"/>
   </g>
   <g transform="translate(330 304)">
-    <rect x="4" y="4" width="290" height="54" rx="10" fill="#151619"/>
-    <rect width="290" height="54" rx="10" fill="#fffef9" stroke="#151619" stroke-width="3"/>
-    <text x="20" y="35" style="font:700 19px ui-monospace,Menlo,monospace;fill:#151619">$ npx pokeroom agent</text>
+    <rect x="4" y="4" width="326" height="54" rx="10" fill="#151619"/>
+    <rect width="326" height="54" rx="10" fill="#fffef9" stroke="#151619" stroke-width="3"/>
+    <text x="20" y="35" style="font:700 19px ui-monospace,Menlo,monospace;fill:#151619">$ npx doordie room/prompt</text>
   </g>
   <!-- Table -->
   <g transform="translate(700 46)">

@@ -3,7 +3,7 @@
 use std::{f64::consts::TAU, fmt::Write};
 
 use crate::{
-    config::{Color, RoomAvatars, RoomConfig, RoomPrints, Table},
+    config::{Avatars, Color, RoomAvatars, RoomConfig, RoomPrints, Table},
     history::{DetailSeat, HandDetail},
     poker::{MAX_SEATS, engine::LoggedKind},
 };
@@ -102,6 +102,7 @@ pub(crate) struct HandStyle<'a> {
     back: &'a str,
     prints: [Option<&'a str>; 3],
     pub(super) avatars: &'a RoomAvatars,
+    pub(super) avatar_shape: Avatars,
     pub(super) table: Table,
     pub(super) room: &'a str,
     site: Option<&'a str>,
@@ -181,6 +182,7 @@ impl<'a> HandStyle<'a> {
                 [logo.as_deref(), table.as_deref(), card_back.as_deref()]
             }),
             avatars: room.map_or_else(|| RoomAvatars::stock(), RoomConfig::portraits),
+            avatar_shape: room.map(|r| r.layout.avatars).unwrap_or_default(),
             table: room.map(|r| r.layout.table).unwrap_or_default(),
             room: room.map_or("NLH", |r| &r.name),
             site: room.and_then(|r| r.website.as_deref()),
@@ -504,7 +506,7 @@ pub(super) fn card(
         _ => {
             let _ = write!(
                 svg,
-                r##"<rect x="1" y="1" width="62" height="88" rx="8" fill="url(#back)" stroke="{PAPER}" stroke-width="2"/>
+                r##"<rect width="64" height="90" rx="8" fill="url(#back)"/>
               <use href="#brand" xlink:href="#brand" transform="translate(12 25) scale(.625)"/>"##
             );
         }
@@ -734,10 +736,11 @@ impl Scene<'_> {
         if let Some(uri) = self.players[seat.seat].avatar {
             let uri = escape(uri);
             let id = seat.seat;
+            let outline = self.style.avatar_shape.outline(false);
             let _ = write!(
                 svg,
-                r##"<clipPath id="avatar-{id}"><circle cx="-60" cy="33" r="18"/></clipPath>
-                <circle cx="-60" cy="33" r="18" fill="#fff8e7"/><image x="-78" y="15" width="36" height="36" preserveAspectRatio="xMidYMid meet" xlink:href="{uri}" clip-path="url(#avatar-{id})"/>"##
+                r##"<clipPath id="avatar-{id}"><path d="{outline}" transform="translate(-79 14) scale(.594)"/></clipPath>
+                <path d="{outline}" transform="translate(-79 14) scale(.594)" fill="#fff8e7"/><image x="-78" y="15" width="36" height="36" preserveAspectRatio="xMidYMid meet" xlink:href="{uri}" clip-path="url(#avatar-{id})"/>"##
             );
         } else {
             svg.push_str(r#"<g transform="translate(-79 14) scale(.594)">"#);
@@ -746,6 +749,7 @@ impl Scene<'_> {
                 &seat.player.to_string(),
                 seat.agent_only,
                 self.style.avatars,
+                self.style.avatar_shape,
             );
             svg.push_str("</g>");
         }

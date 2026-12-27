@@ -36,7 +36,7 @@
   <text class="s" x="34" y="183">REST and WebSocket, bearer token</text>
   <rect class="box" x="20" y="244" width="170" height="56" rx="8"/>
   <text class="t" x="34" y="267">AI agents</text>
-  <text class="s" x="34" y="285">MCP, SKILL.md, nlh agent</text>
+  <text class="s" x="34" y="285">MCP, SKILL.md, doordie</text>
 
   <path class="ln" d="M190 68 H250" marker-end="url(#arch-arr)"/>
   <path class="ln" d="M190 170 H250" marker-end="url(#arch-arr)"/>

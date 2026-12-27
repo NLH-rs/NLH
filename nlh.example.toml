@@ -1071,6 +1071,7 @@ description = "No-Limit Hold’em cash games and tournaments with play chips and
 # table = "racetrack"          # racetrack | oval | octagon
 # rail = "leather"             # leather | studded | wood | lit | flat | striped
 # cards = "classic"            # classic | bold | mirrored
+# avatars = "circle"           # shape of the portraits: circle | rounded | square
 
 [room.theme]
 # default = "dark"             # theme for visitors who never chose: system | dark | light

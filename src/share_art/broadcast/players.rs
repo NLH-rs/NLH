@@ -3,6 +3,7 @@
 use std::f32::consts::{PI, TAU};
 
 use crate::{
+    config::Avatars,
     history::DetailSeat,
     poker::{MAX_SEATS, engine::LoggedKind},
 };
@@ -306,26 +307,42 @@ impl Painter<'_, '_> {
             (_, true) => &accent,
             _ => "#8b7d76",
         };
+        // The outline of a portrait, grown from its 60 units to the size of a face.
+        let shape = show.style.avatar_shape;
+        let uploaded = show.players[seat.seat].avatar;
+        let outline = shape.outline(seat.agent_only && uploaded.is_none());
+        // The corners of a square stay inside the clock around the face.
+        let radius = if shape == Avatars::Circle {
+            FACE_R
+        } else {
+            FACE_R - 5.0
+        };
+        let grow = radius / 30.0;
+        let face = format!(r#"<path d="{outline}" transform="scale({grow}) translate(-32 -32)""#);
         let mut svg = format!(
-            r##"<circle cy="3" r="{FACE_R}" fill="{INK}" opacity=".5"/><circle r="{FACE_R}" fill="{PAPER}"/>"##
+            r##"<g transform="translate(0 3)">{face} fill="{INK}" opacity=".5"/></g>{face} fill="{PAPER}"/>"##
         );
-        if let Some(uri) = show.players[seat.seat].avatar {
+        if let Some(uri) = uploaded {
             let uri = escape(uri);
             svg.push_str(&format!(
-                r##"<clipPath id="face"><circle r="32"/></clipPath><image x="-32" y="-32" width="64" height="64" preserveAspectRatio="xMidYMid meet" xlink:href="{uri}" clip-path="url(#face)"/>"##
+                r##"<clipPath id="face"><path d="{outline}" transform="scale({grow}) translate(-32 -32)"/></clipPath><image x="-32" y="-32" width="64" height="64" preserveAspectRatio="xMidYMid meet" xlink:href="{uri}" clip-path="url(#face)"/>"##
             ));
         } else {
-            svg.push_str(r##"<clipPath id="face"><circle r="32"/></clipPath><g clip-path="url(#face)"><g transform="translate(-32 -32)">"##);
+            svg.push_str(&format!(
+                r#"<g transform="scale({grow}) translate(-32 -32)">"#
+            ));
             avatar::draw(
                 &mut svg,
                 &seat.player.to_string(),
                 seat.agent_only,
                 show.style.avatars,
+                show.style.avatar_shape,
             );
-            svg.push_str("</g></g>");
+            svg.push_str("</g>");
         }
         svg.push_str(&format!(
-            r#"<circle r="{FACE_R}" fill="none" stroke="{ring}" stroke-width="4"/>"#
+            r#"{face} fill="none" stroke="{ring}" stroke-width="{}"/>"#,
+            4.0 / grow
         ));
         self.canvas
             .stamp(&svg, (78.0, 80.0), place.alpha(seen.dim))?;
@@ -341,14 +358,15 @@ impl Painter<'_, '_> {
     fn clock(&mut self, m: &Moment<'_>, place: At) -> Drawn {
         // Whole steps, so that the drawings can be used again.
         let steps = (m.left() * 48 / m.shot.duration_ms.max(1)).clamp(1, 47);
-        let (sin, cos) = (steps as f32 / 48.0 * TAU).sin_cos();
+        // The gap opens clockwise from twelve o'clock, as on the seats of the clients.
+        let (sin, cos) = ((48 - steps) as f32 / 48.0 * TAU).sin_cos();
         let r = FACE_R + 7.0;
         let color = if steps < 16 { RED } else { PAPER };
         let svg = format!(
-            r#"<path d="M0 -{r}A{r} {r} 0 {} 1 {:.2} {:.2}" fill="none" stroke="{color}" stroke-width="5" stroke-linecap="round"/>"#,
-            u8::from(steps > 24),
+            r#"<path d="M{:.2} {:.2}A{r} {r} 0 {} 1 0 -{r}" fill="none" stroke="{color}" stroke-width="5" stroke-linecap="round"/>"#,
             sin * r,
             -cos * r,
+            u8::from(steps > 24),
         );
         let show = smooth(span(m.t, 250, 250));
         self.canvas.stamp(&svg, (96.0, 96.0), place.alpha(show))

@@ -60,20 +60,22 @@
 //! * **PKCE `S256` is mandatory**, `plain` and a missing challenge are refused.
 //!   **`resource` is mandatory** at `/authorize` and must be `{public_url}/mcp`;
 //!   a token request may repeat it. Clients are public (no secret).
-//! * **Approving creates an agent key** (see [`store::oauth`](crate::store)):
-//!   the app lists in Profile with its name, counts toward
-//!   `accounts.max_agent_keys`, acts with the agent scope only, and revoking the
-//!   key disconnects it. Approving again replaces the previous grant.
+//! * **The owner picks the agent when approving** (see
+//!   [`store::oauth`](crate::store)): one of the account's agent keys, or a new
+//!   one, which counts toward `accounts.max_agent_keys`. The app then plays as
+//!   that key, with the agent scope only, and lists under it in Profile, where
+//!   it can be disconnected alone. Approving again adds a connection: the same
+//!   app may run on several computers.
 //! * **Pending requests and authorization codes live in memory**, are single
 //!   use, expire after `oauth.request_secs` and are bounded; a restart only
 //!   asks the person to start over. Tokens and registered clients are in the
 //!   database, by hash where secret.
-//! * **Refresh tokens rotate**; presenting a rotated one again revokes the grant
-//!   (it can only be a stolen copy). Presenting an authorization code twice
-//!   revokes the grant that its first use created.
+//! * **Refresh tokens rotate**; presenting a rotated one again ends the
+//!   connection (it can only be a stolen copy). Presenting an authorization code
+//!   twice ends the connection it was issued for. The agent key stays.
 //! * **Access tokens are good for `/mcp` only.** Their audience is the MCP
-//!   resource, so the rest of the API refuses them (401) and, because the grant
-//!   is an agent key, even at `/mcp` they cannot do what a key cannot.
+//!   resource, so the rest of the API refuses them (401) and, because the app
+//!   plays as an agent key, even at `/mcp` they cannot do what a key cannot.
 
 mod authorize;
 mod clients;
@@ -127,15 +129,15 @@ struct Pending {
 /// An authorization code, bound to everything the token request must repeat.
 #[derive(Debug)]
 struct Code {
-    // Held from before the grant transaction through the replay window.
+    // Held from before the connection is stored through the replay window.
     _slot: OwnedSemaphorePermit,
     client_id: String,
     redirect_uri: String,
     code_challenge: String,
-    /// The grant (agent key) approving created.
-    key_id: String,
+    /// The connection approving created.
+    connection: String,
     expires_at: u64,
-    /// Redeemed once already: a second presentation revokes the grant.
+    /// Redeemed once already: a second presentation ends the connection.
     redeemed: bool,
 }
 
@@ -144,7 +146,7 @@ struct Code {
 enum CodeError {
     /// Unknown, expired, or not matching the request.
     Invalid,
-    /// Already redeemed: revoke what the first redemption issued.
+    /// Already redeemed: end the connection of the first redemption.
     Reuse(String),
 }
 
@@ -256,12 +258,12 @@ impl Oauth {
     }
 
     /// Do all fallible code and redirect preparation before committing a
-    /// grant. Don't hold either in-memory lock while waiting for SQLite.
+    /// connection. Don't hold either in-memory lock while waiting for SQLite.
     fn approve_request(
         &self,
         id: String,
         now: u64,
-        grant: impl FnOnce(&Client) -> Result<String, ApiError>,
+        connect: impl FnOnce(&Client) -> Result<String, ApiError>,
     ) -> Result<String, ApiError> {
         let pending = self.take_request(&id, now).ok_or_else(request_not_found)?;
         let issue = || {
@@ -285,7 +287,7 @@ impl Oauth {
             let redirect = self
                 .code_redirect(&pending.redirect_uri, &code, pending.state.as_deref())
                 .ok_or_else(|| ApiError::internal("redirect uri cannot take a query"))?;
-            let key_id = grant(&pending.client)?;
+            let connection = connect(&pending.client)?;
             lock(&self.codes).insert(
                 code,
                 Code {
@@ -293,7 +295,7 @@ impl Oauth {
                     client_id: pending.client.id.clone(),
                     redirect_uri: pending.redirect_uri.clone(),
                     code_challenge: pending.code_challenge.clone(),
-                    key_id,
+                    connection,
                     expires_at: now.saturating_add(self.ttl_ms()),
                     redeemed: false,
                 },
@@ -307,10 +309,10 @@ impl Oauth {
         result
     }
 
-    /// Redeems a code for the grant it was issued for. The code is spent
+    /// Redeems a code for the connection it was issued for. The code is spent
     /// whatever the outcome, except that a code that was redeemed successfully
     /// is kept until it expires so that a replay can be told from an unknown
-    /// code (and revoke what the first redemption issued).
+    /// code (and end the connection).
     fn redeem_code(
         &self,
         code: &str,
@@ -325,7 +327,7 @@ impl Oauth {
             return Err(CodeError::Invalid);
         }
         if entry.redeemed {
-            return Err(CodeError::Reuse(entry.key_id));
+            return Err(CodeError::Reuse(entry.connection));
         }
         let proof = URL_SAFE_NO_PAD.encode(<sha2::Sha256 as sha2::Digest>::digest(verifier));
         if entry.client_id != client_id
@@ -334,7 +336,7 @@ impl Oauth {
         {
             return Err(CodeError::Invalid);
         }
-        let key_id = entry.key_id.clone();
+        let connection = entry.connection.clone();
         codes.insert(
             code.to_owned(),
             Code {
@@ -342,7 +344,7 @@ impl Oauth {
                 ..entry
             },
         );
-        Ok(key_id)
+        Ok(connection)
     }
 
     /// The client behind a `client_id`: a metadata document (fetched, checked

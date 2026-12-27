@@ -4,6 +4,10 @@
 //! the same wherever the player sits in this room. The parts belong to the look,
 //! so they are data like the rest of it: hex colours and SVG path data on a
 //! 64 x 64 canvas, from which any client can draw without a markup parser.
+//!
+//! The parts fill the whole canvas. `room.layout.avatars` decides which outline
+//! they are cut to, and `frame` says how that outline is drawn, so one set of
+//! parts works in every shape.
 
 use std::{collections::BTreeMap, fmt, str::FromStr, sync::LazyLock};
 
@@ -19,6 +23,7 @@ const MAX_SHAPES: usize = 16;
 const MAX_NAME: usize = 16;
 const MAX_PATH: usize = 1024;
 const MAX_WIDTH: f32 = 64.0;
+const MAX_LINES: usize = 4;
 
 /// One group of colours that belong together: rows to choose from, each
 /// giving the same names a colour.
@@ -36,6 +41,32 @@ pub struct RoomAvatars {
     pub player: Vec<Layer>,
     /// The same for a player whose hands an AI agent plays.
     pub agent: Vec<Layer>,
+    /// How the outline of a portrait is drawn over it.
+    #[serde(default, skip_serializing_if = "Frame::is_empty")]
+    pub frame: Frame,
+}
+
+/// `[room.avatars.frame]`: the lines along the outline, the lowest first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Frame {
+    pub player: Vec<Line>,
+    pub agent: Vec<Line>,
+}
+
+impl Frame {
+    fn is_empty(&self) -> bool {
+        self.player.is_empty() && self.agent.is_empty()
+    }
+}
+
+/// One line along the outline.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Line {
+    pub stroke: Paint,
+    #[serde(default, skip_serializing_if = "Width::is_default")]
+    pub width: Width,
 }
 
 /// One path on the 64 x 64 canvas. Without `fill` it is not filled, without
@@ -157,6 +188,23 @@ impl RoomAvatars {
                 self.validate_layer(e, &format!("{key}[{i}]"), layer);
             }
         }
+        for (key, lines) in [("player", &self.frame.player), ("agent", &self.frame.agent)] {
+            let key = format!("room.avatars.frame.{key}");
+            if lines.len() > MAX_LINES {
+                e.push(&key, format!("must have at most {MAX_LINES} lines"));
+            }
+            for (i, line) in lines.iter().enumerate() {
+                self.validate_paint(e, format!("{key}[{i}].stroke"), &line.stroke);
+            }
+        }
+    }
+
+    fn validate_paint(&self, e: &mut Errs, key: String, paint: &Paint) {
+        if let Paint::Named(name) = paint
+            && !self.names().any(|known| known == name)
+        {
+            e.push(key, "must be a colour or a name from room.avatars.colors");
+        }
     }
 
     fn validate_colors(&self, e: &mut Errs) {
@@ -208,13 +256,8 @@ impl RoomAvatars {
                     );
                 }
                 for (field, paint) in [("fill", &shape.fill), ("stroke", &shape.stroke)] {
-                    if let Some(Paint::Named(name)) = paint
-                        && !self.names().any(|known| known == name)
-                    {
-                        e.push(
-                            format!("{key}.{field}"),
-                            "must be a colour or a name from room.avatars.colors",
-                        );
+                    if let Some(paint) = paint {
+                        self.validate_paint(e, format!("{key}.{field}"), paint);
                     }
                 }
             }

@@ -1,18 +1,17 @@
 # pokeroom · the NLH CLI
 
-<img src="https://nlh-rs.github.io/NLH/brand/quickstart.svg" alt="docker run starts an NLH room; npx pokeroom agent plays it" width="100%">
+Turn a poker hand into a video, without installing anything:
 
 ```sh
-npx pokeroom agent --game play-6-max-5-10 --policy rules   # a bot at a local room
-npx pokeroom agent --goal "Play 100 hands and leave"       # your model, towards a goal
-npx pokeroom agent --help                                  # every option
+npx pokeroom hand "https://room.example/hand/<uuid>" -o replay.mp4
+npx pokeroom --help
 ```
 
 **No install:** the launcher downloads the matching
 [NLH release binary](https://github.com/NLH-rs/NLH/releases), checks its
 **SHA-256** against the digest shipped in this package, runs it, and deletes it.
 Pin a version with `npx pokeroom@<version>`.
-The full guide is in the [AI agent docs](https://nlh-rs.github.io/NLH/guide/ai-agents).
+To send an AI agent to a room, see [Long-running runtime](https://nlh-rs.github.io/NLH/guide/ai-agents#long-running-runtime).
 
 ## Export a hand video
 

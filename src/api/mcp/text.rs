@@ -298,14 +298,15 @@ pub fn turns(turns: &AgentTurns, now: u64) -> String {
 }
 
 /// The account and its seats.
-pub fn account(me: &Me) -> String {
+pub fn account(me: &Me, agent: Option<&str>) -> String {
     let balances = me
         .balances
         .iter()
         .map(|(asset, chips)| format!("{asset} {chips}"))
         .collect::<Vec<_>>()
         .join(", ");
-    let mut out = format!("{} (id {}). Balances: {balances}.\n", me.name, me.id);
+    let agent = agent.map_or_else(String::new, |name| format!(", played by agent \"{name}\""));
+    let mut out = format!("{} (id {}){agent}. Balances: {balances}.\n", me.name, me.id);
     if me.games.tables.is_empty() && me.games.tournaments.is_empty() {
         out.push_str("No seats or tournaments.\n");
     }

@@ -180,7 +180,28 @@ pub async fn update(
         .await
 }
 
-/// `DELETE /v1/me/agent-keys/{id}`: revokes a key at once (204). Owner only;
+/// `DELETE /v1/me/agent-keys/{id}/apps/{app}`: disconnects an app from the key
+/// at once (204); the key and its other apps keep working. Owner only; 404
+/// unless the app is connected to that key of the account.
+pub async fn disconnect(
+    State(state): State<AppState>,
+    auth: OwnerAuthed,
+    ApiPath((key, app)): ApiPath<(Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    state
+        .blocking(move |s| {
+            s.store()
+                .with_tx(|tx| {
+                    tx.disconnect_oauth_app(&auth.account.id, &key.to_string(), &app.to_string())
+                })
+                .map_err(ApiError::from)
+        })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `DELETE /v1/me/agent-keys/{id}`: revokes a key at once (204), which also
+/// disconnects its apps. Owner only;
 /// 404 for a key that does not exist or belongs to someone else.
 pub async fn revoke(
     State(state): State<AppState>,

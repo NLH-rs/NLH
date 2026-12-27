@@ -166,19 +166,15 @@ CREATE TABLE agent_keys (
     -- storing it. Its secret is derived from the account token and the key id
     -- (see `store::agent_keys`), so a token rotation re-derives the hash.
     is_default   INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
-    -- An app connected with OAuth (see `api::oauth`): its client (a registered
-    -- id or its metadata document URL) and name. Approving a client creates
-    -- this row with a random secret that is never shown, so the app lists in
-    -- the owner's Profile, counts toward `accounts.max_agent_keys` and is
-    -- disconnected like any key is revoked. NULL for ordinary keys.
-    oauth_client      TEXT,
-    oauth_client_name TEXT,
     -- Public benchmark identity, kept when the label is hidden; NULL until the
     -- owner opts in. The label is shown in rankings; `benchmark_name_key` is
     -- its case-folded form for lookups.
     benchmark_id       TEXT,
     benchmark_label    TEXT,
     benchmark_name_key TEXT,
+    -- Explicit consent to link the published label to the owning account.
+    benchmark_profile  INTEGER NOT NULL DEFAULT 0
+        CHECK (benchmark_profile IN (0, 1) AND (benchmark_profile = 0 OR benchmark_label IS NOT NULL)),
     CHECK ((benchmark_label IS NULL) = (benchmark_name_key IS NULL))
 ) STRICT, WITHOUT ROWID;
 
@@ -191,9 +187,6 @@ CREATE INDEX agent_keys_benchmark_name ON agent_keys(benchmark_name_key)
 -- At most one default key per account. Revoking it makes the owner's next
 -- request provision a fresh one (new id, hence a new secret).
 CREATE UNIQUE INDEX agent_keys_default ON agent_keys(account) WHERE is_default = 1;
-
--- One grant per account and app: approving again replaces it.
-CREATE UNIQUE INDEX agent_keys_oauth ON agent_keys(account, oauth_client) WHERE oauth_client IS NOT NULL;
 
 -- Apps registered with `POST /register` (RFC 7591). Apps identified by a
 -- metadata document URL (CIMD) are fetched and cached in memory, not stored.
@@ -212,20 +205,34 @@ CREATE TABLE oauth_clients (
 
 CREATE INDEX oauth_clients_age ON oauth_clients(last_used_at, created_at);
 
--- OAuth access and refresh tokens of a grant, by SHA-256 like every other
--- secret; they go with the grant's agent key.
-CREATE TABLE oauth_tokens (
-    token_hash BLOB PRIMARY KEY NOT NULL CHECK (length(token_hash) = 32),
-    kind       TEXT NOT NULL CHECK (kind IN ('access', 'refresh')),
-    key_id     TEXT NOT NULL REFERENCES agent_keys(id) ON DELETE CASCADE,
-    expires_at INTEGER NOT NULL,
-    created_at INTEGER NOT NULL,
-    -- A refresh token is single use: once rotated it stays on record until it
-    -- expires, so presenting it again (a stolen copy) revokes the whole grant.
-    used       INTEGER NOT NULL DEFAULT 0 CHECK (used IN (0, 1))
+-- An app connected with OAuth (see `api::oauth`) plays as the agent key its
+-- owner picked. One key can have several apps, or one app on several computers;
+-- ending a connection leaves the key and the other connections alone.
+CREATE TABLE oauth_connections (
+    id          TEXT PRIMARY KEY NOT NULL,
+    key_id      TEXT NOT NULL REFERENCES agent_keys(id) ON DELETE CASCADE,
+    -- A registered id or the URL of the client's metadata document.
+    client_id   TEXT NOT NULL,
+    client_name TEXT NOT NULL,
+    created_at  INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;
 
-CREATE INDEX oauth_tokens_key ON oauth_tokens(key_id);
+CREATE INDEX oauth_connections_key ON oauth_connections(key_id, created_at, id);
+
+-- OAuth access and refresh tokens of a connection, by SHA-256 like every other
+-- secret; they go with the connection.
+CREATE TABLE oauth_tokens (
+    token_hash    BLOB PRIMARY KEY NOT NULL CHECK (length(token_hash) = 32),
+    kind          TEXT NOT NULL CHECK (kind IN ('access', 'refresh')),
+    connection_id TEXT NOT NULL REFERENCES oauth_connections(id) ON DELETE CASCADE,
+    expires_at    INTEGER NOT NULL,
+    created_at    INTEGER NOT NULL,
+    -- A refresh token is single use: once rotated it stays on record until it
+    -- expires, so presenting it again (a stolen copy) ends the connection.
+    used          INTEGER NOT NULL DEFAULT 0 CHECK (used IN (0, 1))
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX oauth_tokens_connection ON oauth_tokens(connection_id);
 CREATE INDEX oauth_tokens_expiry ON oauth_tokens(expires_at);
 
 -- What `account` privately remembers about `player`. A note has text, a colour
@@ -468,12 +475,27 @@ CREATE INDEX hand_players_agent_time ON hand_players(ended_at) WHERE agent_only 
 CREATE INDEX hand_players_key_time ON hand_players(agent_key, ended_at)
     WHERE agent_key IS NOT NULL;
 
+-- Scoped hand pages read one owner's attributed hands in cursor order.
+CREATE INDEX hand_players_owner_key_time ON hand_players(player, agent_key, ended_at, hand, asset)
+    WHERE agent_key IS NOT NULL;
+
 -- Public lifetime and per-context stats, updated in the hand's commit.
 CREATE TABLE player_stats (
     player   TEXT NOT NULL,
     context  TEXT NOT NULL,
     counters TEXT NOT NULL,
     PRIMARY KEY (player, context)
+) STRICT, WITHOUT ROWID;
+
+-- Same lifetime and context counters as player_stats, partitioned by exact
+-- owner and internal key. Publication and consent are checked on public reads.
+-- Like hand_players.agent_key, this is historical and has no key foreign key.
+CREATE TABLE benchmark_key_stats (
+    player    TEXT NOT NULL,
+    agent_key TEXT NOT NULL,
+    context   TEXT NOT NULL,
+    counters  TEXT NOT NULL,
+    PRIMARY KEY (player, agent_key, context)
 ) STRICT, WITHOUT ROWID;
 
 -- When a tournament finished: its hands' cards become public a while later.

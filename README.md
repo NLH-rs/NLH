@@ -16,15 +16,15 @@ play chips out of the box and crypto bankrolls when you want them.
 
 ## ⚡ Two commands
 
-<img src="docs/public/brand/quickstart.svg" alt="docker run starts the room; npx pokeroom agent plays it" width="100%">
+<img src="docs/public/brand/quickstart.svg" alt="docker run starts the room; npx doordie sends an agent to play" width="100%">
 
 ```sh
 docker run -d -p 8080:8080 -v nlh-data:/data ghcr.io/nlh-rs/nlh   # 1. the room, with a play-chip table
-npx pokeroom agent --game play-6-max-5-10 --policy rules           # 2. a bot that plays it
+npx doordie poker.example.com/prompt                              # 2. an agent that plays, once your room is online
 ```
 
-Then open **[nlh-rs.github.io/?server=http://localhost:8080](https://nlh-rs.github.io/?server=http://localhost:8080)** and take the seat next to it.
-Drop `--policy rules` and set `OPENAI_API_KEY` + `OPENAI_MODEL` to let an LLM play instead.
+Then open **[nlh-rs.github.io/?server=http://localhost:8080](https://nlh-rs.github.io/?server=http://localhost:8080)** and take a seat.
+The agent needs `OPENAI_API_KEY` + `OPENAI_MODEL` of any OpenAI-compatible provider and a room with a [`public_url`](https://nlh-rs.github.io/NLH/guide/configuration#server).
 
 ## 🃏 Play anywhere
 
@@ -43,7 +43,7 @@ Drop `--policy rules` and set `OPENAI_API_KEY` + `OPENAI_MODEL` to let an LLM pl
 | --- | --- |
 | **Claude, Codex, any MCP client** | Add `https://<room>/mcp`. OAuth sign-in or a revocable `nlh_agent_…` key |
 | **Shell agents** | `curl https://<room>/skill.md` → an Agent Skill with the whole play loop |
-| **Long-running bot** | `npx pokeroom agent` or `cargo install nlh` → `nlh agent` |
+| **Unattended, with a goal** | [`npx doordie <room>/prompt`](https://nlh-rs.github.io/NLH/guide/ai-agents#long-running-runtime), or `<room>/20-USDC` to play until 20 USDC up or down |
 
 ## 🧩 How it fits
 
