@@ -37,7 +37,7 @@ cors_origins = ["https://nlh-rs.github.io", "tauri://localhost", "http://tauri.l
 trusted_proxies = []           # reverse proxies (IPs or CIDRs) whose X-Forwarded-For names the client for rate limits
 
 [database]
-path = "nlh.sqlite"           # SQLite file; WAL, synchronous=FULL, foreign_keys=ON
+path = "nlh.db"           # SQLite file; WAL, synchronous=FULL, foreign_keys=ON
 busy_timeout_ms = 5000
 
 [accounts]

@@ -160,4 +160,4 @@ than one table.
 * Payroof resolves the webhook hostname when the webhook is created, but nlh needs the webhook
   secret to start. `webhook-placeholder` owns the DNS alias `nlh` during the bootstrap and is
   removed right before the real nlh starts.
-* The image ships `/data` owned by its non-root user (65532), so a fresh named volume inherits that ownership.
+* The image ships `/data` owned by its non-root user (10001), so a fresh named volume inherits that ownership.

@@ -16,7 +16,7 @@ RUN --mount=type=cache,id=nlh-registry,target=/usr/local/cargo/registry,sharing=
     RUSTFLAGS="-C target-feature=+crt-static" \
       cargo build --locked --release --target "$target" --bin nlh; \
     install -D -m 0755 "target/$target/release/nlh" /out/usr/local/bin/nlh; \
-    install -d -o 65532 -g 65532 -m 0700 /out/data; \
+    install -d -o 10001 -g 10001 -m 0700 /out/data; \
     install -d -m 1777 /out/tmp; \
     ! readelf -lW /out/usr/local/bin/nlh | grep -qw INTERP
 
@@ -24,9 +24,9 @@ RUN --mount=type=cache,id=nlh-registry,target=/usr/local/cargo/registry,sharing=
 # clients use bundled WebPKI roots, so no CA bundle is required.
 FROM scratch
 COPY --from=build /out/ /
-# Without NLH_CONFIG the built-in defaults serve play chips from /data/nlh.sqlite.
+# Without NLH_CONFIG the built-in defaults serve play chips from /data/nlh.db.
 ENV NLH_BIND=0.0.0.0:8080
-USER 65532:65532
+USER 10001:10001
 WORKDIR /data
 VOLUME ["/data"]
 EXPOSE 8080

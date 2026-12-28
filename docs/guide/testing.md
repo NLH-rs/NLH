@@ -78,7 +78,7 @@ docker build -t nlh:ci .
 docker run --rm nlh:ci --help
 docker run -d --read-only -p 127.0.0.1:8080:8080 nlh:ci
 curl -s localhost:8080/healthz          # {"status":"ok"}
-docker inspect --format '{{.Config.User}}' nlh:ci    # 65532:65532
+docker inspect --format '{{.Config.User}}' nlh:ci    # 10001:10001
 ```
 
 ## Documentation

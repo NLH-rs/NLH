@@ -100,7 +100,7 @@ jobs:
           address=$(docker port "$container" 8080/tcp)
           curl --retry 20 --retry-all-errors --retry-delay 1 --max-time 3 \
             --fail --silent --show-error "http://$address/healthz" | jq -e '.status == "ok"'
-          test "$(docker inspect --format '{{.Config.User}}' nlh:ci)" = 65532:65532
+          test "$(docker inspect --format '{{.Config.User}}' nlh:ci)" = 10001:10001
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: e2e

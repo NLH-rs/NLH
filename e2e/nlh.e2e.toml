@@ -13,7 +13,7 @@ max_tcp_connections_per_ip = 100000
 max_inflight = 1024
 
 [database]
-path = "/data/nlh.sqlite"
+path = "/data/nlh.db"
 
 [accounts]
 max_accounts = 100000

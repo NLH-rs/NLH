@@ -636,7 +636,7 @@ async fn random_matching_seats_two_waiting_players_together() {
 #[tokio::test]
 async fn games_survive_a_restart() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("nlh.sqlite");
+    let path = dir.path().join("nlh.db");
     let mut cfg = nlh::config::Config::from_toml_str(&play_config("")).expect("cfg");
     cfg.database.path = path.to_string_lossy().into_owned();
     let clock = nlh::Clock::manual(START);
@@ -673,7 +673,7 @@ async fn games_survive_a_restart() {
 #[tokio::test]
 async fn a_failed_commit_keeps_the_old_state() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("nlh.sqlite");
+    let path = dir.path().join("nlh.db");
     let mut cfg = nlh::config::Config::from_toml_str(&play_config("")).expect("cfg");
     cfg.database.path = path.to_string_lossy().into_owned();
     let store = nlh::store::Store::open(&cfg.database).expect("store");

@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-28
+
+### Changed
+
+- **Breaking:** the container runs as user `10001:10001` instead of `65532:65532`. Give an existing `/data` volume to it before the update: `docker run --rm -v <volume>:/data alpine chown -R 10001:10001 /data`. A mounted `nlh.toml` must be readable by that user.
+- **Breaking:** `database.path` defaults to `nlh.db`. To keep a database, set `path = "nlh.sqlite"` or rename the file and its `-wal` and `-shm` files while the server is stopped.
+
 ## [0.42.1] - 2026-12-27
 
 ### Changed

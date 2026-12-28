@@ -87,7 +87,7 @@ The limit tables are bounded in memory (at most 16384 addresses per window): whe
 
 | Key | Default | Description |
 |---|---|---|
-| `path` | `"nlh.sqlite"` | SQLite file (WAL, `synchronous=FULL`, foreign keys on). Relative paths are relative to the working directory, which is `/data` in the image. Must not be empty. |
+| `path` | `"nlh.db"` | SQLite file (WAL, `synchronous=FULL`, foreign keys on). Relative paths are relative to the working directory, which is `/data` in the image. Must not be empty. |
 | `busy_timeout_ms` | `5000` | SQLite busy timeout. Must be greater than 0. |
 
 ## `[accounts]`

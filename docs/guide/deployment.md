@@ -68,8 +68,8 @@ whether to retry.
 
 `ghcr.io/nlh-rs/nlh:0.42.0` (each release publishes its version and updates `latest`, for `linux/amd64` and `linux/arm64`) is built `FROM scratch`: one static musl binary at `/usr/local/bin/nlh` plus two directories. There is no shell, no `curl` and no CA bundle (outbound HTTPS uses compiled-in roots).
 
-* Runs as user `65532:65532`. `/data` is the working directory and a `VOLUME`, owned by that user, so a fresh **named** volume inherits the right ownership. For a bind mount, `chown 65532:65532` the directory.
-* `NLH_BIND=0.0.0.0:8080` is preset and port 8080 is exposed, as are `3478/udp` and `3478/tcp` for [voice chat](./voice) (nothing listens there until voice has a public address). Without `NLH_CONFIG` the built-in defaults serve play chips and keep the database in `/data/nlh.sqlite`.
+* Runs as user `10001:10001`. `/data` is the working directory and a `VOLUME`, owned by that user, so a fresh **named** volume inherits the right ownership. For a bind mount, `chown 10001:10001` the directory.
+* `NLH_BIND=0.0.0.0:8080` is preset and port 8080 is exposed, as are `3478/udp` and `3478/tcp` for [voice chat](./voice) (nothing listens there until voice has a public address). Without `NLH_CONFIG` the built-in defaults serve play chips and keep the database in `/data/nlh.db`.
 * `HEALTHCHECK` runs `nlh healthcheck` (a plain HTTP probe of `/healthz` on the address of `NLH_BIND`; a wildcard bind such as the image's `0.0.0.0:8080` is probed through `127.0.0.1`, a bind to one specific IP is probed on that IP), every 10 s with a 10 s start period.
 * The root filesystem can be read-only; the only writable path nlh needs is `/data`. `SIGTERM` triggers a graceful shutdown (`STOPSIGNAL`).
 
@@ -122,7 +122,7 @@ secrets:
   admin_token: { file: ./secrets/admin_token }
 ```
 
-In `nlh.toml` leave `database.path` at its default (`nlh.sqlite`, which resolves to `/data/nlh.sqlite`) or use an absolute path under `/data`. `server.bind` need not be set; `NLH_BIND` from the image wins anyway. Validate before deploying, using the same environment as the service:
+In `nlh.toml` leave `database.path` at its default (`nlh.db`, which resolves to `/data/nlh.db`) or use an absolute path under `/data`. `server.bind` need not be set; `NLH_BIND` from the image wins anyway. Validate before deploying, using the same environment as the service:
 
 ```sh
 docker compose run --rm --no-deps nlh check-config
@@ -343,7 +343,7 @@ The database is a WAL-mode SQLite file; copying the `.sqlite` file while nlh run
 
 ```sh
 docker run --rm -v nlh-data:/data -v "$PWD/backups:/backups" alpine \
-  sh -c 'apk add --no-cache sqlite >/dev/null && sqlite3 /data/nlh.sqlite ".backup /backups/nlh-$(date +%F).sqlite"'
+  sh -c 'apk add --no-cache sqlite >/dev/null && sqlite3 /data/nlh.db ".backup /backups/nlh-$(date +%F).sqlite"'
 ```
 
 Alternatively stop nlh (`docker stop`, which checkpoints the WAL) and copy the volume. Test restores regularly, and restore only while nlh is stopped. The database holds the ledger, signed transactions and the payout nonce counter: losing it loses balances.

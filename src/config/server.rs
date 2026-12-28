@@ -164,7 +164,7 @@ pub struct DatabaseConfig {
 impl Default for DatabaseConfig {
     fn default() -> Self {
         Self {
-            path: "nlh.sqlite".into(),
+            path: "nlh.db".into(),
             busy_timeout_ms: 5000,
         }
     }

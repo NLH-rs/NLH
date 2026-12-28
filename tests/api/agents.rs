@@ -621,7 +621,7 @@ async fn the_default_key_is_there_from_sign_up_and_can_be_shown_again() {
 #[tokio::test]
 async fn accounts_from_before_default_keys_get_theirs_on_first_sight() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("nlh.sqlite");
+    let path = dir.path().join("nlh.db");
     let mut cfg = nlh::config::Config::from_toml_str(&play_config("")).expect("cfg");
     cfg.database.path = path.to_string_lossy().into_owned();
     let store = nlh::store::Store::open(&cfg.database).expect("store");
@@ -947,7 +947,7 @@ async fn the_agent_mark_follows_who_acted() {
 async fn the_agent_mark_and_alias_attribution_are_persisted_with_the_table() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut cfg = nlh::config::Config::from_toml_str(&play_config("")).expect("config");
-    cfg.database.path = dir.path().join("nlh.sqlite").to_string_lossy().into_owned();
+    cfg.database.path = dir.path().join("nlh.db").to_string_lossy().into_owned();
     let open = || {
         let store = nlh::store::Store::open(&cfg.database).expect("store");
         App::with_store(

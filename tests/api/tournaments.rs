@@ -575,7 +575,7 @@ async fn tournament_inactivity_allows_http_return_and_settles_once_after_restart
         "[tournaments]\ninactivity_timeout_secs = 25",
     ))
     .expect("config");
-    cfg.database.path = dir.path().join("nlh.sqlite").to_string_lossy().into_owned();
+    cfg.database.path = dir.path().join("nlh.db").to_string_lossy().into_owned();
     let clock = nlh::Clock::manual(START);
     let open = |cfg: &nlh::config::Config| {
         let store = nlh::store::Store::open(&cfg.database).expect("store");

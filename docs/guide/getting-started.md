@@ -23,7 +23,7 @@ cargo build --release --locked
 ```
 :::
 
-The image sets `NLH_BIND=0.0.0.0:8080` and stores the database in the `/data` volume (`/data/nlh.sqlite`). Outside Docker, `server.bind` defaults to `127.0.0.1:8080`.
+The image sets `NLH_BIND=0.0.0.0:8080` and stores the database in the `/data` volume (`/data/nlh.db`). Outside Docker, `server.bind` defaults to `127.0.0.1:8080`.
 
 The config path is `--config FILE`, else `NLH_CONFIG`, else `./nlh.toml` if it exists, else the built-in defaults. `nlh check-config` validates a file (and the secrets in the environment) without starting the server. See [Configuration](./configuration).
 
