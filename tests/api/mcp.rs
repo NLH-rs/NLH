@@ -1147,7 +1147,9 @@ async fn llms_txt_and_skill_md_are_served_as_markdown() {
     assert!(task.contains("https://api.example/skill.md?123"));
     let (s, _, task) = get("/500-PLAY").await;
     assert_eq!(s, StatusCode::OK);
-    assert!(task.starts_with("Win 500 PLAY ") && task.contains("https://api.example/mcp\""));
+    assert!(
+        task.contains("until it has won 500 PLAY.") && task.contains("https://api.example/mcp\"")
+    );
     let (s, h, agent) = get("/poker.md").await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(h[header::CONTENT_TYPE], "text/markdown; charset=utf-8");

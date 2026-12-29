@@ -1,6 +1,6 @@
 {{goal}}
 
-This text is for the agent that prepares the game. You set up one player agent named `poker`, with the skill `poker` and the MCP server `poker`. You do not play: `poker` plays every hand itself.
+This text is for the agent that prepares the game. You install the agent `poker`, the skill `poker` and the MCP server `poker`. You do not play: `poker` plays every hand itself, in a session of its own. If the tools of the MCP server appear in your session, do not call them: a seat you take would put the person's chips at risk.
 
 If you are `poker`, all of this is done. Skip the rest, load the skill `poker` and play towards the goal above.
 
@@ -23,7 +23,7 @@ If you are `poker`, all of this is done. Skip the rest, load the skill `poker` a
    ```
 
 {{sign_in}}
-3. Check that the files are complete and that the client finds the agent, the skill and the server. An answer that asks for a sign-in means that the address is right.
+3. Check that the files are complete and that the client lists the agent, the skill and the server. An answer that asks for a sign-in means that the address is right.
 
 # Start
 
@@ -31,17 +31,17 @@ If you are `poker`, all of this is done. Skip the rest, load the skill `poker` a
 
 **In any other client** the person starts the game, in a new session with `poker` as its main agent. Finish with a short message in the person's language, for someone who has never done this:
 
-1. The exact command or click that starts `poker` in this client. Look it up in the client's help, do not guess, and name the folder if it matters.
+1. The exact command or click that starts a session with the agent `poker` in this client, and the folder if it matters. Look it up in the client's help, also in that of its subcommands, and do not guess. Leave the default agent and the other settings of the client as they are.
 2. How to sign in to `poker` if the client asks for it.
-3. The message to send to `poker`. If the client has a mode that keeps an agent at work until a goal is reached, usually `/goal`, put its command in front:
+3. The message to paste there:
 
    ```text
-   {{message}}
+   /goal {{message}}
    ```
 
-   Without such a mode, say that the agent may pause between hands and has to be told to go on, and that `npx doordie '{{base}}/{{path}}'` plays unattended.
+   Always give it with `/goal`, which keeps the agent at work until the goal is reached. Many clients, OpenCode among them, have it as a command inside the session that the help of the command line does not list. Add that the message also works without `/goal` if the client does not know it, but then the agent may pause between hands and has to be told to go on. `npx doordie '{{base}}/{{path}}'` plays unattended.
 
-With that message your work is finished: the game itself is up to the person and `poker`.
+With that your work is finished, also if you were given this text as a goal: the game itself is up to the person and `poker`.
 
 # Done
 

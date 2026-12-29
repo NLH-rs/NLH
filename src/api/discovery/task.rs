@@ -102,8 +102,9 @@ fn render(
 ) -> String {
     let Goal { amount, symbol } = *goal;
     let summary = format!(
-        "Win {amount} {symbol} at No-Limit Texas Hold'em at {base}. Stop as well when \
-         {amount} {symbol} are lost: that is the most this task may cost."
+        "Set up an agent named `poker` that plays No-Limit Texas Hold'em at {base} until it has won \
+         {amount} {symbol}. It stops as well when {amount} {symbol} are lost: that is the most this \
+         may cost."
     );
     let done = format!(
         "Since the start of the task, the net result in {symbol} is at least +{amount} or has \
@@ -242,7 +243,7 @@ mod tests {
         let goal = parse_goal("20-USDC", &cfg.assets).expect("goal");
         let text = render(&cfg, "https://r.example", true, &goal, Some(123));
         for part in [
-            "Win 20 USDC",
+            "until it has won 20 USDC",
             r#"{"mcpServers":{"poker":{"url":"https://r.example/mcp?123"}}}"#,
             "'https://r.example/skill.md?123'",
             "'https://r.example/poker.md'",
