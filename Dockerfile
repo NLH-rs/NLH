@@ -6,6 +6,7 @@ RUN apk add --no-cache build-base
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY migrations/ ./migrations/
+COPY agents/ ./agents/
 COPY skills/ ./skills/
 COPY src/ ./src/
 # Target flags must not reach host proc-macros, so build for an explicit target.

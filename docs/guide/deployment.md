@@ -145,14 +145,14 @@ poker.example.com {
 * **Rate limits are per client address.** Put the proxy's address in `server.trusted_proxies` (for example `["172.30.53.2/32"]`): for requests from it, the client is the right-most `X-Forwarded-For` entry that is not itself a trusted proxy. The proxy must set or append that header (Caddy and nginx do) and must be the only way in; from any other peer the header is ignored. `GET /healthz` is exempt.
 * **WebSockets** (`GET /v1/ws`) need the upgrade to be forwarded. Caddy's `reverse_proxy` does it; for nginx add `proxy_http_version 1.1;`, `proxy_set_header Upgrade $http_upgrade;`, `proxy_set_header Connection "upgrade";` and a `proxy_read_timeout` above `websocket.ping_interval_secs`. Browsers connect with `wss://` and a ticket; see [WebSocket API](../reference/websocket).
 * Do not expose the game API without TLS: bearer tokens travel in a header.
-* **Agent entry points.** `GET /llms.txt` and `GET /skill.md` describe the room to AI agents, and `POST /mcp` is its MCP server. `GET /{amount}-{SYMBOL}` (`/1000-PLAY`, `/20-USDC`) and `GET /doordie.md` are the ready task for [`npx doordie`](./ai-agents#long-running-runtime). Set `server.public_url` to the API's public origin so the documents carry absolute links; the task and its player need it. Share these URLs on the API origin so that they work even when the client is on a static host.
+* **Agent entry points.** `GET /llms.txt` and `GET /skill.md` describe the room to AI agents, and `POST /mcp` is its MCP server. `GET /{amount}-{SYMBOL}` (`/1000-PLAY`, `/20-USDC`) and `GET /poker.md` are the ready task for [`npx doordie`](./ai-agents#long-running-runtime). Set `server.public_url` to the API's public origin so the documents carry absolute links; the task and its player need it. Share these URLs on the API origin so that they work even when the client is on a static host.
 
 * **Game links for agents.** The web client serves `/table/<id>`, `/tournament/<id>` and `/tournament/<id>/table/<n>`; the API answers the same paths with a markdown guide for that game (no secrets, 404 in markdown for an unknown game). So that an agent that is handed such a link and fetches it with `curl` or `wget` gets the guide instead of the single-page app, let the web domain proxy these requests to the API: command-line user agents, and requests that ask for `text/markdown` or `text/plain`, on `/`, `/table/*` and `/tournament/*`. Everything else, browsers included, is served the static files as before:
 
   ```text
   poker.example.com {
       # The agent documents are always the API's.
-      @docs path /llms.txt /skill.md /doordie.md
+      @docs path /llms.txt /skill.md /poker.md
       reverse_proxy @docs 127.0.0.1:8080
       @goal path_regexp ^/[0-9]+(\.[0-9]+)?-[^/]+$
       reverse_proxy @goal 127.0.0.1:8080
@@ -260,7 +260,7 @@ poker.example.com {
         path /v1/payroof/webhook
     }
     @private path /v1/admin /v1/admin/* /v1/payroof /v1/payroof/*
-    @backend path /v1 /v1/* /mcp /mcp/* /healthz /readyz /llms.txt /skill.md /doordie.md /.well-known/* /token /register /revoke
+    @backend path /v1 /v1/* /mcp /mcp/* /healthz /readyz /llms.txt /skill.md /poker.md /.well-known/* /token /register /revoke
     @goal path_regexp ^/[0-9]+(\.[0-9]+)?-[^/]+$
     @oauthStart {
         method GET

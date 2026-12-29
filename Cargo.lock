@@ -2993,7 +2993,7 @@ dependencies = [
 
 [[package]]
 name = "nlh"
-version = "0.43.0"
+version = "0.44.0"
 dependencies = [
  "alloy-consensus",
  "alloy-eips",

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-skill="$(dirname "$0")/../skills/nlh-poker/SKILL.md"
+skill="$(dirname "$0")/../skills/poker/SKILL.md"
 work="$(mktemp -d "${TMPDIR:-/tmp}/nlh-skill.XXXXXXXX")"
 trap 'rm -rf "$work"' EXIT
 awk '/^```bash$/ { read_block=1; next } read_block && /^```$/ { exit }

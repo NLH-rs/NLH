@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-29
+
+### Changed
+
+- **Breaking:** the agent, the skill and the MCP server have one name, `poker`: `.agents/agents/poker.md`, `.agents/skills/poker/SKILL.md` and `{"mcpServers": {"poker": {"url": "https://poker.example.com/mcp"}}}`. The skill was `nlh-poker` (now `skills/poker/SKILL.md`) and the server `nlh`. Remove the old entries from your client and add the new ones.
+- **Breaking:** `GET /poker.md` serves the agent file instead of `GET /doordie.md`. Forward it in a reverse proxy that lists the paths of the API. The file is `agents/poker.md` in the repository.
+- The system prompt of `poker` is only about playing well: reading a spot, ranges, arithmetic, opponents, discipline. It prescribes no style and says nothing about this room.
+- The skill is only about this room: connecting, starting and resuming, choosing a game, reading a turn, looking up opponents, limits and leaving. MCP comes first, and one table gives the HTTP endpoint of every tool. It no longer gives advice on strategy or on how the agent should be run.
+- `GET /{amount}-{SYMBOL}` works in every client, not only with `npx doordie`: the agent that receives it installs `poker` and tells the person how to start it and what to send, with `/goal` where the client has it. In doordie the game still starts by itself.
+- `/llms.txt` explains the parts and when to use which, and lists the ready tasks for the assets of the room.
+- The MCP instructions are half as long, so that clients that cut them after 2 KB pass on all of them.
+
 ## [0.43.0] - 2026-12-28
 
 ### Changed

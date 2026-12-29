@@ -1,12 +1,13 @@
-//! Ready-made tasks for autonomous agent runners such as
-//! [doordie](https://npx-doordie.github.io/DoOrDie/): the text at a short
-//! address is the first message to the agent.
+//! Ready-made tasks: the text at a short address is the first message to an
+//! agent that prepares the player `poker` in its client. A runner such as
+//! [doordie](https://npx-doordie.github.io/DoOrDie/) also starts it; in any other
+//! client the person gets the command and the message to start it with.
 //!
 //! * `GET /1000-PLAY`, `GET /20-USDC`: win (or lose) that much of an asset of
 //!   this room.
-//! * `GET /doordie.md`: the agent file that the task installs.
+//! * `GET /poker.md`: the agent file that the task installs.
 //!
-//! A task holds only what the runner has to prepare. How the room works is in
+//! A task holds only what has to be prepared. How the room works is in
 //! `/skill.md`, how to play is in the agent file. `?123` is an invitation, as
 //! at `/skill.md` and `/mcp`. The routes are public and hold no secrets.
 
@@ -24,8 +25,8 @@ use crate::{
 };
 
 const TEMPLATE: &str = include_str!("task.md");
-/// The dedicated poker agent, the same for every room.
-const AGENT: &str = include_str!("poker.md");
+/// The poker agent, the same for every room.
+const AGENT: &str = include_str!("../../../agents/poker.md");
 /// Most digits before the decimal point of a goal.
 const MAX_DIGITS: usize = 12;
 
@@ -68,6 +69,29 @@ fn ids<'a>(assets: impl Iterator<Item = &'a AssetConfig>) -> String {
         .join(", ")
 }
 
+/// The entry of `llms.txt` for the tasks of a room reachable at `base`: one
+/// address per symbol that can be played for.
+pub(super) fn summary(base: &str, assets: &[AssetConfig]) -> String {
+    let mut links: Vec<String> = Vec::new();
+    for asset in assets {
+        let money = if asset.is_onchain() {
+            "real money"
+        } else {
+            "play money"
+        };
+        let link = format!("`{base}/<amount>-{}` ({money})", asset.symbol);
+        if !links.contains(&link) {
+            links.push(link);
+        }
+    }
+    format!(
+        "- Ready task: plain text that sets up the agent, the skill and the MCP server in your \
+         client and says how to start. The agent plays until that amount is won or lost: {}. \
+         `npx doordie <address>` does all of it unattended\n",
+        links.join(", ")
+    )
+}
+
 /// The task text for a room reachable at `base`.
 fn render(
     cfg: &Config,
@@ -101,20 +125,31 @@ fn render(
             ids(same())
         )
     };
+    let permission = if real {
+        format!(" You may play for the {symbol} in my balance, up to that limit.")
+    } else {
+        format!(" Play only for {symbol}, which is play money.")
+    };
+    let message = format!(
+        "Play No-Limit Texas Hold'em at {base} until you have won {amount} {symbol} or lost \
+         {amount} {symbol} in total. Then leave all games and report the result.{permission}"
+    );
     let query = invited_by.map_or_else(String::new, |n| format!("?{n}"));
     let mut server = json!({"url": format!("{base}/mcp{query}")});
     let (sign_in, obstacle) = if oauth {
         (
-            "If the variable `NLH_AGENT_KEY` is set, also give the server \
-             `\"headers\": {\"Authorization\": \"Bearer {env:NLH_AGENT_KEY}\"}`. Otherwise a person signs in \
-             with the browser as soon as `poker` starts, and picks the agent it plays as.",
-            "nobody signed in to `nlh` (`npx doordie --login nlh`, then `npx doordie --resume`)",
+            "This is all if a person can sign in: the client opens the browser when `poker` starts, and \
+             the person picks the agent it plays as. If the variable `NLH_AGENT_KEY` is set, add \
+             `\"headers\": {\"Authorization\": \"Bearer {env:NLH_AGENT_KEY}\"}` instead, with a \
+             variable written the way your client does it.",
+            "nobody completed the sign-in to `poker`",
         )
     } else {
         server["headers"] = json!({"Authorization": "Bearer {env:NLH_AGENT_KEY}"});
         (
-            "The variable `NLH_AGENT_KEY` must hold an agent key of the account.",
-            "`NLH_AGENT_KEY` is missing in `.env` (the owner copies an agent key from the profile page of the room)",
+            "The variable `NLH_AGENT_KEY` must hold an agent key of the account. Write the variable \
+             the way your client does it, and never the key itself.",
+            "`NLH_AGENT_KEY` is not set (the owner copies an agent key from the profile page of the room)",
         )
     };
     let funds = if real {
@@ -127,9 +162,11 @@ fn render(
         .replace("{{goal}}", &format!("{summary}\n\n{money}"))
         .replace(
             "{{mcp}}",
-            &json!({"mcpServers": {"nlh": server}}).to_string(),
+            &json!({"mcpServers": {"poker": server}}).to_string(),
         )
         .replace("{{sign_in}}", &format!("   {sign_in}\n"))
+        .replace("{{message}}", &message)
+        .replace("{{path}}", &format!("{amount}-{symbol}{query}"))
         .replace("{{done}}", &done)
         .replace("{{obstacles}}", &format!("{obstacle}{funds}"))
         .replace("{{base}}", base)
@@ -156,7 +193,7 @@ pub async fn goal(
     Ok(([(header::CONTENT_TYPE, plain)], text).into_response())
 }
 
-/// `GET /doordie.md`: the agent file.
+/// `GET /poker.md`: the agent file.
 pub async fn agent() -> Response {
     markdown(AGENT)
 }
@@ -206,12 +243,14 @@ mod tests {
         let text = render(&cfg, "https://r.example", true, &goal, Some(123));
         for part in [
             "Win 20 USDC",
-            r#"{"mcpServers":{"nlh":{"url":"https://r.example/mcp?123"}}}"#,
+            r#"{"mcpServers":{"poker":{"url":"https://r.example/mcp?123"}}}"#,
             "'https://r.example/skill.md?123'",
-            "'https://r.example/doordie.md'",
+            "'https://r.example/poker.md'",
             "real money",
             "`usdc-base`",
-            "--login nlh",
+            "sign-in to `poker`",
+            "npx doordie 'https://r.example/20-USDC?123'",
+            "until you have won 20 USDC or lost 20 USDC",
         ] {
             assert!(text.contains(part), "{part} is not in {text}");
         }
@@ -221,7 +260,7 @@ mod tests {
         let goal = parse_goal("1000-PLAY", &cfg.assets).expect("goal");
         let text = render(&cfg, "https://r.example", false, &goal, None);
         assert!(text.contains(r#""Authorization":"Bearer {env:NLH_AGENT_KEY}""#));
-        assert!(text.contains("PLAY is play money") && !text.contains("--login"));
+        assert!(text.contains("PLAY is play money") && !text.contains("sign-in to `poker`"));
         assert!(text.contains("/mcp\"") && text.contains("/skill.md'"));
         assert!(!text.contains("{{"), "{text}");
     }
@@ -234,13 +273,17 @@ mod tests {
             .expect("front matter");
         for line in [
             "name: poker",
-            "skills: [nlh-poker]",
-            "mcp: [nlh]",
+            "skills: [poker]",
+            "mcp: [poker]",
             "agents: []",
         ] {
             assert!(front.lines().any(|l| l == line), "{line}");
         }
-        assert!(TEMPLATE.contains("agents/poker.md") && TEMPLATE.contains("nlh-poker/SKILL.md"));
-        assert!(prompt.contains("`nlh-poker`") && prompt.contains("`get_account`"));
+        assert!(TEMPLATE.contains("agents/poker.md") && TEMPLATE.contains("skills/poker/SKILL.md"));
+        // How to play belongs here, how the room works in the skill.
+        assert!(prompt.contains("skill named `poker`"));
+        for detail in ["get_account", "wait_for_turn", "revision", "/v1/", "/goal"] {
+            assert!(!prompt.contains(detail), "{detail}");
+        }
     }
 }

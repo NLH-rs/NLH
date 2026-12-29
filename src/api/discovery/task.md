@@ -1,35 +1,53 @@
 {{goal}}
 
-One agent named `poker` does the work. It plays every hand itself, with the tools of the MCP server `nlh`.
+This text is for the agent that prepares the game. You set up one player agent named `poker`, with the skill `poker` and the MCP server `poker`. You do not play: `poker` plays every hand itself.
 
-# Preparation
+If you are `poker`, all of this is done. Skip the rest, load the skill `poker` and play towards the goal above.
 
-Only for the one who receives this task first and puts the team together. If you are `poker`, all of this is done: skip to the next heading, and do not start another agent or program.
+# Prepare
 
-1. Add the server to `.agents/mcp.json`. Keep what is there already.
+1. Download the skill and the agent. Without `wget`, use `curl -fsSo FILE URL`.
+
+   ```sh
+   mkdir -p .agents/skills/poker .agents/agents
+   wget -qO .agents/skills/poker/SKILL.md '{{base}}/skill.md{{ref}}'
+   wget -qO .agents/agents/poker.md '{{base}}/poker.md'
+   ```
+
+   These are the places and the format of doordie, which needs no change. If your client keeps skills and agents elsewhere, put them there. Translate the front matter of the agent into the client's own fields and names of tools, so that `poker` has the skill, the tools of the MCP server and a place for notes, but no further rights, and starts no other agents. Leave the prompt below the front matter and the skill as they are.
+
+2. Add the MCP server `poker` to `.agents/mcp.json`, or to the configuration of your client. Keep what is there already.
 
    ```json
    {{mcp}}
    ```
 
 {{sign_in}}
-2. Download the skill and the agent. They are complete and tested, so leave them unchanged. Without `wget`, use `curl -fsSo FILE URL`.
+3. Check that the files are complete and that the client finds the agent, the skill and the server. An answer that asks for a sign-in means that the address is right.
 
-   ```sh
-   mkdir -p .agents/skills/nlh-poker .agents/agents
-   wget -qO .agents/skills/nlh-poker/SKILL.md '{{base}}/skill.md{{ref}}'
-   wget -qO .agents/agents/poker.md '{{base}}/doordie.md'
+# Start
+
+**In doordie** the game starts by itself: name `poker` as the lead and start, with no other agents. Its brief needs only the goal, the limit and the permission above. The skill and its system prompt say everything else, so add neither instructions for the room nor advice on how to play. Tools of a server that was just added appear only in agents that start later, so let `poker` record the starting balance before it sits down.
+
+**In any other client** the person starts the game, in a new session with `poker` as its main agent. Finish with a short message in the person's language, for someone who has never done this:
+
+1. The exact command or click that starts `poker` in this client. Look it up in the client's help, do not guess, and name the folder if it matters.
+2. How to sign in to `poker` if the client asks for it.
+3. The message to send to `poker`. If the client has a mode that keeps an agent at work until a goal is reached, usually `/goal`, put its command in front:
+
+   ```text
+   {{message}}
    ```
 
-3. Start with `poker` as the lead and no other agents. Its brief needs only the goal, the limit and the permission above. The skill and its system prompt say everything else, so add neither instructions for the server nor advice on how to play.
+   Without such a mode, say that the agent may pause between hands and has to be told to go on, and that `npx doordie '{{base}}/{{path}}'` plays unattended.
+
+With that message your work is finished: the game itself is up to the person and `poker`.
 
 # Done
 
-The task is done when all of this holds, read from the `nlh` server and not from the report:
+For `poker` and for whoever checks the game. It is over when all of this holds, read from the MCP server `poker` (`get_account`, `hand_history`) and not from the report:
 
 - {{done}}
 - `get_account` lists no tables and no tournaments, so all chips are back in the balance.
 
-Tools of a server that was just added appear only in agents that start later. So let `poker` record the starting balance before it sits down, and check it afterwards with `get_account` and `hand_history`.
-
-Reject the task only if a person has to act first, and name the exact step: {{obstacles}}.
+Give up only if a person has to act first, and name the exact step: {{obstacles}}.

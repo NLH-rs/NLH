@@ -35,7 +35,7 @@ impl Documents {
         Self {
             assets: accounts::assets_document(cfg, &Default::default()),
             room: room::document(cfg, voice),
-            llms: discovery::llms_txt(&cfg.room.name, public_url.unwrap_or("")).into(),
+            llms: discovery::llms_txt(cfg).into(),
             skill: discovery::skill_md(public_url).into(),
         }
     }

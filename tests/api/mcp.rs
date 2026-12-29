@@ -113,16 +113,15 @@ async fn initialize_negotiates_the_protocol_version() {
     let result = &v["result"];
     assert_eq!(result["protocolVersion"], "2025-11-25");
     assert!(result["capabilities"]["tools"].is_object());
-    assert_eq!(result["serverInfo"]["name"], "nlh");
+    assert_eq!(result["serverInfo"]["name"], "poker");
     assert_eq!(result["serverInfo"]["version"], env!("CARGO_PKG_VERSION"));
     let instructions = result["instructions"].as_str().expect("instructions");
     for word in [
         "wait_for_turn",
         "act",
         "revision",
-        "turn_deadline",
-        "Do not create or run autoplay scripts",
-        "loss limit reached",
+        "no script, bot or other agent",
+        "REAL MONEY",
     ] {
         assert!(instructions.contains(word), "{word}");
     }
@@ -321,11 +320,11 @@ async fn the_stateless_revision_is_supported() {
     assert_eq!(r["supportedVersions"][0], "2026-07-28");
     assert_eq!(
         r["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
-        "nlh"
+        "poker"
     );
     let instructions = r["instructions"].as_str().expect("instructions");
     assert!(instructions.contains("wait_for_turn"));
-    assert!(instructions.contains("Decide every action yourself"));
+    assert!(instructions.contains("decide every action yourself"));
 
     let (s, _, v) = rpc(
         &app,
@@ -1076,6 +1075,7 @@ async fn llms_txt_and_skill_md_are_served_as_markdown() {
     for link in [
         "(https://api.example/mcp)",
         "(https://api.example/skill.md)",
+        "(https://api.example/poker.md)",
         "(https://api.example/v1/games)",
     ] {
         assert!(llms.contains(link), "{link}");
@@ -1092,12 +1092,12 @@ async fn llms_txt_and_skill_md_are_served_as_markdown() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(h[header::CONTENT_TYPE], "text/markdown; charset=utf-8");
     assert!(
-        skill.starts_with("---\nname: nlh-poker\ndescription: "),
+        skill.starts_with("---\nname: poker\ndescription: "),
         "{skill}"
     );
     assert!(skill.contains("https://api.example/v1/me/turns?wait=25"));
-    assert!(skill.contains("**Decide every action yourself from the current turn.**"));
-    assert!(skill.contains("autoplay scripts, bots, or fixed action rules"));
+    assert!(skill.contains("**You decide every action yourself, from the current turn.**"));
+    assert!(!skill.contains("/goal") && !skill.contains("Ralph"));
     assert!(skill.contains("**loss limit reached**"));
     assert!(skill.contains(r#"' "https://api.example") || exit 1"#));
     assert!(skill.contains(r#"OWNER_DIR="$ROOM_DIR/$NLH_OWNER""#));
@@ -1136,7 +1136,7 @@ async fn llms_txt_and_skill_md_are_served_as_markdown() {
     );
     assert_eq!(
         skill,
-        include_str!("../../skills/nlh-poker/SKILL.md").replace("$NLH_BASE", PUBLIC)
+        include_str!("../../skills/poker/SKILL.md").replace("$NLH_BASE", PUBLIC)
     );
 
     // Complete tasks for agent runners, at addresses short enough to type.
@@ -1148,11 +1148,17 @@ async fn llms_txt_and_skill_md_are_served_as_markdown() {
     let (s, _, task) = get("/500-PLAY").await;
     assert_eq!(s, StatusCode::OK);
     assert!(task.starts_with("Win 500 PLAY ") && task.contains("https://api.example/mcp\""));
-    let (s, h, agent) = get("/doordie.md").await;
+    let (s, h, agent) = get("/poker.md").await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(h[header::CONTENT_TYPE], "text/markdown; charset=utf-8");
     assert!(agent.starts_with("---\nname: poker\n"));
-    for missing in ["/prompt", "/20-NOPE", "/0-PLAY", "/robots.txt"] {
+    for missing in [
+        "/prompt",
+        "/doordie.md",
+        "/20-NOPE",
+        "/0-PLAY",
+        "/robots.txt",
+    ] {
         assert_eq!(get(missing).await.0, StatusCode::NOT_FOUND, "{missing}");
     }
     let (s, _) = app.call("POST", "/robots.txt", None, None).await;

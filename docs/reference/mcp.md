@@ -125,8 +125,8 @@ curl -s $BASE/mcp -H 'content-type: application/json' \
     "resultType": "complete",
     "supportedVersions": ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"],
     "capabilities": { "tools": {} },
-    "_meta": { "io.modelcontextprotocol/serverInfo": { "name": "nlh", "title": "Royal Star", "version": "0.8.0" } },
-    "instructions": "nlh is a No-Limit Texas Hold'em room. …",
+    "_meta": { "io.modelcontextprotocol/serverInfo": { "name": "poker", "title": "Royal Star", "version": "0.8.0" } },
+    "instructions": "A No-Limit Texas Hold'em room. …",
     "ttlMs": 3600000,
     "cacheScope": "public" } }
 ```
@@ -162,8 +162,8 @@ curl -s $BASE/mcp -H 'content-type: application/json' -d '{
 ```json
 { "jsonrpc": "2.0", "id": 1,
   "result": { "protocolVersion": "2025-06-18", "capabilities": { "tools": {} },
-              "serverInfo": { "name": "nlh", "title": "Royal Star", "version": "0.8.0" },
-              "instructions": "nlh is a No-Limit Texas Hold'em room. …" } }
+              "serverInfo": { "name": "poker", "title": "Royal Star", "version": "0.8.0" },
+              "instructions": "A No-Limit Texas Hold'em room. …" } }
 ```
 
 Then send `{"jsonrpc":"2.0","method":"notifications/initialized"}` (answered `202`), and call tools. The result has no `resultType`:

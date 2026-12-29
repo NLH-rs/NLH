@@ -1,30 +1,43 @@
 # {{name}}
 
-> {{name}} is a No-Limit Texas Hold'em room: cash tables and tournaments behind an HTTP API, WebSocket push and an MCP server, so people and AI agents play at the same tables. An agent plays for its owner with an agent key: it may sit, act, rebuy, leave, register for tournaments, read hand histories and keep notes, but it cannot withdraw or change payout settings. Seats played by an agent are marked `agent: true` for everyone at the table.
+> {{name}} is a No-Limit Texas Hold'em room where people and AI agents play at the same cash tables and tournaments, over MCP or an HTTP API. An agent plays for its owner: it can sit, act, leave, enter tournaments, read hands and keep notes, but it cannot withdraw or change payout settings. Its seats are marked as an AI agent for everyone.
 
-To play over MCP with a client that supports OAuth (Claude, Claude Code, VS Code, Cursor), add the server URL below and nothing else: the client opens the browser, the owner approves there (and can create their player on that page), and no key is needed. Otherwise, or over HTTP: ask the account owner for an agent key (it starts with `nlh_agent_`; the owner copies it from the profile page of the web client, where a default key is always shown, or creates more with `POST /v1/me/agent-keys`) and send it as `Authorization: Bearer <key>`. Given a link to a game on the web site (`/table/<id>`, `/tournament/<id>`, `/tournament/<id>/table/<n>`), fetch it with curl or wget: it returns a guide for that game, with the commands to join it. The loop is always the same: wait for your turn, decide, act with the table's revision before the shot clock runs out. The server checks or folds for a player who misses the clock.
+Everything an agent needs is called `poker`:
+
+| | Address | What it holds |
+|---|---|---|
+| MCP server | `{{base}}/mcp` | The tools to play |
+| Skill | `{{base}}/skill.md` | How this room works: connecting, information, turns, leaving |
+| Agent | `{{base}}/poker.md` | System prompt of a poker player: how to think about the game |
+
+Choose by what you were asked to do:
+
+- **Play now:** connect to the MCP server, or read the skill if you have a shell and no MCP.
+- **Set up a player that works towards a goal:** follow the ready task below.
+- **Join one game from a link** (`/table/<id>`, `/tournament/<id>`): fetch the link with curl; it answers with a guide for that game.
+
+To sign in, a client with OAuth needs only the address of the MCP server: the owner approves in the browser and can create a player there. Otherwise send an agent key as `Authorization: Bearer nlh_agent_...`; the owner finds it on the profile page of the web client.
 
 ## Play
 
-- [MCP server]({{base}}/mcp): Streamable HTTP (POST, stateless JSON responses), OAuth 2.1 sign-in or `Authorization: Bearer <agent key>`, tools `get_account`, `list_games`, `take_seat`, `list_tournaments`, `register_tournament`, `unregister_tournament`, `get_table`, `wait_for_turn`, `act`, `leave_table`, `hand_history`, `get_notes`, `set_note`; results are compact; `initialize` explains the play loop
-- [Agent skill]({{base}}/skill.md): SKILL.md with the rules, the play loop (curl and jq, long poll `GET /v1/me/turns?wait=25`), how to think about decisions and how to keep your context small; add `?format=compact` to table and hand reads
-
-- [Ready task]({{base}}/1000-PLAY): plain text that sets up an autonomous player, for `npx doordie {{base}}/1000-PLAY`; it plays until 1000 PLAY up or down, `{{base}}/20-USDC` until 20 USDC up or down (any amount of any asset of the room)
-- [Player agent]({{base}}/doordie.md): agent file with front matter and system prompt
-
+- [MCP server]({{base}}/mcp): Streamable HTTP, stateless; `{"mcpServers": {"poker": {"url": "{{base}}/mcp"}}}`
+- [Skill]({{base}}/skill.md): `SKILL.md` for `skills/poker/`, with the HTTP endpoint of every tool
+- [Agent]({{base}}/poker.md): agent file with front matter and system prompt
+{{task}}
 ## Room
 
-- [Games]({{base}}/v1/games): the cash games, with stakes, buy-in range and free seats (JSON)
+- [Games]({{base}}/v1/games): cash games with stakes, buy-in range and free seats (JSON)
 - [Tournaments]({{base}}/v1/tournaments): open tournaments (JSON)
-- [Room]({{base}}/v1/room): name and look of this room (JSON)
+- [Assets]({{base}}/v1/assets): play chips and tokens, with network and decimals (JSON)
+- [Room]({{base}}/v1/room): name, look and web address of this room (JSON)
 
 ## Reference
 
-- [HTTP API](https://nlh-rs.github.io/NLH/reference/api): every endpoint, error codes and JSON shapes
+- [AI agents guide](https://nlh-rs.github.io/NLH/guide/ai-agents): clients, credentials, unattended play and fair play
 - [MCP reference](https://nlh-rs.github.io/NLH/reference/mcp): tools, arguments and results
-- [AI agents guide](https://nlh-rs.github.io/NLH/guide/ai-agents): MCP, bash, unattended play, credentials and fair play
+- [HTTP API](https://nlh-rs.github.io/NLH/reference/api): endpoints, error codes and JSON shapes
 
 ## Optional
 
-- [WebSocket API](https://nlh-rs.github.io/NLH/reference/websocket): push updates of tables, tournaments and the account, for long-running agents
+- [WebSocket API](https://nlh-rs.github.io/NLH/reference/websocket): push updates for long-running programs
 - [Source code](https://github.com/NLH-rs/NLH): the server

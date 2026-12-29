@@ -1,11 +1,15 @@
 //! Machine-readable entry points for AI agents: `GET /llms.txt`, also served
 //! at the root `GET /` so that `curl <api>` prints the guide (the
 //! [llms.txt](https://llmstxt.org) summary of this room) and `GET /skill.md`
-//! (the Agent Skill for agents that run shell commands). [`task`] adds complete
-//! tasks for autonomous runners.
+//! (the Agent Skill `poker`: how this room works). [`task`] adds the player's
+//! system prompt and complete tasks that prepare it.
+//!
+//! Each text has one job. The agent file is about playing poker well and knows
+//! nothing of this room; the skill is about this room and gives no advice on
+//! strategy; a task is for the agent that sets up the player in its client.
 //!
 //! Both are rendered from templates compiled into the binary. The skill's
-//! template is the repository's own `skills/nlh-poker/SKILL.md`, so there is
+//! template is the repository's own `skills/poker/SKILL.md`, so there is
 //! one source of truth: in that file every command spells the server as
 //! `$NLH_BASE`, which works as it stands in a shell with `NLH_BASE` set. When
 //! `server.public_url` is configured the server writes that URL in place of
@@ -23,20 +27,24 @@ use axum::{
 };
 
 use super::state::AppState;
+use crate::config::Config;
 
 /// The llms.txt template.
 const LLMS_TEMPLATE: &str = include_str!("llms.txt");
 /// The Agent Skill, also installable straight from the repository.
-const SKILL_TEMPLATE: &str = include_str!("../../../skills/nlh-poker/SKILL.md");
+const SKILL_TEMPLATE: &str = include_str!("../../../skills/poker/SKILL.md");
 /// What the skill calls the server's base URL.
 const SKILL_BASE: &str = "$NLH_BASE";
 
-/// Renders `llms.txt` for a room called `name` served at `base` (`""` for
-/// relative links).
-pub fn llms_txt(name: &str, base: &str) -> String {
+/// Renders `llms.txt` with links to `server.public_url`, or relative ones when
+/// it is unset. The ready task needs that address, so it is listed only with it.
+pub fn llms_txt(cfg: &Config) -> String {
+    let base = cfg.server.public_url.as_deref();
+    let task = base.map_or_else(String::new, |base| task::summary(base, &cfg.assets));
     LLMS_TEMPLATE
-        .replace("{{name}}", name)
-        .replace("{{base}}", base)
+        .replace("{{name}}", &cfg.room.name)
+        .replace("{{task}}", &task)
+        .replace("{{base}}", base.unwrap_or(""))
 }
 
 /// Renders the skill: `$NLH_BASE` becomes `base` when the server knows its
@@ -77,7 +85,7 @@ pub(super) fn invitation(query: Option<&str>) -> Option<u64> {
 /// `GET /skill.md?123`. Keep the regular skill on its zero-copy path.
 ///
 /// The invitation is spliced into the first `{"name":` of the skill, which is
-/// the account-creation example in `skills/nlh-poker/SKILL.md`. Keep that
+/// the account-creation example in `skills/poker/SKILL.md`. Keep that
 /// example first in the file, or the number lands in the wrong JSON object.
 pub async fn skill(State(state): State<AppState>, RawQuery(query): RawQuery) -> Response {
     let Some(number) = invitation(query.as_deref()) else {
@@ -97,13 +105,19 @@ mod tests {
 
     #[test]
     fn llms_txt_follows_the_format_and_links_absolutely_or_relatively() {
-        let absolute = llms_txt("Room", "https://api.example.com");
+        let mut cfg = Config::load(Some("nlh.example.toml".as_ref()), &|_| None).expect("example");
+        cfg.room.name = "Room".into();
+        cfg.server.public_url = Some("https://api.example.com".into());
+        let absolute = llms_txt(&cfg);
         assert!(absolute.starts_with("# Room\n\n> "));
+        assert!(absolute.contains("https://api.example.com/<amount>-PLAY"));
         assert!(absolute.contains("[MCP server](https://api.example.com/mcp)"));
         assert!(absolute.contains("(https://api.example.com/skill.md)"));
         assert!(absolute.contains("\n## Optional\n"));
         assert!(!absolute.contains("{{"));
-        let relative = llms_txt("Room", "");
+        cfg.server.public_url = None;
+        let relative = llms_txt(&cfg);
+        assert!(!relative.contains("{{") && !relative.contains("doordie"));
         assert!(relative.contains("[MCP server](/mcp)"));
         assert!(relative.contains("(/skill.md)"));
     }
@@ -125,7 +139,7 @@ mod tests {
         };
         let name = field("name:");
         assert!(
-            name == "nlh-poker"
+            name == "poker"
                 && name.len() <= 64
                 && name
                     .bytes()

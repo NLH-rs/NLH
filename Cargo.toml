@@ -1,6 +1,6 @@
 [package]
 name = "nlh"
-version = "0.43.0"
+version = "0.44.0"
 edition = "2024"
 rust-version = "1.95"
 description = "A compact no-limit Texas Hold'em server with crypto bankrolls: cash tables, multi-table tournaments, native-coin and ERC-20 deposits and payouts on EVM chains (Ethereum, Base, Polygon, Arbitrum, BNB Smart Chain)"
@@ -11,7 +11,7 @@ readme = "README.md"
 keywords = ["poker", "holdem", "server", "crypto", "evm"]
 categories = ["games", "command-line-utilities"]
 include = [
-    "/src/**", "/tests/**", "/migrations/**", "/skills/**",
+    "/src/**", "/tests/**", "/migrations/**", "/agents/**", "/skills/**",
     "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICENSE", "/nlh.example.toml",
 ]
 
